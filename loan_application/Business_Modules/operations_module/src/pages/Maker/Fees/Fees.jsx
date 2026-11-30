@@ -639,7 +639,7 @@ export default function Fees() {
                  <col className="operations-fees-col operations-fees-col--action" />
               </colgroup>
               <thead><tr>
-                <th scope="col">#</th><th scope="col">Fee Name / ID</th><th scope="col">GST Treatment</th>
+                 <th scope="col">S.No</th><th scope="col">Fee Name / ID</th><th scope="col">GST Treatment</th>
                 {MANUAL_COLUMNS.map((column) => <th scope="col" className={column.className} key={column.key}>{column.label}</th>)}
                 {DERIVED_COLUMNS.map((column) => <th scope="col" className={column.className} key={column.key}>{column.label}</th>)}
                 {TEXT_COLUMNS.map((column) => <th scope="col" className={column.className} key={column.key}>{column.label}</th>)}
