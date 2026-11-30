@@ -10141,6 +10141,8 @@ export default function CustomerVerification({
 
   const isCmEditTarget = (target, container) => {
     if (!(target instanceof Element) || target.closest('[data-cm-section-bar]')) return false;
+    // PDF Print / Download / Save are document exports, not section field edits.
+    if (target.closest('[data-cm-bypass-lock]')) return false;
     const field = target.closest('input, select, textarea');
     if (field && container.contains(field)) return true;
     const label = target.closest('label[for]');
@@ -10168,6 +10170,8 @@ export default function CustomerVerification({
 
   const isReadOnlyMutationTarget = (target) => {
     if (!(target instanceof Element)) return false;
+    // Allow document PDF export actions even in read-only / returned views.
+    if (target.closest('[data-cm-bypass-lock]')) return false;
 
     const field = target.closest('input, select, textarea');
     if (field) return field.id !== 'bo-cv-unified-step-select';

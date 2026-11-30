@@ -22,6 +22,7 @@ import { rmCustomerService } from '../../services/rmCustomerService';
 import { extractApiErrorMessage } from '../../../../../Core/src/utils/apiErrorHandler';
 import { extractWorkflowStatus } from '../../../../../Core/src/utils/applicationWorkflowStatus';
 import { RM_WORKFLOW_CODES } from '../../utils/rmWorkflowStatus';
+import approvalDocumentService from '../../../../../Core/src/features/approval-documents/services/approvalDocumentService';
 import './PdfView.css';
 import LogoImage from '../../../../../Core/src/assets/branding/SivelsFinanceLogo.jpg';
 
@@ -1470,8 +1471,6 @@ export default function PdfView() {
   // route parameter may be a customer/application key, so resolve the product ID from
   // the hydrated application/KYC data instead of hardcoding it.
   const saveApplicationPdfToServer = async (pdf, fileName) => {
-    const token = getAccessToken();
-    const headers = token ? { Authorization: `Bearer ${token}` } : {};
     const productId =
       appData?.applicationProductDetailsId ??
       appData?.ApplicationProductDetailsId ??
@@ -1490,52 +1489,40 @@ export default function PdfView() {
       liveCustomer?.CustomerCode ??
       appData?.customerCode ??
       appData?.CustomerCode;
+    const rmContext = getCurrentRMContext();
+    const uploadedBy = rmContext?.rmId ?? rmContext?.userId ?? localStorage.getItem('userId');
 
     if (!productId || !customerId || !customerCode) {
       throw new Error('Application details are incomplete. Please reload the application and try again.');
     }
 
-    const formData = new FormData();
-    formData.append('file', pdf.output('blob'), fileName);
-    formData.append('applicationProductDetailsId', String(productId));
-    formData.append('agentCustomerId', String(customerId));
-    formData.append('customerCode', String(customerCode));
-    formData.append('documentType', 'APPLICATION_PDF');
-    const rmContext = getCurrentRMContext();
-    const uploadedBy = rmContext?.rmId ?? rmContext?.userId ?? localStorage.getItem('userId');
-    if (uploadedBy) formData.append('uploadedBy', String(uploadedBy));
-
-    const response = await apiFetch(`${API_BASE}/ApplicationDocuments/application-pdf`, {
-      method: 'POST',
-      headers,
-      body: formData,
+    // Lookup existing APPLICATION_PDF → PUT; otherwise POST (same as Sanction/KFS).
+    return approvalDocumentService.uploadApplicationDocument({
+      pdf,
+      fileName,
+      applicationProductDetailsId: productId,
+      agentCustomerId: customerId,
+      customerCode,
+      documentType: 'APPLICATION_PDF',
+      uploadedBy,
     });
-    if (!response.ok) {
-      const body = await response.text().catch(() => '');
-      throw new Error(body || `Server PDF upload failed (HTTP ${response.status}).`);
-    }
-    const text = await response.text();
-    const data = text ? JSON.parse(text) : null;
-    return data;
   };
 
-  // Generate continuous single long page PDF for download
+  // The server copy is created once by RM. Back Office can download the
+  // generated view but must not attempt a second upload, which is rejected
+  // by the backend with 403.
+  const isBackOfficeView = location.pathname.startsWith('/backoffice');
+
+  // Generate continuous single long page PDF for local download only
   const handleDownloadPdf = async () => {
     if (!pdfRef.current || isGeneratingPdf || !isPdfMediaReady) return;
     setIsGeneratingPdf(true);
-    setIsPdfSaving(true);
+    setIsPdfSaving(false);
 
     try {
       await withLoading(async () => {
         const pdf = await generatePdfInstance();
         const fileName = `Loan_Application_${applicationId}.pdf`;
-        // The server copy is created once by RM. Back Office can download the
-        // generated view but must not attempt a second upload, which is rejected
-        // by the backend with 403.
-        const isBackOfficeView = location.pathname.startsWith('/backoffice');
-        if (!isBackOfficeView) {
-          await saveApplicationPdfToServer(pdf, fileName);
-        }
         pdf.save(fileName);
       }, { message: 'Generating application PDF...' });
     } catch (err) {
@@ -1543,6 +1530,30 @@ export default function PdfView() {
       setErrorPopup({
         title: 'PDF generation failed',
         message: 'Failed to generate PDF. Please try again.',
+        variant: 'error',
+      });
+    } finally {
+      setIsGeneratingPdf(false);
+    }
+  };
+
+  // Generate PDF and persist file path via ApplicationDocuments API
+  const handleSavePdf = async () => {
+    if (!pdfRef.current || isGeneratingPdf || !isPdfMediaReady || isBackOfficeView) return;
+    setIsGeneratingPdf(true);
+    setIsPdfSaving(true);
+
+    try {
+      await withLoading(async () => {
+        const pdf = await generatePdfInstance();
+        const fileName = `Loan_Application_${applicationId}.pdf`;
+        await saveApplicationPdfToServer(pdf, fileName);
+      }, { message: 'Saving application PDF...' });
+    } catch (err) {
+      console.error('Error saving PDF:', err);
+      setErrorPopup({
+        title: 'PDF save failed',
+        message: err?.message || 'Failed to save PDF. Please try again.',
         variant: 'error',
       });
     } finally {
@@ -2977,20 +2988,29 @@ export default function PdfView() {
         )}
       </Modal>
 
-      <div className="pdf-controls">
+      <div className="pdf-controls" data-cm-bypass-lock>
         <Button
           variant="secondary"
           onClick={handleBack}
         >
           {isReviewMode || isReturnedApplication ? 'Back to Collateral' : 'Back to Application'}
         </Button>
-        <Button onClick={handleDownloadPdf} disabled={isGeneratingPdf || !isPdfMediaReady}>
-          {isGeneratingPdf
-            ? isPdfSaving ? 'Saving PDF...' : 'Generating PDF...'
+        <Button onClick={handleDownloadPdf} disabled={isGeneratingPdf || !isPdfMediaReady} variant="secondary">
+          {isGeneratingPdf && !isPdfSaving
+            ? 'Generating PDF...'
             : !isPdfMediaReady
             ? 'Preparing documents...'
             : 'Download PDF'}
         </Button>
+        {!isBackOfficeView && (
+          <Button onClick={handleSavePdf} disabled={isGeneratingPdf || !isPdfMediaReady}>
+            {isGeneratingPdf && isPdfSaving
+              ? 'Saving...'
+              : !isPdfMediaReady
+              ? 'Preparing documents...'
+              : 'Save'}
+          </Button>
+        )}
         <Button
           variant="secondary"
           onClick={handleSharePdf}

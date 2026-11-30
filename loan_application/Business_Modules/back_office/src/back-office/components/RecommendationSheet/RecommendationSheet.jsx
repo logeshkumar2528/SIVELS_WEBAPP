@@ -8,9 +8,10 @@
  */
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import backOfficeService from '../../api/backOfficeService';
-import { apiFetch } from '../../../../../../Core/src/api/apiFetch';
-import { API_BASE_URL } from '../../../../../../Core/src/api/apiConfig';
-import { getAccessToken } from '../../../../../../Core/src/auth/tokenStore';
+import approvalDocumentService, {
+  resolveCustomerCode,
+  resolveUploadedBy,
+} from '../../../../../../Core/src/features/approval-documents/services/approvalDocumentService';
 import {
   BRAND_NAME,
   LogoImage,
@@ -212,36 +213,35 @@ export default function RecommendationSheet({
   const saveRecommendationSheet = async (pdf, fileName) => {
     const productId = Number(applicationProductDetailsId);
     const customerId = Number(agentCustomerId);
-    const rawCustomer = firstRecord(verificationData?.raw?.customer || verificationData?.raw?.Customer) || {};
-    const customerCode =
-      verificationData?.customerCode ||
-      verificationData?.raw?.customerCode ||
-      verificationData?.raw?.CustomerCode ||
-      rawCustomer.customerCode ||
-      rawCustomer.CustomerCode;
+    const customerCode = resolveCustomerCode(verificationData);
+    const uploadedBy =
+      resolveUploadedBy(verificationData) ||
+      verificationData?.userId ||
+      verificationData?.rmId ||
+      localStorage.getItem('userId');
     if (!productId || !customerId || !customerCode) {
       throw new Error('Application or customer details are missing. Please reload the Recommendation Sheet.');
     }
-    const formData = new FormData();
-    formData.append('file', pdf.output('blob'), fileName);
-    formData.append('applicationProductDetailsId', String(productId));
-    formData.append('agentCustomerId', String(customerId));
-    formData.append('customerCode', String(customerCode));
-    formData.append('documentType', 'RECOMMENDATION_SHEET');
-    const uploadedBy = verificationData?.userId || verificationData?.rmId || localStorage.getItem('userId');
-    if (uploadedBy) formData.append('uploadedBy', String(uploadedBy));
-    const token = getAccessToken();
-    const response = await apiFetch(`${API_BASE_URL}/ApplicationDocuments/application-pdf`, {
-      method: 'POST',
-      headers: token ? { Authorization: `Bearer ${token}` } : {},
-      body: formData,
+    // Lookup existing RECOMMENDATION_SHEET → PUT; otherwise POST (same as Sanction/KFS).
+    await approvalDocumentService.uploadApplicationDocument({
+      pdf,
+      fileName,
+      applicationProductDetailsId: productId,
+      agentCustomerId: customerId,
+      customerCode,
+      documentType: 'RECOMMENDATION_SHEET',
+      uploadedBy,
     });
-    if (!response.ok) {
-      const message = await response.text().catch(() => '');
-      throw new Error(message || `Recommendation Sheet upload failed (HTTP ${response.status}).`);
-    }
   };
-  const { handlePrint, handleDownloadPdf, isExporting, exportError } = usePrintAndPdf(reportRef, {
+  const {
+    handlePrint,
+    handleDownloadPdf,
+    handleSavePdf,
+    isExporting,
+    exportAction,
+    exportError,
+    exportSuccess,
+  } = usePrintAndPdf(reportRef, {
     title: 'Recommendation Sheet',
     fileName: `Recommendation_Sheet_${exportRef}.pdf`,
     onPdfGenerated: saveRecommendationSheet,
@@ -251,17 +251,20 @@ export default function RecommendationSheet({
    * html2canvas measures the text baseline with a hidden <img> on the live document;
    * the global `img { display: block }` reset skews it and every line is drawn low.
    */
-  const handleDownload = async () => {
+  const withMetricsFix = async (action) => {
     const metricsFix = document.createElement('style');
     metricsFix.textContent =
       'body > div[style*="visibility: hidden"][style*="white-space: nowrap"] > img { display: inline !important; }';
     document.head.appendChild(metricsFix);
     try {
-      await handleDownloadPdf();
+      await action();
     } finally {
       metricsFix.remove();
     }
   };
+
+  const handleDownload = async () => withMetricsFix(handleDownloadPdf);
+  const handleSave = async () => withMetricsFix(handleSavePdf);
 
   useEffect(() => {
     const appProdId = Number(applicationProductDetailsId);
@@ -865,11 +868,15 @@ export default function RecommendationSheet({
     <div className="cam-report rs-report">
       <div className="cam-toolbar">
         <span className="cam-toolbar-status">{loading ? 'Loading recommendation sheet…' : 'Recommendation Sheet – Credit Approval Memorandum'}</span>
-        <div className="cam-toolbar-actions">
+        <div className="cam-toolbar-actions" data-cm-bypass-lock>
           {exportError && <span className="cam-toolbar-error">{exportError}</span>}
+          {!exportError && exportSuccess && <span className="cam-toolbar-success">{exportSuccess}</span>}
           <button type="button" className="cam-btn" onClick={handlePrint} disabled={loading}>Print</button>
-          <button type="button" className="cam-btn cam-btn-primary" onClick={handleDownload} disabled={loading || isExporting}>
-            {isExporting ? 'Generating PDF…' : 'Download PDF'}
+          <button type="button" className="cam-btn cam-btn-download" onClick={handleDownload} disabled={loading || isExporting}>
+            {isExporting && exportAction === 'download' ? 'Generating PDF…' : 'Download PDF'}
+          </button>
+          <button type="button" className="cam-btn cam-btn-primary" onClick={handleSave} disabled={loading || isExporting}>
+            {isExporting && exportAction === 'save' ? 'Saving…' : 'Save'}
           </button>
         </div>
       </div>

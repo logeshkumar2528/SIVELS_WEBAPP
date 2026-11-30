@@ -161,7 +161,9 @@ export function TextBlock({ value }) {
 
 export function usePrintAndPdf(ref, { title, fileName, onPdfGenerated }) {
   const [isExporting, setIsExporting] = useState(false);
+  const [exportAction, setExportAction] = useState(null);
   const [exportError, setExportError] = useState(null);
+  const [exportSuccess, setExportSuccess] = useState(null);
 
   const handlePrint = useCallback(() => {
     const root = ref.current;
@@ -186,35 +188,61 @@ export function usePrintAndPdf(ref, { title, fileName, onPdfGenerated }) {
     }, 400);
   }, [ref, title]);
 
-  const handleDownloadPdf = useCallback(async () => {
+  const buildPdf = useCallback(async () => {
     const root = ref.current;
-    if (!root) return;
-    setIsExporting(true);
-    setExportError(null);
-    try {
-      const pages = Array.from(root.querySelectorAll('.cam-page'));
-      let pdf = null;
-      for (const page of pages) {
-        const canvas = await html2canvas(page, { scale: 2, useCORS: true, logging: false, backgroundColor: '#ffffff' });
-        const width = 210;
-        const imgHeight = (canvas.height * width) / canvas.width;
-        const height = Math.max(297, imgHeight);
-        if (!pdf) {
-          pdf = new jsPDF({ orientation: 'portrait', unit: 'mm', format: [width, height], compress: true });
-        } else {
-          pdf.addPage([width, height], 'portrait');
-        }
-        pdf.addImage(canvas.toDataURL('image/jpeg', 0.95), 'JPEG', 0, 0, width, imgHeight, undefined, 'FAST');
+    if (!root) return null;
+    const pages = Array.from(root.querySelectorAll('.cam-page'));
+    let pdf = null;
+    for (const page of pages) {
+      const canvas = await html2canvas(page, { scale: 2, useCORS: true, logging: false, backgroundColor: '#ffffff' });
+      const width = 210;
+      const imgHeight = (canvas.height * width) / canvas.width;
+      const height = Math.max(297, imgHeight);
+      if (!pdf) {
+        pdf = new jsPDF({ orientation: 'portrait', unit: 'mm', format: [width, height], compress: true });
+      } else {
+        pdf.addPage([width, height], 'portrait');
       }
-      if (pdf && onPdfGenerated) await onPdfGenerated(pdf, fileName);
-      pdf?.save(fileName);
+      pdf.addImage(canvas.toDataURL('image/jpeg', 0.95), 'JPEG', 0, 0, width, imgHeight, undefined, 'FAST');
+    }
+    return pdf;
+  }, [ref]);
+
+  const runExport = useCallback(async (action) => {
+    setIsExporting(true);
+    setExportAction(action);
+    setExportError(null);
+    setExportSuccess(null);
+    try {
+      const pdf = await buildPdf();
+      if (!pdf) return;
+      if (action === 'save') {
+        if (!onPdfGenerated) throw new Error('Save is not configured for this document.');
+        await onPdfGenerated(pdf, fileName);
+        setExportSuccess('PDF saved successfully.');
+        return;
+      }
+      pdf.save(fileName);
     } catch (err) {
-      console.error(`[${title}] Failed to generate PDF:`, err);
-      setExportError('Failed to generate PDF. Please try again.');
+      console.error(`[${title}] Failed to ${action === 'save' ? 'save' : 'generate'} PDF:`, err);
+      const backendMessage = err?.response?.data?.message || err?.response?.data?.Message;
+      setExportError(backendMessage || err?.message || `Failed to ${action === 'save' ? 'save' : 'generate'} PDF. Please try again.`);
     } finally {
       setIsExporting(false);
+      setExportAction(null);
     }
-  }, [ref, title, fileName, onPdfGenerated]);
+  }, [buildPdf, fileName, onPdfGenerated, title]);
 
-  return { handlePrint, handleDownloadPdf, isExporting, exportError };
+  const handleDownloadPdf = useCallback(async () => runExport('download'), [runExport]);
+  const handleSavePdf = useCallback(async () => runExport('save'), [runExport]);
+
+  return {
+    handlePrint,
+    handleDownloadPdf,
+    handleSavePdf,
+    isExporting,
+    exportAction,
+    exportError,
+    exportSuccess,
+  };
 }
