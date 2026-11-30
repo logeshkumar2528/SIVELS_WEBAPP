@@ -283,7 +283,7 @@ const SECTIONS = [
       {
         name: 'loanFlagId',
         label: 'Loan Flag',
-        type: 'radio-group',
+        type: 'select',
         optionsKey: 'loanFlags',
       },
     ],
