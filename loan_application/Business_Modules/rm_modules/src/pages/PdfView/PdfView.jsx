@@ -13,6 +13,9 @@ import Button from '../../components/Button/Button';
 import Modal from '../../components/Modal/Modal';
 import ErrorPopup from '../../components/ErrorPopup/ErrorPopup';
 import { useLoading } from '../../../../../Core/src/context/LoadingContext';
+import { usePermissions } from '../../../../../Core/src/auth/permissions';
+import { getStoredRoleCode } from '../../../../../Core/src/auth/session';
+import { approvalDocumentService } from '../../../../../Core/src/features/approval-documents/services/approvalDocumentService';
 import { formatDateTime, toIstDateInput } from '../../utils/dateHelper';
 import { buildApplicationDisplayId } from '../applicationWizard/flowUtils';
 import { isApplicantDocumentTuple } from '../KycDocuments/kycDocumentState';
@@ -342,6 +345,7 @@ const getMasterMapsPromise = () => {
 export default function PdfView() {
   const params = useParams();
   const { showLoader, hideLoader, withLoading } = useLoading();
+  const { can, permissions } = usePermissions();
   const applicationId = params.applicationId || params.customerId;
   const navigate = useNavigate();
   const location = useLocation();
@@ -384,6 +388,8 @@ export default function PdfView() {
   const [isMetadataLoading, setIsMetadataLoading] = useState(true);
   const [isDocsDownloading, setIsDocsDownloading] = useState(true);
   const [isPdfSaving, setIsPdfSaving] = useState(false);
+  const [showPdfReplaceModal, setShowPdfReplaceModal] = useState(false);
+  const [isReplacingPdf, setIsReplacingPdf] = useState(false);
   const [isCoPhotosLoading, setIsCoPhotosLoading] = useState(false);
   const [masterMaps, setMasterMaps] = useState({
     sourcingChannels: {},
@@ -409,6 +415,7 @@ export default function PdfView() {
   });
 
   const blobUrlsRef = useRef([]);
+  const pdfOperationLockRef = useRef(false);
 
   // Cleanup object URLs on unmount
   useEffect(() => {
@@ -1415,8 +1422,7 @@ export default function PdfView() {
 
     const fullHeight = element.scrollHeight || element.offsetHeight || 3000;
     const fullWidth = element.scrollWidth || element.offsetWidth || 820;
-
-    const canvas = await html2canvas(element, {
+    const captureOptions = {
       scale: 2,
       useCORS: true,
       allowTaint: true,
@@ -1424,7 +1430,7 @@ export default function PdfView() {
       backgroundColor: '#ffffff',
       width: fullWidth,
       height: fullHeight,
-      windowWidth: fullWidth,
+      windowWidth: window.innerWidth,
       windowHeight: fullHeight,
       x: 0,
       y: 0,
@@ -1447,8 +1453,16 @@ export default function PdfView() {
           clonedPage.style.position = 'static';
           clonedPage.style.display = 'block';
         }
+
+        const clonedHeight = Math.max(
+          clonedContainer?.scrollHeight || 0,
+          clonedPage?.scrollHeight || 0,
+        );
+        captureOptions.height = Math.max(fullHeight, clonedHeight);
       },
-    });
+    };
+
+    const canvas = await html2canvas(element, captureOptions);
 
     const imgData = canvas.toDataURL('image/jpeg', 0.98);
 
@@ -1463,15 +1477,11 @@ export default function PdfView() {
     });
 
     pdf.addImage(imgData, 'JPEG', 0, 0, pdfWidth, pdfHeight, undefined, 'FAST');
+
     return pdf;
   };
 
-  // Store the generated application PDF against the current application. The PDF view
-  // route parameter may be a customer/application key, so resolve the product ID from
-  // the hydrated application/KYC data instead of hardcoding it.
-  const saveApplicationPdfToServer = async (pdf, fileName) => {
-    const token = getAccessToken();
-    const headers = token ? { Authorization: `Bearer ${token}` } : {};
+  const resolveApplicationPdfContext = () => {
     const productId =
       appData?.applicationProductDetailsId ??
       appData?.ApplicationProductDetailsId ??
@@ -1495,6 +1505,38 @@ export default function PdfView() {
       throw new Error('Application details are incomplete. Please reload the application and try again.');
     }
 
+    return { productId, customerId, customerCode };
+  };
+
+  const getExistingApplicationPdf = async (productId) => {
+    const existingDocument = await approvalDocumentService.getApplicationDocument(productId, 'APPLICATION_PDF');
+    if (!existingDocument) return null;
+
+    const documentType = existingDocument?.documentType ?? existingDocument?.DocumentType;
+    const documentProductId =
+      existingDocument?.applicationProductDetailsId ?? existingDocument?.ApplicationProductDetailsId;
+    const documentId = existingDocument?.documentId ?? existingDocument?.DocumentId;
+    const documentStatus = String(existingDocument?.status ?? existingDocument?.Status ?? '').trim().toLowerCase();
+    const inactive =
+      existingDocument?.isActive === false ||
+      existingDocument?.IsActive === false ||
+      documentStatus === 'inactive' ||
+      documentStatus === 'deleted';
+
+    if (String(documentType || '').toUpperCase() !== 'APPLICATION_PDF') {
+      throw new Error('The server returned an unexpected application document type.');
+    }
+    if (documentProductId !== undefined && documentProductId !== null && String(documentProductId) !== String(productId)) {
+      throw new Error('The server returned an application document for a different application.');
+    }
+    if (inactive || !documentId) {
+      throw new Error('The server returned an invalid active application PDF record.');
+    }
+
+    return { ...existingDocument, documentId };
+  };
+
+  const buildApplicationPdfFormData = (pdf, fileName, { productId, customerId, customerCode }) => {
     const formData = new FormData();
     formData.append('file', pdf.output('blob'), fileName);
     formData.append('applicationProductDetailsId', String(productId));
@@ -1504,24 +1546,65 @@ export default function PdfView() {
     const rmContext = getCurrentRMContext();
     const uploadedBy = rmContext?.rmId ?? rmContext?.userId ?? localStorage.getItem('userId');
     if (uploadedBy) formData.append('uploadedBy', String(uploadedBy));
+    return formData;
+  };
+
+  const parseApplicationPdfResponse = async (response) => {
+    const text = await response.text().catch(() => '');
+    if (!response.ok) {
+      throw new Error(text || `Server PDF operation failed (HTTP ${response.status}).`);
+    }
+    if (!text) return null;
+    try {
+      return JSON.parse(text);
+    } catch {
+      return text;
+    }
+  };
+
+  // Store the generated application PDF only when no active APPLICATION_PDF exists.
+  const saveApplicationPdfToServer = async (pdf, fileName) => {
+    const context = resolveApplicationPdfContext();
+    const existingDocument = await getExistingApplicationPdf(context.productId);
+    if (existingDocument) return { existingDocument, created: false };
+
+    const token = getAccessToken();
+    const headers = token ? { Authorization: `Bearer ${token}` } : {};
+    const formData = buildApplicationPdfFormData(pdf, fileName, context);
 
     const response = await apiFetch(`${API_BASE}/ApplicationDocuments/application-pdf`, {
       method: 'POST',
       headers,
       body: formData,
     });
-    if (!response.ok) {
-      const body = await response.text().catch(() => '');
-      throw new Error(body || `Server PDF upload failed (HTTP ${response.status}).`);
+    return { response: await parseApplicationPdfResponse(response), created: true };
+  };
+
+  const replaceApplicationPdfOnServer = async (pdf, fileName) => {
+    const context = resolveApplicationPdfContext();
+    const existingDocument = await getExistingApplicationPdf(context.productId);
+    if (!existingDocument?.documentId) {
+      throw new Error('No active stored application PDF exists to replace. Download the PDF first to create it.');
     }
-    const text = await response.text();
-    const data = text ? JSON.parse(text) : null;
-    return data;
+
+    const token = getAccessToken();
+    const headers = token ? { Authorization: `Bearer ${token}` } : {};
+    const formData = buildApplicationPdfFormData(pdf, fileName, context);
+    const response = await apiFetch(
+      `${API_BASE}/ApplicationDocuments/${encodeURIComponent(existingDocument.documentId)}/application-pdf`,
+      {
+        method: 'PUT',
+        headers,
+        body: formData,
+      }
+    );
+    return parseApplicationPdfResponse(response);
   };
 
   // Generate continuous single long page PDF for download
   const handleDownloadPdf = async () => {
-    if (!pdfRef.current || isGeneratingPdf || !isPdfMediaReady) return;
+    if (!pdfRef.current || isGeneratingPdf || !isPdfMediaReady || pdfOperationLockRef.current) return;
+    pdfOperationLockRef.current = true;
     setIsGeneratingPdf(true);
     setIsPdfSaving(true);
 
@@ -1529,11 +1612,10 @@ export default function PdfView() {
       await withLoading(async () => {
         const pdf = await generatePdfInstance();
         const fileName = `Loan_Application_${applicationId}.pdf`;
-        // The server copy is created once by RM. Back Office can download the
-        // generated view but must not attempt a second upload, which is rejected
-        // by the backend with 403.
+        // Back Office and Maker can download the generated view but must not
+        // upload or replace an APPLICATION_PDF from this screen.
         const isBackOfficeView = location.pathname.startsWith('/backoffice');
-        if (!isBackOfficeView) {
+        if (!isBackOfficeView && currentRoleCode !== 'MAKER') {
           await saveApplicationPdfToServer(pdf, fileName);
         }
         pdf.save(fileName);
@@ -1541,19 +1623,67 @@ export default function PdfView() {
     } catch (err) {
       console.error('Error generating PDF:', err);
       setErrorPopup({
-        title: 'PDF generation failed',
-        message: 'Failed to generate PDF. Please try again.',
+        title: 'PDF download failed',
+        message: extractApiErrorMessage(err, err?.message || 'Failed to generate or store the PDF. Please try again.'),
         variant: 'error',
       });
     } finally {
       setIsPdfSaving(false);
       setIsGeneratingPdf(false);
+      pdfOperationLockRef.current = false;
+    }
+  };
+
+  const currentRoleCode = getStoredRoleCode();
+  const canReplaceApplicationPdf =
+    Boolean(currentRoleCode) &&
+    Array.isArray(permissions) &&
+    currentRoleCode !== 'MAKER' &&
+    can('DOCUMENTS.EDIT');
+
+  const handleOpenPdfReplacement = () => {
+    if (!canReplaceApplicationPdf || isGeneratingPdf || !isPdfMediaReady || pdfOperationLockRef.current) return;
+    setShowPdfReplaceModal(true);
+  };
+
+  const handleConfirmPdfReplacement = async () => {
+    if (!canReplaceApplicationPdf || isReplacingPdf || pdfOperationLockRef.current) return;
+    pdfOperationLockRef.current = true;
+    setIsReplacingPdf(true);
+    setIsGeneratingPdf(true);
+    setIsPdfSaving(true);
+
+    try {
+      await withLoading(async () => {
+        const pdf = await generatePdfInstance();
+        const fileName = `Loan_Application_${applicationId}.pdf`;
+        await replaceApplicationPdfOnServer(pdf, fileName);
+        setShowPdfReplaceModal(false);
+        setErrorPopup({
+          title: 'Application PDF replaced',
+          message: 'The stored application PDF was replaced successfully.',
+          variant: 'success',
+        });
+      }, { message: 'Replacing stored application PDF...' });
+    } catch (err) {
+      console.error('Error replacing application PDF:', err);
+      setErrorPopup({
+        title: 'PDF replacement failed',
+        message: extractApiErrorMessage(err, err?.message || 'Failed to replace the stored application PDF. Please try again.'),
+        variant: 'error',
+      });
+    } finally {
+      setIsPdfSaving(false);
+      setIsGeneratingPdf(false);
+      setIsReplacingPdf(false);
+      pdfOperationLockRef.current = false;
     }
   };
 
   // Generate and share PDF via native Web Share API with download fallback
   const handleSharePdf = async () => {
-    if (!pdfRef.current || isGeneratingPdf || !isPdfMediaReady) return;
+    if (!pdfRef.current || isGeneratingPdf || !isPdfMediaReady || pdfOperationLockRef.current) return;
+    pdfOperationLockRef.current = true;
     setIsGeneratingPdf(true);
 
     try {
@@ -1602,6 +1732,7 @@ export default function PdfView() {
       });
     } finally {
       setIsGeneratingPdf(false);
+      pdfOperationLockRef.current = false;
     }
   };
 
@@ -2977,6 +3108,38 @@ export default function PdfView() {
         )}
       </Modal>
 
+      <Modal
+        show={showPdfReplaceModal}
+        onHide={() => {
+          if (!isReplacingPdf) setShowPdfReplaceModal(false);
+        }}
+        title="Replace Stored Application PDF"
+        size="md"
+        footer={
+          <div style={{ display: 'flex', gap: '8px', justifyContent: 'flex-end', width: '100%' }}>
+            <Button
+              variant="secondary"
+              onClick={() => setShowPdfReplaceModal(false)}
+              disabled={isReplacingPdf}
+            >
+              Cancel
+            </Button>
+            <Button
+              variant="primary"
+              onClick={handleConfirmPdfReplacement}
+              disabled={isReplacingPdf || !canReplaceApplicationPdf}
+            data-application-pdf-replacement="true"
+            >
+              {isReplacingPdf ? 'Replacing...' : 'Confirm Replacement'}
+            </Button>
+          </div>
+        }
+      >
+        <div style={{ padding: '4px 0', color: '#475569', fontSize: '13px', lineHeight: 1.5 }}>
+          This action will replace the existing stored Application Form PDF for this application. The old file will be replaced only after server authorization and confirmation.
+        </div>
+      </Modal>
+
       <div className="pdf-controls">
         <Button
           variant="secondary"
@@ -2998,6 +3161,16 @@ export default function PdfView() {
         >
           Share
         </Button>
+        {canReplaceApplicationPdf && (
+          <Button
+            variant="secondary"
+            onClick={handleOpenPdfReplacement}
+            disabled={isGeneratingPdf || !isPdfMediaReady}
+            data-application-pdf-replacement="true"
+          >
+            Replace Stored PDF
+          </Button>
+        )}
         {isReturnedApplication ? (
           <Button
             variant="primary"
