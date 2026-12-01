@@ -1,5 +1,5 @@
 import { ArrowLeft, ArrowRight, CheckCircle2, Eye, FileCheck, RefreshCw, TriangleAlert } from 'lucide-react';
-import { useEffect, useMemo, useRef, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 import toast from 'react-hot-toast';
 import backOfficeService from '../../../../../back_office/src/back-office/api/backOfficeService';
@@ -12,6 +12,7 @@ import OperationsWorkflowSteps from '../../../components/OperationsWorkflowSteps
 import OperationsLayout from '../../../layouts/OperationsLayout';
 import OperationsDocumentViewer from '../../../components/OperationsDocumentViewer';
 import operationsFeesService from '../../../services/operationsFeesService';
+import operationsLoanBasicDetailsService from '../../../services/operationsLoanBasicDetailsService';
 import operationsRepaymentScheduleService, {
   getRepaymentScheduleApiErrorMessage,
 } from '../../../services/operationsRepaymentScheduleService';
@@ -73,6 +74,11 @@ const COMPARISON_DETAIL_FIELDS = [
   ['isLastEmi', 'boolean'],
 ];
 
+const ADJUSTMENT_TYPES = Object.freeze({
+  INCREASE_EMI: 'INCREASE_EMI',
+  INCREASE_TENURE: 'INCREASE_TENURE',
+});
+
 function readValue(record, ...keys) {
   if (!record || typeof record !== 'object') return null;
   for (const key of keys) {
@@ -113,8 +119,10 @@ function unwrapScheduleResponse(response) {
   const schedule = payload?.schedule ?? payload?.Schedule ?? null;
   const details = payload?.details ?? payload?.Details ?? [];
   return {
+    payload,
     schedule: schedule && typeof schedule === 'object' ? schedule : null,
     details: Array.isArray(details) ? details : null,
+    rateChange: payload?.rateChange ?? payload?.RateChange ?? null,
   };
 }
 
@@ -151,6 +159,27 @@ function validateScheduleResponse(response, agentCustomerId, applicationProductD
   }
 
   return { valid: true, value: normalized };
+}
+
+function scheduleRatePercent(schedule) {
+  const rawRate = readValue(schedule, 'interestRatePa', 'InterestRatePa');
+  if (rawRate === null || rawRate === undefined || String(rawRate).trim() === '') return null;
+  const rate = Number(rawRate);
+  return Number.isFinite(rate) ? rate * 100 : null;
+}
+
+function formatPercentValue(value) {
+  if (value === null || value === undefined || String(value).trim() === '') return '—';
+  const number = Number(value);
+  return Number.isFinite(number) ? `${Number(number.toFixed(6))}%` : String(value);
+}
+
+function validDateInput(value) {
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(String(value || ''))) return false;
+  const parsed = new Date(`${value}T00:00:00`);
+  if (Number.isNaN(parsed.getTime())) return false;
+  const [year, month, day] = String(value).split('-').map(Number);
+  return parsed.getFullYear() === year && parsed.getMonth() + 1 === month && parsed.getDate() === day;
 }
 
 function formatAmount(value) {
@@ -273,6 +302,17 @@ export default function RepaymentSchedule() {
   const [savedState, setSavedState] = useState({ status: 'idle', schedule: null, details: [], error: '' });
   const [verifyState, setVerifyState] = useState({ status: 'idle', message: '' });
   const [buildState, setBuildState] = useState({ status: 'idle', message: '' });
+  const [revisionState, setRevisionState] = useState({ status: 'idle', message: '', rateChange: null });
+  const [revisionModalOpen, setRevisionModalOpen] = useState(false);
+  const [revisionForm, setRevisionForm] = useState({
+    newInterestRatePercent: '',
+    effectiveFromDate: '',
+    adjustmentType: ADJUSTMENT_TYPES.INCREASE_EMI,
+    remarks: '',
+  });
+  const [historyState, setHistoryState] = useState({ status: 'idle', items: [], error: '' });
+  const [historyReloadKey, setHistoryReloadKey] = useState(0);
+  const [refreshState, setRefreshState] = useState({ scheduleError: '', loanBasicError: '' });
   const [kfsState, setKfsState] = useState({
     status: 'idle',
     decision: null,
@@ -286,12 +326,32 @@ export default function RepaymentSchedule() {
   const [reloadKey, setReloadKey] = useState(0);
   const requestSequenceRef = useRef(0);
   const kfsRequestSequenceRef = useRef(0);
+  const revisionSubmittingRef = useRef(false);
 
   const agentCustomerId = application?.agentCustomerId || applicationId;
   const contextProductId = application?.applicationProductDetailsId || application?.ApplicationProductDetailsId || null;
   const operationsUserId = resolveOperationsUserId(profile);
   const storedUser = getStoredUser(['MAKER', 'CHECKER']) || {};
   const makerStaffId = resolveMakerStaffId(profile, storedUser);
+
+  const loadHistory = useCallback(async (customerId, productId) => {
+    if (!customerId || !productId) {
+      setHistoryState({ status: 'idle', items: [], error: '' });
+      return;
+    }
+
+    setHistoryState({ status: 'loading', items: [], error: '' });
+    try {
+      const items = await operationsRepaymentScheduleService.getInterestRateChangesByCustomer(customerId, productId);
+      setHistoryState({ status: items.length ? 'ready' : 'empty', items, error: '' });
+    } catch (error) {
+      setHistoryState({
+        status: 'error',
+        items: [],
+        error: getRepaymentScheduleApiErrorMessage(error, 'Unable to load interest rate revision history.'),
+      });
+    }
+  }, []);
 
   useEffect(() => {
     const requestId = ++requestSequenceRef.current;
@@ -354,6 +414,11 @@ export default function RepaymentSchedule() {
 
   useEffect(() => {
     const productId = ids.applicationProductDetailsId || contextProductId;
+    loadHistory(agentCustomerId, productId);
+  }, [agentCustomerId, contextProductId, historyReloadKey, ids.applicationProductDetailsId, loadHistory]);
+
+  useEffect(() => {
+    const productId = ids.applicationProductDetailsId || contextProductId;
     if (savedState.status !== 'ready' || !agentCustomerId || !productId) {
       setKfsState((current) => ({ ...current, status: 'idle', error: '' }));
       return undefined;
@@ -405,7 +470,8 @@ export default function RepaymentSchedule() {
     emi: sumBackendAmounts(savedState.details, 'emiAmount'),
   }), [savedState.details]);
   const busy = savedState.status === 'loading' || verifyState.status === 'loading' || buildState.status === 'loading';
-  const actionsDisabled = busy || savedState.status === 'error' || !requestPayload.agentCustomerId || !requestPayload.applicationProductDetailsId || !requestPayload.createdBy;
+  const actionsDisabled = busy || revisionState.status === 'loading' || savedState.status === 'error' || !requestPayload.agentCustomerId || !requestPayload.applicationProductDetailsId || !requestPayload.createdBy;
+  const canRevise = savedState.status === 'ready' && savedState.schedule?.isActive === true;
   const kfsData = useMemo(() => buildOperationsKfsData({
     application,
     decision: kfsState.decision,
@@ -429,6 +495,20 @@ export default function RepaymentSchedule() {
   ]);
   const canGenerateKfs = kfsState.status === 'ready' && kfsData.isEligible;
 
+  const handleOpenRevision = () => {
+    if (!canRevise || revisionState.status === 'loading') return;
+    const currentRate = scheduleRatePercent(savedState.schedule);
+    setRevisionForm({
+      newInterestRatePercent: currentRate == null ? '' : String(currentRate),
+      effectiveFromDate: '',
+      adjustmentType: ADJUSTMENT_TYPES.INCREASE_EMI,
+      remarks: '',
+    });
+    setRevisionState({ status: 'idle', message: '', rateChange: null });
+    setRefreshState({ scheduleError: '', loanBasicError: '' });
+    setRevisionModalOpen(true);
+  };
+
   const handleOpenKfs = () => {
     if (!canGenerateKfs || kfsModalOpen) return;
     setKfsModalOpen(true);
@@ -442,6 +522,110 @@ export default function RepaymentSchedule() {
     }));
     setKfsModalOpen(false);
     toast.success('KFS generated and stored successfully.');
+  };
+
+  const handleRevise = async (event) => {
+    event.preventDefault();
+    if (!canRevise || revisionSubmittingRef.current || !requestPayload.agentCustomerId || !requestPayload.applicationProductDetailsId) return;
+
+    const newInterestRatePercent = Number(revisionForm.newInterestRatePercent);
+    if (!Number.isFinite(newInterestRatePercent) || newInterestRatePercent <= 0) {
+      setRevisionState({ status: 'error', message: 'New interest rate must be greater than zero.', rateChange: null });
+      return;
+    }
+    if (!validDateInput(revisionForm.effectiveFromDate)) {
+      setRevisionState({ status: 'error', message: 'Effective from date is required and must be valid.', rateChange: null });
+      return;
+    }
+    if (!Object.values(ADJUSTMENT_TYPES).includes(revisionForm.adjustmentType)) {
+      setRevisionState({ status: 'error', message: 'Adjustment type is invalid.', rateChange: null });
+      return;
+    }
+    if (!makerStaffId) {
+      setRevisionState({ status: 'error', message: 'Unable to resolve the authenticated staff ID.', rateChange: null });
+      return;
+    }
+
+    revisionSubmittingRef.current = true;
+    setRevisionState({ status: 'loading', message: '', rateChange: null });
+    setRefreshState({ scheduleError: '', loanBasicError: '' });
+    try {
+      const response = await operationsRepaymentScheduleService.reviseInterestRate({
+        agentCustomerId: requestPayload.agentCustomerId,
+        applicationProductDetailsId: requestPayload.applicationProductDetailsId,
+        newInterestRatePercent,
+        effectiveFromDate: revisionForm.effectiveFromDate,
+        adjustmentType: revisionForm.adjustmentType,
+        createdBy: Number(makerStaffId),
+        remarks: String(revisionForm.remarks || '').trim() || null,
+      });
+      const revised = validateScheduleResponse(
+        response,
+        requestPayload.agentCustomerId,
+        requestPayload.applicationProductDetailsId
+      );
+      if (!revised.valid) throw new Error(revised.error);
+
+      const normalizedRevision = unwrapScheduleResponse(response);
+      setSavedState({
+        status: 'ready',
+        schedule: revised.value.schedule,
+        details: revised.value.details,
+        error: '',
+      });
+      setRevisionState({
+        status: 'success',
+        message: 'Interest rate revision completed successfully.',
+        rateChange: normalizedRevision.rateChange,
+      });
+      setRevisionModalOpen(false);
+      toast.success('Interest rate revision completed successfully.');
+
+      const [scheduleResult, loanBasicResult] = await Promise.allSettled([
+        operationsRepaymentScheduleService.getByCustomer(
+          requestPayload.agentCustomerId,
+          requestPayload.applicationProductDetailsId
+        ),
+        operationsLoanBasicDetailsService.getByCustomer(
+          requestPayload.agentCustomerId,
+          requestPayload.applicationProductDetailsId
+        ),
+      ]);
+
+      if (scheduleResult.status === 'fulfilled' && scheduleResult.value != null) {
+        const refreshed = validateScheduleResponse(
+          scheduleResult.value,
+          requestPayload.agentCustomerId,
+          requestPayload.applicationProductDetailsId
+        );
+        if (refreshed.valid) {
+          setSavedState({ status: 'ready', schedule: refreshed.value.schedule, details: refreshed.value.details, error: '' });
+        } else {
+          setRefreshState((current) => ({ ...current, scheduleError: refreshed.error }));
+        }
+      } else {
+        setRefreshState((current) => ({
+          ...current,
+          scheduleError: 'Revision succeeded, but the latest active repayment schedule could not be refreshed.',
+        }));
+      }
+
+      if (loanBasicResult.status === 'rejected' || loanBasicResult.value == null) {
+        setRefreshState((current) => ({
+          ...current,
+          loanBasicError: 'Revision succeeded, but Loan Basic data could not be refreshed.',
+        }));
+      }
+      setHistoryReloadKey((value) => value + 1);
+    } catch (error) {
+      setRevisionState({
+        status: 'error',
+        message: getRepaymentScheduleApiErrorMessage(error, 'Unable to revise the interest rate.'),
+        rateChange: null,
+      });
+    } finally {
+      revisionSubmittingRef.current = false;
+    }
   };
 
   const handleVerify = async () => {
@@ -576,6 +760,24 @@ export default function RepaymentSchedule() {
             )}
           </div>
         )}
+        {revisionState.message && (
+          <div className={['operations-repayment-status', revisionState.status === 'error' ? 'operations-repayment-status--error' : ''].join(' ').trim()} role={revisionState.status === 'error' ? 'alert' : 'status'}>
+            <span>{revisionState.message}</span>
+          </div>
+        )}
+        {refreshState.scheduleError && (
+          <div className="operations-repayment-status operations-repayment-status--error" role="alert">
+            <span>{refreshState.scheduleError}</span>
+            <button type="button" className="operations-repayment-button operations-repayment-button--secondary" onClick={() => setReloadKey((value) => value + 1)}>
+              <RefreshCw size={15} aria-hidden="true" /> Retry Schedule Refresh
+            </button>
+          </div>
+        )}
+        {refreshState.loanBasicError && (
+          <div className="operations-repayment-status operations-repayment-status--error" role="alert">
+            <span>{refreshState.loanBasicError}</span>
+          </div>
+        )}
 
         <section className="operations-repayment-panel" aria-labelledby="operations-repayment-summary-title">
           <div className="operations-repayment-panel-heading">
@@ -588,6 +790,15 @@ export default function RepaymentSchedule() {
               </button>
               <button type="button" className="operations-repayment-button operations-repayment-button--primary" onClick={handleBuild} disabled={actionsDisabled || buildState.status === 'loading'}>
                 {buildState.status === 'loading' ? 'Building…' : 'Build'}
+              </button>
+              <button
+                type="button"
+                className="operations-repayment-button operations-repayment-button--secondary"
+                onClick={handleOpenRevision}
+                disabled={!canRevise || actionsDisabled}
+                title={!canRevise ? 'A persisted active repayment schedule is required.' : 'Revise the active schedule interest rate'}
+              >
+                Revise Interest Rate
               </button>
               <button
                 type="button"
@@ -675,6 +886,69 @@ export default function RepaymentSchedule() {
           </div>
         </section>
 
+        <section className="operations-repayment-panel" aria-labelledby="operations-repayment-history-title">
+          <div className="operations-repayment-panel-heading">
+            <div>
+              <h2 id="operations-repayment-history-title">Interest Rate Revision History</h2>
+              <p>Backend-confirmed rate changes for this application product.</p>
+            </div>
+          </div>
+          {historyState.status === 'loading' && <div className="operations-repayment-history-state" role="status">Loading revision history…</div>}
+          {historyState.status === 'error' && (
+            <div className="operations-repayment-history-state operations-repayment-history-state--error" role="alert">
+              <span>{historyState.error}</span>
+              <button type="button" className="operations-repayment-button operations-repayment-button--secondary" onClick={() => setHistoryReloadKey((value) => value + 1)}>
+                <RefreshCw size={15} aria-hidden="true" /> Retry
+              </button>
+            </div>
+          )}
+          {historyState.status === 'empty' && <div className="operations-repayment-history-state" role="status">No interest rate revisions found.</div>}
+          {historyState.status === 'ready' && (
+            <div className="operations-repayment-table-wrap">
+              <table className="operations-repayment-table operations-repayment-history-table">
+                <thead>
+                  <tr>
+                    <th>Previous ROI</th>
+                    <th>Revised ROI</th>
+                    <th>Requested Effective Date</th>
+                    <th>Applied EMI Date</th>
+                    <th>Adjustment</th>
+                    <th>Frozen EMIs</th>
+                    <th>Revised EMI</th>
+                    <th>Revised Tenure</th>
+                    <th>Schedule Version</th>
+                    <th>Created Date</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  {historyState.items.map((item, index) => (
+                    <tr key={readValue(item, 'operationsInterestRateChangeId', 'OperationsInterestRateChangeId') ?? `history-${index}`}>
+                      <td>{formatPercentValue(readValue(item, 'oldInterestRatePercent', 'OldInterestRatePercent'))}</td>
+                      <td>{formatPercentValue(readValue(item, 'newInterestRatePercent', 'NewInterestRatePercent'))}</td>
+                      <td>{formatScheduleDate(readValue(item, 'effectiveFromDate', 'EffectiveFromDate'))}</td>
+                      <td>{formatScheduleDate(readValue(item, 'appliedFromEmiDate', 'AppliedFromEmiDate'))}</td>
+                      <td>{readValue(item, 'adjustmentType', 'AdjustmentType') || '—'}</td>
+                      <td>{formatNumber(readValue(item, 'frozenEmiCount', 'FrozenEmiCount'))}</td>
+                      <td>{formatAmount(readValue(item, 'resultMonthlyEmi', 'ResultMonthlyEmi'))}</td>
+                      <td>{formatNumber(readValue(item, 'resultTenureMonths', 'ResultTenureMonths'))}</td>
+                      <td>{formatNumber(readValue(item, 'resultScheduleVersion', 'ResultScheduleVersion'))}</td>
+                      <td>{formatScheduleDate(readValue(item, 'createdAt', 'CreatedAt'))}</td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
+          )}
+        </section>
+
+        {revisionState.status === 'success' && revisionState.rateChange && (
+          <div className="operations-repayment-status" role="status">
+            <span>
+              Applied from EMI {formatNumber(readValue(revisionState.rateChange, 'appliedFromEmiNo', 'AppliedFromEmiNo'))} on {formatScheduleDate(readValue(revisionState.rateChange, 'appliedFromEmiDate', 'AppliedFromEmiDate'))}. Frozen EMIs: {formatNumber(readValue(revisionState.rateChange, 'frozenEmiCount', 'FrozenEmiCount'))}.
+            </span>
+          </div>
+        )}
+
         {kfsModalOpen && (
           <div className="operations-repayment-kfs-modal" role="dialog" aria-modal="true" aria-labelledby="operations-repayment-kfs-title">
             <div className="operations-repayment-kfs-modal__window">
@@ -705,6 +979,67 @@ export default function RepaymentSchedule() {
             type="kfs"
             onClose={() => setKfsViewerOpen(false)}
           />
+        )}
+
+        {revisionModalOpen && (
+          <div className="operations-repayment-kfs-modal" role="dialog" aria-modal="true" aria-labelledby="operations-repayment-revision-title">
+            <form className="operations-repayment-kfs-modal__window operations-repayment-revision-modal" onSubmit={handleRevise}>
+              <header className="operations-repayment-kfs-modal__header">
+                <div>
+                  <h2 id="operations-repayment-revision-title">Revise Interest Rate</h2>
+                  <p>Backend recalculates the remaining repayment schedule and creates a new schedule version.</p>
+                </div>
+                <button type="button" onClick={() => setRevisionModalOpen(false)} disabled={revisionState.status === 'loading'}>Close</button>
+              </header>
+              <div className="operations-repayment-revision-modal__body">
+                {revisionState.status === 'error' && <p className="operations-repayment-kfs-status operations-repayment-kfs-status--error" role="alert">{revisionState.message}</p>}
+                <label>
+                  <span>Current Interest Rate</span>
+                  <input type="text" value={formatPercentValue(scheduleRatePercent(schedule))} readOnly aria-readonly="true" />
+                </label>
+                <label>
+                  <span>New Interest Rate (%)</span>
+                  <input
+                    type="number"
+                    min="0.000001"
+                    step="any"
+                    value={revisionForm.newInterestRatePercent}
+                    onChange={(event) => setRevisionForm((current) => ({ ...current, newInterestRatePercent: event.target.value }))}
+                    required
+                  />
+                </label>
+                <label>
+                  <span>Effective From Date</span>
+                  <input
+                    type="date"
+                    value={revisionForm.effectiveFromDate}
+                    onChange={(event) => setRevisionForm((current) => ({ ...current, effectiveFromDate: event.target.value }))}
+                    required
+                  />
+                </label>
+                <label>
+                  <span>Adjustment Type</span>
+                  <select value={revisionForm.adjustmentType} onChange={(event) => setRevisionForm((current) => ({ ...current, adjustmentType: event.target.value }))} required>
+                    <option value={ADJUSTMENT_TYPES.INCREASE_EMI}>Increase EMI</option>
+                    <option value={ADJUSTMENT_TYPES.INCREASE_TENURE}>Increase Tenure</option>
+                  </select>
+                </label>
+                {revisionForm.adjustmentType === ADJUSTMENT_TYPES.INCREASE_TENURE && (
+                  <p className="operations-repayment-revision-warning" role="note">The backend may create a higher payoff installment if the existing EMI cannot cover the revised interest.</p>
+                )}
+                <label>
+                  <span>Remarks (optional)</span>
+                  <textarea value={revisionForm.remarks} onChange={(event) => setRevisionForm((current) => ({ ...current, remarks: event.target.value }))} rows={3} />
+                </label>
+              </div>
+              <footer className="operations-repayment-revision-modal__footer">
+                <button type="button" className="operations-repayment-button operations-repayment-button--secondary" onClick={() => setRevisionModalOpen(false)} disabled={revisionState.status === 'loading'}>Cancel</button>
+                <button type="submit" className="operations-repayment-button operations-repayment-button--primary" disabled={revisionState.status === 'loading'}>
+                  {revisionState.status === 'loading' ? 'Confirming…' : 'Confirm Revision'}
+                </button>
+              </footer>
+            </form>
+          </div>
         )}
 
         <footer className="operations-repayment-footer">

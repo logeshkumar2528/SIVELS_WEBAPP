@@ -44,25 +44,37 @@
 .operations-fees-information-grid {
   display: grid;
   grid-template-columns: repeat(3, minmax(0, 1fr));
-  gap: 16px 20px;
+  gap: 0;
   margin: 0;
-  padding: 18px;
+  padding: 0;
 }
 
 .operations-fees-information-item {
+  display: flex;
+  align-items: center;
+  min-height: 45px;
   min-width: 0;
+  gap: 8px;
+  padding: 8px 16px;
+  box-sizing: border-box;
+}
+
+.operations-fees-information-item + .operations-fees-information-item {
+  border-left: 1px solid #d5e3d8;
 }
 
 .operations-fees-information-item dt {
-  margin-bottom: 4px;
+  margin: 0;
   color: #527964;
   font-size: 11px;
   font-weight: 700;
   letter-spacing: 0.03em;
+  white-space: nowrap;
 }
 
 .operations-fees-information-item dd {
   margin: 0;
+  min-width: 0;
   color: #173b28;
   font-size: 13px;
   font-weight: 600;
@@ -141,15 +153,15 @@
   text-align: center;
 }
 
+.operations-fees-col--financial {
+  width: 122px;
+  min-width: 122px;
+}
+
 .operations-fees-cell--name,
 .operations-fees-col--name {
   width: 230px;
   min-width: 230px;
-}
-
-.operations-fees-col--financial {
-  width: 122px;
-  min-width: 122px;
 }
 
 .operations-fees-cell--name {
@@ -191,12 +203,12 @@
 .operations-fees-totals {
   display: flex;
   flex-direction: column;
-  gap: 12px;
-  margin-bottom: 16px;
+  gap: 8px;
+  margin-bottom: 12px;
 }
 
 .operations-fees-totals-panel {
-  padding: 14px 16px 16px;
+  padding: 10px 12px 12px;
   background:
     linear-gradient(180deg, rgba(234, 242, 235, 0.55) 0%, rgba(255, 255, 255, 0.92) 42%),
     #ffffff;
@@ -208,9 +220,9 @@
   display: flex;
   flex-wrap: wrap;
   align-items: baseline;
-  gap: 8px 12px;
-  margin-bottom: 12px;
-  padding-bottom: 10px;
+  gap: 6px 10px;
+  margin-bottom: 8px;
+  padding-bottom: 6px;
   border-bottom: 1px solid #dde8e0;
 }
 
@@ -224,14 +236,14 @@
 
 .operations-fees-formula {
   display: grid;
-  grid-template-columns: minmax(0, 1fr) auto minmax(0, 1fr) auto minmax(0, 1.15fr);
+  grid-template-columns: minmax(0, 1fr) auto minmax(0, 1fr) auto minmax(0, 1fr);
   align-items: stretch;
-  gap: 10px;
+  gap: 8px;
 }
 
 .operations-fees-formula-item {
   min-width: 0;
-  padding: 12px 14px;
+  padding: 9px 10px;
   background: rgba(255, 255, 255, 0.88);
   border: 1px solid #e2ece5;
   border-radius: 10px;
@@ -250,9 +262,9 @@
 .operations-fees-formula-item strong,
 .operations-fees-metric strong {
   display: block;
-  margin-top: 8px;
+  margin-top: 5px;
   color: #174a2f;
-  font-size: 20px;
+  font-size: 19px;
   font-variant-numeric: tabular-nums;
   line-height: 1.15;
 }
@@ -275,7 +287,7 @@
   place-items: center;
   min-width: 28px;
   color: #174a2f;
-  font-size: 22px;
+  font-size: 20px;
   font-weight: 700;
   line-height: 1;
 }
@@ -288,7 +300,7 @@
 
 .operations-fees-metric {
   min-width: 0;
-  padding: 4px 16px;
+  padding: 2px 12px;
 }
 
 .operations-fees-metric + .operations-fees-metric {
@@ -380,6 +392,18 @@
     grid-template-columns: repeat(2, minmax(0, 1fr));
   }
 
+  .operations-fees-information-item {
+    border-left: 0;
+  }
+
+  .operations-fees-information-item:nth-child(even) {
+    border-left: 1px solid #d5e3d8;
+  }
+
+  .operations-fees-information-item:nth-child(n + 3) {
+    border-top: 1px solid #d5e3d8;
+  }
+
   .operations-fees-formula {
     grid-template-columns: 1fr;
     gap: 8px;
@@ -392,7 +416,7 @@
 
   .operations-fees-metrics {
     grid-template-columns: repeat(2, minmax(0, 1fr));
-    gap: 12px 0;
+    gap: 8px 0;
   }
 
   .operations-fees-metric:nth-child(odd) {
@@ -404,7 +428,7 @@
   }
 
   .operations-fees-metric:nth-child(n + 3) {
-    padding-top: 12px;
+    padding-top: 8px;
     border-top: 1px solid #dde8e0;
   }
 }
@@ -418,6 +442,15 @@
     grid-template-columns: 1fr;
   }
 
+  .operations-fees-information-item,
+  .operations-fees-information-item:nth-child(even) {
+    border-left: 0;
+  }
+
+  .operations-fees-information-item + .operations-fees-information-item {
+    border-top: 1px solid #d5e3d8;
+  }
+
   .operations-fees-metrics {
     grid-template-columns: 1fr;
   }
@@ -426,7 +459,7 @@
   .operations-fees-metric + .operations-fees-metric,
   .operations-fees-metric:nth-child(even),
   .operations-fees-metric:nth-child(n + 3) {
-    padding: 12px 0;
+    padding: 8px 0;
     border-left: 0;
     border-top: 1px solid #dde8e0;
   }
@@ -450,17 +483,12 @@
 }
 
 .operations-fees-table {
-  min-width: 2860px;
+  min-width: 2770px;
 }
 
 .operations-fees-col--gst-treatment {
   width: 150px;
   min-width: 150px;
-}
-
-.operations-fees-col--percent {
-  width: 90px;
-  min-width: 90px;
 }
 
 .operations-fees-col--text {
