@@ -193,6 +193,15 @@
   color: #223e30;
 }
 
+.operations-cheque-selection-control > .operations-cheque-control {
+  flex: 1;
+  min-width: 0;
+  border: 0;
+  box-shadow: none;
+  background: transparent;
+  padding-left: 0;
+}
+
 .operations-cheque-error {
   display: block;
   margin-top: 4px;
@@ -410,7 +419,7 @@
 .operations-cheque-footer {
   display: flex;
   align-items: center;
-  justify-content: space-between;
+  justify-content: flex-end;
   gap: 14px;
   margin-top: 14px;
   padding: 14px;
@@ -708,7 +717,7 @@
   }
 
   .operations-cheque-footer-actions {
-    justify-content: flex-start;
+    justify-content: flex-end;
   }
 
   .operations-cheque-modal-overlay {

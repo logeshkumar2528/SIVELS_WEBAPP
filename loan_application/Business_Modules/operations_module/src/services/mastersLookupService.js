@@ -141,6 +141,16 @@ export const mastersLookupService = {
         row.accountTypeName ?? row.AccountTypeName ?? row.accountTypeCode ?? row.AccountTypeCode
     );
   },
+
+  async getChequeStatuses() {
+    const response = await axiosInstance.get('/ChequeStatusMaster');
+    return toOptions(
+      unwrapList(response.data),
+      (row) => row.chequeStatusId ?? row.ChequeStatusId ?? row.id,
+      (row) =>
+        row.chequeStatusName ?? row.ChequeStatusName ?? row.chequeStatusCode ?? row.ChequeStatusCode
+    );
+  },
 };
 
 export default mastersLookupService;
