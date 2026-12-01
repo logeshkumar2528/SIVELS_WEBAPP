@@ -121,6 +121,26 @@ export const mastersLookupService = {
         row.interestTypeName ?? row.InterestTypeName ?? row.interestTypeCode ?? row.InterestTypeCode
     );
   },
+
+  async getChequeTypes() {
+    const response = await axiosInstance.get('/ChequeTypeMaster');
+    return toOptions(
+      unwrapList(response.data),
+      (row) => row.chequeTypeId ?? row.ChequeTypeId ?? row.id,
+      (row) =>
+        row.chequeTypeName ?? row.ChequeTypeName ?? row.chequeTypeCode ?? row.ChequeTypeCode
+    );
+  },
+
+  async getAccountTypes() {
+    const response = await axiosInstance.get('/AccountTypeMaster');
+    return toOptions(
+      unwrapList(response.data),
+      (row) => row.accountTypeId ?? row.AccountTypeId ?? row.id,
+      (row) =>
+        row.accountTypeName ?? row.AccountTypeName ?? row.accountTypeCode ?? row.AccountTypeCode
+    );
+  },
 };
 
 export default mastersLookupService;

@@ -14,6 +14,7 @@ import { buildApplicationRoute, ROUTES } from '../../../config/routeConfig';
 import { useOperationsApplication } from '../../../context/OperationsApplicationContext';
 import OperationsWorkflowSteps from '../../../components/OperationsWorkflowSteps';
 import OperationsLayout from '../../../layouts/OperationsLayout';
+import { mastersLookupService } from '../../../services/mastersLookupService';
 import './ChequeDetails.css';
 
 const INITIAL_FORM = {
@@ -32,10 +33,8 @@ const INITIAL_FORM = {
 };
 
 const MASTER_COLLECTIONS = {
-  chequeType: [],
   micr: [],
   branch: [],
-  accountType: [],
   status: [],
 };
 
@@ -50,14 +49,26 @@ function createFrontendId() {
 }
 
 function getMasterKey(record, index) {
-  if (record && typeof record === 'object') return JSON.stringify(record);
+  if (record && typeof record === 'object') {
+    if (record.value != null && record.value !== '') return String(record.value);
+    return JSON.stringify(record);
+  }
   return String(record ?? index);
 }
 
-function getMasterLabel(record) {
+function getMasterLabel(record, options = []) {
   if (record == null || record === '') return '—';
-  if (typeof record !== 'object') return String(record);
-  return 'Master record';
+  if (typeof record === 'object') {
+    if (record.label) return String(record.label);
+    if (record.value != null) {
+      const match = options.find((option) => String(option.value) === String(record.value));
+      if (match?.label) return String(match.label);
+    }
+    return 'Master record';
+  }
+  const match = options.find((option) => String(option.value) === String(record));
+  if (match?.label) return String(match.label);
+  return String(record);
 }
 
 function getMasterSearchText(record) {
@@ -244,6 +255,31 @@ export default function ChequeDetails() {
   const [preview, setPreview] = useState(null);
   const [previewUrl, setPreviewUrl] = useState('');
   const [deleteFrontendId, setDeleteFrontendId] = useState(null);
+  const [chequeTypeOptions, setChequeTypeOptions] = useState([]);
+  const [accountTypeOptions, setAccountTypeOptions] = useState([]);
+
+  useEffect(() => {
+    let isMounted = true;
+    const loadMasters = async () => {
+      const [chequeTypes, accountTypes] = await Promise.all([
+        mastersLookupService.getChequeTypes().catch((error) => {
+          console.error('Failed to load cheque types:', error);
+          return [];
+        }),
+        mastersLookupService.getAccountTypes().catch((error) => {
+          console.error('Failed to load account types:', error);
+          return [];
+        }),
+      ]);
+      if (!isMounted) return;
+      setChequeTypeOptions(chequeTypes);
+      setAccountTypeOptions(accountTypes);
+    };
+    loadMasters();
+    return () => {
+      isMounted = false;
+    };
+  }, []);
 
   const updateFormField = (field, value) => {
     setForm((current) => ({ ...current, [field]: value }));
@@ -434,7 +470,7 @@ export default function ChequeDetails() {
         <section className="operations-cheque-panel" aria-labelledby="operations-cheque-generation-title">
           <SectionHeading id="operations-cheque-generation-title" title="Cheque Generation" description="Create local frontend drafts. Master-backed fields may remain unresolved until integration." />
           <form className="operations-cheque-generation-form" onSubmit={handleGenerate} noValidate>
-            <DynamicSelect label="Type of Cheque" value={form.chequeType} options={MASTER_COLLECTIONS.chequeType} onChange={(value) => updateFormField('chequeType', value)} />
+            <DynamicSelect label="Type of Cheque" value={form.chequeType} options={chequeTypeOptions} onChange={(value) => updateFormField('chequeType', value)} />
             <DynamicSelect label="MICR" value={form.micr} options={MASTER_COLLECTIONS.micr} onChange={(value) => updateFormField('micr', value)} />
             <div className="operations-cheque-field">
               <span className="operations-cheque-label">Branch</span>
@@ -447,7 +483,7 @@ export default function ChequeDetails() {
               <span className="operations-cheque-label">City</span>
               <input className="operations-cheque-control" type="text" value={form.city} readOnly placeholder="—" />
             </label>
-            <DynamicSelect label="Account Type" value={form.accountType} options={MASTER_COLLECTIONS.accountType} onChange={(value) => updateFormField('accountType', value)} />
+            <DynamicSelect label="Account Type" value={form.accountType} options={accountTypeOptions} onChange={(value) => updateFormField('accountType', value)} />
             <label className="operations-cheque-field">
               <span className="operations-cheque-label">IFSC</span>
               <input className="operations-cheque-control" type="text" value={form.ifsc} onChange={(event) => updateFormField('ifsc', event.target.value)} />
@@ -523,12 +559,12 @@ export default function ChequeDetails() {
                   <tr><td colSpan={11} className="operations-cheque-empty-state">No cheque records available.</td></tr>
                 ) : cheques.map((record) => (
                   <tr key={record.frontendId}>
-                    <td>{getMasterLabel(record.chequeType)}</td>
+                    <td>{getMasterLabel(record.chequeType, chequeTypeOptions)}</td>
                     <td className="operations-cheque-cell--serial">{record.serialNumber}</td>
                     <td>
                       <select className="operations-cheque-row-control" value={record.accountType} onChange={(event) => updateChequeField(record.frontendId, 'accountType', event.target.value)} aria-label={`Account type for cheque ${record.serialNumber}`}>
                         <option value="">—</option>
-                        {MASTER_COLLECTIONS.accountType.map((option, index) => <option key={getMasterKey(option, index)} value={getMasterKey(option, index)}>{getMasterLabel(option)}</option>)}
+                        {accountTypeOptions.map((option, index) => <option key={getMasterKey(option, index)} value={getMasterKey(option, index)}>{getMasterLabel(option)}</option>)}
                       </select>
                     </td>
                     <td className="operations-cheque-cell--wrap">{record.accountHolderName}</td>
