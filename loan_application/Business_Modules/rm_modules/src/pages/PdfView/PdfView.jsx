@@ -15,7 +15,6 @@ import ErrorPopup from '../../components/ErrorPopup/ErrorPopup';
 import { useLoading } from '../../../../../Core/src/context/LoadingContext';
 import { usePermissions } from '../../../../../Core/src/auth/permissions';
 import { getStoredRoleCode } from '../../../../../Core/src/auth/session';
-import { approvalDocumentService } from '../../../../../Core/src/features/approval-documents/services/approvalDocumentService';
 import { formatDateTime, toIstDateInput } from '../../utils/dateHelper';
 import { buildApplicationDisplayId } from '../applicationWizard/flowUtils';
 import { isApplicantDocumentTuple } from '../KycDocuments/kycDocumentState';

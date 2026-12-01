@@ -13,6 +13,7 @@ import { buildApplicationRoute, ROUTES } from '../../../config/routeConfig';
 import { useOperationsApplication } from '../../../context/OperationsApplicationContext';
 import OperationsWorkflowSteps from '../../../components/OperationsWorkflowSteps';
 import OperationsLayout from '../../../layouts/OperationsLayout';
+import { mastersLookupService } from '../../../services/mastersLookupService';
 import './MandateDetails.css';
 
 const INITIAL_FORM = {
@@ -53,7 +54,6 @@ const MASTER_COLLECTIONS = {
   customer: [],
   mandateType: [],
   branch: [],
-  accountType: [],
   frequency: [],
   periodicity: [],
   day: [],
@@ -89,14 +89,20 @@ const REQUIRED_FIELDS = [
 ];
 
 function getRecordKey(record, index) {
-  if (record && typeof record === 'object') return JSON.stringify(record);
+  if (record && typeof record === 'object') {
+    if (record.value != null && record.value !== '') return String(record.value);
+    return JSON.stringify(record);
+  }
   return String(record ?? index);
 }
 
 function getRecordLabel(record) {
   if (record == null) return '';
-  if (typeof record !== 'object') return String(record);
-  return 'Master record';
+  if (typeof record === 'object') {
+    if (record.label) return String(record.label);
+    return 'Master record';
+  }
+  return String(record);
 }
 
 function getRecordSearchText(record) {
@@ -185,6 +191,22 @@ export default function MandateDetails() {
   const [selectedDocument, setSelectedDocument] = useState(null);
   const [documentPreviewUrl, setDocumentPreviewUrl] = useState('');
   const [isPreviewOpen, setIsPreviewOpen] = useState(false);
+  const [accountTypeOptions, setAccountTypeOptions] = useState([]);
+
+  useEffect(() => {
+    let isMounted = true;
+    mastersLookupService.getAccountTypes()
+      .then((options) => {
+        if (isMounted) setAccountTypeOptions(options);
+      })
+      .catch((error) => {
+        console.error('Failed to load account types:', error);
+        if (isMounted) setAccountTypeOptions([]);
+      });
+    return () => {
+      isMounted = false;
+    };
+  }, []);
 
   const updateField = (field, value) => {
     setForm((current) => ({ ...current, [field]: value }));
@@ -329,7 +351,7 @@ export default function MandateDetails() {
             <SectionHeading number="03" title="Account Details" id="operations-mandate-account-title" />
             <div className="operations-mandate-grid">
               <TextField label="Account Number" name="accountNumber" value={form.accountNumber} onChange={updateField} error={validationErrors.accountNumber} required />
-              <DynamicSelect label="Account Type" name="accountType" value={form.accountType} options={MASTER_COLLECTIONS.accountType} onChange={updateField} error={validationErrors.accountType} required />
+              <DynamicSelect label="Account Type" name="accountType" value={form.accountType} options={accountTypeOptions} onChange={updateField} error={validationErrors.accountType} required />
               <TextField label="Account Holder Name" name="accountHolderName" value={form.accountHolderName} onChange={updateField} error={validationErrors.accountHolderName} required />
               <TextField label="Joint Account Holder Name" name="jointAccountHolderName" value={form.jointAccountHolderName} onChange={updateField} className="operations-mandate-field--wide" />
             </div>

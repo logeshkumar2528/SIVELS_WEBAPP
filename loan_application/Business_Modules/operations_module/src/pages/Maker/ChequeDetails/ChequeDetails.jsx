@@ -3,27 +3,34 @@ import {
   ChevronRight,
   Eye,
   Plus,
+  Save,
   Search,
   Trash2,
   Upload,
   X,
 } from 'lucide-react';
 import { useEffect, useMemo, useRef, useState } from 'react';
-import { useNavigate } from 'react-router-dom';
-import { buildApplicationRoute, ROUTES } from '../../../config/routeConfig';
+import toast from 'react-hot-toast';
+import backOfficeService from '../../../../../back_office/src/back-office/api/backOfficeService';
 import { useOperationsApplication } from '../../../context/OperationsApplicationContext';
 import OperationsWorkflowSteps from '../../../components/OperationsWorkflowSteps';
 import OperationsLayout from '../../../layouts/OperationsLayout';
+import { mastersLookupService } from '../../../services/mastersLookupService';
+import operationsChequeDetailsService, {
+  getChequeApiErrorMessage,
+  getChequeApiErrorMessageAsync,
+  getCreatedByUserId,
+} from '../../../services/operationsChequeDetailsService';
 import './ChequeDetails.css';
 
 const INITIAL_FORM = {
-  chequeType: '',
+  chequeTypeId: '',
   micr: '',
-  branch: null,
+  branch: '',
   city: '',
-  accountType: '',
+  accountTypeId: '',
   ifsc: '',
-  status: '',
+  chequeStatusId: '',
   serialNumber: '',
   accountHolderName: '',
   accountNumber: '',
@@ -31,47 +38,69 @@ const INITIAL_FORM = {
   chequeCount: '',
 };
 
-const MASTER_COLLECTIONS = {
-  chequeType: [],
-  micr: [],
-  branch: [],
-  accountType: [],
-  status: [],
-};
-
 const MAX_UI_BATCH_SIZE = 10000;
+const MAX_DOCUMENT_BYTES = 10 * 1024 * 1024;
+const ALLOWED_DOCUMENT_TYPES = new Set(['application/pdf', 'image/jpeg', 'image/jpg', 'image/png']);
+const ALLOWED_DOCUMENT_EXTENSIONS = ['.pdf', '.jpg', '.jpeg', '.png'];
 
 function createFrontendId() {
   if (typeof crypto !== 'undefined' && typeof crypto.randomUUID === 'function') {
     return crypto.randomUUID();
   }
-
   return `frontend-cheque-${Date.now()}-${Math.random().toString(16).slice(2)}`;
 }
 
+function validId(value) {
+  const number = Number(value);
+  return Number.isFinite(number) && number > 0 ? number : null;
+}
+
+function readValue(record, ...keys) {
+  for (const key of keys) {
+    if (record?.[key] !== undefined && record?.[key] !== null && record?.[key] !== '') {
+      return record[key];
+    }
+  }
+  return null;
+}
+
+function firstRecord(value) {
+  if (Array.isArray(value)) return value[0] || null;
+  if (value?.value && typeof value.value === 'object' && !Array.isArray(value.value)) return value.value;
+  if (value?.data && typeof value.data === 'object' && !Array.isArray(value.data)) return value.data;
+  if (value?.result && typeof value.result === 'object' && !Array.isArray(value.result)) return value.result;
+  return value && typeof value === 'object' ? value : null;
+}
+
 function getMasterKey(record, index) {
-  if (record && typeof record === 'object') return JSON.stringify(record);
+  if (record && typeof record === 'object') {
+    if (record.value != null && record.value !== '') return String(record.value);
+    return JSON.stringify(record);
+  }
   return String(record ?? index);
 }
 
-function getMasterLabel(record) {
+function getMasterLabel(record, options = []) {
   if (record == null || record === '') return '—';
-  if (typeof record !== 'object') return String(record);
-  return 'Master record';
-}
-
-function getMasterSearchText(record) {
-  if (record == null) return '';
-  if (typeof record !== 'object') return String(record).toLowerCase();
-  return JSON.stringify(record).toLowerCase();
+  if (typeof record === 'object') {
+    if (record.label) return String(record.label);
+    if (record.value != null) {
+      const match = options.find((option) => String(option.value) === String(record.value));
+      if (match?.label) return String(match.label);
+    }
+    return 'Master record';
+  }
+  const match = options.find((option) => String(option.value) === String(record));
+  if (match?.label) return String(match.label);
+  return String(record);
 }
 
 function normalizeSerial(serial) {
-  return serial.replace(/^0+(?=\d)/, '');
+  return String(serial || '').replace(/^0+(?=\d)/, '');
 }
 
 function incrementDecimalString(serial) {
-  const digits = serial.split('');
+  const digits = String(serial).split('');
   let carry = 1;
 
   for (let index = digits.length - 1; index >= 0 && carry; index -= 1) {
@@ -113,6 +142,92 @@ function formatIndianCurrency(paise) {
   const rupees = paise / 100n;
   const decimals = String(paise % 100n).padStart(2, '0');
   return `₹${formatIndianInteger(rupees)}.${decimals}`;
+}
+
+function toOptionalId(value) {
+  return validId(value);
+}
+
+function toAmountNumber(value) {
+  const paise = amountToPaise(value);
+  if (paise == null) return null;
+  return Number(paise) / 100;
+}
+
+function formatDateInput(value) {
+  if (!value) return '';
+  const text = String(value);
+  if (/^\d{4}-\d{2}-\d{2}/.test(text)) return text.slice(0, 10);
+  const parsed = new Date(text);
+  if (Number.isNaN(parsed.getTime())) return '';
+  const year = parsed.getFullYear();
+  const month = String(parsed.getMonth() + 1).padStart(2, '0');
+  const day = String(parsed.getDate()).padStart(2, '0');
+  return `${year}-${month}-${day}`;
+}
+
+function branchToString(branch) {
+  if (branch == null || branch === '') return '';
+  if (typeof branch === 'object') return String(branch.label || branch.name || branch.branchName || '').trim();
+  return String(branch).trim();
+}
+
+function validateDocumentFile(file) {
+  if (!file) return 'Please select a file.';
+  const name = String(file.name || '').toLowerCase();
+  const extensionOk = ALLOWED_DOCUMENT_EXTENSIONS.some((ext) => name.endsWith(ext));
+  const typeOk = !file.type || ALLOWED_DOCUMENT_TYPES.has(String(file.type).toLowerCase());
+  if (!extensionOk && !typeOk) return 'Only PDF, JPG, JPEG, or PNG files are allowed.';
+  if (file.size > MAX_DOCUMENT_BYTES) return 'Document must be 10MB or smaller.';
+  return null;
+}
+
+function mapApiChequeToRow(record) {
+  const id = validId(readValue(record, 'operationsChequeDetailsId', 'OperationsChequeDetailsId'));
+  const documentFileName = String(readValue(record, 'documentFileName', 'DocumentFileName') || '').trim();
+  const documentPath = String(readValue(record, 'documentPath', 'DocumentPath') || '').trim();
+  return {
+    frontendId: createFrontendId(),
+    operationsChequeDetailsId: id,
+    chequeTypeId: String(readValue(record, 'chequeTypeId', 'ChequeTypeId') || ''),
+    accountTypeId: String(readValue(record, 'accountTypeId', 'AccountTypeId') || ''),
+    chequeStatusId: String(readValue(record, 'chequeStatusId', 'ChequeStatusId') || ''),
+    chequeStatusName: String(readValue(record, 'chequeStatusName', 'ChequeStatusName') || ''),
+    serialNumber: String(readValue(record, 'serialNumber', 'SerialNumber') || ''),
+    accountHolderName: String(readValue(record, 'accountHolderName', 'AccountHolderName') || ''),
+    accountNumber: String(readValue(record, 'accountNumber', 'AccountNumber') || ''),
+    micr: String(readValue(record, 'micr', 'Micr', 'MICR') || ''),
+    branch: String(readValue(record, 'branch', 'Branch') || ''),
+    city: String(readValue(record, 'city', 'City') || ''),
+    ifsc: String(readValue(record, 'ifsc', 'Ifsc', 'IFSC') || ''),
+    chequeAmount: record?.chequeAmount != null || record?.ChequeAmount != null
+      ? String(readValue(record, 'chequeAmount', 'ChequeAmount'))
+      : '',
+    dueDate: formatDateInput(readValue(record, 'dueDate', 'DueDate')),
+    documentFileName,
+    documentPath,
+    hasDocument: Boolean(documentFileName || documentPath),
+    document: null,
+    dirty: false,
+    isNew: false,
+  };
+}
+
+function buildChequePayloadFields(record) {
+  return {
+    chequeTypeId: toOptionalId(record.chequeTypeId),
+    accountTypeId: toOptionalId(record.accountTypeId),
+    chequeStatusId: toOptionalId(record.chequeStatusId),
+    micr: String(record.micr || '').trim(),
+    branch: branchToString(record.branch),
+    city: String(record.city || '').trim(),
+    ifsc: String(record.ifsc || '').trim(),
+    serialNumber: String(record.serialNumber || '').trim(),
+    accountHolderName: String(record.accountHolderName || '').trim(),
+    accountNumber: String(record.accountNumber || '').trim(),
+    chequeAmount: toAmountNumber(record.chequeAmount),
+    dueDate: record.dueDate || null,
+  };
 }
 
 function validateGenerationForm(form, existingCheques) {
@@ -160,20 +275,16 @@ function validateGenerationForm(form, existingCheques) {
   if (Object.keys(errors).length > 0) return { errors, serials: [] };
 
   const serials = generateSerials(serial, count);
-  const existingSerialsForAccount = new Set(
-    existingCheques
-      .filter((record) => record.accountNumber === accountNumber)
-      .map((record) => normalizeSerial(record.serialNumber)),
-  );
+  const existingSerials = new Set(existingCheques.map((record) => normalizeSerial(record.serialNumber)));
   const batchSerials = new Set();
 
   if (serials.some((candidate) => {
     const normalized = normalizeSerial(candidate);
-    if (existingSerialsForAccount.has(normalized) || batchSerials.has(normalized)) return true;
+    if (existingSerials.has(normalized) || batchSerials.has(normalized)) return true;
     batchSerials.add(normalized);
     return false;
   })) {
-    errors.serialNumber = 'One or more cheque serial numbers already exist for this account.';
+    errors.serialNumber = 'One or more cheque serial numbers already exist for this application.';
   }
 
   return { errors, serials };
@@ -181,15 +292,6 @@ function validateGenerationForm(form, existingCheques) {
 
 function FieldError({ message }) {
   return message ? <span className="operations-cheque-error">{message}</span> : null;
-}
-
-function SummaryField({ label, value = '—' }) {
-  return (
-    <div className="operations-cheque-summary-field">
-      <span>{label}</span>
-      <strong>{value || '—'}</strong>
-    </div>
-  );
 }
 
 function SectionHeading({ title, description, id }) {
@@ -228,10 +330,11 @@ function DynamicSelect({ label, value, options, onChange, error, required = fals
 }
 
 export default function ChequeDetails() {
-  const navigate = useNavigate();
-  const { applicationId, application } = useOperationsApplication();
+  const { applicationId, application, profile, profileLoading } = useOperationsApplication();
   const fileInputRef = useRef(null);
   const fileTargetIdRef = useRef(null);
+  const loadRequestIdRef = useRef(0);
+
   const [form, setForm] = useState(INITIAL_FORM);
   const [cheques, setCheques] = useState([]);
   const [validationErrors, setValidationErrors] = useState({});
@@ -244,17 +347,119 @@ export default function ChequeDetails() {
   const [preview, setPreview] = useState(null);
   const [previewUrl, setPreviewUrl] = useState('');
   const [deleteFrontendId, setDeleteFrontendId] = useState(null);
+  const [chequeTypeOptions, setChequeTypeOptions] = useState([]);
+  const [accountTypeOptions, setAccountTypeOptions] = useState([]);
+  const [chequeStatusOptions, setChequeStatusOptions] = useState([]);
+  const [resolvedApplicationProductDetailsId, setResolvedApplicationProductDetailsId] = useState(null);
+  const [loadState, setLoadState] = useState({ status: 'idle', error: '' });
+  const [saving, setSaving] = useState(false);
+  const [deleting, setDeleting] = useState(false);
+  const [uploadingFrontendId, setUploadingFrontendId] = useState(null);
+
+  const agentCustomerId = validId(application?.agentCustomerId) || validId(applicationId);
+  const directApplicationProductDetailsId = validId(application?.applicationProductDetailsId);
+  const operationsUserId = validId(profile?.operationsUserId) || getCreatedByUserId();
+  const branchRecords = useMemo(() => [], []);
+
+  useEffect(() => {
+    let isMounted = true;
+    const loadMasters = async () => {
+      const [chequeTypes, accountTypes, chequeStatuses] = await Promise.all([
+        mastersLookupService.getChequeTypes().catch((error) => {
+          console.error('Failed to load cheque types:', error);
+          return [];
+        }),
+        mastersLookupService.getAccountTypes().catch((error) => {
+          console.error('Failed to load account types:', error);
+          return [];
+        }),
+        mastersLookupService.getChequeStatuses().catch((error) => {
+          console.error('Failed to load cheque statuses:', error);
+          return [];
+        }),
+      ]);
+      if (!isMounted) return;
+      setChequeTypeOptions(chequeTypes);
+      setAccountTypeOptions(accountTypes);
+      setChequeStatusOptions(chequeStatuses);
+    };
+    loadMasters();
+    return () => {
+      isMounted = false;
+    };
+  }, []);
+
+  const reloadCheques = async (applicationProductDetailsId) => {
+    const rows = await operationsChequeDetailsService.listByCustomer(
+      agentCustomerId,
+      applicationProductDetailsId,
+    );
+    setCheques(rows.map(mapApiChequeToRow));
+  };
+
+  useEffect(() => {
+    const requestId = ++loadRequestIdRef.current;
+
+    if (profileLoading) {
+      setLoadState({ status: 'loading', error: '' });
+      return undefined;
+    }
+
+    if (!agentCustomerId) {
+      setLoadState({ status: 'error', error: 'A valid application is required before loading cheque details.' });
+      setCheques([]);
+      setResolvedApplicationProductDetailsId(null);
+      return undefined;
+    }
+
+    let isMounted = true;
+    setLoadState({ status: 'loading', error: '' });
+
+    const load = async () => {
+      try {
+        let applicationProductDetailsId = directApplicationProductDetailsId;
+        if (!applicationProductDetailsId) {
+          const productDetails = firstRecord(
+            await backOfficeService.getApplicationProductDetailsByCustomer(agentCustomerId),
+          );
+          applicationProductDetailsId = validId(
+            readValue(productDetails, 'applicationProductDetailsId', 'ApplicationProductDetailsId'),
+          );
+        }
+        if (!applicationProductDetailsId) {
+          throw new Error('Application Product Details are unavailable for the selected application.');
+        }
+
+        if (!isMounted || requestId !== loadRequestIdRef.current) return;
+        setResolvedApplicationProductDetailsId(applicationProductDetailsId);
+        await reloadCheques(applicationProductDetailsId);
+        if (!isMounted || requestId !== loadRequestIdRef.current) return;
+        setLoadState({ status: 'ready', error: '' });
+      } catch (error) {
+        if (!isMounted || requestId !== loadRequestIdRef.current) return;
+        const message = getChequeApiErrorMessage(error, 'Unable to load cheque details.');
+        setLoadState({ status: 'error', error: message });
+        setCheques([]);
+        toast.error(message);
+      }
+    };
+
+    load();
+    return () => {
+      isMounted = false;
+    };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [agentCustomerId, directApplicationProductDetailsId, profileLoading]);
 
   const updateFormField = (field, value) => {
     setForm((current) => ({ ...current, [field]: value }));
     setValidationErrors((current) => (current[field] ? { ...current, [field]: '' } : current));
   };
 
-  const branchRecords = MASTER_COLLECTIONS.branch;
   const filteredBranches = useMemo(() => {
     const query = branchSearchTerm.trim().toLowerCase();
     if (!query) return branchRecords;
-    return branchRecords.filter((record) => getMasterSearchText(record).includes(query));
+    return branchRecords.filter((record) => JSON.stringify(record).toLowerCase().includes(query));
   }, [branchSearchTerm, branchRecords]);
   const branchTotalPages = Math.max(1, Math.ceil(filteredBranches.length / branchPageSize));
   const branchPageStart = (Math.min(branchCurrentPage, branchTotalPages) - 1) * branchPageSize;
@@ -266,17 +471,12 @@ export default function ChequeDetails() {
       setPreviewUrl('');
       return undefined;
     }
-
     const nextUrl = URL.createObjectURL(previewFile);
     setPreviewUrl(nextUrl);
     return () => URL.revokeObjectURL(nextUrl);
   }, [previewFile]);
 
-  const totalCheques = cheques.length;
-  const totalChequeAmountPaise = cheques.reduce(
-    (total, record) => total + (amountToPaise(record.chequeAmount) || 0n),
-    0n,
-  );
+  const hasUnsavedChanges = cheques.some((record) => record.isNew || record.dirty || record.document);
 
   const clearForm = () => {
     setForm(INITIAL_FORM);
@@ -291,27 +491,37 @@ export default function ChequeDetails() {
 
     const newRecords = result.serials.map((serialNumber) => ({
       frontendId: createFrontendId(),
-      chequeType: form.chequeType || '',
+      operationsChequeDetailsId: null,
+      chequeTypeId: form.chequeTypeId || '',
+      accountTypeId: form.accountTypeId || '',
+      chequeStatusId: form.chequeStatusId || '',
+      chequeStatusName: '',
       serialNumber,
-      accountType: form.accountType || '',
-      accountHolderName: form.accountHolderName,
-      accountNumber: form.accountNumber,
-      micr: form.micr || '',
-      branch: form.branch,
-      city: '',
-      ifsc: form.ifsc,
-      chequeAmount: form.chequeAmount,
+      accountHolderName: form.accountHolderName.trim(),
+      accountNumber: form.accountNumber.trim(),
+      micr: form.micr.trim(),
+      branch: branchToString(form.branch),
+      city: form.city.trim(),
+      ifsc: form.ifsc.trim(),
+      chequeAmount: form.chequeAmount.trim(),
       dueDate: '',
-      status: form.status || '',
+      documentFileName: '',
+      documentPath: '',
+      hasDocument: false,
       document: null,
+      dirty: true,
+      isNew: true,
     }));
 
     setCheques((current) => [...current, ...newRecords]);
+    toast.success(`${newRecords.length} cheque draft${newRecords.length === 1 ? '' : 's'} added. Click Save to persist.`);
   };
 
   const updateChequeField = (frontendId, field, value) => {
     setCheques((current) => current.map((record) => (
-      record.frontendId === frontendId ? { ...record, [field]: value } : record
+      record.frontendId === frontendId
+        ? { ...record, [field]: value, dirty: true }
+        : record
     )));
   };
 
@@ -337,7 +547,7 @@ export default function ChequeDetails() {
 
   const confirmBranchSelection = () => {
     if (temporaryBranch == null) return;
-    updateFormField('branch', temporaryBranch);
+    updateFormField('branch', branchToString(temporaryBranch) || temporaryBranch);
     closeBranchModal();
   };
 
@@ -348,44 +558,224 @@ export default function ChequeDetails() {
     fileInputRef.current?.click();
   };
 
-  const handleFileChange = (event) => {
+  const handleFileChange = async (event) => {
     const frontendId = fileTargetIdRef.current || fileTargetId;
     const file = event.target.files?.[0] || null;
     if (!frontendId || !file) return;
 
+    const validationMessage = validateDocumentFile(file);
+    if (validationMessage) {
+      toast.error(validationMessage);
+      if (fileInputRef.current) fileInputRef.current.value = '';
+      return;
+    }
+
+    const target = cheques.find((record) => record.frontendId === frontendId);
+    if (!target) return;
+
     if (preview?.chequeId === frontendId) setPreview(null);
-    setCheques((current) => current.map((record) => (
-      record.frontendId === frontendId ? { ...record, document: file } : record
-    )));
+
+    if (target.operationsChequeDetailsId && operationsUserId) {
+      setUploadingFrontendId(frontendId);
+      try {
+        await operationsChequeDetailsService.uploadDocument(
+          target.operationsChequeDetailsId,
+          file,
+          operationsUserId,
+        );
+        setCheques((current) => current.map((record) => (
+          record.frontendId === frontendId
+            ? {
+                ...record,
+                document: null,
+                documentFileName: file.name,
+                hasDocument: true,
+                dirty: false,
+              }
+            : record
+        )));
+        toast.success('Document uploaded.');
+      } catch (error) {
+        toast.error(await getChequeApiErrorMessageAsync(error, 'Unable to upload document.'));
+      } finally {
+        setUploadingFrontendId(null);
+      }
+    } else {
+      setCheques((current) => current.map((record) => (
+        record.frontendId === frontendId
+          ? {
+              ...record,
+              document: file,
+              documentFileName: file.name,
+              hasDocument: true,
+              dirty: true,
+            }
+          : record
+      )));
+    }
+
     if (fileInputRef.current) fileInputRef.current.value = '';
   };
 
   const removeDocument = (frontendId) => {
     if (preview?.chequeId === frontendId) setPreview(null);
     setCheques((current) => current.map((record) => (
-      record.frontendId === frontendId ? { ...record, document: null } : record
+      record.frontendId === frontendId
+        ? {
+            ...record,
+            document: null,
+            documentFileName: record.operationsChequeDetailsId ? record.documentFileName : '',
+            hasDocument: Boolean(record.operationsChequeDetailsId && record.documentPath),
+            dirty: record.isNew || record.dirty,
+          }
+        : record
     )));
     if (fileInputRef.current) fileInputRef.current.value = '';
   };
 
-  const openPreview = (record) => {
-    if (!record.document) return;
-    setPreview({ chequeId: record.frontendId, file: record.document });
+  const openPreview = async (record) => {
+    if (record.document) {
+      setPreview({ chequeId: record.frontendId, file: record.document });
+      return;
+    }
+
+    if (!record.operationsChequeDetailsId || !record.hasDocument) return;
+
+    try {
+      const downloaded = await operationsChequeDetailsService.downloadDocument(record.operationsChequeDetailsId);
+      const file = new File(
+        [downloaded.blob],
+        downloaded.fileName || record.documentFileName || 'cheque-document',
+        { type: downloaded.contentType },
+      );
+      setPreview({ chequeId: record.frontendId, file });
+    } catch (error) {
+      toast.error(await getChequeApiErrorMessageAsync(error, 'Unable to open document.'));
+    }
   };
 
   const closePreview = () => setPreview(null);
 
-  const confirmDelete = () => {
+  const confirmDelete = async () => {
     if (!deleteFrontendId) return;
+    const target = cheques.find((record) => record.frontendId === deleteFrontendId);
+    if (!target) {
+      setDeleteFrontendId(null);
+      return;
+    }
+
     if (preview?.chequeId === deleteFrontendId) setPreview(null);
-    setCheques((current) => current.filter((record) => record.frontendId !== deleteFrontendId));
-    setDeleteFrontendId(null);
+
+    if (!target.operationsChequeDetailsId) {
+      setCheques((current) => current.filter((record) => record.frontendId !== deleteFrontendId));
+      setDeleteFrontendId(null);
+      return;
+    }
+
+    if (!operationsUserId) {
+      toast.error('Unable to resolve the logged-in user for delete.');
+      return;
+    }
+
+    setDeleting(true);
+    try {
+      await operationsChequeDetailsService.remove(target.operationsChequeDetailsId, operationsUserId);
+      setCheques((current) => current.filter((record) => record.frontendId !== deleteFrontendId));
+      setDeleteFrontendId(null);
+      toast.success('Cheque deleted.');
+    } catch (error) {
+      toast.error(getChequeApiErrorMessage(error, 'Unable to delete cheque.'));
+    } finally {
+      setDeleting(false);
+    }
+  };
+
+  const handleSave = async () => {
+    if (!agentCustomerId || !resolvedApplicationProductDetailsId) {
+      toast.error('Application context is incomplete.');
+      return;
+    }
+    if (!operationsUserId) {
+      toast.error('Unable to resolve the logged-in user for save.');
+      return;
+    }
+
+    const newRows = cheques.filter((record) => record.isNew);
+    const dirtyExisting = cheques.filter((record) => !record.isNew && record.dirty && record.operationsChequeDetailsId);
+    const pendingUploads = cheques.filter((record) => record.document instanceof File);
+
+    if (newRows.length === 0 && dirtyExisting.length === 0 && pendingUploads.length === 0) {
+      toast.error('No cheque changes to save.');
+      return;
+    }
+
+    for (const row of [...newRows, ...dirtyExisting]) {
+      if (!String(row.serialNumber || '').trim()
+        || !String(row.accountHolderName || '').trim()
+        || !String(row.accountNumber || '').trim()
+        || toAmountNumber(row.chequeAmount) == null
+        || toAmountNumber(row.chequeAmount) <= 0) {
+        toast.error('Each cheque needs serial number, account holder, account number, and a positive amount.');
+        return;
+      }
+    }
+
+    setSaving(true);
+    try {
+      if (newRows.length > 0) {
+        await operationsChequeDetailsService.createBatch({
+          agentCustomerId,
+          applicationProductDetailsId: resolvedApplicationProductDetailsId,
+          createdBy: operationsUserId,
+          cheques: newRows.map((row) => buildChequePayloadFields(row)),
+        });
+      }
+
+      for (const row of dirtyExisting) {
+        await operationsChequeDetailsService.update(row.operationsChequeDetailsId, {
+          operationsChequeDetailsId: row.operationsChequeDetailsId,
+          agentCustomerId,
+          applicationProductDetailsId: resolvedApplicationProductDetailsId,
+          ...buildChequePayloadFields(row),
+          modifiedBy: operationsUserId,
+        });
+      }
+
+      // Reload to get persisted IDs, then upload any pending draft documents matched by serial.
+      await reloadCheques(resolvedApplicationProductDetailsId);
+
+      if (pendingUploads.length > 0) {
+        const latestRows = await operationsChequeDetailsService.listByCustomer(
+          agentCustomerId,
+          resolvedApplicationProductDetailsId,
+        );
+        const latestBySerial = new Map(
+          latestRows.map((row) => [normalizeSerial(readValue(row, 'serialNumber', 'SerialNumber') || ''), row]),
+        );
+
+        for (const pending of pendingUploads) {
+          const matched = latestBySerial.get(normalizeSerial(pending.serialNumber));
+          const id = validId(readValue(matched, 'operationsChequeDetailsId', 'OperationsChequeDetailsId'));
+          if (!id || !(pending.document instanceof File)) continue;
+          await operationsChequeDetailsService.uploadDocument(id, pending.document, operationsUserId);
+        }
+
+        await reloadCheques(resolvedApplicationProductDetailsId);
+      }
+
+      toast.success('Cheque details saved.');
+    } catch (error) {
+      toast.error(getChequeApiErrorMessage(error, 'Unable to save cheque details.'));
+    } finally {
+      setSaving(false);
+    }
   };
 
   const previewRecord = preview ? cheques.find((record) => record.frontendId === preview.chequeId) : null;
   const previewIsPdf = previewFile?.type === 'application/pdf' || previewFile?.name?.toLowerCase().endsWith('.pdf');
   const previewIsImage = previewFile?.type?.startsWith('image/');
   const deleteRecord = cheques.find((record) => record.frontendId === deleteFrontendId);
+  const controlsDisabled = loadState.status !== 'ready' || saving || deleting;
 
   return (
     <OperationsLayout title="Cheque Details" subtitle="Operations Maker workflow">
@@ -395,99 +785,174 @@ export default function ChequeDetails() {
           applicationId={applicationId}
         />
 
-        <div className="operations-cheque-summary-grid">
-          <section className="operations-cheque-panel" aria-labelledby="operations-cheque-loan-summary-title">
-            <SectionHeading id="operations-cheque-loan-summary-title" title="Loan Information" />
-            <div className="operations-cheque-summary-fields">
-              <SummaryField label="Loan Type" />
-              <SummaryField label="Schedule Method" />
-              <SummaryField label="Loan Reference" />
-              <SummaryField label="Grace Period End Date" />
-            </div>
-          </section>
-
-          <section className="operations-cheque-panel" aria-labelledby="operations-cheque-details-summary-title">
-            <SectionHeading id="operations-cheque-details-summary-title" title="Cheque Details" />
-            <div className="operations-cheque-summary-fields">
-              <SummaryField label="Currency" />
-              <SummaryField label="Interest Days Basis" />
-              <SummaryField label="Customer Name" value={application?.fullName || '—'} />
-            </div>
-            <div className="operations-cheque-log-actions">
-              <button type="button" className="operations-cheque-button operations-cheque-button--secondary" disabled title="Activity Log is not connected yet.">Activity Log</button>
-              <button type="button" className="operations-cheque-button operations-cheque-button--secondary" disabled title="Reason Details Log is not connected yet.">Reason Details Log</button>
-            </div>
-          </section>
-        </div>
-
-        <div className="operations-cheque-total-grid" aria-label="Cheque totals">
-          <div className="operations-cheque-total-card">
-            <span>Total No. of Cheques</span>
-            <strong>{totalCheques}</strong>
+        {loadState.status === 'error' && (
+          <div className="operations-cheque-panel">
+            <p className="operations-cheque-error">{loadState.error}</p>
           </div>
-          <div className="operations-cheque-total-card">
-            <span>Total Cheque Amount</span>
-            <strong>{formatIndianCurrency(totalChequeAmountPaise)}</strong>
-          </div>
-        </div>
+        )}
 
         <section className="operations-cheque-panel" aria-labelledby="operations-cheque-generation-title">
-          <SectionHeading id="operations-cheque-generation-title" title="Cheque Generation" description="Create local frontend drafts. Master-backed fields may remain unresolved until integration." />
+          <SectionHeading
+            id="operations-cheque-generation-title"
+            title="Cheque Generation"
+          />
           <form className="operations-cheque-generation-form" onSubmit={handleGenerate} noValidate>
-            <DynamicSelect label="Type of Cheque" value={form.chequeType} options={MASTER_COLLECTIONS.chequeType} onChange={(value) => updateFormField('chequeType', value)} />
-            <DynamicSelect label="MICR" value={form.micr} options={MASTER_COLLECTIONS.micr} onChange={(value) => updateFormField('micr', value)} />
+            <DynamicSelect
+              label="Type of Cheque"
+              value={form.chequeTypeId}
+              options={chequeTypeOptions}
+              onChange={(value) => updateFormField('chequeTypeId', value)}
+            />
+            <label className="operations-cheque-field">
+              <span className="operations-cheque-label">MICR</span>
+              <input
+                className="operations-cheque-control"
+                type="text"
+                value={form.micr}
+                onChange={(event) => updateFormField('micr', event.target.value)}
+                disabled={controlsDisabled}
+              />
+            </label>
             <div className="operations-cheque-field">
               <span className="operations-cheque-label">Branch</span>
               <div className="operations-cheque-selection-control">
-                <span className={form.branch ? 'has-value' : ''}>{form.branch ? getMasterLabel(form.branch) : 'Select Branch'}</span>
-                <button type="button" className="operations-cheque-icon-button" onClick={openBranchModal} aria-label="Search Branch" title="Search Branch"><Search size={16} aria-hidden="true" /></button>
+                <input
+                  className="operations-cheque-control"
+                  type="text"
+                  value={branchToString(form.branch)}
+                  onChange={(event) => updateFormField('branch', event.target.value)}
+                  placeholder="Enter branch"
+                  disabled={controlsDisabled}
+                />
+                <button
+                  type="button"
+                  className="operations-cheque-icon-button"
+                  onClick={openBranchModal}
+                  aria-label="Search Branch"
+                  title="Search Branch"
+                  disabled={controlsDisabled}
+                >
+                  <Search size={16} aria-hidden="true" />
+                </button>
               </div>
             </div>
             <label className="operations-cheque-field">
               <span className="operations-cheque-label">City</span>
-              <input className="operations-cheque-control" type="text" value={form.city} readOnly placeholder="—" />
+              <input
+                className="operations-cheque-control"
+                type="text"
+                value={form.city}
+                onChange={(event) => updateFormField('city', event.target.value)}
+                placeholder="Enter city"
+                disabled={controlsDisabled}
+              />
             </label>
-            <DynamicSelect label="Account Type" value={form.accountType} options={MASTER_COLLECTIONS.accountType} onChange={(value) => updateFormField('accountType', value)} />
+            <DynamicSelect
+              label="Account Type"
+              value={form.accountTypeId}
+              options={accountTypeOptions}
+              onChange={(value) => updateFormField('accountTypeId', value)}
+            />
             <label className="operations-cheque-field">
               <span className="operations-cheque-label">IFSC</span>
-              <input className="operations-cheque-control" type="text" value={form.ifsc} onChange={(event) => updateFormField('ifsc', event.target.value)} />
+              <input
+                className="operations-cheque-control"
+                type="text"
+                value={form.ifsc}
+                onChange={(event) => updateFormField('ifsc', event.target.value)}
+                disabled={controlsDisabled}
+              />
             </label>
-            <DynamicSelect label="Status" value={form.status} options={MASTER_COLLECTIONS.status} onChange={(value) => updateFormField('status', value)} />
+            <DynamicSelect
+              label="Status"
+              value={form.chequeStatusId}
+              options={chequeStatusOptions}
+              onChange={(value) => updateFormField('chequeStatusId', value)}
+            />
             <label className="operations-cheque-field">
               <span className="operations-cheque-label">Cheque Serial No.<span className="operations-cheque-required">*</span></span>
-              <input className="operations-cheque-control" type="text" value={form.serialNumber} onChange={(event) => updateFormField('serialNumber', event.target.value)} aria-invalid={Boolean(validationErrors.serialNumber)} />
+              <input
+                className="operations-cheque-control"
+                type="text"
+                value={form.serialNumber}
+                onChange={(event) => updateFormField('serialNumber', event.target.value)}
+                aria-invalid={Boolean(validationErrors.serialNumber)}
+                disabled={controlsDisabled}
+              />
               <FieldError message={validationErrors.serialNumber} />
             </label>
             <label className="operations-cheque-field">
               <span className="operations-cheque-label">Account Holder Name<span className="operations-cheque-required">*</span></span>
-              <input className="operations-cheque-control" type="text" value={form.accountHolderName} onChange={(event) => updateFormField('accountHolderName', event.target.value)} aria-invalid={Boolean(validationErrors.accountHolderName)} />
+              <input
+                className="operations-cheque-control"
+                type="text"
+                value={form.accountHolderName}
+                onChange={(event) => updateFormField('accountHolderName', event.target.value)}
+                aria-invalid={Boolean(validationErrors.accountHolderName)}
+                disabled={controlsDisabled}
+              />
               <FieldError message={validationErrors.accountHolderName} />
             </label>
             <label className="operations-cheque-field">
               <span className="operations-cheque-label">Account Number<span className="operations-cheque-required">*</span></span>
-              <input className="operations-cheque-control" type="text" value={form.accountNumber} onChange={(event) => updateFormField('accountNumber', event.target.value)} aria-invalid={Boolean(validationErrors.accountNumber)} />
+              <input
+                className="operations-cheque-control"
+                type="text"
+                value={form.accountNumber}
+                onChange={(event) => updateFormField('accountNumber', event.target.value)}
+                aria-invalid={Boolean(validationErrors.accountNumber)}
+                disabled={controlsDisabled}
+              />
               <FieldError message={validationErrors.accountNumber} />
             </label>
             <label className="operations-cheque-field">
               <span className="operations-cheque-label">Cheque Amount (₹)<span className="operations-cheque-required">*</span></span>
-              <input className="operations-cheque-control" type="text" inputMode="decimal" value={form.chequeAmount} onChange={(event) => updateFormField('chequeAmount', event.target.value)} aria-invalid={Boolean(validationErrors.chequeAmount)} />
+              <input
+                className="operations-cheque-control"
+                type="text"
+                inputMode="decimal"
+                value={form.chequeAmount}
+                onChange={(event) => updateFormField('chequeAmount', event.target.value)}
+                aria-invalid={Boolean(validationErrors.chequeAmount)}
+                disabled={controlsDisabled}
+              />
               <FieldError message={validationErrors.chequeAmount} />
             </label>
             <label className="operations-cheque-field">
               <span className="operations-cheque-label">No. of Cheques<span className="operations-cheque-required">*</span></span>
-              <input className="operations-cheque-control" type="text" inputMode="numeric" value={form.chequeCount} onChange={(event) => updateFormField('chequeCount', event.target.value)} aria-invalid={Boolean(validationErrors.chequeCount)} />
+              <input
+                className="operations-cheque-control"
+                type="text"
+                inputMode="numeric"
+                value={form.chequeCount}
+                onChange={(event) => updateFormField('chequeCount', event.target.value)}
+                aria-invalid={Boolean(validationErrors.chequeCount)}
+                disabled={controlsDisabled}
+              />
               <FieldError message={validationErrors.chequeCount} />
             </label>
             <div className="operations-cheque-generation-actions">
-              <button type="button" className="operations-cheque-button operations-cheque-button--secondary" onClick={clearForm}>Clear</button>
-              <button type="submit" className="operations-cheque-button operations-cheque-button--primary"><Plus size={15} aria-hidden="true" /> Generate</button>
+              <button type="button" className="operations-cheque-button operations-cheque-button--secondary" onClick={clearForm} disabled={controlsDisabled}>Clear</button>
+              <button type="submit" className="operations-cheque-button operations-cheque-button--primary" disabled={controlsDisabled}>
+                <Plus size={15} aria-hidden="true" /> Generate
+              </button>
             </div>
           </form>
         </section>
 
         <section className="operations-cheque-panel" aria-labelledby="operations-cheque-list-title">
-          <SectionHeading id="operations-cheque-list-title" title="Cheque List" description="Local frontend drafts only. Permanent saving is not connected." />
-          <input ref={fileInputRef} className="operations-cheque-hidden-file-input" type="file" onChange={handleFileChange} aria-label="Select cheque document" />
+          <SectionHeading
+            id="operations-cheque-list-title"
+            title="Cheque List"
+          />
+          <input
+            ref={fileInputRef}
+            className="operations-cheque-hidden-file-input"
+            type="file"
+            accept=".pdf,.jpg,.jpeg,.png,application/pdf,image/jpeg,image/png"
+            onChange={handleFileChange}
+            aria-label="Select cheque document"
+          />
           <div className="operations-cheque-table-wrap">
             <table className="operations-cheque-table">
               <colgroup>
@@ -520,35 +985,108 @@ export default function ChequeDetails() {
               </thead>
               <tbody>
                 {cheques.length === 0 ? (
-                  <tr><td colSpan={11} className="operations-cheque-empty-state">No cheque records available.</td></tr>
+                  <tr>
+                    <td colSpan={11} className="operations-cheque-empty-state">
+                      {loadState.status === 'loading' ? 'Loading cheque records…' : 'No cheque records available.'}
+                    </td>
+                  </tr>
                 ) : cheques.map((record) => (
                   <tr key={record.frontendId}>
-                    <td>{getMasterLabel(record.chequeType)}</td>
+                    <td>{getMasterLabel(record.chequeTypeId, chequeTypeOptions)}</td>
                     <td className="operations-cheque-cell--serial">{record.serialNumber}</td>
                     <td>
-                      <select className="operations-cheque-row-control" value={record.accountType} onChange={(event) => updateChequeField(record.frontendId, 'accountType', event.target.value)} aria-label={`Account type for cheque ${record.serialNumber}`}>
+                      <select
+                        className="operations-cheque-row-control"
+                        value={record.accountTypeId}
+                        onChange={(event) => updateChequeField(record.frontendId, 'accountTypeId', event.target.value)}
+                        aria-label={`Account type for cheque ${record.serialNumber}`}
+                        disabled={controlsDisabled}
+                      >
                         <option value="">—</option>
-                        {MASTER_COLLECTIONS.accountType.map((option, index) => <option key={getMasterKey(option, index)} value={getMasterKey(option, index)}>{getMasterLabel(option)}</option>)}
+                        {accountTypeOptions.map((option, index) => (
+                          <option key={getMasterKey(option, index)} value={getMasterKey(option, index)}>
+                            {getMasterLabel(option)}
+                          </option>
+                        ))}
                       </select>
                     </td>
                     <td className="operations-cheque-cell--wrap">{record.accountHolderName}</td>
                     <td className="operations-cheque-cell--string">{record.accountNumber}</td>
                     <td>{record.ifsc || '—'}</td>
-                    <td><input className="operations-cheque-row-control" type="date" value={record.dueDate} onChange={(event) => updateChequeField(record.frontendId, 'dueDate', event.target.value)} aria-label={`Due date for cheque ${record.serialNumber}`} /></td>
-                    <td>—</td>
-                    <td className="operations-cheque-cell--amount">{formatIndianCurrency(amountToPaise(record.chequeAmount) || 0n)}</td>
                     <td>
-                      <select className="operations-cheque-row-control" value={record.status} onChange={(event) => updateChequeField(record.frontendId, 'status', event.target.value)} aria-label={`Status for cheque ${record.serialNumber}`}>
+                      <input
+                        className="operations-cheque-row-control"
+                        type="date"
+                        value={record.dueDate}
+                        onChange={(event) => updateChequeField(record.frontendId, 'dueDate', event.target.value)}
+                        aria-label={`Due date for cheque ${record.serialNumber}`}
+                        disabled={controlsDisabled}
+                      />
+                    </td>
+                    <td>—</td>
+                    <td className="operations-cheque-cell--amount">
+                      {formatIndianCurrency(amountToPaise(record.chequeAmount) || 0n)}
+                    </td>
+                    <td>
+                      <select
+                        className="operations-cheque-row-control"
+                        value={record.chequeStatusId}
+                        onChange={(event) => updateChequeField(record.frontendId, 'chequeStatusId', event.target.value)}
+                        aria-label={`Status for cheque ${record.serialNumber}`}
+                        disabled={controlsDisabled}
+                      >
                         <option value="">—</option>
-                        {MASTER_COLLECTIONS.status.map((option, index) => <option key={getMasterKey(option, index)} value={getMasterKey(option, index)}>{getMasterLabel(option)}</option>)}
+                        {chequeStatusOptions.map((option, index) => (
+                          <option key={getMasterKey(option, index)} value={getMasterKey(option, index)}>
+                            {getMasterLabel(option)}
+                          </option>
+                        ))}
                       </select>
                     </td>
                     <td className="operations-cheque-actions-cell">
-                      <span className="operations-cheque-document-name" title={record.document?.name || ''}>{record.document?.name || ''}</span>
-                      <button type="button" className="operations-cheque-row-action" onClick={() => beginFileSelection(record.frontendId)} aria-label={`Upload or replace document for cheque ${record.serialNumber}`} title="Upload or replace document"><Upload size={15} aria-hidden="true" /></button>
-                      <button type="button" className="operations-cheque-row-action" onClick={() => openPreview(record)} disabled={!record.document} aria-label={`View document for cheque ${record.serialNumber}`} title="View document"><Eye size={15} aria-hidden="true" /></button>
-                      <button type="button" className="operations-cheque-row-action operations-cheque-row-action--danger" onClick={() => removeDocument(record.frontendId)} disabled={!record.document} aria-label={`Remove document for cheque ${record.serialNumber}`} title="Remove document"><X size={15} aria-hidden="true" /></button>
-                      <button type="button" className="operations-cheque-row-action operations-cheque-row-action--danger" onClick={() => setDeleteFrontendId(record.frontendId)} aria-label={`Delete cheque ${record.serialNumber}`} title="Delete cheque"><Trash2 size={15} aria-hidden="true" /></button>
+                      <span className="operations-cheque-document-name" title={record.documentFileName || ''}>
+                        {record.documentFileName || ''}
+                      </span>
+                      <button
+                        type="button"
+                        className="operations-cheque-row-action"
+                        onClick={() => beginFileSelection(record.frontendId)}
+                        aria-label={`Upload or replace document for cheque ${record.serialNumber}`}
+                        title="Upload or replace document"
+                        disabled={controlsDisabled || uploadingFrontendId === record.frontendId}
+                      >
+                        <Upload size={15} aria-hidden="true" />
+                      </button>
+                      <button
+                        type="button"
+                        className="operations-cheque-row-action"
+                        onClick={() => openPreview(record)}
+                        disabled={!record.document && !record.hasDocument}
+                        aria-label={`View document for cheque ${record.serialNumber}`}
+                        title="View document"
+                      >
+                        <Eye size={15} aria-hidden="true" />
+                      </button>
+                      <button
+                        type="button"
+                        className="operations-cheque-row-action operations-cheque-row-action--danger"
+                        onClick={() => removeDocument(record.frontendId)}
+                        disabled={!record.document}
+                        aria-label={`Remove pending document for cheque ${record.serialNumber}`}
+                        title="Remove pending document"
+                      >
+                        <X size={15} aria-hidden="true" />
+                      </button>
+                      <button
+                        type="button"
+                        className="operations-cheque-row-action operations-cheque-row-action--danger"
+                        onClick={() => setDeleteFrontendId(record.frontendId)}
+                        aria-label={`Delete cheque ${record.serialNumber}`}
+                        title="Delete cheque"
+                        disabled={controlsDisabled}
+                      >
+                        <Trash2 size={15} aria-hidden="true" />
+                      </button>
                     </td>
                   </tr>
                 ))}
@@ -558,14 +1096,16 @@ export default function ChequeDetails() {
         </section>
 
         <footer className="operations-cheque-footer">
-          <div className="operations-cheque-footer-status"><span>Overall Status</span><strong>—</strong></div>
           <div className="operations-cheque-footer-actions">
-            <button type="button" className="operations-cheque-button operations-cheque-button--secondary" disabled title="Notes are not connected yet.">Notes</button>
-            <button type="button" className="operations-cheque-button operations-cheque-button--secondary" disabled title="Activity Log is not connected yet.">Activity Log</button>
-            <select className="operations-cheque-save-submit-select" disabled defaultValue="" aria-label="Save or submit action"><option value="">Save / Submit</option></select>
-            <button type="button" className="operations-cheque-button operations-cheque-button--secondary" disabled title="Save is not connected yet.">Save</button>
-            <button type="button" className="operations-cheque-button operations-cheque-button--primary" disabled title="Submit is not connected yet.">Submit</button>
-            <button type="button" className="operations-cheque-button operations-cheque-button--secondary" disabled title="Page close destination is not confirmed.">Close</button>
+            <button
+              type="button"
+              className="operations-cheque-button operations-cheque-button--primary"
+              onClick={handleSave}
+              disabled={controlsDisabled || !hasUnsavedChanges}
+            >
+              <Save size={15} aria-hidden="true" />
+              {saving ? 'Saving…' : 'Save'}
+            </button>
           </div>
         </footer>
 
@@ -574,27 +1114,67 @@ export default function ChequeDetails() {
             <div className="operations-cheque-modal" role="dialog" aria-modal="true" aria-labelledby="operations-cheque-branch-modal-title">
               <div className="operations-cheque-modal-header">
                 <h2 id="operations-cheque-branch-modal-title">Select Branch</h2>
-                <button type="button" className="operations-cheque-modal-close" onClick={closeBranchModal} aria-label="Close branch selection"><X size={18} aria-hidden="true" /></button>
+                <button type="button" className="operations-cheque-modal-close" onClick={closeBranchModal} aria-label="Close branch selection">
+                  <X size={18} aria-hidden="true" />
+                </button>
               </div>
               <div className="operations-cheque-modal-body">
                 <div className="operations-cheque-modal-search">
                   <Search size={16} aria-hidden="true" />
-                  <input type="search" value={branchSearchTerm} onChange={(event) => { setBranchSearchTerm(event.target.value); setBranchCurrentPage(1); }} placeholder="Search branch" aria-label="Search branch" />
-                  {branchSearchTerm && <button type="button" onClick={() => { setBranchSearchTerm(''); setBranchCurrentPage(1); }} aria-label="Clear branch search"><X size={15} aria-hidden="true" /></button>}
+                  <input
+                    type="search"
+                    value={branchSearchTerm}
+                    onChange={(event) => {
+                      setBranchSearchTerm(event.target.value);
+                      setBranchCurrentPage(1);
+                    }}
+                    placeholder="Search branch"
+                    aria-label="Search branch"
+                  />
+                  {branchSearchTerm && (
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setBranchSearchTerm('');
+                        setBranchCurrentPage(1);
+                      }}
+                      aria-label="Clear branch search"
+                    >
+                      <X size={15} aria-hidden="true" />
+                    </button>
+                  )}
                 </div>
                 <div className="operations-cheque-modal-table-wrap">
                   <table className="operations-cheque-modal-table">
-                    <thead><tr><th scope="col">Select</th><th scope="col">#</th><th scope="col">Branch</th></tr></thead>
+                    <thead>
+                      <tr>
+                        <th scope="col">Select</th>
+                        <th scope="col">#</th>
+                        <th scope="col">Branch</th>
+                      </tr>
+                    </thead>
                     <tbody>
                       {visibleBranches.length === 0 ? (
-                        <tr><td colSpan={3} className="operations-cheque-modal-empty-state">No branch records available.</td></tr>
+                        <tr>
+                          <td colSpan={3} className="operations-cheque-modal-empty-state">
+                            No branch master records available. Enter branch manually in the form.
+                          </td>
+                        </tr>
                       ) : visibleBranches.map((record, index) => {
                         const recordKey = getMasterKey(record, branchPageStart + index);
                         const isSelected = temporaryBranch != null
                           && getMasterKey(temporaryBranch, branchPageStart + index) === recordKey;
                         return (
                           <tr className={isSelected ? 'is-selected' : ''} key={recordKey}>
-                            <td><input type="radio" name="cheque-branch-selection" checked={isSelected} onChange={() => setTemporaryBranch(record)} aria-label={`Select ${getMasterLabel(record)}`} /></td>
+                            <td>
+                              <input
+                                type="radio"
+                                name="cheque-branch-selection"
+                                checked={isSelected}
+                                onChange={() => setTemporaryBranch(record)}
+                                aria-label={`Select ${getMasterLabel(record)}`}
+                              />
+                            </td>
                             <td>{branchPageStart + index + 1}</td>
                             <td>{getMasterLabel(record)}</td>
                           </tr>
@@ -604,12 +1184,34 @@ export default function ChequeDetails() {
                   </table>
                 </div>
                 <div className="operations-cheque-modal-pagination">
-                  <span>{filteredBranches.length === 0 ? 'Showing 0 entries.' : `Showing ${branchPageStart + 1} to ${Math.min(branchPageStart + branchPageSize, filteredBranches.length)} of ${filteredBranches.length} entries.`}</span>
+                  <span>
+                    {filteredBranches.length === 0
+                      ? 'Showing 0 entries.'
+                      : `Showing ${branchPageStart + 1} to ${Math.min(branchPageStart + branchPageSize, filteredBranches.length)} of ${filteredBranches.length} entries.`}
+                  </span>
                   <div className="operations-cheque-pagination-controls">
-                    <label><span>Rows</span><select value={branchPageSize} onChange={(event) => { setBranchPageSize(Number(event.target.value)); setBranchCurrentPage(1); }} aria-label="Branch rows per page"><option value="5">5</option><option value="10">10</option><option value="25">25</option></select></label>
-                    <button type="button" onClick={() => setBranchCurrentPage((current) => Math.max(1, current - 1))} disabled={branchCurrentPage <= 1} aria-label="Previous branch page"><ChevronLeft size={15} aria-hidden="true" /></button>
+                    <label>
+                      <span>Rows</span>
+                      <select
+                        value={branchPageSize}
+                        onChange={(event) => {
+                          setBranchPageSize(Number(event.target.value));
+                          setBranchCurrentPage(1);
+                        }}
+                        aria-label="Branch rows per page"
+                      >
+                        <option value="5">5</option>
+                        <option value="10">10</option>
+                        <option value="25">25</option>
+                      </select>
+                    </label>
+                    <button type="button" onClick={() => setBranchCurrentPage((current) => Math.max(1, current - 1))} disabled={branchCurrentPage <= 1} aria-label="Previous branch page">
+                      <ChevronLeft size={15} aria-hidden="true" />
+                    </button>
                     <span>Page {Math.min(branchCurrentPage, branchTotalPages)} of {branchTotalPages}</span>
-                    <button type="button" onClick={() => setBranchCurrentPage((current) => Math.min(branchTotalPages, current + 1))} disabled={branchCurrentPage >= branchTotalPages} aria-label="Next branch page"><ChevronRight size={15} aria-hidden="true" /></button>
+                    <button type="button" onClick={() => setBranchCurrentPage((current) => Math.min(branchTotalPages, current + 1))} disabled={branchCurrentPage >= branchTotalPages} aria-label="Next branch page">
+                      <ChevronRight size={15} aria-hidden="true" />
+                    </button>
                   </div>
                 </div>
               </div>
@@ -632,14 +1234,18 @@ export default function ChequeDetails() {
                   <h2 id="operations-cheque-preview-title">Cheque Document</h2>
                   <p>Cheque {previewRecord.serialNumber} · {previewFile.name}</p>
                 </div>
-                <button type="button" className="operations-cheque-modal-close" onClick={closePreview} aria-label="Close cheque document preview"><X size={18} aria-hidden="true" /></button>
+                <button type="button" className="operations-cheque-modal-close" onClick={closePreview} aria-label="Close cheque document preview">
+                  <X size={18} aria-hidden="true" />
+                </button>
               </div>
               <div className="operations-cheque-preview-area">
                 {previewIsPdf && <iframe src={previewUrl} title="Cheque Document" />}
                 {previewIsImage && <img src={previewUrl} alt={previewFile.name} />}
                 {!previewIsPdf && !previewIsImage && <p>Preview is not available for this file type.</p>}
               </div>
-              <div className="operations-cheque-modal-footer operations-cheque-preview-footer"><button type="button" className="operations-cheque-button operations-cheque-button--secondary" onClick={closePreview}>Close</button></div>
+              <div className="operations-cheque-modal-footer operations-cheque-preview-footer">
+                <button type="button" className="operations-cheque-button operations-cheque-button--secondary" onClick={closePreview}>Close</button>
+              </div>
             </div>
           </div>
         )}
@@ -649,12 +1255,20 @@ export default function ChequeDetails() {
             <div className="operations-cheque-confirmation" role="dialog" aria-modal="true" aria-labelledby="operations-cheque-delete-title">
               <div className="operations-cheque-modal-header">
                 <h2 id="operations-cheque-delete-title">Delete Cheque</h2>
-                <button type="button" className="operations-cheque-modal-close" onClick={() => setDeleteFrontendId(null)} aria-label="Close delete confirmation"><X size={18} aria-hidden="true" /></button>
+                <button type="button" className="operations-cheque-modal-close" onClick={() => setDeleteFrontendId(null)} aria-label="Close delete confirmation">
+                  <X size={18} aria-hidden="true" />
+                </button>
               </div>
-              <p>Remove cheque {deleteRecord.serialNumber} from the local Cheque List?</p>
+              <p>
+                {deleteRecord.operationsChequeDetailsId
+                  ? `Delete cheque ${deleteRecord.serialNumber}? This soft-deletes the saved record.`
+                  : `Remove draft cheque ${deleteRecord.serialNumber} from the list?`}
+              </p>
               <div className="operations-cheque-modal-footer operations-cheque-confirmation-footer">
-                <button type="button" className="operations-cheque-button operations-cheque-button--secondary" onClick={() => setDeleteFrontendId(null)}>Cancel</button>
-                <button type="button" className="operations-cheque-button operations-cheque-button--danger" onClick={confirmDelete}>Delete Cheque</button>
+                <button type="button" className="operations-cheque-button operations-cheque-button--secondary" onClick={() => setDeleteFrontendId(null)} disabled={deleting}>Cancel</button>
+                <button type="button" className="operations-cheque-button operations-cheque-button--danger" onClick={confirmDelete} disabled={deleting}>
+                  {deleting ? 'Deleting…' : 'Delete Cheque'}
+                </button>
               </div>
             </div>
           </div>
