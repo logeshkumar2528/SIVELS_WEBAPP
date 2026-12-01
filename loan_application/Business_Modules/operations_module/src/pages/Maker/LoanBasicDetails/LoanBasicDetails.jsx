@@ -14,6 +14,7 @@ import {
   operationsLoanBasicDetailsService,
 } from '../../../services/operationsLoanBasicDetailsService';
 import { operationsCovenantDetailsService } from '../../../services/operationsCovenantDetailsService';
+import operationsRepaymentScheduleService from '../../../services/operationsRepaymentScheduleService';
 import {
   buildLoanBasicDetailsPayload,
   buildPenaltyPayload,
@@ -82,21 +83,25 @@ const FORMATTED_AMOUNT_FIELDS = new Set([
   'remainingDisbursementAmount',
 ]);
 
-function normalizeAmountInput(value) {
-  const sanitized = String(value ?? '').replace(/,/g, '').replace(/[^\d.]/g, '');
+function normalizeAmountInput(value, allowNegative = false) {
+  const source = String(value ?? '');
+  const isNegative = allowNegative && /^\s*-/.test(source);
+  const sanitized = source.replace(/,/g, '').replace(/[^\d.]/g, '');
   const decimalIndex = sanitized.indexOf('.');
-  if (decimalIndex === -1) return sanitized;
+  if (decimalIndex === -1) return `${isNegative ? '-' : ''}${sanitized}`;
 
-  return `${sanitized.slice(0, decimalIndex)}.${sanitized.slice(decimalIndex + 1).replace(/\./g, '')}`;
+  return `${isNegative ? '-' : ''}${sanitized.slice(0, decimalIndex)}.${sanitized.slice(decimalIndex + 1).replace(/\./g, '')}`;
 }
 
-function formatIndianAmount(value) {
-  const rawValue = normalizeAmountInput(value);
-  if (!rawValue) return '';
+function formatIndianAmount(value, allowNegative = false) {
+  const rawValue = normalizeAmountInput(value, allowNegative);
+  const isNegative = rawValue.startsWith('-');
+  const unsignedValue = isNegative ? rawValue.slice(1) : rawValue;
+  if (!unsignedValue) return isNegative ? '-' : '';
 
-  const decimalIndex = rawValue.indexOf('.');
-  const integerPart = decimalIndex === -1 ? rawValue : rawValue.slice(0, decimalIndex);
-  const fractionPart = decimalIndex === -1 ? null : rawValue.slice(decimalIndex + 1);
+  const decimalIndex = unsignedValue.indexOf('.');
+  const integerPart = decimalIndex === -1 ? unsignedValue : unsignedValue.slice(0, decimalIndex);
+  const fractionPart = decimalIndex === -1 ? null : unsignedValue.slice(decimalIndex + 1);
   const integerDigits = (integerPart || '0').replace(/^0+(?=\d)/, '');
   const lastThree = integerDigits.slice(-3);
   const prefix = integerDigits.slice(0, -3);
@@ -107,12 +112,14 @@ function formatIndianAmount(value) {
   const groupedPrefix = prefixGroups.join(',');
   const groupedInteger = groupedPrefix ? `${groupedPrefix},${lastThree}` : lastThree;
 
-  return fractionPart === null ? groupedInteger : `${groupedInteger}.${fractionPart}`;
+  const formatted = fractionPart === null ? groupedInteger : `${groupedInteger}.${fractionPart}`;
+  return `${isNegative ? '-' : ''}${formatted}`;
 }
 
-function preventInvalidAmountKey(event) {
+function preventInvalidAmountKey(event, allowNegative = false) {
   if (event.ctrlKey || event.metaKey) return;
   if (['Backspace', 'Delete', 'Tab', 'ArrowLeft', 'ArrowRight', 'Home', 'End'].includes(event.key)) return;
+  if (allowNegative && event.key === '-' && event.currentTarget.selectionStart === 0 && !String(event.currentTarget.value).includes('-')) return;
   if (!/^[\d.]$/.test(event.key)) event.preventDefault();
 }
 
@@ -248,6 +255,36 @@ function finiteNumber(value) {
   return Number.isFinite(number) ? number : null;
 }
 
+function validInterestRate(value) {
+  const number = finiteNumber(value);
+  return number !== null && number > 0 ? number : null;
+}
+
+function isActiveDisbursement(record) {
+  return record?.isActive !== false && record?.IsActive !== false;
+}
+
+function recordedFirstDisbursementState(records, applicationProductDetailsId) {
+  if (!Array.isArray(records)) return null;
+  if (!records.length) return false;
+
+  const unscopedRecord = records.some((record) =>
+    readValue(record, 'applicationProductDetailsId', 'ApplicationProductDetailsId') == null
+  );
+  if (unscopedRecord) return null;
+
+  return records.some((record) => {
+    const recordProductId = readValue(record, 'applicationProductDetailsId', 'ApplicationProductDetailsId');
+    const amount = finiteNumber(readValue(record, 'disbursementAmount', 'DisbursementAmount'));
+    return (
+      sameIdentifier(recordProductId, applicationProductDetailsId) &&
+      isActiveDisbursement(record) &&
+      amount !== null &&
+      amount > 0
+    );
+  });
+}
+
 const SECTIONS = [
   {
     id: 'key-details',
@@ -296,7 +333,7 @@ const SECTIONS = [
       { name: 'interestRateType', label: 'Interest Rate Type', type: 'select', required: true, optionsKey: 'interestTypes' },
       { name: 'bpiTreatmentId', label: 'BPI Treatment', type: 'select', required: true, optionsKey: 'bpiTreatments' },
       { name: 'allowBpi', label: 'Allow BPI', type: 'checkbox' },
-      { name: 'interestRate', label: 'Actual Interest Rate (%)', type: 'number', required: true, readOnly: true },
+      { name: 'interestRate', label: 'Actual Interest Rate (%)', type: 'number', required: true },
       { name: 'baseRate', label: 'Base Rate (%)', type: 'number' },
       { name: 'margin', label: 'Margin (%)', type: 'number', readOnly: true },
       { name: 'scheduleMethodId', label: 'Schedule Method', type: 'select', required: true, optionsKey: 'scheduleMethods' },
@@ -338,7 +375,8 @@ const SECTIONS = [
 
 function Field({ field, value, onChange, options = EMPTY_OPTIONS }) {
   const isFormattedAmount = FORMATTED_AMOUNT_FIELDS.has(field.name);
-  const displayValue = isFormattedAmount ? formatIndianAmount(value) : value;
+  const allowNegative = field.name === 'disbursementAmount';
+  const displayValue = isFormattedAmount ? formatIndianAmount(value, allowNegative) : value;
 
   if (field.type === 'radio-group') {
     const selected = value == null ? '' : String(value);
@@ -458,8 +496,8 @@ function Field({ field, value, onChange, options = EMPTY_OPTIONS }) {
           type={isFormattedAmount ? 'text' : field.type}
           inputMode={isFormattedAmount ? 'decimal' : undefined}
           value={displayValue}
-          onChange={(event) => onChange(field.name, isFormattedAmount ? normalizeAmountInput(event.target.value) : event.target.value)}
-          onKeyDown={isFormattedAmount ? preventInvalidAmountKey : undefined}
+          onChange={(event) => onChange(field.name, isFormattedAmount ? normalizeAmountInput(event.target.value, allowNegative) : event.target.value)}
+          onKeyDown={isFormattedAmount ? (event) => preventInvalidAmountKey(event, allowNegative) : undefined}
         />
       )}
     </label>
@@ -472,6 +510,7 @@ export default function LoanBasicDetails() {
   const [form, setForm] = useState(INITIAL_FORM);
   const autoFillIdsRef = useRef(INITIAL_AUTO_FILL_IDS);
   const [approvedTenureMonths, setApprovedTenureMonths] = useState(null);
+  const [interestRateExplicit, setInterestRateExplicit] = useState(false);
   const [applicationDataState, setApplicationDataState] = useState({
     loading: false,
     error: '',
@@ -495,7 +534,13 @@ export default function LoanBasicDetails() {
   const [savedBasicId, setSavedBasicId] = useState(null);
   const [savedPenaltyId, setSavedPenaltyId] = useState(null);
   const [saveState, setSaveState] = useState({ saving: false, error: '', success: '' });
+  const [scheduleNotice, setScheduleNotice] = useState('');
+  const [activeScheduleState, setActiveScheduleState] = useState({ status: 'idle', schedule: null });
   const [otcBlockStatus, setOtcBlockStatus] = useState({ isBlocked: false, reason: '', covenantId: null });
+  const initialInterestRateRef = useRef(null);
+  const interestRateEditedRef = useRef(false);
+  const [firstDisbursementRecorded, setFirstDisbursementRecorded] = useState(null);
+  const [marginPreviewActive, setMarginPreviewActive] = useState(false);
 
   useEffect(() => {
     let isMounted = true;
@@ -584,12 +629,18 @@ export default function LoanBasicDetails() {
     const agentCustomerId = application?.agentCustomerId || applicationId;
 
     setApprovedTenureMonths(null);
+    setFirstDisbursementRecorded(null);
 
     if (isNewApplication) {
       setForm(INITIAL_FORM);
       autoFillIdsRef.current = INITIAL_AUTO_FILL_IDS;
       setSavedBasicId(null);
       setSavedPenaltyId(null);
+      setInterestRateExplicit(false);
+      setScheduleNotice('');
+      initialInterestRateRef.current = null;
+      interestRateEditedRef.current = false;
+      setMarginPreviewActive(false);
       setSaveState({ saving: false, error: '', success: '' });
     }
 
@@ -787,7 +838,6 @@ export default function LoanBasicDetails() {
 
         if (hasCompleteApprovedTerms) {
           nextForm.loanAmount = String(sanctionedAmount);
-          nextForm.interestRate = String(sanctionedRoi);
           setApprovedTenureMonths(parsedSanctionedTenure);
         } else {
           unavailable.push('An approved Credit Decision with matching application identity and complete sanctioned terms is unavailable; sanctioned fields remain empty.');
@@ -832,6 +882,33 @@ export default function LoanBasicDetails() {
 
       let nextSavedBasicId = null;
       let nextSavedPenaltyId = null;
+      let savedInterestRate = null;
+
+      let disbursementRows = [];
+      let disbursementLoadError = null;
+      if (resolvedApplicationProductDetailsId != null) {
+        try {
+          disbursementRows = await operationsLoanBasicDetailsService.getDisbursementsByCustomer(agentCustomerId);
+        } catch (error) {
+          disbursementLoadError = error;
+        }
+      }
+
+      const recordedState =
+        disbursementLoadError || resolvedApplicationProductDetailsId == null
+          ? null
+          : recordedFirstDisbursementState(disbursementRows, resolvedApplicationProductDetailsId);
+      if (isActive && requestId === requestSequenceRef.current) {
+        setFirstDisbursementRecorded(recordedState);
+      }
+      if (disbursementLoadError) {
+        const status = disbursementLoadError?.response?.status;
+        unavailable.push(
+          status === 401 || status === 403
+            ? 'Existing disbursements could not be verified because the current Maker is not authorized.'
+            : 'Existing disbursements could not be verified; saved disbursement values were preserved.'
+        );
+      }
 
       if (opsBasicResult?.status === 'fulfilled' && opsBasicResult.value) {
         const opsBasic = opsBasicResult.value;
@@ -852,8 +929,35 @@ export default function LoanBasicDetails() {
             'id'
           );
           Object.assign(nextForm, mapLoanBasicDetailsToForm(opsBasic));
+          savedInterestRate = readValue(opsBasic, 'interestRatePercent', 'InterestRatePercent');
         } else {
           recordResolutionError = 'Saved Operations Loan Basic Details do not match the selected application product.';
+        }
+      }
+
+      let proposedLoanError = null;
+      if (
+        validInterestRate(savedInterestRate) === null &&
+        validInterestRate(nextForm.interestRate) === null &&
+        resolvedApplicationProductDetailsId != null
+      ) {
+        try {
+          const proposedLoan = await backOfficeService.getProposedLoan(resolvedApplicationProductDetailsId, 0);
+          const proposedRoi = readValue(proposedLoan, 'proposedROI', 'proposedRoi', 'ProposedROI');
+          const validProposedRoi = validInterestRate(proposedRoi);
+          if (validProposedRoi !== null) nextForm.interestRate = String(validProposedRoi);
+        } catch (error) {
+          proposedLoanError = error;
+        }
+      }
+      if (proposedLoanError) {
+        const status = proposedLoanError?.response?.status;
+        if (status !== 404) {
+          unavailable.push(
+            status === 401 || status === 403
+              ? 'RTR Proposed ROI could not be loaded because the current Maker is not authorized.'
+              : 'RTR Proposed ROI could not be loaded; Actual Interest Rate remains empty.'
+          );
         }
       }
 
@@ -871,10 +975,24 @@ export default function LoanBasicDetails() {
       }
 
       if (!isActive || requestId !== requestSequenceRef.current) return;
-      setForm((current) => ({ ...current, ...nextForm }));
+      const hasSavedInterestRate = validInterestRate(savedInterestRate) !== null;
+      if (!interestRateEditedRef.current) setInterestRateExplicit(hasSavedInterestRate);
+      initialInterestRateRef.current = hasSavedInterestRate
+        ? String(savedInterestRate)
+        : validInterestRate(nextForm.interestRate) !== null && !interestRateEditedRef.current
+          ? String(nextForm.interestRate)
+          : null;
+      setForm((current) => {
+        const next = { ...current, ...nextForm };
+        if (interestRateEditedRef.current) {
+          next.interestRate = current.interestRate;
+        }
+        return next;
+      });
       autoFillIdsRef.current = nextIds;
       setSavedBasicId(nextSavedBasicId);
       setSavedPenaltyId(nextSavedPenaltyId);
+      setMarginPreviewActive(false);
       setApplicationDataState({
         loading: false,
         error: recordResolutionError,
@@ -952,7 +1070,16 @@ export default function LoanBasicDetails() {
   );
 
   const updateField = (field, value) => {
+    if (field === 'disbursementAmount' && firstDisbursementRecorded === true) return;
     setForm((current) => ({ ...current, [field]: value }));
+    if (field === 'interestRate') {
+      interestRateEditedRef.current = true;
+      const hasExplicitValue = value !== undefined && value !== null && String(value).trim() !== '';
+      setInterestRateExplicit(hasExplicitValue);
+      setMarginPreviewActive(true);
+      setScheduleNotice('');
+    }
+    if (field === 'baseRate') setMarginPreviewActive(true);
     setSaveState((current) => (current.error || current.success ? { ...current, error: '', success: '' } : current));
   };
 
@@ -960,6 +1087,33 @@ export default function LoanBasicDetails() {
   const applicationProductDetailsId =
     autoFillIdsRef.current.applicationProductDetailsId ||
     readValue(application, 'applicationProductDetailsId', 'ApplicationProductDetailsId');
+
+  useEffect(() => {
+    let active = true;
+    if (!agentCustomerId || !applicationProductDetailsId) {
+      setActiveScheduleState({ status: 'idle', schedule: null });
+      return undefined;
+    }
+
+    setActiveScheduleState({ status: 'loading', schedule: null });
+    operationsRepaymentScheduleService
+      .getByCustomer(agentCustomerId, applicationProductDetailsId)
+      .then((response) => {
+        if (!active) return;
+        const schedule = response?.schedule ?? response?.Schedule ?? null;
+        setActiveScheduleState({
+          status: 'ready',
+          schedule: schedule?.isActive === true ? schedule : null,
+        });
+      })
+      .catch(() => {
+        if (active) setActiveScheduleState({ status: 'error', schedule: null });
+      });
+
+    return () => {
+      active = false;
+    };
+  }, [agentCustomerId, applicationProductDetailsId]);
 
   useEffect(() => {
     let isActive = true;
@@ -993,12 +1147,38 @@ export default function LoanBasicDetails() {
 
   const loanAmountValue = finiteNumber(form.loanAmount);
   const totalDisbursementsValue = finiteNumber(form.totalDisbursements);
-  const remainingDisbursementAmount =
-    form.remainingDisbursementAmount !== undefined && form.remainingDisbursementAmount !== ''
+  const firstDisbursementValue = finiteNumber(form.disbursementAmount);
+  const canPreviewInitialDisbursement = savedBasicId == null && firstDisbursementRecorded === false;
+  const hasValidInitialDisbursement =
+    canPreviewInitialDisbursement && firstDisbursementValue !== null && firstDisbursementValue >= 0;
+  const totalDisbursementsDisplay = hasValidInitialDisbursement
+    ? String(firstDisbursementValue)
+    : form.totalDisbursements;
+  const remainingDisbursementAmount = hasValidInitialDisbursement
+    ? loanAmountValue !== null
+      ? String(Math.max(0, loanAmountValue - firstDisbursementValue))
+      : ''
+    : form.remainingDisbursementAmount !== undefined && form.remainingDisbursementAmount !== ''
       ? form.remainingDisbursementAmount
       : loanAmountValue !== null && totalDisbursementsValue !== null
-      ? loanAmountValue - totalDisbursementsValue
+        ? String(Math.max(0, loanAmountValue - totalDisbursementsValue))
+        : '';
+  const currentInterestRate = finiteNumber(form.interestRate);
+  const currentBaseRate = finiteNumber(form.baseRate);
+  const calculatedMargin =
+    currentInterestRate !== null && currentBaseRate !== null
+      ? (currentInterestRate - currentBaseRate).toFixed(2)
       : '';
+  const backendMarginValue = finiteNumber(form.margin);
+  const backendMarginDisplay = backendMarginValue !== null ? backendMarginValue.toFixed(2) : form.margin;
+  const marginDisplay = savedBasicId == null || marginPreviewActive ? calculatedMargin : backendMarginDisplay;
+
+  const hasUnsavedInterestRateChange = (() => {
+    const currentRate = form.interestRate === undefined || form.interestRate === null || String(form.interestRate).trim() === ''
+      ? null
+      : String(form.interestRate).trim();
+    return currentRate !== initialInterestRateRef.current;
+  })();
 
   const handleSaveAndContinue = async () => {
     const validationError = validateLoanBasicDetailsForm(form);
@@ -1023,6 +1203,11 @@ export default function LoanBasicDetails() {
     }
 
     setSaveState({ saving: true, error: '', success: '' });
+    const previousInterestRate = initialInterestRateRef.current;
+    const currentInterestRate = form.interestRate === undefined || form.interestRate === null || String(form.interestRate).trim() === ''
+      ? null
+      : String(form.interestRate).trim();
+    const interestRateChanged = previousInterestRate !== currentInterestRate;
     try {
       try {
         const block = await operationsCovenantDetailsService.getDisbursementBlockStatus(
@@ -1053,6 +1238,7 @@ export default function LoanBasicDetails() {
         applicationProductDetailsId,
         createdBy,
         existingId: savedBasicId,
+        interestRateExplicit,
       });
       const basicResult = savedBasicId
         ? await operationsLoanBasicDetailsService.update(savedBasicId, basicPayload)
@@ -1062,6 +1248,69 @@ export default function LoanBasicDetails() {
         getRecordId(basicResult, 'operationsLoanBasicDetailsId', 'OperationsLoanBasicDetailsId', 'id') ||
         savedBasicId;
       if (nextBasicId) setSavedBasicId(nextBasicId);
+
+      const responseInterestRate = readValue(basicResult, 'interestRatePercent', 'InterestRatePercent');
+      const responseRtrProposedRoi = readValue(
+        basicResult,
+        'rtrProposedRoi',
+        'RtrProposedRoi',
+        'RTRProposedRoi',
+        'proposedROI',
+        'proposedRoi',
+        'ProposedROI'
+      );
+      const responseBaseRate = readValue(basicResult, 'baseRate', 'BaseRate');
+      const responseMargin = readValue(basicResult, 'margin', 'Margin');
+      const responseMaturityDate = readValue(basicResult, 'maturityDate', 'MaturityDate');
+      const responseLoanAmount = readValue(basicResult, 'loanAmount', 'LoanAmount');
+      const responseFirstDisbursementAmount = readValue(
+        basicResult,
+        'firstDisbursementAmount',
+        'FirstDisbursementAmount'
+      );
+      const responseTotalDisbursements = readValue(
+        basicResult,
+        'totalDisbursements',
+        'TotalDisbursements'
+      );
+      const responseNetLoanAmount = readValue(basicResult, 'netLoanAmount', 'NetLoanAmount');
+      const responseRemainingDisbursementAmount = readValue(
+        basicResult,
+        'remainingDisbursementAmount',
+        'RemainingDisbursementAmount'
+      );
+      const authoritativeInterestRate =
+        validInterestRate(responseInterestRate) ?? validInterestRate(responseRtrProposedRoi);
+      setForm((current) => ({
+        ...current,
+        interestRate: authoritativeInterestRate !== null ? String(authoritativeInterestRate) : '',
+        baseRate: responseBaseRate != null ? String(responseBaseRate) : current.baseRate,
+        margin: responseMargin != null ? String(responseMargin) : current.margin,
+        maturityDate: dateInputValue(responseMaturityDate),
+        loanAmount: responseLoanAmount != null ? String(responseLoanAmount) : current.loanAmount,
+        disbursementAmount:
+          responseFirstDisbursementAmount != null
+            ? String(responseFirstDisbursementAmount)
+            : current.disbursementAmount,
+        totalDisbursements:
+          responseTotalDisbursements != null
+            ? String(responseTotalDisbursements)
+            : current.totalDisbursements,
+        netLoanAmount: responseNetLoanAmount != null ? String(responseNetLoanAmount) : current.netLoanAmount,
+        remainingDisbursementAmount:
+          responseRemainingDisbursementAmount != null
+            ? String(responseRemainingDisbursementAmount)
+            : current.remainingDisbursementAmount,
+      }));
+      setInterestRateExplicit(validInterestRate(responseInterestRate) !== null);
+      interestRateEditedRef.current = false;
+      setMarginPreviewActive(false);
+      initialInterestRateRef.current = validInterestRate(responseInterestRate) === null
+        ? null
+        : String(responseInterestRate);
+      if (finiteNumber(form.disbursementAmount) !== null && finiteNumber(form.disbursementAmount) > 0) {
+        setFirstDisbursementRecorded(true);
+      }
 
       const penaltyPayload = buildPenaltyPayload({
         form,
@@ -1084,6 +1333,11 @@ export default function LoanBasicDetails() {
       if (nextPenaltyId) setSavedPenaltyId(nextPenaltyId);
 
       setSaveState({ saving: false, error: '', success: 'Loan basic details saved successfully.' });
+      setScheduleNotice(
+        interestRateChanged && activeScheduleState.schedule
+          ? 'The interest rate was saved, but the active repayment schedule was not rebuilt. Use Verify and Build for a full rebuild; use Revise Interest Rate for a mid-tenure change.'
+          : ''
+      );
       navigate(buildApplicationRoute(ROUTES.MAKER_FEES, applicationId));
     } catch (error) {
       if (error?.response?.status === 401) {
@@ -1147,6 +1401,19 @@ export default function LoanBasicDetails() {
             <p>{saveState.success}</p>
           </div>
         )}
+        {activeScheduleState.schedule && hasUnsavedInterestRateChange && (
+          <div className="operations-state-card" role="status">
+            <p>
+              An active repayment schedule exists. Saving this rate will update Loan Basic only; it will not rebuild the schedule.
+              Use the Repayment Schedule Revise Interest Rate action for a mid-tenure change, or Verify and Build for a full rebuild.
+            </p>
+          </div>
+        )}
+        {scheduleNotice && (
+          <div className="operations-state-card" role="status">
+            <p>{scheduleNotice}</p>
+          </div>
+        )}
 
         <form className="operations-loan-form" onSubmit={(event) => event.preventDefault()} noValidate>
           {SECTIONS.map((section) => (
@@ -1168,8 +1435,20 @@ export default function LoanBasicDetails() {
                 {section.fields.map((field) => (
                   <Field
                     key={field.name}
-                    field={field}
-                    value={field.name === 'remainingDisbursementAmount' ? remainingDisbursementAmount : form[field.name]}
+                    field={
+                      field.name === 'disbursementAmount' && firstDisbursementRecorded === true
+                        ? { ...field, readOnly: true }
+                        : field
+                    }
+                    value={
+                      field.name === 'remainingDisbursementAmount'
+                        ? remainingDisbursementAmount
+                        : field.name === 'totalDisbursements'
+                          ? totalDisbursementsDisplay
+                          : field.name === 'margin'
+                            ? marginDisplay
+                            : form[field.name]
+                    }
                     onChange={updateField}
                     options={field.optionsKey ? optionsByKey[field.optionsKey] || EMPTY_OPTIONS : EMPTY_OPTIONS}
                   />

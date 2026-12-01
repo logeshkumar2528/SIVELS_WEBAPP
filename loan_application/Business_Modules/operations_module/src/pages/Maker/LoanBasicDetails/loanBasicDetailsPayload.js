@@ -67,6 +67,16 @@ export function getRecordId(record, ...keys) {
 
 export function mapLoanBasicDetailsToForm(record) {
   if (!record) return {};
+  const interestRatePercent = readValue(record, 'interestRatePercent', 'InterestRatePercent');
+  const rtrProposedRoi = readValue(
+    record,
+    'rtrProposedRoi',
+    'RtrProposedRoi',
+    'RTRProposedRoi',
+    'proposedROI',
+    'proposedRoi',
+    'ProposedROI'
+  );
   const form = {
     division: String(readValue(record, 'divisionId', 'DivisionId') ?? ''),
     interestCapsBasis: String(readValue(record, 'dayBasisId', 'DayBasisId') ?? ''),
@@ -110,6 +120,12 @@ export function mapLoanBasicDetailsToForm(record) {
         ? String(readValue(record, 'margin', 'Margin'))
         : '',
     maturityDate: fromApiDate(readValue(record, 'maturityDate', 'MaturityDate')),
+    interestRate:
+      interestRatePercent != null
+        ? String(interestRatePercent)
+        : rtrProposedRoi != null
+          ? String(rtrProposedRoi)
+          : '',
   };
 
   const financialFields = [
@@ -164,6 +180,7 @@ export function buildLoanBasicDetailsPayload({
   applicationProductDetailsId,
   createdBy,
   existingId = null,
+  interestRateExplicit = true,
 }) {
   const payload = {
     agentCustomerId: toIdOrNull(agentCustomerId),
@@ -188,6 +205,7 @@ export function buildLoanBasicDetailsPayload({
     nextPaymentFrequencyDate: toApiDateTime(form.nextPaymentFrequencyDate),
     allowBPI: Boolean(form.allowBpi),
     baseRate: toNumberOrNull(form.baseRate),
+    interestRatePercent: interestRateExplicit ? toNumberOrNull(form.interestRate) : null,
   };
 
   if (existingId) {
@@ -308,6 +326,24 @@ export function validateLoanBasicDetailsForm(form) {
     if (form[field] === undefined || form[field] === null || String(form[field]).trim() === '') {
       return `${label} is required.`;
     }
+  }
+
+  const interestRate = toNumberOrNull(form.interestRate);
+  if (interestRate === null || interestRate <= 0) {
+    return 'Actual Interest Rate must be greater than zero.';
+  }
+
+  const firstDisbursementAmount = toNumberOrNull(form.disbursementAmount);
+  if (firstDisbursementAmount === null) {
+    return 'First Disbursement Amount must be a valid number.';
+  }
+  if (firstDisbursementAmount < 0) {
+    return 'First Disbursement Amount cannot be negative.';
+  }
+
+  const loanAmount = toNumberOrNull(form.loanAmount);
+  if (loanAmount !== null && firstDisbursementAmount > loanAmount) {
+    return 'First Disbursement Amount cannot exceed the Loan Amount.';
   }
 
   if (form.penaltyApplicable) {

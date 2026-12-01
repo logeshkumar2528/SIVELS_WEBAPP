@@ -16,6 +16,7 @@ import {
   buildFeesPayload,
   FEE_SCHEDULE_METHOD_OPTIONS,
   getManualRowsSignature,
+  getDefaultGstPercent,
   GST_TREATMENTS,
   isLegacyFeeScheduleMethod,
   mapFeesResponse,
@@ -34,22 +35,27 @@ const HEADER_TOTAL_FIELDS = Object.freeze([
 ]);
 
 const MANUAL_COLUMNS = [
-  { key: 'gstPercent', label: 'GST %', className: 'operations-fees-col--percent', type: 'number' },
-  { key: 'calculatedFee', label: 'Cal. Fee (₹)', className: 'operations-fees-col--financial', type: 'number' },
+  { key: 'calculatedFee', label: 'Calculated Fee (₹)', className: 'operations-fees-col--financial', type: 'number' },
   { key: 'actualFee', label: 'Actual Fee (₹)', className: 'operations-fees-col--financial', type: 'number' },
   { key: 'feeWaiver', label: 'Fee Waiver (₹)', className: 'operations-fees-col--financial', type: 'number' },
+];
+
+const PRE_PAYMENT_DERIVED_COLUMNS = [
+  { key: 'netFee', label: 'Net Fee (₹)', className: 'operations-fees-col--financial' },
+  { key: 'netGst', label: 'Net GST (₹)', className: 'operations-fees-col--financial' },
+  { key: 'totalNet', label: 'Total Net (₹)', className: 'operations-fees-col--financial' },
+];
+
+const PAYMENT_COLUMNS = [
   { key: 'paidAmount', label: 'Paid Amount (₹)', className: 'operations-fees-col--financial', type: 'number' },
   { key: 'paidGst', label: 'Paid GST (₹)', className: 'operations-fees-col--financial', type: 'number' },
 ];
 
-const DERIVED_COLUMNS = [
-  { key: 'netFee', label: 'Net Fee (₹)', className: 'operations-fees-col--financial' },
-  { key: 'netGst', label: 'Net GST (₹)', className: 'operations-fees-col--financial' },
-  { key: 'totalNet', label: 'Tot. Net (₹)', className: 'operations-fees-col--financial' },
-  { key: 'totalPaid', label: 'Tot. Paid (₹)', className: 'operations-fees-col--financial' },
+const POST_PAYMENT_DERIVED_COLUMNS = [
+  { key: 'totalPaid', label: 'Total Paid (₹)', className: 'operations-fees-col--financial' },
   { key: 'remainingFee', label: 'Remaining Fee (₹)', className: 'operations-fees-col--financial' },
   { key: 'remainingGst', label: 'Remaining GST (₹)', className: 'operations-fees-col--financial' },
-  { key: 'totalRemaining', label: 'Tot. Remaining (₹)', className: 'operations-fees-col--financial' },
+  { key: 'totalRemaining', label: 'Total Remaining (₹)', className: 'operations-fees-col--financial' },
 ];
 
 const TEXT_COLUMNS = [
@@ -133,6 +139,29 @@ function FeeRow({ row, index, feeOptions, selectedFeeIds, errors, onChange, onRe
     return optionFeeId === currentFeeId || !selectedFeeIds.has(optionFeeId);
   });
 
+  const renderManualCell = (column) => (
+    <td className={['operations-fees-cell', column.className].join(' ').trim()} key={column.key}>
+      <input
+        className={`operations-fees-input ${rowErrors[column.key] ? 'is-invalid' : ''}`}
+        type={column.type}
+        min="0"
+        step="0.01"
+        inputMode="decimal"
+        placeholder="0.00"
+        aria-label={`${column.label} for ${feeName}`}
+        value={row[column.key] ?? ''}
+        disabled={disabled}
+        onChange={(event) => onChange(row.rowKey, column.key, event.target.value)}
+      />
+    </td>
+  );
+
+  const renderDerivedCell = (column) => (
+    <td className={['operations-fees-cell', column.className, 'operations-fees-cell--read-only'].join(' ').trim()} key={column.key}>
+      <output aria-label={`${column.label} for ${feeName}`}>{formatCurrency(row[column.key])}</output>
+    </td>
+  );
+
   return (
     <tr>
       <td className="operations-fees-cell operations-fees-cell--serial">{index + 1}</td>
@@ -166,27 +195,10 @@ function FeeRow({ row, index, feeOptions, selectedFeeIds, errors, onChange, onRe
           {GST_TREATMENTS.map((treatment) => <option key={treatment} value={treatment}>{treatment}</option>)}
         </select>
       </td>
-      {MANUAL_COLUMNS.map((column) => (
-        <td className={['operations-fees-cell', column.className].join(' ').trim()} key={column.key}>
-          <input
-            className={`operations-fees-input ${rowErrors[column.key] ? 'is-invalid' : ''}`}
-            type={column.type}
-            min="0"
-            step="0.01"
-            inputMode="decimal"
-            placeholder="0.00"
-            aria-label={`${column.label} for ${feeName}`}
-            value={row[column.key] ?? ''}
-            disabled={disabled}
-            onChange={(event) => onChange(row.rowKey, column.key, event.target.value)}
-          />
-        </td>
-      ))}
-      {DERIVED_COLUMNS.map((column) => (
-        <td className={['operations-fees-cell', column.className, 'operations-fees-cell--read-only'].join(' ').trim()} key={column.key}>
-          <output aria-label={`${column.label} for ${feeName}`}>{formatCurrency(row[column.key])}</output>
-        </td>
-      ))}
+      {MANUAL_COLUMNS.map(renderManualCell)}
+      {PRE_PAYMENT_DERIVED_COLUMNS.map(renderDerivedCell)}
+      {PAYMENT_COLUMNS.map(renderManualCell)}
+      {POST_PAYMENT_DERIVED_COLUMNS.map(renderDerivedCell)}
       {TEXT_COLUMNS.map((column) => (
         <td className={['operations-fees-cell', column.className].join(' ').trim()} key={column.key}>
           {column.key === 'feeScheduleMethod' ? (
@@ -463,11 +475,12 @@ export default function Fees() {
 
   const updateRow = (rowKey, field, value, relatedFeeName, metadata = {}) => {
     setRows((currentRows) => currentRows.map((row) => (
-      row.rowKey === rowKey
+        row.rowKey === rowKey
         ? clearDerivedValues({
           ...row,
           [field]: value,
           ...(field === 'feeId' ? { feeName: relatedFeeName || '' } : {}),
+          ...(field === 'gstTreatment' ? { gstPercent: String(getDefaultGstPercent(value)) } : {}),
           ...(field === 'feeScheduleMethod' ? { feeScheduleMethodLegacy: metadata.feeScheduleMethodLegacy === true } : {}),
         })
         : row
@@ -590,8 +603,8 @@ export default function Fees() {
   const summaryCards = [
     ['Total Calculated Fee', header.totalCalculatedFee],
     ['Total Paid', header.totalTotPaid],
-    ['Total Remaining', header.totalTotRemaining],
     ['GST Amount', header.totalNetGst],
+    ['Total Remaining', header.totalTotRemaining],
   ];
   const isSaveDisabled = loadState.status !== 'ready'
     || saveState.saving
@@ -611,8 +624,7 @@ export default function Fees() {
           onNavigate={(route) => confirmNavigation() && navigate(buildContextRoute(route))}
         />
 
-        <section className="operations-fees-section" aria-labelledby="operations-fees-loan-information">
-          <div className="operations-fees-section-heading"><div><h2 id="operations-fees-loan-information">Loan Information</h2></div></div>
+        <section className="operations-fees-section operations-fees-loan-summary" aria-label="Loan summary">
           <dl className="operations-fees-information-grid">
             {loanInformation.slice(0, 3).map(([label, value]) => <div className="operations-fees-information-item" key={label}><dt>{label}</dt><dd>{value}</dd></div>)}
           </dl>
@@ -632,21 +644,25 @@ export default function Fees() {
           <div className="operations-fees-table-wrap">
             <table className="operations-fees-table">
               <colgroup>
-                <col className="operations-fees-col operations-fees-col--serial" /><col className="operations-fees-col operations-fees-col--name" /><col className="operations-fees-col operations-fees-col--gst-treatment" />
-                {MANUAL_COLUMNS.map((column) => <col className={`operations-fees-col ${column.className}`} key={column.key} />)}
-                {DERIVED_COLUMNS.map((column) => <col className={`operations-fees-col ${column.className}`} key={column.key} />)}
+                 <col className="operations-fees-col operations-fees-col--serial" /><col className="operations-fees-col operations-fees-col--name" /><col className="operations-fees-col operations-fees-col--gst-treatment" />
+                 {MANUAL_COLUMNS.map((column) => <col className={`operations-fees-col ${column.className}`} key={column.key} />)}
+                 {PRE_PAYMENT_DERIVED_COLUMNS.map((column) => <col className={`operations-fees-col ${column.className}`} key={column.key} />)}
+                 {PAYMENT_COLUMNS.map((column) => <col className={`operations-fees-col ${column.className}`} key={column.key} />)}
+                 {POST_PAYMENT_DERIVED_COLUMNS.map((column) => <col className={`operations-fees-col ${column.className}`} key={column.key} />)}
                 {TEXT_COLUMNS.map((column) => <col className={`operations-fees-col ${column.className}`} key={column.key} />)}
                  <col className="operations-fees-col operations-fees-col--action" />
               </colgroup>
               <thead><tr>
                  <th scope="col">S.No</th><th scope="col">Fee Name / ID</th><th scope="col">GST Treatment</th>
-                {MANUAL_COLUMNS.map((column) => <th scope="col" className={column.className} key={column.key}>{column.label}</th>)}
-                {DERIVED_COLUMNS.map((column) => <th scope="col" className={column.className} key={column.key}>{column.label}</th>)}
+                 {MANUAL_COLUMNS.map((column) => <th scope="col" className={column.className} key={column.key}>{column.label}</th>)}
+                 {PRE_PAYMENT_DERIVED_COLUMNS.map((column) => <th scope="col" className={column.className} key={column.key}>{column.label}</th>)}
+                 {PAYMENT_COLUMNS.map((column) => <th scope="col" className={column.className} key={column.key}>{column.label}</th>)}
+                 {POST_PAYMENT_DERIVED_COLUMNS.map((column) => <th scope="col" className={column.className} key={column.key}>{column.label}</th>)}
                 {TEXT_COLUMNS.map((column) => <th scope="col" className={column.className} key={column.key}>{column.label}</th>)}
                  <th scope="col" className="operations-fees-col--action">Action</th>
               </tr></thead>
               <tbody>
-                {rows.length === 0 && loadState.status === 'ready' ? <tr><td className="operations-fees-empty-state" colSpan={20}>No saved fee lines. Use Add Fee Line to begin.</td></tr> : rows.map((row, index) => <FeeRow key={row.rowKey} row={row} index={index} feeOptions={masterOptions} selectedFeeIds={selectedFeeIds} errors={validationErrors} onChange={updateRow} onRemove={removeFeeRow} disabled={controlsDisabled} />)}
+                {rows.length === 0 && loadState.status === 'ready' ? <tr><td className="operations-fees-empty-state" colSpan={19}>No saved fee lines. Use Add Fee Line to begin.</td></tr> : rows.map((row, index) => <FeeRow key={row.rowKey} row={row} index={index} feeOptions={masterOptions} selectedFeeIds={selectedFeeIds} errors={validationErrors} onChange={updateRow} onRemove={removeFeeRow} disabled={controlsDisabled} />)}
               </tbody>
             </table>
           </div>

@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest';
 import {
   buildFeesPayload,
   FEE_SCHEDULE_METHOD_DEDUCT_FROM_DISBURSEMENT,
+  getDefaultGstPercent,
   getManualRowsSignature,
   isMalformedDeductFromDisbursement,
   mapFeesResponse,
@@ -137,6 +138,13 @@ describe('feesPayload', () => {
     const second = [{ rowKey: 'b', feeId: 1, actualFee: '10', netFee: '99' }];
     expect(getManualRowsSignature(first)).toBe(getManualRowsSignature(second));
     expect(normalizeGstPercentForDisplay(0.005)).toBe('0.5');
+    expect(normalizeGstPercentForDisplay(18)).toBe('18');
+  });
+
+  it('uses confirmed GST defaults for new rows and treatment changes', () => {
+    expect(getDefaultGstPercent('Exclusive')).toBe(18);
+    expect(getDefaultGstPercent('Inclusive')).toBe(18);
+    expect(getDefaultGstPercent('Not Applicable')).toBe(0);
   });
 
   it('keeps backend disbursement totals and payment-validation inputs authoritative', () => {

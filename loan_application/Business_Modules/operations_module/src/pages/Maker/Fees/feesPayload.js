@@ -1,4 +1,9 @@
 export const GST_TREATMENTS = Object.freeze(['Exclusive', 'Inclusive', 'Not Applicable']);
+export const GST_DEFAULT_PERCENTAGES = Object.freeze({
+  Exclusive: 18,
+  Inclusive: 18,
+  'Not Applicable': 0,
+});
 
 export const FEE_SCHEDULE_METHOD_DEDUCT_FROM_DISBURSEMENT = 'Deduct from Disbursement';
 const MALFORMED_DEDUCT_FROM_DISBURSEMENT = 'Deduct from Disbursemen';
@@ -79,6 +84,10 @@ export function normalizeFeeId(value) {
   return id === null ? '' : String(id);
 }
 
+export function getDefaultGstPercent(gstTreatment) {
+  return GST_DEFAULT_PERCENTAGES[gstTreatment] ?? GST_DEFAULT_PERCENTAGES.Exclusive;
+}
+
 function asDisplayValue(value) {
   return value === undefined || value === null ? '' : String(value);
 }
@@ -97,7 +106,7 @@ export function createEmptyFeeRow({ rowKey = createRowKey(), feeId = '', feeName
     feeId: feeId ?? '',
     feeName: feeName ?? '',
     gstTreatment: 'Exclusive',
-    gstPercent: '',
+    gstPercent: String(getDefaultGstPercent('Exclusive')),
     calculatedFee: '',
     actualFee: '',
     feeWaiver: '',
@@ -155,16 +164,15 @@ export function mergeFeeMasterOptions(activeRecords, savedRows) {
 }
 
 export function normalizeGstPercentForPayload(value) {
-  const percent = asFiniteNumber(value);
-  return percent === null ? 0 : percent / 100;
+  const numericValue = asFiniteNumber(value);
+  if (numericValue === null) return 0;
+  return numericValue > 1 ? numericValue / 100 : numericValue;
 }
 
-// The confirmed contract examples use fractional backend GST values, e.g. 0.18.
-// Keep this representation explicit so a future contract change does not introduce
-// an ambiguous 0.5-versus-50 interpretation.
 export function normalizeGstPercentForDisplay(value) {
-  const fraction = asFiniteNumber(value);
-  return fraction === null ? '' : String(fraction * 100);
+  const numericValue = asFiniteNumber(value);
+  if (numericValue === null) return '';
+  return String(numericValue > 1 ? numericValue : numericValue * 100);
 }
 
 export function buildFeesPayload({

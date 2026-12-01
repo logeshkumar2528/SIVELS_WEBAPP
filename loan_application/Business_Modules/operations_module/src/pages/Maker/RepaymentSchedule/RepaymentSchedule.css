@@ -172,6 +172,66 @@
   background: #f1f5f9;
 }
 
+.operations-repayment-revision-modal {
+  width: min(560px, 100%);
+  height: auto;
+  max-height: calc(100vh - 36px);
+}
+
+.operations-repayment-revision-modal__body {
+  display: grid;
+  gap: 14px;
+  overflow: auto;
+  padding: 20px;
+  background: #ffffff;
+}
+
+.operations-repayment-revision-modal__body label {
+  display: grid;
+  gap: 6px;
+  color: #315b40;
+  font-size: 12px;
+  font-weight: 700;
+}
+
+.operations-repayment-revision-modal__body input,
+.operations-repayment-revision-modal__body select,
+.operations-repayment-revision-modal__body textarea {
+  width: 100%;
+  box-sizing: border-box;
+  padding: 9px 10px;
+  color: #263c2e;
+  background: #ffffff;
+  border: 1px solid #b9d4bf;
+  border-radius: 7px;
+  font: inherit;
+  font-size: 13px;
+}
+
+.operations-repayment-revision-modal__body input:read-only {
+  background: #f3faf4;
+}
+
+.operations-repayment-revision-warning {
+  margin: 0;
+  padding: 10px 12px;
+  color: #7b5b1c;
+  background: #fff9e8;
+  border: 1px solid #ead8a5;
+  border-radius: 7px;
+  font-size: 12px;
+  line-height: 1.45;
+}
+
+.operations-repayment-revision-modal__footer {
+  display: flex;
+  justify-content: flex-end;
+  gap: 8px;
+  padding: 14px 20px;
+  background: #f7fbf8;
+  border-top: 1px solid #d7e8da;
+}
+
 .operations-repayment-table-wrap {
   width: 100%;
   overflow-x: auto;
@@ -182,6 +242,25 @@
   min-width: 760px;
   border-collapse: collapse;
   table-layout: fixed;
+}
+
+.operations-repayment-history-table {
+  min-width: 1280px;
+}
+
+.operations-repayment-history-state {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  padding: 14px 18px;
+  color: #527964;
+  font-size: 12px;
+}
+
+.operations-repayment-history-state--error {
+  color: #8f342f;
+  background: #fff2f0;
 }
 
 .operations-repayment-table th,

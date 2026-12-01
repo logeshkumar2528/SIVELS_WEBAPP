@@ -73,7 +73,7 @@ describe('Fees screen', () => {
     await waitFor(() => expect(screen.getByLabelText('Fee Name for line 1')).toBeInTheDocument());
     expect(screen.getByLabelText('Fee Name for line 1')).toBeInTheDocument();
     expect(screen.getByLabelText('GST Treatment for Processing Fee')).toBeInTheDocument();
-    expect(screen.getByLabelText('GST % for Processing Fee')).toBeInTheDocument();
+    expect(screen.queryByLabelText('GST % for Processing Fee')).not.toBeInTheDocument();
     expect(screen.getByLabelText('Fee Schedule Method for Processing Fee')).toBeInTheDocument();
     expect(screen.getByRole('button', { name: /Save & Continue/i })).toBeDisabled();
     expect(screen.getByRole('button', { name: /Remove fee line 1/i })).toBeInTheDocument();
@@ -197,7 +197,7 @@ describe('Fees screen', () => {
 
     await waitFor(() => expect(screen.getByRole('button', { name: /Save & Continue/i })).toBeDisabled());
     fireEvent.click(screen.getByRole('button', { name: /^Edit$/i }));
-    fireEvent.change(screen.getByLabelText('GST % for Processing Fee'), { target: { value: '19' } });
+    fireEvent.change(screen.getByLabelText('GST Treatment for Processing Fee'), { target: { value: 'Inclusive' } });
     await waitFor(() => expect(screen.getByRole('button', { name: /Save & Continue/i })).not.toBeDisabled());
     fireEvent.click(screen.getByRole('button', { name: /Save & Continue/i }));
 

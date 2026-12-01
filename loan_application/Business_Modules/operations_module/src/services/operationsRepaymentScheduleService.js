@@ -34,6 +34,11 @@ export const operationsRepaymentScheduleService = {
     return unwrapResponse(response);
   },
 
+  async reviseInterestRate(payload) {
+    const response = await axiosInstance.post(`${BASE_ENDPOINT}/revise-interest-rate`, payload);
+    return unwrapResponse(response);
+  },
+
   async getByCustomer(agentCustomerId, applicationProductDetailsId) {
     try {
       const response = await axiosInstance.get(
@@ -55,6 +60,20 @@ export const operationsRepaymentScheduleService = {
   async getDetails(scheduleId) {
     const response = await axiosInstance.get(`${BASE_ENDPOINT}/${encodeURIComponent(scheduleId)}/details`);
     return unwrapResponse(response);
+  },
+
+  async getInterestRateChangesByCustomer(agentCustomerId, applicationProductDetailsId) {
+    try {
+      const response = await axiosInstance.get(
+        `${BASE_ENDPOINT}/interest-rate-changes/by-customer/${encodeURIComponent(agentCustomerId)}`,
+        { params: { applicationProductDetailsId } }
+      );
+      const value = unwrapResponse(response);
+      return Array.isArray(value) ? value : [];
+    } catch (error) {
+      if (error?.response?.status === 404) return [];
+      throw error;
+    }
   },
 };
 
