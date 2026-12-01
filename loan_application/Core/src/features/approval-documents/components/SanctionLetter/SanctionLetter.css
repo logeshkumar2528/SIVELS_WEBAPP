@@ -52,6 +52,11 @@
   font-size: 12px;
 }
 
+.sl-success {
+  color: var(--color-primary, #0F7A4C);
+  font-size: 12px;
+}
+
 .sl-document {
   display: flex;
   flex-direction: column;

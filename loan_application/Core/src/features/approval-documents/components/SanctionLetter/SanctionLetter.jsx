@@ -8,7 +8,7 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import jsPDF from 'jspdf';
 import html2canvas from 'html2canvas';
-import { Download, Printer } from 'lucide-react';
+import { Download, Printer, Save } from 'lucide-react';
 import approvalDocumentService, {
   resolveApplicationProductDetailsId,
   resolveCustomerCode,
@@ -408,6 +408,8 @@ export default function SanctionLetter({
   const [isGenerating, setIsGenerating] = useState(false);
   const [isPrinting, setIsPrinting] = useState(false);
   const [downloadError, setDownloadError] = useState('');
+  const [exportAction, setExportAction] = useState(null);
+  const [saveSuccess, setSaveSuccess] = useState('');
   const [savedPdSheet, setSavedPdSheet] = useState(null);
   const [pdSheetLoading, setPdSheetLoading] = useState(false);
 
@@ -624,53 +626,82 @@ export default function SanctionLetter({
     }
   };
 
+  const buildSanctionPdf = async () => {
+    const pdf = new jsPDF({ orientation: 'portrait', unit: 'mm', format: 'a4', compress: true });
+    const pageWidth = 210;
+    const pageHeight = 297;
+    const canvases = await capturePages();
+    for (let i = 0; i < canvases.length; i += 1) {
+      const canvas = canvases[i];
+      let imgWidth = pageWidth;
+      let imgHeight = (canvas.height * pageWidth) / canvas.width;
+      if (imgHeight > pageHeight) {
+        imgWidth = (pageWidth * pageHeight) / imgHeight;
+        imgHeight = pageHeight;
+      }
+      if (i > 0) pdf.addPage();
+      pdf.addImage(
+        canvas.toDataURL('image/jpeg', 0.95),
+        'JPEG',
+        (pageWidth - imgWidth) / 2,
+        0,
+        imgWidth,
+        imgHeight,
+        undefined,
+        'FAST'
+      );
+    }
+    const filenameLoanPart = data.loanAccountNumber !== EMPTY
+      ? data.loanAccountNumber
+      : (data.sanctionLetterRef !== EMPTY ? data.sanctionLetterRef : 'Official');
+    return { pdf, fileName: `Sanction_Letter_${filenameLoanPart}.pdf` };
+  };
+
   const handleDownload = async () => {
     if (isGenerating || !canExport) return;
     setIsGenerating(true);
+    setExportAction('download');
     setDownloadError('');
+    setSaveSuccess('');
     try {
-      const pdf = new jsPDF({ orientation: 'portrait', unit: 'mm', format: 'a4', compress: true });
-      const pageWidth = 210;
-      const pageHeight = 297;
-      const canvases = await capturePages();
-      for (let i = 0; i < canvases.length; i += 1) {
-        const canvas = canvases[i];
-        let imgWidth = pageWidth;
-        let imgHeight = (canvas.height * pageWidth) / canvas.width;
-        if (imgHeight > pageHeight) {
-          imgWidth = (pageWidth * pageHeight) / imgHeight;
-          imgHeight = pageHeight;
-        }
-        if (i > 0) pdf.addPage();
-        pdf.addImage(
-          canvas.toDataURL('image/jpeg', 0.95),
-          'JPEG',
-          (pageWidth - imgWidth) / 2,
-          0,
-          imgWidth,
-          imgHeight,
-          undefined,
-          'FAST'
-        );
-      }
-      const filenameLoanPart = data.loanAccountNumber !== EMPTY ? data.loanAccountNumber : (data.sanctionLetterRef !== EMPTY ? data.sanctionLetterRef : 'Official');
+      const { pdf, fileName } = await buildSanctionPdf();
+      pdf.save(fileName);
+    } catch (err) {
+      console.error('[SanctionLetter] PDF generation failed:', err);
+      setDownloadError('Failed to generate the Sanction Letter PDF. Please try again.');
+    } finally {
+      setIsGenerating(false);
+      setExportAction(null);
+    }
+  };
+
+  const handleSave = async () => {
+    if (isGenerating || !canExport) return;
+    setIsGenerating(true);
+    setExportAction('save');
+    setDownloadError('');
+    setSaveSuccess('');
+    try {
+      const { pdf, fileName } = await buildSanctionPdf();
       const customerCode = resolveCustomerCode(verificationData);
       const uploadedBy = resolveUploadedBy(verificationData);
       await approvalDocumentService.uploadApplicationDocument({
         pdf,
-        fileName: `Sanction_Letter_${filenameLoanPart}.pdf`,
+        fileName,
         applicationProductDetailsId: applicationProductDetailsId || resolveApplicationProductDetailsId(verificationData),
         agentCustomerId: resolvedCustomerId,
         customerCode,
         documentType: 'SANCTION_LETTER',
         uploadedBy,
       });
-      pdf.save(`Sanction_Letter_${filenameLoanPart}.pdf`);
+      setSaveSuccess('PDF saved successfully.');
     } catch (err) {
-      console.error('[SanctionLetter] PDF generation failed:', err);
-      setDownloadError('Failed to generate the Sanction Letter PDF. Please try again.');
+      console.error('[SanctionLetter] PDF save failed:', err);
+      const backendMessage = err?.response?.data?.message || err?.response?.data?.Message;
+      setDownloadError(backendMessage || err?.message || 'Failed to save the Sanction Letter PDF. Please try again.');
     } finally {
       setIsGenerating(false);
+      setExportAction(null);
     }
   };
 
@@ -685,8 +716,9 @@ export default function SanctionLetter({
 
   return (
     <div className="sl-wrapper">
-      <div className="sl-controls">
+      <div className="sl-controls" data-cm-bypass-lock>
         {downloadError && <span className="sl-error">{downloadError}</span>}
+        {!downloadError && saveSuccess && <span className="sl-success">{saveSuccess}</span>}
         <button
           type="button"
           className="sl-download-btn sl-print-btn"
@@ -699,13 +731,23 @@ export default function SanctionLetter({
         </button>
         <button
           type="button"
-          className="sl-download-btn"
+          className="sl-download-btn sl-download-action sl-print-btn"
           onClick={handleDownload}
           disabled={isGenerating || isPrinting || !canExport}
           title={!canExport ? 'Official identifiers and complete approved terms required for PDF download' : 'Download Sanction Letter PDF'}
         >
           <Download size={14} />
-          <span>{isGenerating && !isPrinting ? 'Generating PDF...' : 'Download PDF'}</span>
+          <span>{isGenerating && exportAction === 'download' ? 'Generating PDF...' : 'Download PDF'}</span>
+        </button>
+        <button
+          type="button"
+          className="sl-download-btn sl-save-action"
+          onClick={handleSave}
+          disabled={isGenerating || isPrinting || !canExport}
+          title={!canExport ? 'Official identifiers and complete approved terms required to save' : 'Save Sanction Letter PDF'}
+        >
+          <Save size={14} />
+          <span>{isGenerating && exportAction === 'save' ? 'Saving...' : 'Save'}</span>
         </button>
       </div>
 

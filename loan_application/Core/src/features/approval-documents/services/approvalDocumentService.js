@@ -149,19 +149,46 @@ export function resolveUploadedBy(applicationData) {
 }
 
 export const approvalDocumentService = {
-  /** Find an existing application document for a specific document type. */
+  /** Normalize document list envelopes from ApplicationDocuments endpoints. */
+  listApplicationDocuments: (payload) => {
+    const data = unwrapResponse(payload);
+    if (Array.isArray(data)) return data;
+    if (Array.isArray(data?.items)) return data.items;
+    if (Array.isArray(data?.documents)) return data.documents;
+    if (data && typeof data === 'object') return [data];
+    return [];
+  },
+
+  /**
+   * Find an existing application document for a specific document type.
+   * Tries a typed query first, then falls back to the full application list so
+   * older rows (APPLICATION_PDF / RECOMMENDATION_SHEET) are still updated via PUT.
+   */
   getApplicationDocument: async (applicationProductDetailsId, documentType) => {
-    try {
+    const matchType = String(documentType || '').toUpperCase();
+    const pickMatch = (documents) =>
+      (documents || []).find((document) => {
+        const type = document?.documentType ?? document?.DocumentType;
+        return String(type || '').toUpperCase() === matchType;
+      }) || null;
+
+    const fetchDocuments = async (params) => {
       const response = await axiosInstance.get(
         `/ApplicationDocuments/application/${encodeURIComponent(applicationProductDetailsId)}/application-pdf`,
-        { params: { documentType } }
+        params ? { params } : undefined
       );
-      const data = unwrapResponse(response);
-      const documents = Array.isArray(data) ? data : (data ? [data] : []);
-      return documents.find((document) => {
-        const type = document?.documentType ?? document?.DocumentType;
-        return String(type || '').toUpperCase() === String(documentType || '').toUpperCase();
-      }) || null;
+      return approvalDocumentService.listApplicationDocuments(response);
+    };
+
+    try {
+      const typed = pickMatch(await fetchDocuments({ documentType }));
+      if (typed) return typed;
+    } catch (error) {
+      if (error?.response?.status !== 404) throw error;
+    }
+
+    try {
+      return pickMatch(await fetchDocuments());
     } catch (error) {
       if (error?.response?.status === 404) return null;
       throw error;
@@ -189,7 +216,10 @@ export const approvalDocumentService = {
     if (!agentCustomerId) missing.push('agentCustomerId');
     if (!customerCode) missing.push('customerCode');
     if (!documentType) missing.push('documentType');
-    if (!uploadedBy) missing.push('uploadedBy');
+    const uploaderId = uploadedBy !== undefined && uploadedBy !== null && String(uploadedBy).trim() !== ''
+      ? String(uploadedBy).trim()
+      : '';
+    if (!uploaderId || uploaderId === '0') missing.push('uploadedBy');
     if (missing.length) {
       throw new Error(`Application document upload details are incomplete: ${missing.join(', ')}.`);
     }
@@ -200,9 +230,7 @@ export const approvalDocumentService = {
     formData.append('agentCustomerId', String(agentCustomerId));
     formData.append('customerCode', String(customerCode));
     formData.append('documentType', String(documentType));
-    if (uploadedBy !== undefined && uploadedBy !== null && String(uploadedBy).trim()) {
-      formData.append('uploadedBy', String(uploadedBy));
-    }
+    formData.append('uploadedBy', uploaderId);
 
     const existingDocument = await approvalDocumentService.getApplicationDocument(
       applicationProductDetailsId,

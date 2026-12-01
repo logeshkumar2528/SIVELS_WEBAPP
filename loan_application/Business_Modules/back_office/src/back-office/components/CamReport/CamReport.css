@@ -48,6 +48,11 @@
   color: var(--color-danger, #dc2626);
 }
 
+.cam-toolbar-success {
+  font-size: var(--font-size-sm, 12px);
+  color: var(--color-primary, #0F7A4C);
+}
+
 .cam-btn {
   padding: 8px 16px;
   font-family: inherit;

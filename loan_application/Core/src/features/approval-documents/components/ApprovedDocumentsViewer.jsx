@@ -161,13 +161,14 @@ export default function ApprovedDocumentsViewer({
       if (!documentContainerRef.current) return;
 
       if (activeDoc === DOC_TYPES.SANCTION_LETTER) {
-        const downloadBtn = documentContainerRef.current.querySelector('.sl-download-btn:not(.sl-print-btn)');
+        const downloadBtn = documentContainerRef.current.querySelector('.sl-download-action');
         if (downloadBtn && !downloadBtn.disabled) {
           downloadBtn.click();
           setAutoDownloadTriggered(true);
         }
       } else if (activeDoc === DOC_TYPES.KFS) {
-        const downloadBtn = documentContainerRef.current.querySelector('.cam-btn-primary');
+        const downloadBtn = documentContainerRef.current.querySelector('.cam-btn-download')
+          || documentContainerRef.current.querySelector('.cam-btn-primary');
         if (downloadBtn && !downloadBtn.disabled) {
           downloadBtn.click();
           setAutoDownloadTriggered(true);

@@ -461,11 +461,18 @@ export default function KfsReport({
     if (onPdfPersisted) await onPdfPersisted(result);
   };
 
-  const { handlePrint, handleDownloadPdf, isExporting, exportError } = usePrintAndPdf(reportRef, {
+  const {
+    handlePrint,
+    handleDownloadPdf,
+    handleSavePdf,
+    isExporting,
+    exportAction,
+    exportError,
+    exportSuccess,
+  } = usePrintAndPdf(reportRef, {
     title: 'KFS',
     fileName: `KFS-${officialLoanAccountNo || operationsData?.customerCode || 'Official'}.pdf`,
     onPdfGenerated: saveKfsDocument,
-    downloadAfterGenerate: !isOperationsMode,
   });
 
   /*
@@ -486,18 +493,21 @@ export default function KfsReport({
   );
   const canExportDocument = isOperationsMode ? operationsCanExport : canExport;
 
-  const handleDownload = async () => {
+  const withMetricsFix = async (action) => {
     if (!canExportDocument || isExporting) return;
     const metricsFix = document.createElement('style');
     metricsFix.textContent =
       'body > div[style*="visibility: hidden"][style*="white-space: nowrap"] > img { display: inline !important; }';
     document.head.appendChild(metricsFix);
     try {
-      await handleDownloadPdf();
+      await action();
     } finally {
       metricsFix.remove();
     }
   };
+
+  const handleDownload = async () => withMetricsFix(handleDownloadPdf);
+  const handleSave = async () => withMetricsFix(handleSavePdf);
 
   const firstScheduleRows = totals.schedule.slice(0, SCHEDULE_FIRST_PAGE_ROWS);
   const restScheduleRows = totals.schedule.slice(SCHEDULE_FIRST_PAGE_ROWS);
@@ -517,13 +527,45 @@ export default function KfsReport({
     <div className="cam-report kfs-report">
       <div className="cam-toolbar">
         <span className="cam-toolbar-status">{loading ? 'Loading KFS data…' : DOC_LABEL}</span>
-        <div className="cam-toolbar-actions">
+        <div className="cam-toolbar-actions" data-cm-bypass-lock>
           {exportError && <span className="cam-toolbar-error">{exportError}</span>}
-          {!isOperationsMode && (
-            <button type="button" className="cam-btn" onClick={() => { if (!canExportDocument || loading) return; handlePrint(); }} disabled={loading || !canExportDocument} title={!canExportDocument ? 'Official Loan Account Number and complete approved terms required for printing' : 'Print KFS'}>Print</button>
-          )}
-          <button type="button" className="cam-btn cam-btn-primary" onClick={handleDownload} disabled={loading || isExporting || !canExportDocument} title={!canExportDocument ? 'Complete approved Operations data and a saved schedule/fees record are required' : (isOperationsMode ? 'Generate and store KFS' : 'Download KFS PDF')}>
-            {isExporting ? (isOperationsMode ? 'Generating KFS…' : 'Generating PDF…') : (isOperationsMode ? 'Generate KFS' : 'Download PDF')}
+          {!exportError && exportSuccess && <span className="cam-toolbar-success">{exportSuccess}</span>}
+          <button
+            type="button"
+            className="cam-btn"
+            onClick={() => { if (!canExportDocument || loading) return; handlePrint(); }}
+            disabled={loading || !canExportDocument}
+            title={!canExportDocument
+              ? (isOperationsMode
+                ? 'Complete approved Operations data and a saved schedule/fees record are required'
+                : 'Official Loan Account Number and complete approved terms required for printing')
+              : 'Print KFS'}
+          >
+            Print
+          </button>
+          <button
+            type="button"
+            className="cam-btn cam-btn-download"
+            onClick={handleDownload}
+            disabled={loading || isExporting || !canExportDocument}
+            title={!canExportDocument
+              ? (isOperationsMode
+                ? 'Complete approved Operations data and a saved schedule/fees record are required'
+                : 'Official Loan Account Number and complete approved terms required for PDF download')
+              : 'Download KFS PDF'}
+          >
+            {isExporting && exportAction === 'download' ? 'Generating PDF…' : 'Download PDF'}
+          </button>
+          <button
+            type="button"
+            className="cam-btn cam-btn-primary"
+            onClick={handleSave}
+            disabled={loading || isExporting || !canExportDocument}
+            title={!canExportDocument
+              ? 'Complete approved Operations data and a saved schedule/fees record are required'
+              : 'Save KFS PDF'}
+          >
+            {isExporting && exportAction === 'save' ? 'Saving…' : 'Save'}
           </button>
         </div>
       </div>

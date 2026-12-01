@@ -25,6 +25,7 @@ import { rmCustomerService } from '../../services/rmCustomerService';
 import { extractApiErrorMessage } from '../../../../../Core/src/utils/apiErrorHandler';
 import { extractWorkflowStatus } from '../../../../../Core/src/utils/applicationWorkflowStatus';
 import { RM_WORKFLOW_CODES } from '../../utils/rmWorkflowStatus';
+import approvalDocumentService from '../../../../../Core/src/features/approval-documents/services/approvalDocumentService';
 import './PdfView.css';
 import LogoImage from '../../../../../Core/src/assets/branding/SivelsFinanceLogo.jpg';
 
@@ -1481,7 +1482,10 @@ export default function PdfView() {
     return pdf;
   };
 
-  const resolveApplicationPdfContext = () => {
+  // Store the generated application PDF against the current application. The PDF view
+  // route parameter may be a customer/application key, so resolve the product ID from
+  // the hydrated application/KYC data instead of hardcoding it.
+  const saveApplicationPdfToServer = async (pdf, fileName) => {
     const productId =
       appData?.applicationProductDetailsId ??
       appData?.ApplicationProductDetailsId ??
@@ -1500,124 +1504,41 @@ export default function PdfView() {
       liveCustomer?.CustomerCode ??
       appData?.customerCode ??
       appData?.CustomerCode;
+    const rmContext = getCurrentRMContext();
+    const uploadedBy = rmContext?.rmId ?? rmContext?.userId ?? localStorage.getItem('userId');
 
     if (!productId || !customerId || !customerCode) {
       throw new Error('Application details are incomplete. Please reload the application and try again.');
     }
 
-    return { productId, customerId, customerCode };
-  };
-
-  const getExistingApplicationPdf = async (productId) => {
-    const existingDocument = await approvalDocumentService.getApplicationDocument(productId, 'APPLICATION_PDF');
-    if (!existingDocument) return null;
-
-    const documentType = existingDocument?.documentType ?? existingDocument?.DocumentType;
-    const documentProductId =
-      existingDocument?.applicationProductDetailsId ?? existingDocument?.ApplicationProductDetailsId;
-    const documentId = existingDocument?.documentId ?? existingDocument?.DocumentId;
-    const documentStatus = String(existingDocument?.status ?? existingDocument?.Status ?? '').trim().toLowerCase();
-    const inactive =
-      existingDocument?.isActive === false ||
-      existingDocument?.IsActive === false ||
-      documentStatus === 'inactive' ||
-      documentStatus === 'deleted';
-
-    if (String(documentType || '').toUpperCase() !== 'APPLICATION_PDF') {
-      throw new Error('The server returned an unexpected application document type.');
-    }
-    if (documentProductId !== undefined && documentProductId !== null && String(documentProductId) !== String(productId)) {
-      throw new Error('The server returned an application document for a different application.');
-    }
-    if (inactive || !documentId) {
-      throw new Error('The server returned an invalid active application PDF record.');
-    }
-
-    return { ...existingDocument, documentId };
-  };
-
-  const buildApplicationPdfFormData = (pdf, fileName, { productId, customerId, customerCode }) => {
-    const formData = new FormData();
-    formData.append('file', pdf.output('blob'), fileName);
-    formData.append('applicationProductDetailsId', String(productId));
-    formData.append('agentCustomerId', String(customerId));
-    formData.append('customerCode', String(customerCode));
-    formData.append('documentType', 'APPLICATION_PDF');
-    const rmContext = getCurrentRMContext();
-    const uploadedBy = rmContext?.rmId ?? rmContext?.userId ?? localStorage.getItem('userId');
-    if (uploadedBy) formData.append('uploadedBy', String(uploadedBy));
-    return formData;
-  };
-
-  const parseApplicationPdfResponse = async (response) => {
-    const text = await response.text().catch(() => '');
-    if (!response.ok) {
-      throw new Error(text || `Server PDF operation failed (HTTP ${response.status}).`);
-    }
-    if (!text) return null;
-    try {
-      return JSON.parse(text);
-    } catch {
-      return text;
-    }
-  };
-
-  // Store the generated application PDF only when no active APPLICATION_PDF exists.
-  const saveApplicationPdfToServer = async (pdf, fileName) => {
-    const context = resolveApplicationPdfContext();
-    const existingDocument = await getExistingApplicationPdf(context.productId);
-    if (existingDocument) return { existingDocument, created: false };
-
-    const token = getAccessToken();
-    const headers = token ? { Authorization: `Bearer ${token}` } : {};
-    const formData = buildApplicationPdfFormData(pdf, fileName, context);
-
-    const response = await apiFetch(`${API_BASE}/ApplicationDocuments/application-pdf`, {
-      method: 'POST',
-      headers,
-      body: formData,
+    // Lookup existing APPLICATION_PDF → PUT; otherwise POST (same as Sanction/KFS).
+    return approvalDocumentService.uploadApplicationDocument({
+      pdf,
+      fileName,
+      applicationProductDetailsId: productId,
+      agentCustomerId: customerId,
+      customerCode,
+      documentType: 'APPLICATION_PDF',
+      uploadedBy,
     });
-    return { response: await parseApplicationPdfResponse(response), created: true };
   };
 
-  const replaceApplicationPdfOnServer = async (pdf, fileName) => {
-    const context = resolveApplicationPdfContext();
-    const existingDocument = await getExistingApplicationPdf(context.productId);
-    if (!existingDocument?.documentId) {
-      throw new Error('No active stored application PDF exists to replace. Download the PDF first to create it.');
-    }
+  // The server copy is created once by RM. Back Office can download the
+  // generated view but must not attempt a second upload, which is rejected
+  // by the backend with 403.
+  const isBackOfficeView = location.pathname.startsWith('/backoffice');
 
-    const token = getAccessToken();
-    const headers = token ? { Authorization: `Bearer ${token}` } : {};
-    const formData = buildApplicationPdfFormData(pdf, fileName, context);
-    const response = await apiFetch(
-      `${API_BASE}/ApplicationDocuments/${encodeURIComponent(existingDocument.documentId)}/application-pdf`,
-      {
-        method: 'PUT',
-        headers,
-        body: formData,
-      }
-    );
-    return parseApplicationPdfResponse(response);
-  };
-
-  // Generate continuous single long page PDF for download
+  // Generate continuous single long page PDF for local download only
   const handleDownloadPdf = async () => {
     if (!pdfRef.current || isGeneratingPdf || !isPdfMediaReady || pdfOperationLockRef.current) return;
     pdfOperationLockRef.current = true;
     setIsGeneratingPdf(true);
-    setIsPdfSaving(true);
+    setIsPdfSaving(false);
 
     try {
       await withLoading(async () => {
         const pdf = await generatePdfInstance();
         const fileName = `Loan_Application_${applicationId}.pdf`;
-        // Back Office and Maker can download the generated view but must not
-        // upload or replace an APPLICATION_PDF from this screen.
-        const isBackOfficeView = location.pathname.startsWith('/backoffice');
-        if (!isBackOfficeView && currentRoleCode !== 'MAKER') {
-          await saveApplicationPdfToServer(pdf, fileName);
-        }
         pdf.save(fileName);
       }, { message: 'Generating application PDF...' });
     } catch (err) {
@@ -1670,6 +1591,30 @@ export default function PdfView() {
       setErrorPopup({
         title: 'PDF replacement failed',
         message: extractApiErrorMessage(err, err?.message || 'Failed to replace the stored application PDF. Please try again.'),
+        variant: 'error',
+      });
+    } finally {
+      setIsGeneratingPdf(false);
+    }
+  };
+
+  // Generate PDF and persist file path via ApplicationDocuments API
+  const handleSavePdf = async () => {
+    if (!pdfRef.current || isGeneratingPdf || !isPdfMediaReady || isBackOfficeView) return;
+    setIsGeneratingPdf(true);
+    setIsPdfSaving(true);
+
+    try {
+      await withLoading(async () => {
+        const pdf = await generatePdfInstance();
+        const fileName = `Loan_Application_${applicationId}.pdf`;
+        await saveApplicationPdfToServer(pdf, fileName);
+      }, { message: 'Saving application PDF...' });
+    } catch (err) {
+      console.error('Error saving PDF:', err);
+      setErrorPopup({
+        title: 'PDF save failed',
+        message: err?.message || 'Failed to save PDF. Please try again.',
         variant: 'error',
       });
     } finally {
@@ -3108,52 +3053,29 @@ export default function PdfView() {
         )}
       </Modal>
 
-      <Modal
-        show={showPdfReplaceModal}
-        onHide={() => {
-          if (!isReplacingPdf) setShowPdfReplaceModal(false);
-        }}
-        title="Replace Stored Application PDF"
-        size="md"
-        footer={
-          <div style={{ display: 'flex', gap: '8px', justifyContent: 'flex-end', width: '100%' }}>
-            <Button
-              variant="secondary"
-              onClick={() => setShowPdfReplaceModal(false)}
-              disabled={isReplacingPdf}
-            >
-              Cancel
-            </Button>
-            <Button
-              variant="primary"
-              onClick={handleConfirmPdfReplacement}
-              disabled={isReplacingPdf || !canReplaceApplicationPdf}
-            data-application-pdf-replacement="true"
-            >
-              {isReplacingPdf ? 'Replacing...' : 'Confirm Replacement'}
-            </Button>
-          </div>
-        }
-      >
-        <div style={{ padding: '4px 0', color: '#475569', fontSize: '13px', lineHeight: 1.5 }}>
-          This action will replace the existing stored Application Form PDF for this application. The old file will be replaced only after server authorization and confirmation.
-        </div>
-      </Modal>
-
-      <div className="pdf-controls">
+      <div className="pdf-controls" data-cm-bypass-lock>
         <Button
           variant="secondary"
           onClick={handleBack}
         >
           {isReviewMode || isReturnedApplication ? 'Back to Collateral' : 'Back to Application'}
         </Button>
-        <Button onClick={handleDownloadPdf} disabled={isGeneratingPdf || !isPdfMediaReady}>
-          {isGeneratingPdf
-            ? isPdfSaving ? 'Saving PDF...' : 'Generating PDF...'
+        <Button onClick={handleDownloadPdf} disabled={isGeneratingPdf || !isPdfMediaReady} variant="secondary">
+          {isGeneratingPdf && !isPdfSaving
+            ? 'Generating PDF...'
             : !isPdfMediaReady
             ? 'Preparing documents...'
             : 'Download PDF'}
         </Button>
+        {!isBackOfficeView && (
+          <Button onClick={handleSavePdf} disabled={isGeneratingPdf || !isPdfMediaReady}>
+            {isGeneratingPdf && isPdfSaving
+              ? 'Saving...'
+              : !isPdfMediaReady
+              ? 'Preparing documents...'
+              : 'Save'}
+          </Button>
+        )}
         <Button
           variant="secondary"
           onClick={handleSharePdf}
