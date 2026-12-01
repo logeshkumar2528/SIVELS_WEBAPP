@@ -13,6 +13,9 @@ import Button from '../../components/Button/Button';
 import Modal from '../../components/Modal/Modal';
 import ErrorPopup from '../../components/ErrorPopup/ErrorPopup';
 import { useLoading } from '../../../../../Core/src/context/LoadingContext';
+import { usePermissions } from '../../../../../Core/src/auth/permissions';
+import { getStoredRoleCode } from '../../../../../Core/src/auth/session';
+import { approvalDocumentService } from '../../../../../Core/src/features/approval-documents/services/approvalDocumentService';
 import { formatDateTime, toIstDateInput } from '../../utils/dateHelper';
 import { buildApplicationDisplayId } from '../applicationWizard/flowUtils';
 import { isApplicantDocumentTuple } from '../KycDocuments/kycDocumentState';
@@ -343,6 +346,7 @@ const getMasterMapsPromise = () => {
 export default function PdfView() {
   const params = useParams();
   const { showLoader, hideLoader, withLoading } = useLoading();
+  const { can, permissions } = usePermissions();
   const applicationId = params.applicationId || params.customerId;
   const navigate = useNavigate();
   const location = useLocation();
@@ -385,6 +389,8 @@ export default function PdfView() {
   const [isMetadataLoading, setIsMetadataLoading] = useState(true);
   const [isDocsDownloading, setIsDocsDownloading] = useState(true);
   const [isPdfSaving, setIsPdfSaving] = useState(false);
+  const [showPdfReplaceModal, setShowPdfReplaceModal] = useState(false);
+  const [isReplacingPdf, setIsReplacingPdf] = useState(false);
   const [isCoPhotosLoading, setIsCoPhotosLoading] = useState(false);
   const [masterMaps, setMasterMaps] = useState({
     sourcingChannels: {},
@@ -410,6 +416,7 @@ export default function PdfView() {
   });
 
   const blobUrlsRef = useRef([]);
+  const pdfOperationLockRef = useRef(false);
 
   // Cleanup object URLs on unmount
   useEffect(() => {
@@ -1416,8 +1423,7 @@ export default function PdfView() {
 
     const fullHeight = element.scrollHeight || element.offsetHeight || 3000;
     const fullWidth = element.scrollWidth || element.offsetWidth || 820;
-
-    const canvas = await html2canvas(element, {
+    const captureOptions = {
       scale: 2,
       useCORS: true,
       allowTaint: true,
@@ -1425,7 +1431,7 @@ export default function PdfView() {
       backgroundColor: '#ffffff',
       width: fullWidth,
       height: fullHeight,
-      windowWidth: fullWidth,
+      windowWidth: window.innerWidth,
       windowHeight: fullHeight,
       x: 0,
       y: 0,
@@ -1448,8 +1454,16 @@ export default function PdfView() {
           clonedPage.style.position = 'static';
           clonedPage.style.display = 'block';
         }
+
+        const clonedHeight = Math.max(
+          clonedContainer?.scrollHeight || 0,
+          clonedPage?.scrollHeight || 0,
+        );
+        captureOptions.height = Math.max(fullHeight, clonedHeight);
       },
-    });
+    };
+
+    const canvas = await html2canvas(element, captureOptions);
 
     const imgData = canvas.toDataURL('image/jpeg', 0.98);
 
@@ -1464,6 +1478,7 @@ export default function PdfView() {
     });
 
     pdf.addImage(imgData, 'JPEG', 0, 0, pdfWidth, pdfHeight, undefined, 'FAST');
+
     return pdf;
   };
 
@@ -1515,7 +1530,8 @@ export default function PdfView() {
 
   // Generate continuous single long page PDF for local download only
   const handleDownloadPdf = async () => {
-    if (!pdfRef.current || isGeneratingPdf || !isPdfMediaReady) return;
+    if (!pdfRef.current || isGeneratingPdf || !isPdfMediaReady || pdfOperationLockRef.current) return;
+    pdfOperationLockRef.current = true;
     setIsGeneratingPdf(true);
     setIsPdfSaving(false);
 
@@ -1528,8 +1544,53 @@ export default function PdfView() {
     } catch (err) {
       console.error('Error generating PDF:', err);
       setErrorPopup({
-        title: 'PDF generation failed',
-        message: 'Failed to generate PDF. Please try again.',
+        title: 'PDF download failed',
+        message: extractApiErrorMessage(err, err?.message || 'Failed to generate or store the PDF. Please try again.'),
+        variant: 'error',
+      });
+    } finally {
+      setIsPdfSaving(false);
+      setIsGeneratingPdf(false);
+      pdfOperationLockRef.current = false;
+    }
+  };
+
+  const currentRoleCode = getStoredRoleCode();
+  const canReplaceApplicationPdf =
+    Boolean(currentRoleCode) &&
+    Array.isArray(permissions) &&
+    currentRoleCode !== 'MAKER' &&
+    can('DOCUMENTS.EDIT');
+
+  const handleOpenPdfReplacement = () => {
+    if (!canReplaceApplicationPdf || isGeneratingPdf || !isPdfMediaReady || pdfOperationLockRef.current) return;
+    setShowPdfReplaceModal(true);
+  };
+
+  const handleConfirmPdfReplacement = async () => {
+    if (!canReplaceApplicationPdf || isReplacingPdf || pdfOperationLockRef.current) return;
+    pdfOperationLockRef.current = true;
+    setIsReplacingPdf(true);
+    setIsGeneratingPdf(true);
+    setIsPdfSaving(true);
+
+    try {
+      await withLoading(async () => {
+        const pdf = await generatePdfInstance();
+        const fileName = `Loan_Application_${applicationId}.pdf`;
+        await replaceApplicationPdfOnServer(pdf, fileName);
+        setShowPdfReplaceModal(false);
+        setErrorPopup({
+          title: 'Application PDF replaced',
+          message: 'The stored application PDF was replaced successfully.',
+          variant: 'success',
+        });
+      }, { message: 'Replacing stored application PDF...' });
+    } catch (err) {
+      console.error('Error replacing application PDF:', err);
+      setErrorPopup({
+        title: 'PDF replacement failed',
+        message: extractApiErrorMessage(err, err?.message || 'Failed to replace the stored application PDF. Please try again.'),
         variant: 'error',
       });
     } finally {
@@ -1559,12 +1620,15 @@ export default function PdfView() {
     } finally {
       setIsPdfSaving(false);
       setIsGeneratingPdf(false);
+      setIsReplacingPdf(false);
+      pdfOperationLockRef.current = false;
     }
   };
 
   // Generate and share PDF via native Web Share API with download fallback
   const handleSharePdf = async () => {
-    if (!pdfRef.current || isGeneratingPdf || !isPdfMediaReady) return;
+    if (!pdfRef.current || isGeneratingPdf || !isPdfMediaReady || pdfOperationLockRef.current) return;
+    pdfOperationLockRef.current = true;
     setIsGeneratingPdf(true);
 
     try {
@@ -1613,6 +1677,7 @@ export default function PdfView() {
       });
     } finally {
       setIsGeneratingPdf(false);
+      pdfOperationLockRef.current = false;
     }
   };
 
@@ -3018,6 +3083,16 @@ export default function PdfView() {
         >
           Share
         </Button>
+        {canReplaceApplicationPdf && (
+          <Button
+            variant="secondary"
+            onClick={handleOpenPdfReplacement}
+            disabled={isGeneratingPdf || !isPdfMediaReady}
+            data-application-pdf-replacement="true"
+          >
+            Replace Stored PDF
+          </Button>
+        )}
         {isReturnedApplication ? (
           <Button
             variant="primary"

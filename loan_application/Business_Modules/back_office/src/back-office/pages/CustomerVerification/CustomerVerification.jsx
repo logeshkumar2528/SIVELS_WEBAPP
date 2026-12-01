@@ -10139,6 +10139,12 @@ export default function CustomerVerification({
     );
   };
 
+  const isApplicationPdfReplacementTarget = (target) => {
+    if (!(target instanceof Element)) return false;
+    const control = target.closest('button, [role="button"]');
+    return control?.getAttribute('data-application-pdf-replacement') === 'true';
+  };
+
   const isCmEditTarget = (target, container) => {
     if (!(target instanceof Element) || target.closest('[data-cm-section-bar]')) return false;
     // PDF Print / Download / Save are document exports, not section field edits.
@@ -10149,6 +10155,7 @@ export default function CustomerVerification({
     if (label && document.getElementById(label.htmlFor)?.matches('input, select, textarea')) return true;
     const control = target.closest('button, [role="button"]');
     if (!control || !container.contains(control)) return false;
+    if (isApplicationPdfReplacementTarget(control)) return false;
     const text = `${control.textContent || ''} ${control.getAttribute('aria-label') || ''} ${control.title || ''}`;
     return CM_EDIT_ACTION_PATTERN.test(text);
   };
@@ -10182,6 +10189,7 @@ export default function CustomerVerification({
 
     const control = target.closest('button, [role="button"]');
     if (!control) return false;
+    if (isApplicationPdfReplacementTarget(control)) return false;
 
     const text = `${control.textContent || ''} ${control.getAttribute('aria-label') || ''} ${control.title || ''}`;
     return READ_ONLY_MUTATION_ACTION_PATTERN.test(text);
