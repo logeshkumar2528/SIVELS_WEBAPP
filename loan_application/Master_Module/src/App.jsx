@@ -25,6 +25,8 @@ import { State } from './pages/masters/State/State';
 import { City } from './pages/masters/City/City';
 import { EmploymentType } from './pages/masters/EmploymentType/EmploymentType';
 import { Bank } from './pages/masters/Bank/Bank';
+import { ChequeType } from './pages/masters/ChequeType/ChequeType';
+import { AccountType } from './pages/masters/AccountType/AccountType';
 import { Country } from './pages/masters/Country/Country';
 import { District } from './pages/masters/District/District';
 import { EmploymentTypeDocumentMapping } from './pages/masters/EmploymentTypeDocumentMapping/EmploymentTypeDocumentMapping';
@@ -176,6 +178,8 @@ function App() {
                 <Route path="city" element={<City />} />
                 <Route path="employment-type" element={<EmploymentType />} />
                 <Route path="bank" element={<Bank />} />
+                <Route path="cheque-type" element={<ChequeType />} />
+                <Route path="account-type" element={<AccountType />} />
                 <Route path="country" element={<Country />} />
                 <Route path="district" element={<District />} />
                 <Route path="employment-type-document-mapping" element={<EmploymentTypeDocumentMapping />} />
