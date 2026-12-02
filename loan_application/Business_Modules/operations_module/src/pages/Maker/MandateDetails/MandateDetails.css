@@ -8,10 +8,33 @@
   color: #173b2b;
 }
 
+.operations-mandate-skip-panel {
+  display: grid;
+  gap: 10px;
+  max-width: 680px;
+  margin: 24px auto;
+  padding: 24px;
+  border: 1px solid #c9dbce;
+  border-radius: 10px;
+  background: #f8fcf9;
+  color: #284b34;
+  text-align: center;
+}
+
+.operations-mandate-skip-panel h2,
+.operations-mandate-skip-panel p { margin: 0; }
+.operations-mandate-skip-panel h2 { color: #174a2f; font-size: 18px; }
+.operations-mandate-skip-panel p:not(.operations-mandate-eyebrow) { color: #6d8574; font-size: 12px; }
+.operations-mandate-eyebrow { margin: 0; color: #6d8574; font-size: 10px; font-weight: 800; letter-spacing: .08em; }
+.operations-mandate-skip-status { justify-self: center; padding: 4px 8px; border-radius: 10px; background: #e9f0ea; color: #52705c; font-size: 10px; font-weight: 800; }
+.operations-mandate-skip-panel .operations-mandate-button { justify-self: center; }
+
 .operations-mandate-form {
   display: grid;
   gap: 14px;
 }
+
+.operations-mandate-workflow-lock { min-width: 0; margin: 0; padding: 0; border: 0; }
 
 .operations-mandate-section {
   overflow: hidden;

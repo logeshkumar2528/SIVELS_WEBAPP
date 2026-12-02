@@ -18,13 +18,14 @@ const stateStyle = {
 
 export default function OperationsApplicationGate({ children, title = 'Maker workflow' }) {
   const navigate = useNavigate();
-  const { status, error, retry } = useOperationsApplication();
+  const { status, error, retry, roleCode } = useOperationsApplication();
+  const isChecker = roleCode === 'CHECKER';
 
   if (status === 'ready') return children;
 
   const isLoading = status === 'loading' || status === 'idle';
   return (
-    <OperationsLayout title={title} subtitle="Operations Maker workflow">
+    <OperationsLayout title={title} subtitle={isChecker ? 'Operations Checker review' : 'Operations Maker workflow'}>
       <div style={stateStyle} role={isLoading ? 'status' : 'alert'}>
         <h2>{isLoading ? 'Loading application' : 'Application unavailable'}</h2>
         <p>{isLoading ? 'Validating the selected application…' : error}</p>
@@ -34,7 +35,7 @@ export default function OperationsApplicationGate({ children, title = 'Maker wor
               <RefreshCw size={15} aria-hidden="true" />
               Retry
             </button>
-            <button type="button" onClick={() => navigate(ROUTES.MAKER_PENDING_APPLICATIONS)}>
+            <button type="button" onClick={() => navigate(isChecker ? ROUTES.CHECKER_PENDING_APPLICATIONS : ROUTES.MAKER_PENDING_APPLICATIONS)}>
               Back to Pending Applications
             </button>
           </div>

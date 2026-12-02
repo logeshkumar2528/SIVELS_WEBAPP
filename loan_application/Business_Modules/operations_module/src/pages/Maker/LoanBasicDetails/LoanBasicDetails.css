@@ -13,6 +13,8 @@
   gap: 16px;
 }
 
+.operations-loan-workflow-lock { min-width: 0; margin: 0; padding: 0; border: 0; }
+
 .operations-loan-section {
   overflow: hidden;
   background: #ffffff;
@@ -273,6 +275,7 @@
     width: 100%;
     justify-content: flex-end;
   }
+
 }
 
 @media (max-width: 760px) {

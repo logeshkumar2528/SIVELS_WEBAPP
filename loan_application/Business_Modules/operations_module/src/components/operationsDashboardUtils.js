@@ -54,18 +54,37 @@ export function getQueueApplicationId(application) {
   return readValue(application, 'agentCustomerId', 'AgentCustomerId');
 }
 
-export function getDashboardMetrics(newApplications = [], pendingApplications = []) {
-  const newCount = newApplications.length;
-  const pendingCount = pendingApplications.length;
-  const activeCount = newCount + pendingCount;
+export function getDashboardMetrics(newApplications = [], pendingApplications = [], makerCounts = null) {
+  const readCount = (keys, fallback) => {
+    const keyList = Array.isArray(keys) ? keys : [keys];
+    const value = keyList
+      .map((key) => makerCounts?.[key] ?? makerCounts?.[key[0].toUpperCase() + key.slice(1)])
+      .find((candidate) => candidate !== undefined && candidate !== null);
+    if (value === undefined || value === null) return fallback;
+    const numeric = Number(value);
+    return Number.isFinite(numeric) && numeric >= 0 ? numeric : fallback;
+  };
+  const hasMakerCounts = makerCounts !== null && makerCounts !== undefined;
+  const newCount = readCount('newApplications', hasMakerCounts ? null : newApplications.length);
+  const pendingCount = readCount(['pendingApplications', 'pendingMaker'], hasMakerCounts ? null : pendingApplications.length);
+  const submittedCount = readCount(['submittedToCheckerApplications', 'submittedToChecker'], null);
+  const returnedCount = readCount(['returnedApplications', 'returnedToMaker'], null);
+  const activeCount = [newCount, pendingCount, returnedCount]
+    .filter((value) => value !== null)
+    .reduce((total, value) => total + value, 0);
 
-  return {
+  const metrics = {
     newCount,
     pendingCount,
     activeCount,
-    newPercentage: activeCount > 0 ? (newCount / activeCount) * 100 : 0,
-    pendingPercentage: activeCount > 0 ? (pendingCount / activeCount) * 100 : 0,
+    newPercentage: activeCount > 0 && newCount !== null ? (newCount / activeCount) * 100 : 0,
+    pendingPercentage: activeCount > 0 && pendingCount !== null ? (pendingCount / activeCount) * 100 : 0,
   };
+  if (makerCounts) {
+    metrics.submittedCount = submittedCount;
+    metrics.returnedCount = returnedCount;
+  }
+  return metrics;
 }
 
 export function combineDashboardApplications(newApplications = [], pendingApplications = []) {

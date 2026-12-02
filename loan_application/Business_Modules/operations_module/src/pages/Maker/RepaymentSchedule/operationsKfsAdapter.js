@@ -125,7 +125,7 @@ export function isOperationsKfsEligible({
   agentCustomerId,
   applicationProductDetailsId,
   makerStaffId,
-  invalidated = false,
+  scheduleVerifiedForKfs = false,
 }) {
   const operationsStatus = String(
     readValue(application, 'operationsStatus', 'OperationsStatus') || ''
@@ -134,7 +134,7 @@ export function isOperationsKfsEligible({
   const customerCode = String(readValue(application, 'customerCode', 'CustomerCode') || '').trim();
 
   return Boolean(
-    !invalidated
+    scheduleVerifiedForKfs
       && positiveNumber(agentCustomerId)
       && positiveNumber(applicationProductDetailsId)
       && operationsStatus === 'PENDING'
@@ -157,7 +157,7 @@ export function buildOperationsKfsData({
   agentCustomerId,
   applicationProductDetailsId,
   makerStaffId,
-  invalidated = false,
+  scheduleVerifiedForKfs = false,
 }) {
   const normalizedFees = fees && fees.header !== undefined && fees.lines !== undefined
     ? fees
@@ -192,7 +192,7 @@ export function buildOperationsKfsData({
       agentCustomerId,
       applicationProductDetailsId,
       makerStaffId,
-      invalidated,
+      scheduleVerifiedForKfs,
     }),
   };
 }

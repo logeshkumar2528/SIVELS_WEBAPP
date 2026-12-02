@@ -1,0 +1,682 @@
+.operations-further-disbursement-page {
+  width: 100%;
+  max-width: 1360px;
+  min-width: 0;
+  margin: 0 auto;
+  padding: 4px 0 24px;
+  box-sizing: border-box;
+  color: #183b27;
+}
+
+.operations-further-disbursement-page-header,
+.operations-further-disbursement-details-header {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 16px;
+  min-width: 0;
+  margin-bottom: 14px;
+}
+
+.operations-further-disbursement-page-header > div,
+.operations-further-disbursement-details-header > div {
+  min-width: 0;
+}
+
+.operations-further-disbursement-eyebrow {
+  margin: 0 0 3px;
+  color: #6d8574;
+  font-size: 11px;
+  font-weight: 700;
+  letter-spacing: .08em;
+  text-transform: uppercase;
+}
+
+.operations-further-disbursement-page h1,
+.operations-further-disbursement-details h1 {
+  margin: 0;
+  color: #174a2f;
+  font-size: 22px;
+  line-height: 1.2;
+}
+
+.operations-further-disbursement-page-header p:last-child,
+.operations-further-disbursement-details-header p,
+.operations-further-disbursement-section-heading p {
+  margin: 4px 0 0;
+  color: #6d8574;
+  font-size: 12px;
+}
+
+.operations-further-disbursement-header-actions {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  flex-shrink: 0;
+}
+
+.operations-further-disbursement-count {
+  color: #52705c;
+  font-size: 12px;
+  font-weight: 700;
+}
+
+.operations-further-disbursement-card,
+.operations-further-disbursement-section {
+  min-width: 0;
+  border: 1px solid #d5e3d8;
+  border-radius: 10px;
+  background: #fff;
+  box-shadow: 0 2px 10px rgba(23, 74, 47, .05);
+}
+
+.operations-further-disbursement-toolbar {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  width: 100%;
+  min-width: 0;
+  box-sizing: border-box;
+  padding: 12px;
+  border-bottom: 1px solid #e3eee5;
+  background: #f8fcf9;
+}
+
+.operations-further-disbursement-search,
+.operations-further-disbursement-filter {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  min-width: 0;
+  height: 34px;
+  box-sizing: border-box;
+  padding: 0 10px;
+  border: 1px solid #c9dbce;
+  border-radius: 6px;
+  background: #fff;
+  color: #54705c;
+}
+
+.operations-further-disbursement-search { flex: 1 1 360px; }
+.operations-further-disbursement-filter { flex: 0 1 230px; }
+
+.operations-further-disbursement-search input,
+.operations-further-disbursement-filter select {
+  width: 100%;
+  min-width: 0;
+  border: 0;
+  outline: 0;
+  background: transparent;
+  color: #244c32;
+  font: inherit;
+  font-size: 12px;
+}
+
+.operations-further-disbursement-secondary-button,
+.operations-further-disbursement-clear-button,
+.operations-further-disbursement-back-button,
+.operations-further-disbursement-view-button,
+.operations-further-disbursement-pagination button {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  border: 1px solid #b8d0be;
+  border-radius: 6px;
+  background: #fff;
+  color: #174a2f;
+  cursor: pointer;
+  font: inherit;
+  font-size: 12px;
+  font-weight: 700;
+  white-space: nowrap;
+}
+
+.operations-further-disbursement-primary-button {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  min-height: 32px;
+  padding: 0 12px;
+  border: 1px solid #174a2f;
+  border-radius: 6px;
+  background: #174a2f;
+  color: #fff;
+  cursor: pointer;
+  font: inherit;
+  font-size: 12px;
+  font-weight: 700;
+  white-space: nowrap;
+}
+.operations-further-disbursement-primary-button:hover { background: #21643f; }
+.operations-further-disbursement-primary-button:disabled { cursor: not-allowed; opacity: .5; }
+.operations-further-disbursement-request-button { flex-shrink: 0; }
+
+.operations-further-disbursement-secondary-button { height: 32px; padding: 0 11px; }
+.operations-further-disbursement-secondary-button:hover,
+.operations-further-disbursement-clear-button:hover,
+.operations-further-disbursement-back-button:hover { background: #eaf2eb; }
+.operations-further-disbursement-secondary-button:disabled,
+.operations-further-disbursement-pagination button:disabled { cursor: not-allowed; opacity: .5; }
+.operations-further-disbursement-clear-button { height: 30px; padding: 0 8px; }
+.operations-further-disbursement-back-button { height: 30px; padding: 0 10px; margin-bottom: 10px; }
+
+.operations-further-disbursement-table-wrap {
+  width: 100%;
+  min-width: 0;
+  max-width: 100%;
+  box-sizing: border-box;
+  overflow-x: auto;
+  overscroll-behavior-x: contain;
+  -webkit-overflow-scrolling: touch;
+}
+
+.operations-further-disbursement-preview-table-wrap {
+  width: 100%;
+  min-width: 0;
+  max-width: 100%;
+  box-sizing: border-box;
+  overflow-x: auto;
+  overscroll-behavior-x: contain;
+  -webkit-overflow-scrolling: touch;
+}
+
+.operations-further-disbursement-table {
+  width: 100%;
+  min-width: 0;
+  max-width: 100%;
+  box-sizing: border-box;
+  border-collapse: collapse;
+  color: #284b34;
+  font-size: 11px;
+  text-align: left;
+  table-layout: fixed;
+}
+
+.operations-further-disbursement-table th {
+  padding: 6px 5px;
+  background: #174a2f;
+  color: #fff;
+  font-size: 10px;
+  font-weight: 700;
+  letter-spacing: .02em;
+  line-height: 1.15;
+  overflow-wrap: anywhere;
+  white-space: normal;
+}
+.operations-further-disbursement-table td {
+  padding: 5px;
+  border-bottom: 1px solid #e3eee5;
+  line-height: 1.25;
+  vertical-align: middle;
+  overflow-wrap: anywhere;
+  white-space: normal;
+}
+.operations-further-disbursement-table col:nth-child(1) { width: 19%; }
+.operations-further-disbursement-table col:nth-child(2) { width: 16%; }
+.operations-further-disbursement-table col:nth-child(3),
+.operations-further-disbursement-table col:nth-child(4),
+.operations-further-disbursement-table col:nth-child(5),
+.operations-further-disbursement-table col:nth-child(6) { width: 10.5%; }
+.operations-further-disbursement-table col:nth-child(7) { width: 7%; }
+.operations-further-disbursement-table col:nth-child(8) { width: 7%; }
+.operations-further-disbursement-table col:nth-child(9) { width: 9%; }
+.operations-further-disbursement-table th:nth-child(1),
+.operations-further-disbursement-table td:nth-child(1),
+.operations-further-disbursement-table th:nth-child(2),
+.operations-further-disbursement-table td:nth-child(2) { text-align: left; }
+.operations-further-disbursement-table th:nth-child(7),
+.operations-further-disbursement-table td:nth-child(7),
+.operations-further-disbursement-table th:nth-child(8),
+.operations-further-disbursement-table td:nth-child(8),
+.operations-further-disbursement-table th:nth-child(9),
+.operations-further-disbursement-table td:nth-child(9) { text-align: center; }
+.operations-further-disbursement-table th:nth-child(3),
+.operations-further-disbursement-table td:nth-child(3),
+.operations-further-disbursement-table th:nth-child(4),
+.operations-further-disbursement-table td:nth-child(4),
+.operations-further-disbursement-table th:nth-child(5),
+.operations-further-disbursement-table td:nth-child(5),
+.operations-further-disbursement-table th:nth-child(6),
+.operations-further-disbursement-table td:nth-child(6) { text-align: right; }
+.operations-further-disbursement-table tbody tr:nth-child(even) { background: #f3faf4; }
+.operations-further-disbursement-method { color: #52705c; font-weight: 700; }
+.operations-further-disbursement-customer-cell,
+.operations-further-disbursement-product-cell { text-align: left !important; white-space: normal !important; }
+.operations-further-disbursement-customer,
+.operations-further-disbursement-product-copy { display: inline-flex; align-items: center; gap: 8px; min-width: 0; max-width: 100%; }
+.operations-further-disbursement-customer-copy,
+.operations-further-disbursement-product-copy { display: flex; min-width: 0; flex-direction: column; gap: 2px; }
+.operations-further-disbursement-customer-copy strong,
+.operations-further-disbursement-product-copy strong { overflow-wrap: anywhere; color: #174a2f; font-size: 11px; font-weight: 800; }
+.operations-further-disbursement-customer-copy small,
+.operations-further-disbursement-product-copy small { overflow-wrap: anywhere; color: #6d8574; font-size: 9px; font-weight: 700; }
+.operations-further-disbursement-avatar,
+.operations-further-disbursement-avatar-fallback { display: inline-flex; align-items: center; justify-content: center; width: 32px; height: 32px; flex: 0 0 32px; overflow: hidden; border-radius: 50%; background: #eaf2eb; color: #174a2f; font-size: 10px; font-weight: 800; object-fit: cover; }
+.operations-further-disbursement-table td:nth-child(9) { padding-right: 3px; padding-left: 3px; }
+.operations-further-disbursement-view-button { display: inline-flex; width: min(100%, 96px); max-width: 96px; min-width: 0; height: 28px; box-sizing: border-box; padding: 0 4px; border: 1px solid #73a481; border-radius: 6px; background: #174a2f; color: #fff; font-size: 10px; white-space: nowrap; }
+.operations-further-disbursement-view-button:hover { background: #21643f; }
+.operations-further-disbursement-empty { padding: 24px 12px !important; color: #71877a; text-align: center; white-space: normal !important; }
+
+.operations-further-disbursement-pagination {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 10px 12px;
+  border-top: 1px solid #e3eee5;
+  color: #6d8574;
+  font-size: 11px;
+}
+.operations-further-disbursement-pagination > div { display: flex; align-items: center; gap: 8px; }
+.operations-further-disbursement-pagination button { width: 28px; height: 28px; padding: 0; }
+
+.operations-further-disbursement-details-header { align-items: center; flex-wrap: wrap; }
+.operations-further-disbursement-details-header > div { flex: 1; min-width: 240px; }
+.operations-further-disbursement-details-identity { display: flex; align-items: center; flex-wrap: wrap; gap: 8px; }
+.operations-further-disbursement-details-identity strong { color: #174a2f; font-size: 13px; }
+.operations-further-disbursement-details-identity span { padding-left: 8px; border-left: 1px solid #c9dbce; color: #52705c; font-size: 11px; font-weight: 700; }
+.operations-further-disbursement-details-ids { color: #8a9b8e !important; font-size: 10px !important; }
+.operations-further-disbursement-alert {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin-bottom: 14px;
+  padding: 10px 12px;
+  border: 1px solid #d5e3d8;
+  border-radius: 8px;
+  background: #f8fcf9;
+  color: #52705c;
+  font-size: 12px;
+}
+.operations-further-disbursement-alert strong { color: #174a2f; }
+.operations-further-disbursement-alert--success { border-color: #9bc5a5; background: #eaf6ec; }
+.operations-further-disbursement-alert--warning { border-color: #e7c98a; background: #fff8e8; color: #795b1c; }
+.operations-further-disbursement-alert--warning strong { color: #795b1c; }
+.operations-further-disbursement-alert--error { border-color: #e3aaaa; background: #fff1f1; color: #8b3131; }
+.operations-further-disbursement-alert--error strong { color: #8b3131; }
+.operations-further-disbursement-alert button { margin-left: auto; border: 0; background: transparent; color: #174a2f; cursor: pointer; font-weight: 700; }
+
+.operations-further-disbursement-summary-grid { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 9px; margin-bottom: 14px; }
+.operations-further-disbursement-summary-card { min-width: 0; padding: 11px 12px; border: 1px solid #d5e3d8; border-radius: 8px; background: #f8fcf9; }
+.operations-further-disbursement-summary-card span { display: block; color: #6d8574; font-size: 10px; font-weight: 700; text-transform: uppercase; }
+.operations-further-disbursement-summary-card strong { display: block; margin-top: 5px; overflow: hidden; color: #174a2f; font-size: 14px; text-overflow: ellipsis; white-space: nowrap; }
+.operations-further-disbursement-section { overflow: hidden; }
+.operations-further-disbursement-section-heading { display: flex; align-items: center; justify-content: space-between; gap: 12px; padding: 12px 14px; border-bottom: 1px solid #e3eee5; background: #f8fcf9; }
+.operations-further-disbursement-section-heading h2 { margin: 0; color: #174a2f; font-size: 15px; }
+.operations-further-disbursement-section-heading > span { color: #52705c; font-size: 11px; font-weight: 700; white-space: nowrap; }
+.operations-further-disbursement-loading { padding: 28px 14px; color: #6d8574; font-size: 12px; text-align: center; }
+.operations-further-disbursement-status { display: inline-flex; min-width: 58px; justify-content: center; padding: 3px 6px; border-radius: 10px; font-size: 10px; font-weight: 700; }
+.operations-further-disbursement-status--paid { background: #dff2e3; color: #23643a; }
+.operations-further-disbursement-status--partial { background: #fff0c9; color: #795b1c; }
+.operations-further-disbursement-status--overdue { background: #ffe0e0; color: #8b3131; }
+.operations-further-disbursement-status--unpaid,
+.operations-further-disbursement-status--unknown { background: #edf1ee; color: #587060; }
+.operations-further-disbursement-sr-only { position: absolute; width: 1px; height: 1px; padding: 0; margin: -1px; overflow: hidden; clip: rect(0, 0, 0, 0); white-space: nowrap; border: 0; }
+
+.operations-further-disbursement-modal-backdrop {
+  position: fixed;
+  inset: 0;
+  z-index: 1200;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 18px;
+  overflow-y: auto;
+  background: rgba(12, 38, 23, .48);
+}
+.operations-further-disbursement-modal {
+  width: min(760px, 100%);
+  max-height: calc(100vh - 36px);
+  overflow-y: auto;
+  border: 1px solid #b8d0be;
+  border-radius: 12px;
+  background: #fff;
+  box-shadow: 0 18px 60px rgba(12, 38, 23, .28);
+}
+.operations-further-disbursement-modal-header {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 16px 18px 12px;
+  border-bottom: 1px solid #e3eee5;
+  background: #f8fcf9;
+}
+.operations-further-disbursement-modal-header h2 { margin: 0; color: #174a2f; font-size: 19px; }
+.operations-further-disbursement-modal-header p:last-child { margin: 4px 0 0; color: #6d8574; font-size: 12px; }
+.operations-further-disbursement-modal-close {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 30px;
+  height: 30px;
+  flex: 0 0 auto;
+  border: 1px solid #c9dbce;
+  border-radius: 6px;
+  background: #fff;
+  color: #174a2f;
+  cursor: pointer;
+}
+.operations-further-disbursement-modal-close:hover { background: #eaf2eb; }
+.operations-further-disbursement-readonly-grid,
+.operations-further-disbursement-form-grid { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 9px; padding: 14px 18px 0; }
+.operations-further-disbursement-readonly-field { min-width: 0; padding: 9px 10px; border: 1px solid #d5e3d8; border-radius: 7px; background: #f8fcf9; }
+.operations-further-disbursement-readonly-field span,
+.operations-further-disbursement-form-field > span { display: block; color: #6d8574; font-size: 10px; font-weight: 700; }
+.operations-further-disbursement-readonly-field strong { display: block; margin-top: 4px; overflow: hidden; color: #174a2f; font-size: 12px; text-overflow: ellipsis; white-space: nowrap; }
+.operations-further-disbursement-form-grid { padding-top: 14px; }
+.operations-further-disbursement-form-field { min-width: 0; }
+.operations-further-disbursement-form-field--wide { grid-column: span 2; }
+.operations-further-disbursement-form-field input,
+.operations-further-disbursement-form-field textarea {
+  width: 100%;
+  box-sizing: border-box;
+  margin-top: 5px;
+  padding: 8px 9px;
+  border: 1px solid #c9dbce;
+  border-radius: 6px;
+  outline: 0;
+  background: #fff;
+  color: #244c32;
+  font: inherit;
+  font-size: 12px;
+}
+.operations-further-disbursement-form-field input:focus,
+.operations-further-disbursement-form-field textarea:focus { border-color: #5a9469; box-shadow: 0 0 0 2px rgba(90, 148, 105, .14); }
+.operations-further-disbursement-form-field textarea { min-height: 54px; resize: vertical; }
+.operations-further-disbursement-modal-error { margin: 12px 18px 0; color: #8b3131; font-size: 12px; }
+.operations-further-disbursement-modal-actions { display: flex; justify-content: flex-end; gap: 8px; padding: 16px 18px 18px; }
+
+.operations-further-disbursement-preview {
+  min-width: 0;
+  margin-bottom: 14px;
+  padding: 14px;
+  border: 1px solid #b8d0be;
+  border-radius: 10px;
+  background: #fff;
+  box-shadow: 0 2px 10px rgba(23, 74, 47, .05);
+}
+.operations-further-disbursement-preview-backdrop {
+  position: fixed;
+  inset: 0;
+  z-index: 1200;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 18px;
+  overflow-y: auto;
+  background: rgba(12, 38, 23, .52);
+}
+.operations-further-disbursement-preview-backdrop .operations-further-disbursement-preview {
+  width: min(1240px, 100%);
+  max-height: calc(100vh - 36px);
+  margin: 0;
+  overflow-y: auto;
+}
+.operations-further-disbursement-preview-heading { display: flex; align-items: flex-start; justify-content: space-between; gap: 12px; margin-bottom: 12px; }
+.operations-further-disbursement-preview-heading h2 { margin: 0; color: #174a2f; font-size: 17px; }
+.operations-further-disbursement-preview-heading p:last-child { margin: 4px 0 0; color: #6d8574; font-size: 11px; }
+.operations-further-disbursement-preview-badge { flex: 0 0 auto; padding: 4px 8px; border-radius: 10px; background: #eaf6ec; color: #23643a; font-size: 10px; font-weight: 700; }
+.operations-further-disbursement-preview-summary { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 8px; margin-bottom: 12px; }
+.operations-further-disbursement-preview-summary-card { min-width: 0; padding: 9px 10px; border: 1px solid #d5e3d8; border-radius: 7px; background: #f8fcf9; }
+.operations-further-disbursement-preview-summary-card span { display: block; color: #6d8574; font-size: 9px; font-weight: 700; text-transform: uppercase; }
+.operations-further-disbursement-preview-summary-card strong { display: block; margin-top: 4px; overflow: hidden; color: #174a2f; font-size: 12px; text-overflow: ellipsis; white-space: nowrap; }
+.operations-further-disbursement-preview-section { min-width: 0; margin-top: 10px; border: 1px solid #d5e3d8; border-radius: 8px; overflow: hidden; }
+.operations-further-disbursement-preview-section--frozen { border-color: #c7d9cc; }
+.operations-further-disbursement-preview-section--future { border-color: #9bc5a5; }
+.operations-further-disbursement-preview-section--combined { border-color: #73a481; }
+.operations-further-disbursement-preview-section-heading { display: flex; align-items: center; justify-content: space-between; gap: 10px; padding: 10px 12px; background: #f8fcf9; }
+.operations-further-disbursement-preview-section-heading h3 { margin: 0; color: #174a2f; font-size: 13px; }
+.operations-further-disbursement-preview-section-heading p { margin: 3px 0 0; color: #6d8574; font-size: 10px; }
+.operations-further-disbursement-preview-section-heading > span { color: #52705c; font-size: 10px; font-weight: 700; white-space: nowrap; }
+.operations-further-disbursement-preview-legend { display: flex; flex-wrap: wrap; gap: 6px; }
+.operations-further-disbursement-preview-legend-item { padding: 3px 7px; border-radius: 9px; font-size: 9px; font-weight: 700; white-space: nowrap; }
+.operations-further-disbursement-preview-legend-item--frozen { background: #edf1ee; color: #587060; }
+.operations-further-disbursement-preview-legend-item--future { background: #eaf6ec; color: #23643a; }
+.operations-further-disbursement-preview-table { min-width: 760px; width: 100%; table-layout: fixed; border-collapse: collapse; color: #284b34; font-size: 10px; }
+.operations-further-disbursement-preview-table col:nth-child(1) { width: 10%; }
+.operations-further-disbursement-preview-table col:nth-child(2) { width: 14%; }
+.operations-further-disbursement-preview-table col:nth-child(3),
+.operations-further-disbursement-preview-table col:nth-child(4),
+.operations-further-disbursement-preview-table col:nth-child(5) { width: 14%; }
+.operations-further-disbursement-preview-table col:nth-child(6),
+.operations-further-disbursement-preview-table col:nth-child(7) { width: 17%; }
+.operations-further-disbursement-preview-table th { padding: 6px 7px; background: #174a2f; color: #fff; font-size: 9px; text-align: left; white-space: nowrap; }
+.operations-further-disbursement-preview-table td { padding: 5px 7px; border-bottom: 1px solid #e3eee5; vertical-align: middle; white-space: nowrap; }
+.operations-further-disbursement-preview-table tbody tr:nth-child(even) { background: #f3faf4; }
+.operations-further-disbursement-preview-cell--financial { text-align: right !important; }
+.operations-further-disbursement-preview-frozen-details { margin-top: 10px; border: 1px solid #c7d9cc; border-radius: 8px; overflow: hidden; background: #f8fcf9; }
+.operations-further-disbursement-preview-frozen-details summary { padding: 9px 12px; cursor: pointer; color: #52705c; font-size: 11px; font-weight: 700; }
+.operations-further-disbursement-preview-frozen-details[open] summary { border-bottom: 1px solid #d5e3d8; }
+.operations-further-disbursement-preview-frozen-details .operations-further-disbursement-preview-table-wrap { background: #f5f7f5; }
+.operations-further-disbursement-preview-raw { max-width: 100%; margin: 0; padding: 10px 12px; overflow-x: auto; background: #f8fcf9; color: #284b34; font-size: 10px; white-space: pre-wrap; }
+.operations-further-disbursement-preview-notes { margin-top: 12px; padding: 9px 12px; border: 1px solid #e7c98a; border-radius: 7px; background: #fff8e8; color: #795b1c; }
+.operations-further-disbursement-preview-notes summary { cursor: pointer; font-size: 12px; font-weight: 700; }
+.operations-further-disbursement-preview-notes ul { margin: 5px 0 0 16px; padding: 0; font-size: 11px; }
+.operations-further-disbursement-submit-note { margin: 12px 0 0; padding: 8px 10px; border: 1px solid #ead8a5; border-radius: 7px; background: #fff9e8; color: #7b5b1c; font-size: 11px; }
+.operations-further-disbursement-submit-note--error { border-color: #e3b1b1; background: #fff0f0; color: #8b3131; }
+.operations-further-disbursement-preview-actions { display: flex; justify-content: flex-end; gap: 8px; padding-top: 14px; }
+
+.operations-further-disbursement-history-totals {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: flex-end;
+  gap: 6px;
+  color: #52705c;
+  font-size: 10px;
+  font-weight: 700;
+  text-align: right;
+}
+.operations-further-disbursement-history-totals span { padding: 3px 7px; border-radius: 9px; background: #eaf6ec; white-space: nowrap; }
+.operations-further-disbursement-history-wrap,
+.operations-further-disbursement-active-schedule-wrap {
+  width: 100%;
+  min-width: 0;
+  max-width: 100%;
+  overflow-x: auto;
+  overscroll-behavior-x: contain;
+  -webkit-overflow-scrolling: touch;
+}
+.operations-further-disbursement-history-table,
+.operations-further-disbursement-active-schedule {
+  width: 100%;
+  border-collapse: collapse;
+  table-layout: fixed;
+  color: #284b34;
+  font-size: 11px;
+}
+.operations-further-disbursement-history-table { min-width: 560px; }
+.operations-further-disbursement-active-schedule { min-width: 900px; }
+.operations-further-disbursement-history-table th,
+.operations-further-disbursement-active-schedule th {
+  padding: 7px 8px;
+  background: #174a2f;
+  color: #fff;
+  font-size: 10px;
+  font-weight: 700;
+  letter-spacing: .02em;
+  text-align: left;
+  white-space: nowrap;
+}
+.operations-further-disbursement-history-table td,
+.operations-further-disbursement-active-schedule td {
+  padding: 6px 8px;
+  border-bottom: 1px solid #e3eee5;
+  vertical-align: middle;
+  white-space: nowrap;
+}
+.operations-further-disbursement-history-table tbody tr:nth-child(even),
+.operations-further-disbursement-active-schedule tbody tr:nth-child(even) { background: #f3faf4; }
+.operations-further-disbursement-history-table th:nth-child(1),
+.operations-further-disbursement-history-table td:nth-child(1) { width: 25%; text-align: center; }
+.operations-further-disbursement-history-table th:nth-child(2),
+.operations-further-disbursement-history-table td:nth-child(2) { width: 25%; }
+.operations-further-disbursement-history-table th:nth-child(3),
+.operations-further-disbursement-history-table td:nth-child(3) { width: 50%; }
+.operations-further-disbursement-history-table--sequenced th:nth-child(1),
+.operations-further-disbursement-history-table--sequenced td:nth-child(1) { width: 20%; text-align: center; }
+.operations-further-disbursement-history-table--sequenced th:nth-child(2),
+.operations-further-disbursement-history-table--sequenced td:nth-child(2) { width: 25%; text-align: center; }
+.operations-further-disbursement-history-table--sequenced th:nth-child(3),
+.operations-further-disbursement-history-table--sequenced td:nth-child(3) { width: 25%; text-align: right; }
+.operations-further-disbursement-history-table--sequenced th:nth-child(4),
+.operations-further-disbursement-history-table--sequenced td:nth-child(4) { width: 30%; }
+.operations-further-disbursement-history-financial { text-align: right !important; }
+.operations-further-disbursement-request-history-wrap { width: 100%; overflow-x: auto; overscroll-behavior-x: contain; -webkit-overflow-scrolling: touch; }
+.operations-further-disbursement-request-history-table { width: 100%; min-width: 780px; border-collapse: collapse; table-layout: fixed; color: #284b34; font-size: 11px; }
+.operations-further-disbursement-request-history-table th { padding: 7px 8px; background: #174a2f; color: #fff; font-size: 10px; text-align: left; white-space: nowrap; }
+.operations-further-disbursement-request-history-table td { padding: 6px 8px; border-bottom: 1px solid #e3eee5; vertical-align: middle; white-space: nowrap; }
+.operations-further-disbursement-request-history-table tbody tr:nth-child(even) { background: #f3faf4; }
+.operations-further-disbursement-request-history-table th:nth-child(1),
+.operations-further-disbursement-request-history-table td:nth-child(1) { width: 12%; }
+.operations-further-disbursement-request-history-table th:nth-child(2),
+.operations-further-disbursement-request-history-table td:nth-child(2) { width: 12%; }
+.operations-further-disbursement-request-history-table th:nth-child(3),
+.operations-further-disbursement-request-history-table td:nth-child(3) { width: 14%; text-align: right; }
+.operations-further-disbursement-request-history-table th:nth-child(4),
+.operations-further-disbursement-request-history-table td:nth-child(4) { width: 16%; text-align: center; }
+.operations-further-disbursement-request-history-table th:nth-child(5),
+.operations-further-disbursement-request-history-table td:nth-child(5) { width: 28%; }
+.operations-further-disbursement-request-history-table th:nth-child(6),
+.operations-further-disbursement-request-history-table td:nth-child(6) { width: 12%; text-align: center; }
+.operations-further-disbursement-request-detail { padding: 11px 12px; border-top: 1px solid #d5e3d8; background: #f8fcf9; color: #52705c; font-size: 11px; }
+.operations-further-disbursement-request-detail-heading { display: flex; align-items: center; justify-content: space-between; gap: 10px; margin-bottom: 9px; }
+.operations-further-disbursement-request-detail-heading strong { color: #174a2f; font-size: 12px; }
+.operations-further-disbursement-request-detail-grid { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 8px; margin: 0; }
+.operations-further-disbursement-request-detail-grid > div { min-width: 0; padding: 7px 8px; border: 1px solid #d5e3d8; border-radius: 6px; background: #fff; }
+.operations-further-disbursement-request-detail-grid dt { color: #6d8574; font-size: 9px; font-weight: 700; text-transform: uppercase; }
+.operations-further-disbursement-request-detail-grid dd { margin: 3px 0 0; overflow: hidden; color: #174a2f; font-size: 11px; font-weight: 700; text-overflow: ellipsis; white-space: nowrap; }
+.operations-further-disbursement-request-detail-field--wide { grid-column: span 2; }
+.operations-further-disbursement-request-status { display: inline-flex; max-width: 100%; padding: 3px 7px; border-radius: 9px; background: #edf1ee; color: #587060; font-size: 9px; font-weight: 800; white-space: nowrap; }
+.operations-further-disbursement-request-status--submitted { background: #fff0c9; color: #795b1c; }
+.operations-further-disbursement-request-awaiting { padding: 4px 8px; border-radius: 10px; background: #fff8e8; color: #795b1c; font-size: 10px; font-weight: 800; white-space: nowrap; }
+.operations-further-disbursement-active-schedule col:nth-child(1) { width: 8%; }
+.operations-further-disbursement-active-schedule col:nth-child(2) { width: 13%; }
+.operations-further-disbursement-active-schedule col:nth-child(3) { width: 8%; }
+.operations-further-disbursement-active-schedule col:nth-child(n + 4) { width: 14.2%; }
+.operations-further-disbursement-active-schedule th:nth-child(1),
+.operations-further-disbursement-active-schedule td:nth-child(1),
+.operations-further-disbursement-active-schedule th:nth-child(2),
+.operations-further-disbursement-active-schedule td:nth-child(2),
+.operations-further-disbursement-active-schedule th:nth-child(3),
+.operations-further-disbursement-active-schedule td:nth-child(3) { text-align: center; }
+.operations-further-disbursement-schedule-financial { text-align: right !important; }
+
+.operations-further-disbursement-accordion-list {
+  display: grid;
+  gap: 7px;
+  padding: 10px;
+}
+.operations-further-disbursement-accordion-section {
+  overflow: hidden;
+  border: 1px solid #c9dbce;
+  border-radius: 8px;
+  background: #fff;
+}
+.operations-further-disbursement-accordion-section--expanded {
+  border-color: #73a481;
+  box-shadow: 0 2px 7px rgba(23, 74, 47, .06);
+}
+.operations-further-disbursement-accordion-trigger {
+  display: grid;
+  grid-template-columns: minmax(130px, 1.1fr) minmax(0, 2.5fr) 22px;
+  align-items: center;
+  width: 100%;
+  gap: 10px;
+  padding: 9px 11px;
+  border: 0;
+  background: #f8fcf9;
+  color: #174a2f;
+  cursor: pointer;
+  font: inherit;
+  text-align: left;
+}
+.operations-further-disbursement-accordion-trigger:hover { background: #eef7f0; }
+.operations-further-disbursement-accordion-sequence { font-size: 12px; font-weight: 800; }
+.operations-further-disbursement-accordion-meta {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 8px;
+  min-width: 0;
+  color: #284b34;
+  font-size: 11px;
+}
+.operations-further-disbursement-accordion-meta span { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.operations-further-disbursement-accordion-meta small { display: inline-block; margin-right: 5px; color: #6d8574; font-size: 9px; font-weight: 700; text-transform: uppercase; }
+.operations-further-disbursement-accordion-meta--amount { text-align: right; }
+.operations-further-disbursement-accordion-chevron { justify-self: end; transition: transform .18s ease; }
+.operations-further-disbursement-accordion-trigger[aria-expanded="true"] .operations-further-disbursement-accordion-chevron { transform: rotate(180deg); }
+.operations-further-disbursement-accordion-content {
+  display: grid;
+  grid-template-rows: 0fr;
+  border-top: 1px solid transparent;
+  opacity: 0;
+  overflow: hidden;
+  transition: grid-template-rows .18s ease, opacity .18s ease, border-color .18s ease;
+}
+.operations-further-disbursement-accordion-content--expanded { grid-template-rows: 1fr; border-top-color: #d5e3d8; opacity: 1; }
+.operations-further-disbursement-accordion-content-inner { min-height: 0; overflow: hidden; background: #fff; }
+.operations-further-disbursement-accordion-summary {
+  display: grid;
+  grid-template-columns: repeat(5, minmax(0, 1fr));
+  gap: 7px;
+  margin: 0;
+  padding: 9px 11px;
+  border-bottom: 1px solid #e3eee5;
+  background: #fbfefb;
+}
+.operations-further-disbursement-accordion-summary div { min-width: 0; }
+.operations-further-disbursement-accordion-summary dt { color: #6d8574; font-size: 9px; font-weight: 700; text-transform: uppercase; }
+.operations-further-disbursement-accordion-summary dd { margin: 3px 0 0; overflow: hidden; color: #174a2f; font-size: 11px; font-weight: 700; text-overflow: ellipsis; white-space: nowrap; }
+
+@media (max-width: 980px) {
+  .operations-further-disbursement-summary-grid,
+  .operations-further-disbursement-preview-summary,
+  .operations-further-disbursement-readonly-grid,
+  .operations-further-disbursement-accordion-summary,
+  .operations-further-disbursement-request-detail-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+}
+
+@media (max-width: 640px) {
+  .operations-further-disbursement-page-header,
+  .operations-further-disbursement-header-actions,
+  .operations-further-disbursement-toolbar,
+  .operations-further-disbursement-pagination { align-items: stretch; flex-direction: column; }
+  .operations-further-disbursement-header-actions { gap: 7px; }
+  .operations-further-disbursement-filter,
+  .operations-further-disbursement-search { flex: 1 1 auto; width: 100%; }
+  .operations-further-disbursement-summary-grid { grid-template-columns: 1fr; }
+  .operations-further-disbursement-preview-summary,
+  .operations-further-disbursement-readonly-grid,
+  .operations-further-disbursement-form-grid,
+  .operations-further-disbursement-accordion-summary,
+  .operations-further-disbursement-request-detail-grid { grid-template-columns: 1fr; }
+  .operations-further-disbursement-form-field--wide { grid-column: auto; }
+  .operations-further-disbursement-request-detail-field--wide { grid-column: auto; }
+  .operations-further-disbursement-pagination > div { justify-content: space-between; }
+  .operations-further-disbursement-section-heading { align-items: flex-start; flex-direction: column; }
+  .operations-further-disbursement-details-header > div { order: 2; width: 100%; }
+  .operations-further-disbursement-details-header .operations-further-disbursement-request-button { order: 3; width: 100%; }
+  .operations-further-disbursement-preview-heading { flex-direction: column; }
+  .operations-further-disbursement-accordion-trigger { grid-template-columns: 1fr 22px; gap: 5px; }
+  .operations-further-disbursement-accordion-meta { grid-column: 1 / -1; grid-row: 2; grid-template-columns: repeat(3, minmax(0, 1fr)); }
+  .operations-further-disbursement-accordion-meta--amount { text-align: left; }
+  .operations-further-disbursement-preview-backdrop { align-items: flex-start; padding: 8px; }
+  .operations-further-disbursement-preview-backdrop .operations-further-disbursement-preview { max-height: calc(100vh - 16px); }
+  .operations-further-disbursement-preview-actions { flex-direction: column-reverse; }
+  .operations-further-disbursement-preview-actions button { width: 100%; }
+}
+
+@media (max-width: 760px) {
+  .operations-further-disbursement-table-wrap {
+    overflow-x: auto;
+  }
+
+  .operations-further-disbursement-table {
+    min-width: 760px;
+    max-width: none;
+  }
+}

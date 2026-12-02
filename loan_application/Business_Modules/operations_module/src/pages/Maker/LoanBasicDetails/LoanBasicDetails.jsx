@@ -4,20 +4,22 @@ import { useNavigate } from 'react-router-dom';
 import backOfficeService from '../../../../../back_office/src/back-office/api/backOfficeService';
 import approvalDocumentService from '../../../../../../Core/src/features/approval-documents/services/approvalDocumentService';
 import { LOGIN_PATH } from '../../../../../../Core/src/auth/authEvents';
-import { buildApplicationRoute, ROUTES } from '../../../config/routeConfig';
+import { buildApplicationRoute, getOperationsWorkflowRoute, ROUTES } from '../../../config/routeConfig';
 import { useOperationsApplication } from '../../../context/OperationsApplicationContext';
 import OperationsWorkflowSteps from '../../../components/OperationsWorkflowSteps';
 import OperationsLayout from '../../../layouts/OperationsLayout';
-import { mastersLookupService } from '../../../services/mastersLookupService';
+import { mastersLookupService, resolveFrequencyPeriodMonths } from '../../../services/mastersLookupService';
 import {
   getApiErrorMessage,
   operationsLoanBasicDetailsService,
 } from '../../../services/operationsLoanBasicDetailsService';
 import { operationsCovenantDetailsService } from '../../../services/operationsCovenantDetailsService';
 import operationsRepaymentScheduleService from '../../../services/operationsRepaymentScheduleService';
+import { markScheduleBasisChanged } from '../../../services/operationsScheduleFreshness';
 import {
   buildLoanBasicDetailsPayload,
   buildPenaltyPayload,
+  deriveNextFrequencyDate,
   getCreatedByUserId,
   getRecordId,
   mapLoanBasicDetailsToForm,
@@ -57,6 +59,8 @@ const INITIAL_FORM = {
   interestFrequency: '',
   capitalizationFrequency: '',
   repaymentFrequency: '',
+  emiDayMasterId: '',
+  emiDayOfMonth: '',
   maturityDate: '',
   bpiTreatmentId: '',
   interestRate: '',
@@ -236,19 +240,6 @@ function isRmChannel(record) {
   );
 }
 
-function isMonthlyFrequency(option) {
-  const code = String(readValue(option, 'frequencyCode', 'FrequencyCode', 'code', 'Code') ?? '')
-    .trim()
-    .toLowerCase()
-    .replace(/[\s_-]/g, '');
-  const name = String(readValue(option, 'frequencyName', 'FrequencyName', 'label', 'name', 'Name') ?? '')
-    .trim()
-    .toLowerCase()
-    .replace(/[\s_-]/g, '');
-
-  return code === 'mnt' || name === 'monthly';
-}
-
 function finiteNumber(value) {
   if (value === undefined || value === null || String(value).trim() === '') return null;
   const number = Number(value);
@@ -337,16 +328,17 @@ const SECTIONS = [
       { name: 'baseRate', label: 'Base Rate (%)', type: 'number' },
       { name: 'margin', label: 'Margin (%)', type: 'number', readOnly: true },
       { name: 'scheduleMethodId', label: 'Schedule Method', type: 'select', required: true, optionsKey: 'scheduleMethods' },
-      { name: 'interestFrequency', label: 'Interest Frequency', type: 'select', required: true, optionsKey: 'frequencies' },
-      { name: 'nextInterestFrequencyDate', label: 'Next Interest Frequency Date', type: 'date' },
+      { name: 'interestFrequency', label: 'Interest Frequency', type: 'select', required: true, optionsKey: 'frequencies', disabled: true },
+      { name: 'nextInterestFrequencyDate', label: 'Next Interest Frequency Date', type: 'date', disabled: true },
       {
         name: 'capitalizationFrequency',
         label: 'Capitalization Frequency',
         type: 'select',
         required: true,
         optionsKey: 'frequencies',
+        disabled: true,
       },
-      { name: 'nextCapitalizationFrequencyDate', label: 'Next Capitalization Frequency Date', type: 'date' },
+      { name: 'nextCapitalizationFrequencyDate', label: 'Next Capitalization Frequency Date', type: 'date', disabled: true },
       {
         name: 'repaymentFrequency',
         label: 'Payment Frequency',
@@ -355,6 +347,7 @@ const SECTIONS = [
         optionsKey: 'frequencies',
       },
       { name: 'nextPaymentFrequencyDate', label: 'Next Payment Frequency Date', type: 'date' },
+      { name: 'emiDayMasterId', label: 'EMI Day', type: 'select', required: true, optionsKey: 'emiDays' },
       { name: 'maturityDate', label: 'Maturity Date', type: 'date', readOnly: true },
     ],
   },
@@ -426,6 +419,7 @@ function Field({ field, value, onChange, options = EMPTY_OPTIONS }) {
           <input
             type="checkbox"
             checked={Boolean(value)}
+            disabled={field.disabled}
             onChange={(event) => onChange(field.name, event.target.checked)}
           />
           <span>{field.label}</span>
@@ -475,12 +469,14 @@ function Field({ field, value, onChange, options = EMPTY_OPTIONS }) {
           inputMode={isFormattedAmount ? 'decimal' : undefined}
           value={displayValue == null ? '' : displayValue}
           readOnly
+          disabled={field.disabled}
           aria-readonly="true"
         />
       ) : field.type === 'select' ? (
         <select
           className="operations-loan-control"
           value={value}
+          disabled={field.disabled}
           onChange={(event) => onChange(field.name, event.target.value)}
         >
           <option value="">Select</option>
@@ -496,6 +492,7 @@ function Field({ field, value, onChange, options = EMPTY_OPTIONS }) {
           type={isFormattedAmount ? 'text' : field.type}
           inputMode={isFormattedAmount ? 'decimal' : undefined}
           value={displayValue}
+          disabled={field.disabled}
           onChange={(event) => onChange(field.name, isFormattedAmount ? normalizeAmountInput(event.target.value, allowNegative) : event.target.value)}
           onKeyDown={isFormattedAmount ? (event) => preventInvalidAmountKey(event, allowNegative) : undefined}
         />
@@ -506,8 +503,22 @@ function Field({ field, value, onChange, options = EMPTY_OPTIONS }) {
 
 export default function LoanBasicDetails() {
   const navigate = useNavigate();
-  const { applicationId, application } = useOperationsApplication();
+  const {
+    applicationId,
+    application,
+    makerCanEdit,
+    checkerCanEdit,
+    roleCode,
+    workflowStatus,
+  } = useOperationsApplication();
+  const workflowRoute = (route) => getOperationsWorkflowRoute(route, roleCode);
+  const isCheckerMode = roleCode === 'CHECKER';
+  const [checkerEditMode, setCheckerEditMode] = useState(false);
+  const checkerEditAllowed = isCheckerMode && checkerCanEdit;
+  const canEditLoanBasic = makerCanEdit || (checkerEditAllowed && checkerEditMode);
+  const workflowLocked = workflowStatus !== 'ready' || !canEditLoanBasic;
   const [form, setForm] = useState(INITIAL_FORM);
+  const persistedFormRef = useRef(INITIAL_FORM);
   const autoFillIdsRef = useRef(INITIAL_AUTO_FILL_IDS);
   const [approvedTenureMonths, setApprovedTenureMonths] = useState(null);
   const [interestRateExplicit, setInterestRateExplicit] = useState(false);
@@ -519,6 +530,7 @@ export default function LoanBasicDetails() {
   const [autoFillRequest, setAutoFillRequest] = useState(0);
   const previousApplicationIdRef = useRef(null);
   const requestSequenceRef = useRef(0);
+  const frequencyDateDerivationRef = useRef({ requestId: 0, baseline: null, skipInitial: false });
   const [masterOptions, setMasterOptions] = useState({
     divisions: [],
     paymentMethods: [],
@@ -530,15 +542,16 @@ export default function LoanBasicDetails() {
     bpiTreatments: [],
     loanBranches: [],
     interestTypes: [],
+    emiDays: [],
   });
   const [savedBasicId, setSavedBasicId] = useState(null);
   const [savedPenaltyId, setSavedPenaltyId] = useState(null);
   const [saveState, setSaveState] = useState({ saving: false, error: '', success: '' });
   const [scheduleNotice, setScheduleNotice] = useState('');
   const [activeScheduleState, setActiveScheduleState] = useState({ status: 'idle', schedule: null });
-  const [otcBlockStatus, setOtcBlockStatus] = useState({ isBlocked: false, reason: '', covenantId: null });
   const initialInterestRateRef = useRef(null);
   const interestRateEditedRef = useRef(false);
+  const persistedScheduleMethodIdRef = useRef(null);
   const [firstDisbursementRecorded, setFirstDisbursementRecorded] = useState(null);
   const [marginPreviewActive, setMarginPreviewActive] = useState(false);
 
@@ -557,6 +570,7 @@ export default function LoanBasicDetails() {
         bpiTreatments,
         loanBranches,
         interestTypes,
+        emiDays,
       ] = await Promise.all([
         mastersLookupService.getDivisions().catch((error) => {
           console.error('Failed to load divisions:', error);
@@ -598,6 +612,10 @@ export default function LoanBasicDetails() {
           console.error('Failed to load interest types:', error);
           return [];
         }),
+        mastersLookupService.getEmiDays().catch((error) => {
+          console.error('Failed to load EMI days:', error);
+          return [];
+        }),
       ]);
 
       if (!isMounted) return;
@@ -612,6 +630,7 @@ export default function LoanBasicDetails() {
         bpiTreatments,
         loanBranches,
         interestTypes,
+        emiDays,
       });
     };
 
@@ -624,6 +643,7 @@ export default function LoanBasicDetails() {
   useEffect(() => {
     const requestId = ++requestSequenceRef.current;
     let isActive = true;
+    frequencyDateDerivationRef.current = { requestId, baseline: null, skipInitial: false };
     const isNewApplication = previousApplicationIdRef.current !== applicationId;
     previousApplicationIdRef.current = applicationId;
     const agentCustomerId = application?.agentCustomerId || applicationId;
@@ -640,8 +660,11 @@ export default function LoanBasicDetails() {
       setScheduleNotice('');
       initialInterestRateRef.current = null;
       interestRateEditedRef.current = false;
+      persistedScheduleMethodIdRef.current = null;
       setMarginPreviewActive(false);
       setSaveState({ saving: false, error: '', success: '' });
+      persistedFormRef.current = INITIAL_FORM;
+      setCheckerEditMode(false);
     }
 
     const contextCustomerName = readValue(application, 'fullName', 'FullName');
@@ -928,6 +951,7 @@ export default function LoanBasicDetails() {
             'OperationsLoanBasicDetailsId',
             'id'
           );
+          persistedScheduleMethodIdRef.current = readValue(opsBasic, 'scheduleMethodId', 'ScheduleMethodId');
           Object.assign(nextForm, mapLoanBasicDetailsToForm(opsBasic));
           savedInterestRate = readValue(opsBasic, 'interestRatePercent', 'InterestRatePercent');
         } else {
@@ -987,11 +1011,17 @@ export default function LoanBasicDetails() {
         if (interestRateEditedRef.current) {
           next.interestRate = current.interestRate;
         }
+        persistedFormRef.current = { ...next };
         return next;
       });
       autoFillIdsRef.current = nextIds;
       setSavedBasicId(nextSavedBasicId);
       setSavedPenaltyId(nextSavedPenaltyId);
+      frequencyDateDerivationRef.current = {
+        requestId,
+        baseline: null,
+        skipInitial: nextSavedBasicId != null,
+      };
       setMarginPreviewActive(false);
       setApplicationDataState({
         loading: false,
@@ -1017,9 +1047,10 @@ export default function LoanBasicDetails() {
   useEffect(() => {
     const frequencies = masterOptions.frequencies;
     if (frequencies.length !== 1) return;
+    if (savedBasicId != null) return;
 
     const onlyFrequency = frequencies[0];
-    if (!isMonthlyFrequency(onlyFrequency)) return;
+    if (resolveFrequencyPeriodMonths(onlyFrequency) === null) return;
 
     const hasValidSelection = frequencies.some((option) =>
       sameIdentifier(option?.value, form.repaymentFrequency)
@@ -1030,20 +1061,31 @@ export default function LoanBasicDetails() {
       if (current.repaymentFrequency && current.repaymentFrequency !== form.repaymentFrequency) {
         return current;
       }
-      if (current.repaymentFrequency === String(onlyFrequency.value)) return current;
-      return { ...current, repaymentFrequency: String(onlyFrequency.value) };
+      if (current.repaymentFrequency === String(onlyFrequency.value)
+        && current.interestFrequency === String(onlyFrequency.value)
+        && current.capitalizationFrequency === String(onlyFrequency.value)) {
+        return current;
+      }
+      return {
+        ...current,
+        repaymentFrequency: String(onlyFrequency.value),
+        interestFrequency: String(onlyFrequency.value),
+        capitalizationFrequency: String(onlyFrequency.value),
+      };
     });
-  }, [form.repaymentFrequency, masterOptions.frequencies]);
+  }, [form.repaymentFrequency, masterOptions.frequencies, savedBasicId]);
 
   useEffect(() => {
     const selectedFrequency = masterOptions.frequencies.find((option) =>
       sameIdentifier(option?.value, form.repaymentFrequency)
     );
+    const periodMonths = resolveFrequencyPeriodMonths(selectedFrequency);
     const nextInstallmentCount =
-      approvedTenureMonths !== null &&
-      selectedFrequency &&
-      isMonthlyFrequency(selectedFrequency)
-        ? String(approvedTenureMonths)
+      approvedTenureMonths !== null
+      && periodMonths !== null
+      && Number.isInteger(approvedTenureMonths)
+      && approvedTenureMonths % periodMonths === 0
+        ? String(approvedTenureMonths / periodMonths)
         : '';
 
     setForm((current) => (
@@ -1052,6 +1094,59 @@ export default function LoanBasicDetails() {
         : { ...current, installmentCount: nextInstallmentCount }
     ));
   }, [approvedTenureMonths, form.repaymentFrequency, masterOptions.frequencies]);
+
+  useEffect(() => {
+    if (applicationDataState.loading) return;
+    if (frequencyDateDerivationRef.current.requestId !== requestSequenceRef.current) return;
+
+    const selectedFrequency = masterOptions.frequencies.find((option) =>
+      sameIdentifier(option?.value, form.repaymentFrequency)
+    );
+    const periodMonths = resolveFrequencyPeriodMonths(selectedFrequency);
+    const selectedEmiDay = masterOptions.emiDays.find((option) =>
+      sameIdentifier(option?.value, form.emiDayMasterId)
+    );
+    const dayOfMonth = selectedEmiDay?.dayOfMonth;
+    if (!form.loanStartDate || periodMonths === null || dayOfMonth == null) return;
+
+    const inputKey = [form.loanStartDate, form.repaymentFrequency, form.emiDayMasterId].join('|');
+    const derivationState = frequencyDateDerivationRef.current;
+    if (derivationState.baseline === inputKey) return;
+
+    const isInitialLoad = derivationState.baseline === null;
+    derivationState.baseline = inputKey;
+    if (isInitialLoad && derivationState.skipInitial) {
+      derivationState.skipInitial = false;
+      return;
+    }
+
+    const nextDate = deriveNextFrequencyDate({
+      firstDisbursementDate: form.loanStartDate,
+      periodMonths,
+      dayOfMonth,
+    });
+    if (!nextDate) return;
+
+    setForm((current) => (
+      current.nextPaymentFrequencyDate === nextDate
+      && current.nextInterestFrequencyDate === nextDate
+      && current.nextCapitalizationFrequencyDate === nextDate
+        ? current
+        : {
+          ...current,
+          nextPaymentFrequencyDate: nextDate,
+          nextInterestFrequencyDate: nextDate,
+          nextCapitalizationFrequencyDate: nextDate,
+        }
+    ));
+  }, [
+    applicationDataState.loading,
+    form.emiDayMasterId,
+    form.loanStartDate,
+    form.repaymentFrequency,
+    masterOptions.emiDays,
+    masterOptions.frequencies,
+  ]);
 
   const optionsByKey = useMemo(
     () => ({
@@ -1065,13 +1160,40 @@ export default function LoanBasicDetails() {
       bpiTreatments: masterOptions.bpiTreatments,
       loanBranches: masterOptions.loanBranches,
       interestTypes: masterOptions.interestTypes,
+      emiDays: masterOptions.emiDays,
     }),
     [masterOptions]
   );
 
   const updateField = (field, value) => {
     if (field === 'disbursementAmount' && firstDisbursementRecorded === true) return;
-    setForm((current) => ({ ...current, [field]: value }));
+    setForm((current) => {
+      if (field === 'repaymentFrequency') {
+        return {
+          ...current,
+          repaymentFrequency: value,
+          interestFrequency: value,
+          capitalizationFrequency: value,
+        };
+      }
+      if (field === 'nextPaymentFrequencyDate') {
+        return {
+          ...current,
+          nextPaymentFrequencyDate: value,
+          nextInterestFrequencyDate: value,
+          nextCapitalizationFrequencyDate: value,
+        };
+      }
+      if (field === 'emiDayMasterId') {
+        const selectedEmiDay = masterOptions.emiDays.find((option) => sameIdentifier(option?.value, value));
+        return {
+          ...current,
+          emiDayMasterId: value,
+          emiDayOfMonth: selectedEmiDay?.dayOfMonth ?? '',
+        };
+      }
+      return { ...current, [field]: value };
+    });
     if (field === 'interestRate') {
       interestRateEditedRef.current = true;
       const hasExplicitValue = value !== undefined && value !== null && String(value).trim() !== '';
@@ -1081,6 +1203,24 @@ export default function LoanBasicDetails() {
     }
     if (field === 'baseRate') setMarginPreviewActive(true);
     setSaveState((current) => (current.error || current.success ? { ...current, error: '', success: '' } : current));
+  };
+
+  const handleCheckerEdit = () => {
+    if (!checkerEditAllowed || workflowStatus !== 'ready' || applicationDataState.loading || applicationDataState.error) return;
+    setSaveState({ saving: false, error: '', success: '' });
+    setCheckerEditMode(true);
+  };
+
+  const handleCheckerCancel = () => {
+    if (!checkerEditAllowed) return;
+    setForm({ ...persistedFormRef.current });
+    setInterestRateExplicit(validInterestRate(persistedFormRef.current.interestRate) !== null);
+    interestRateEditedRef.current = false;
+    setMarginPreviewActive(false);
+    setScheduleNotice('');
+    setSaveState({ saving: false, error: '', success: '' });
+    setCheckerEditMode(false);
+    setAutoFillRequest((current) => current + 1);
   };
 
   const agentCustomerId = application?.agentCustomerId || applicationId;
@@ -1112,36 +1252,6 @@ export default function LoanBasicDetails() {
 
     return () => {
       active = false;
-    };
-  }, [agentCustomerId, applicationProductDetailsId]);
-
-  useEffect(() => {
-    let isActive = true;
-    if (!agentCustomerId) {
-      setOtcBlockStatus({ isBlocked: false, reason: '', covenantId: null });
-      return undefined;
-    }
-
-    const loadBlockStatus = async () => {
-      try {
-        const block = await operationsCovenantDetailsService.getDisbursementBlockStatus(
-          agentCustomerId,
-          applicationProductDetailsId
-        );
-        if (!isActive) return;
-        setOtcBlockStatus({
-          isBlocked: Boolean(block?.isBlocked ?? block?.IsBlocked),
-          reason: String(block?.reason ?? block?.Reason ?? ''),
-          covenantId: block?.covenantId ?? block?.CovenantId ?? null,
-        });
-      } catch {
-        if (isActive) setOtcBlockStatus({ isBlocked: false, reason: '', covenantId: null });
-      }
-    };
-
-    loadBlockStatus();
-    return () => {
-      isActive = false;
     };
   }, [agentCustomerId, applicationProductDetailsId]);
 
@@ -1181,7 +1291,12 @@ export default function LoanBasicDetails() {
   })();
 
   const handleSaveAndContinue = async () => {
-    const validationError = validateLoanBasicDetailsForm(form);
+    if (workflowLocked) return;
+    const validationError = validateLoanBasicDetailsForm(form, {
+      approvedTenureMonths,
+      frequencies: masterOptions.frequencies,
+      emiDays: masterOptions.emiDays,
+    });
     if (validationError) {
       setSaveState({ saving: false, error: validationError, success: '' });
       return;
@@ -1215,11 +1330,6 @@ export default function LoanBasicDetails() {
           applicationProductDetailsId
         );
         const isBlocked = Boolean(block?.isBlocked ?? block?.IsBlocked);
-        setOtcBlockStatus({
-          isBlocked,
-          reason: String(block?.reason ?? block?.Reason ?? ''),
-          covenantId: block?.covenantId ?? block?.CovenantId ?? null,
-        });
         if (isBlocked) {
           setSaveState({
             saving: false,
@@ -1248,6 +1358,19 @@ export default function LoanBasicDetails() {
         getRecordId(basicResult, 'operationsLoanBasicDetailsId', 'OperationsLoanBasicDetailsId', 'id') ||
         savedBasicId;
       if (nextBasicId) setSavedBasicId(nextBasicId);
+
+      const responseScheduleMethodId = readValue(basicResult, 'scheduleMethodId', 'ScheduleMethodId');
+      const authoritativeScheduleMethodId = responseScheduleMethodId != null
+        ? String(responseScheduleMethodId)
+        : String(form.scheduleMethodId || '');
+      const previousScheduleMethodId = persistedScheduleMethodIdRef.current == null
+        ? null
+        : String(persistedScheduleMethodIdRef.current);
+      const scheduleMethodChanged = previousScheduleMethodId != null
+        && previousScheduleMethodId !== authoritativeScheduleMethodId;
+      const selectedScheduleMethod = masterOptions.scheduleMethods.find((option) =>
+        sameIdentifier(option?.value, authoritativeScheduleMethodId)
+      );
 
       const responseInterestRate = readValue(basicResult, 'interestRatePercent', 'InterestRatePercent');
       const responseRtrProposedRoi = readValue(
@@ -1283,6 +1406,7 @@ export default function LoanBasicDetails() {
         validInterestRate(responseInterestRate) ?? validInterestRate(responseRtrProposedRoi);
       setForm((current) => ({
         ...current,
+        scheduleMethodId: authoritativeScheduleMethodId || current.scheduleMethodId,
         interestRate: authoritativeInterestRate !== null ? String(authoritativeInterestRate) : '',
         baseRate: responseBaseRate != null ? String(responseBaseRate) : current.baseRate,
         margin: responseMargin != null ? String(responseMargin) : current.margin,
@@ -1305,12 +1429,36 @@ export default function LoanBasicDetails() {
       setInterestRateExplicit(validInterestRate(responseInterestRate) !== null);
       interestRateEditedRef.current = false;
       setMarginPreviewActive(false);
+      persistedScheduleMethodIdRef.current = authoritativeScheduleMethodId || null;
       initialInterestRateRef.current = validInterestRate(responseInterestRate) === null
         ? null
         : String(responseInterestRate);
       if (finiteNumber(form.disbursementAmount) !== null && finiteNumber(form.disbursementAmount) > 0) {
         setFirstDisbursementRecorded(true);
       }
+
+      markScheduleBasisChanged(
+        agentCustomerId,
+        applicationProductDetailsId,
+        {
+          ...basicResult,
+          tenureMonths: approvedTenureMonths,
+          paymentFrequencyId: form.repaymentFrequency,
+          emiDayMasterId: form.emiDayMasterId,
+          emiDayOfMonth: form.emiDayOfMonth,
+          loanStartDate: form.loanStartDate,
+          nextInterestFrequencyDate: form.nextInterestFrequencyDate,
+          nextCapitalizationFrequencyDate: form.nextCapitalizationFrequencyDate,
+          nextPaymentFrequencyDate: form.nextPaymentFrequencyDate,
+          interestRatePercent: authoritativeInterestRate,
+          scheduleMethodId: authoritativeScheduleMethodId,
+          scheduleMethodCode: selectedScheduleMethod?.scheduleMethodCode,
+          loanAmount: responseLoanAmount ?? form.loanAmount,
+          firstDisbursementAmount: responseFirstDisbursementAmount ?? form.disbursementAmount,
+          totalDisbursements: responseTotalDisbursements ?? form.totalDisbursements,
+        },
+        scheduleMethodChanged ? 'schedule-method' : 'loan-basic'
+      );
 
       const penaltyPayload = buildPenaltyPayload({
         form,
@@ -1333,12 +1481,20 @@ export default function LoanBasicDetails() {
       if (nextPenaltyId) setSavedPenaltyId(nextPenaltyId);
 
       setSaveState({ saving: false, error: '', success: 'Loan basic details saved successfully.' });
-      setScheduleNotice(
-        interestRateChanged && activeScheduleState.schedule
-          ? 'The interest rate was saved, but the active repayment schedule was not rebuilt. Use Verify and Build for a full rebuild; use Revise Interest Rate for a mid-tenure change.'
-          : ''
-      );
-      navigate(buildApplicationRoute(ROUTES.MAKER_FEES, applicationId));
+      const notices = [];
+      if (scheduleMethodChanged && activeScheduleState.schedule) {
+        notices.push('The Schedule Method was changed and saved. Verify and regenerate the repayment schedule before continuing.');
+      }
+      if (interestRateChanged && activeScheduleState.schedule) {
+        notices.push('The interest rate was saved, but the active repayment schedule was not rebuilt. Use Verify and Build for a full rebuild; use Revise Interest Rate for a mid-tenure change.');
+      }
+      setScheduleNotice(notices.join(' '));
+      if (isCheckerMode) {
+        setCheckerEditMode(false);
+        setAutoFillRequest((current) => current + 1);
+      } else {
+        navigate(buildApplicationRoute(workflowRoute(ROUTES.MAKER_FEES), applicationId));
+      }
     } catch (error) {
       if (error?.response?.status === 401) {
         window.location.assign(LOGIN_PATH);
@@ -1358,6 +1514,8 @@ export default function LoanBasicDetails() {
         <OperationsWorkflowSteps
           activeStepId="loan-basic-details"
           applicationId={applicationId}
+          roleCode={roleCode}
+          completedStepIds={savedBasicId ? ['loan-basic-details'] : []}
         />
 
         {applicationDataState.loading && (
@@ -1379,16 +1537,6 @@ export default function LoanBasicDetails() {
             <button type="button" className="operations-secondary-button" onClick={() => setAutoFillRequest((current) => current + 1)}>
               Retry
             </button>
-          </div>
-        )}
-        {otcBlockStatus.isBlocked && (
-          <div className="operations-state-card operations-state-card--error" role="alert">
-            <p>
-              Disbursement is blocked
-              {otcBlockStatus.reason ? `: ${otcBlockStatus.reason}` : ' because OTC is on Hold'}.
-              Release OTC before disbursement.
-              {otcBlockStatus.covenantId != null ? ` (Covenant #${otcBlockStatus.covenantId})` : ''}
-            </p>
           </div>
         )}
         {saveState.error && (
@@ -1416,6 +1564,7 @@ export default function LoanBasicDetails() {
         )}
 
         <form className="operations-loan-form" onSubmit={(event) => event.preventDefault()} noValidate>
+          <fieldset disabled={workflowLocked} className="operations-loan-workflow-lock">
           {SECTIONS.map((section) => (
               <section
                 className={[
@@ -1457,22 +1606,48 @@ export default function LoanBasicDetails() {
 
             </section>
           ))}
+          </fieldset>
 
           <footer className="operations-loan-footer">
             <div className="operations-loan-actions">
-              <button type="button" className="operations-loan-button operations-loan-button--secondary" onClick={() => navigate(buildApplicationRoute(ROUTES.MAKER_DASHBOARD, applicationId))}>
+              <button type="button" className="operations-loan-button operations-loan-button--secondary" onClick={() => navigate(buildApplicationRoute(workflowRoute(ROUTES.MAKER_DASHBOARD), applicationId))}>
                 <ArrowLeft size={16} />
                 Back
               </button>
-              <button
-                type="button"
-                className="operations-loan-button operations-loan-button--primary"
-                onClick={handleSaveAndContinue}
-                disabled={saveState.saving || applicationDataState.loading || Boolean(applicationDataState.error)}
-              >
-                {saveState.saving ? 'Saving…' : 'Save & Continue'}
-                <ArrowRight size={16} />
-              </button>
+              {checkerEditAllowed && !checkerEditMode && (
+                <button
+                  type="button"
+                  className="operations-loan-button operations-loan-button--secondary"
+                  onClick={handleCheckerEdit}
+                >
+                  Edit
+                </button>
+              )}
+              {checkerEditAllowed && checkerEditMode && (
+                <button
+                  type="button"
+                  className="operations-loan-button operations-loan-button--secondary"
+                  onClick={handleCheckerCancel}
+                  disabled={saveState.saving}
+                >
+                  Cancel
+                </button>
+              )}
+              {(!isCheckerMode || checkerEditMode) && (
+                <button
+                  type="button"
+                  className="operations-loan-button operations-loan-button--primary"
+                  onClick={handleSaveAndContinue}
+                  disabled={
+                    saveState.saving
+                    || applicationDataState.loading
+                    || Boolean(applicationDataState.error)
+                  }
+                >
+                  {saveState.saving ? 'Saving…' : (isCheckerMode ? 'Save Changes' : 'Save & Continue')}
+                  <ArrowRight size={16} />
+                </button>
+              )}
             </div>
           </footer>
         </form>

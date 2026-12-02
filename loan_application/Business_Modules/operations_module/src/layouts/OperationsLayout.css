@@ -13,6 +13,11 @@ html:has(.operations-content--maker-dashboard) {
   height: 100%;
 }
 
+.operations-layout .layout-body,
+.operations-layout .layout-content {
+  min-width: 0;
+}
+
 /* Keep the Operations shell and desktop sidebar on the same viewport height. */
 .layout.operations-layout {
   min-height: 100vh;
@@ -23,6 +28,11 @@ html:has(.operations-content--maker-dashboard) {
 
 .operations-layout .layout-body {
   min-height: 0;
+}
+
+/* Compact header treatment is limited to the Maker shell; Checker keeps its existing layout. */
+.operations-layout--maker .header {
+  height: 52px;
 }
 
 .operations-layout .sidebar {

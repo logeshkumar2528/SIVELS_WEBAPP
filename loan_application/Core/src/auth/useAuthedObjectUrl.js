@@ -1,6 +1,20 @@
 import { useEffect, useState } from 'react';
 import { apiFetch } from '../api/apiFetch';
 import { API_BASE_URL, isApiUrl, resolveApiUrl } from '../api/apiConfig';
+import { getStoredRoleCode, getStoredUser } from './session';
+import { PERMISSIONS_CHANGED_EVENT } from './permissions';
+
+const MAX_CONCURRENT_IMAGE_REQUESTS = 3;
+const ERROR_RETRY_COOLDOWN_MS = 5_000;
+const RATE_LIMIT_COOLDOWN_MS = 30_000;
+const CACHE_IDLE_RELEASE_MS = 5 * 60 * 1_000;
+const OBJECT_URL_CACHE_CLEARED_EVENT = 'sivels:authed-object-url-cache-cleared';
+
+const objectUrlCache = new Map();
+const requestQueue = [];
+let activeRequestCount = 0;
+let currentSessionScope = null;
+let listenersAttached = false;
 
 // Bundled assets are relative paths, so only absolute URLs under the API base are fetched with the token.
 export function needsAuthedFetch(url) {
@@ -9,44 +23,196 @@ export function needsAuthedFetch(url) {
   return resolveApiUrl(url).startsWith(`${API_BASE_URL}/`);
 }
 
+function sessionScope() {
+  const user = getStoredUser();
+  return [
+    getStoredRoleCode(),
+    user?.operationsUserId ?? user?.OperationsUserId ?? user?.legacyId ?? user?.LegacyId ?? '',
+    user?.staffId ?? user?.StaffId ?? user?.employeeCode ?? user?.EmployeeCode ?? '',
+  ].map((value) => String(value ?? '').trim()).join(':');
+}
+
+function revokeEntry(entry) {
+  if (entry.releaseTimer) clearTimeout(entry.releaseTimer);
+  if (entry.objectUrl) URL.revokeObjectURL(entry.objectUrl);
+  entry.releaseTimer = null;
+  entry.objectUrl = null;
+}
+
+export function clearAuthedObjectUrlCache({ notify = true } = {}) {
+  objectUrlCache.forEach((entry) => {
+    entry.cancelled = true;
+    entry.controller?.abort();
+    completeEntry(entry);
+    revokeEntry(entry);
+  });
+  objectUrlCache.clear();
+  requestQueue.length = 0;
+  if (notify && typeof window !== 'undefined') {
+    window.dispatchEvent(new CustomEvent(OBJECT_URL_CACHE_CLEARED_EVENT));
+  }
+}
+
+function attachCacheListeners() {
+  if (listenersAttached || typeof window === 'undefined') return;
+  listenersAttached = true;
+  window.addEventListener(PERMISSIONS_CHANGED_EVENT, clearAuthedObjectUrlCache);
+  window.addEventListener('storage', (event) => {
+    if (
+      event.key === null
+      || event.key === 'sivels_currentUser'
+      || event.key === 'sivels_logout_event'
+      || event.key?.startsWith('sivels_session_')
+    ) clearAuthedObjectUrlCache();
+  });
+}
+
+function syncSessionScope(scope) {
+  if (currentSessionScope !== null && currentSessionScope !== scope) clearAuthedObjectUrlCache({ notify: false });
+  currentSessionScope = scope;
+}
+
+function scheduleRelease(cacheKey, entry) {
+  if (entry.releaseTimer) clearTimeout(entry.releaseTimer);
+  if (entry.consumers > 0) return;
+  entry.releaseTimer = setTimeout(() => {
+    if (entry.consumers > 0) return;
+    if (objectUrlCache.get(cacheKey) !== entry) return;
+    revokeEntry(entry);
+    objectUrlCache.delete(cacheKey);
+  }, CACHE_IDLE_RELEASE_MS);
+}
+
+function completeEntry(entry) {
+  const resolve = entry.resolve;
+  entry.resolve = null;
+  entry.reject = null;
+  resolve?.(entry);
+}
+
+function pumpRequests() {
+  while (activeRequestCount < MAX_CONCURRENT_IMAGE_REQUESTS && requestQueue.length) {
+    const entry = requestQueue.shift();
+    if (!entry || entry.cancelled) continue;
+    activeRequestCount += 1;
+    entry.status = 'loading';
+    entry.controller = new AbortController();
+    fetchImage(entry)
+      .then((objectUrl) => {
+        if (entry.cancelled) {
+          URL.revokeObjectURL(objectUrl);
+          return;
+        }
+        entry.objectUrl = objectUrl;
+        entry.status = 'ready';
+        entry.retryAt = 0;
+      })
+      .catch((error) => {
+        if (entry.cancelled) return;
+        entry.status = 'error';
+        entry.retryAt = Date.now() + (
+          error?.status === 429 ? RATE_LIMIT_COOLDOWN_MS : ERROR_RETRY_COOLDOWN_MS
+        );
+      })
+      .finally(() => {
+        activeRequestCount -= 1;
+        completeEntry(entry);
+        scheduleRelease(entry.cacheKey, entry);
+        pumpRequests();
+      });
+  }
+}
+
+async function fetchImage(entry) {
+  const response = await apiFetch(entry.url, { signal: entry.controller.signal });
+  if (!response.ok) {
+    const error = new Error(`Request failed (${response.status})`);
+    error.status = response.status;
+    throw error;
+  }
+  return URL.createObjectURL(await response.blob());
+}
+
+function loadEntry(entry) {
+  if (entry.status === 'ready') return Promise.resolve(entry);
+  if (entry.status === 'queued' || entry.status === 'loading') return entry.promise;
+  if (entry.status === 'error' && entry.retryAt > Date.now()) return Promise.resolve(entry);
+
+  entry.status = 'queued';
+  entry.cancelled = false;
+  entry.promise = new Promise((resolve) => {
+    entry.resolve = resolve;
+    requestQueue.push(entry);
+    pumpRequests();
+  });
+  return entry.promise;
+}
+
+function getCacheEntry(cacheKey, url) {
+  let entry = objectUrlCache.get(cacheKey);
+  if (!entry) {
+    entry = {
+      cacheKey,
+      url,
+      status: 'idle',
+      objectUrl: null,
+      consumers: 0,
+      retryAt: 0,
+      releaseTimer: null,
+      controller: null,
+      promise: null,
+      resolve: null,
+      reject: null,
+      cancelled: false,
+    };
+    objectUrlCache.set(cacheKey, entry);
+  }
+  return entry;
+}
+
 /**
- * Resolves an API resource URL (profile image, document download) to a same-origin object URL
- * fetched with the Bearer token, because <img>/<iframe>/<a> cannot send Authorization headers.
- * Returns the URL unchanged when no token is needed, null while loading, and the original URL
- * if the fetch fails so the element's own onError/fallback behaviour still applies.
+ * Resolves an authenticated API resource to a cached object URL. Protected-resource
+ * failures return null so callers retain their initials/error fallback; the protected
+ * URL is never handed to an unauthenticated element.
  */
 export function useAuthedObjectUrl(url) {
   const needsFetch = needsAuthedFetch(url);
+  const scope = needsFetch ? sessionScope() : '';
+  const cacheKey = needsFetch ? `${scope}:${url}` : '';
   const [resolved, setResolved] = useState({ key: null, value: null });
+
+  attachCacheListeners();
+  if (needsFetch) syncSessionScope(scope);
+
+  useEffect(() => {
+    const clearResolved = () => setResolved({ key: null, value: null });
+    window.addEventListener(OBJECT_URL_CACHE_CLEARED_EVENT, clearResolved);
+    return () => window.removeEventListener(OBJECT_URL_CACHE_CLEARED_EVENT, clearResolved);
+  }, []);
 
   useEffect(() => {
     if (!needsFetch) return undefined;
 
-    const controller = new AbortController();
-    let objectUrl = null;
-
-    apiFetch(url, { signal: controller.signal })
-      .then((response) => {
-        if (!response.ok) throw new Error(`Request failed (${response.status})`);
-        return response.blob();
-      })
-      .then((blob) => {
-        if (controller.signal.aborted) return;
-        objectUrl = URL.createObjectURL(blob);
-        setResolved({ key: url, value: objectUrl });
-      })
-      .catch(() => {
-        if (!controller.signal.aborted) setResolved({ key: url, value: url });
+    const entry = getCacheEntry(cacheKey, url);
+    entry.consumers += 1;
+    let active = true;
+    loadEntry(entry).then((loadedEntry) => {
+      if (!active) return;
+      setResolved({
+        key: cacheKey,
+        value: loadedEntry.status === 'ready' ? loadedEntry.objectUrl : null,
       });
+    });
 
     return () => {
-      controller.abort();
-      if (objectUrl) URL.revokeObjectURL(objectUrl);
+      active = false;
+      entry.consumers = Math.max(0, entry.consumers - 1);
+      scheduleRelease(cacheKey, entry);
     };
-  }, [url, needsFetch]);
+  }, [cacheKey, needsFetch, url]);
 
   if (!needsFetch) return url;
-  return resolved.key === url ? resolved.value : null;
+  return resolved.key === cacheKey ? resolved.value : null;
 }
 
 export default useAuthedObjectUrl;

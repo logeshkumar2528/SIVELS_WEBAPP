@@ -4,11 +4,12 @@ import toast from 'react-hot-toast';
 import { useLocation, useNavigate } from 'react-router-dom';
 import backOfficeService from '../../../../../back_office/src/back-office/api/backOfficeService';
 import { getFees } from '../../../../../../Master_Module/src/api/masters/feeMasterApi';
-import { buildApplicationRoute, ROUTES } from '../../../config/routeConfig';
+import { buildApplicationRoute, getOperationsWorkflowRoute, ROUTES } from '../../../config/routeConfig';
 import { useOperationsApplication } from '../../../context/OperationsApplicationContext';
 import OperationsWorkflowSteps from '../../../components/OperationsWorkflowSteps';
 import OperationsLayout from '../../../layouts/OperationsLayout';
 import operationsFeesService, { getFeesApiErrorMessage } from '../../../services/operationsFeesService';
+import { markScheduleBasisChanged } from '../../../services/operationsScheduleFreshness';
 import {
   createEmptyFeeRow,
   createFeeRowFromMaster,
@@ -260,7 +261,17 @@ function FeeRow({ row, index, feeOptions, selectedFeeIds, errors, onChange, onRe
 export default function Fees() {
   const navigate = useNavigate();
   const location = useLocation();
-  const { applicationId, application, profile, profileLoading, profileError } = useOperationsApplication();
+  const {
+    applicationId,
+    application,
+    profile,
+    profileLoading,
+    profileError,
+    makerCanEdit,
+    checkerCanEdit,
+    roleCode,
+    workflowStatus,
+  } = useOperationsApplication();
   const requestIdRef = useRef(0);
   const previewRequestIdRef = useRef(0);
   const previewTimerRef = useRef(null);
@@ -279,6 +290,9 @@ export default function Fees() {
   const [previewState, setPreviewState] = useState({ status: 'idle', error: '', errors: {} });
   const [saveState, setSaveState] = useState({ saving: false, error: '' });
   const [recordMode, setRecordMode] = useState('new');
+  const isCheckerMode = roleCode === 'CHECKER';
+  const [checkerEditMode, setCheckerEditMode] = useState(false);
+  const checkerEditAllowed = isCheckerMode && checkerCanEdit;
   const [reloadKey, setReloadKey] = useState(0);
   const [previewRetryKey, setPreviewRetryKey] = useState(0);
 
@@ -300,7 +314,10 @@ export default function Fees() {
   const addFeeLineDisabled = loadState.status !== 'ready' || saveState.saving || recordMode === 'view' || hasIncompleteFeeRow || unusedActiveFeeOptions.length === 0;
   const hasUnsavedChanges = savedStateRef.current.manualRowsKey !== manualRowsKey || savedStateRef.current.notes !== notes;
 
-  const buildContextRoute = (route) => (location.search ? `${route}${location.search}` : buildApplicationRoute(route, applicationId));
+  const buildContextRoute = (route) => {
+    const resolvedRoute = getOperationsWorkflowRoute(route, roleCode);
+    return location.search ? `${resolvedRoute}${location.search}` : buildApplicationRoute(resolvedRoute, applicationId);
+  };
   const confirmNavigation = () => (
     !hasUnsavedChanges
     || typeof window === 'undefined'
@@ -308,7 +325,8 @@ export default function Fees() {
     || window.confirm('You have unsaved fee changes. Leave this page?')
   );
 
-  const controlsDisabled = loadState.status !== 'ready' || saveState.saving || recordMode === 'view';
+  const workflowLocked = workflowStatus !== 'ready' || !(makerCanEdit || (checkerEditAllowed && checkerEditMode));
+  const controlsDisabled = loadState.status !== 'ready' || saveState.saving || recordMode === 'view' || workflowLocked;
 
   useEffect(() => {
     const requestId = ++requestIdRef.current;
@@ -325,6 +343,7 @@ export default function Fees() {
     savedStateRef.current = { manualRowsKey: '', notes: '' };
     savedSnapshotRef.current = null;
     setRecordMode('new');
+    setCheckerEditMode(false);
     setPreviewState({ status: 'idle', error: '', errors: {} });
     setSaveState({ saving: false, error: '' });
 
@@ -474,6 +493,7 @@ export default function Fees() {
   }, [agentCustomerId, loadState.status, manualRowsKey, notes, operationsUserId, previewRetryKey, resolvedApplicationProductDetailsId]);
 
   const updateRow = (rowKey, field, value, relatedFeeName, metadata = {}) => {
+    if (workflowLocked) return;
     setRows((currentRows) => currentRows.map((row) => (
         row.rowKey === rowKey
         ? clearDerivedValues({
@@ -488,7 +508,7 @@ export default function Fees() {
   };
 
   const addFeeRow = () => {
-    if (addFeeLineDisabled) return;
+    if (addFeeLineDisabled || workflowLocked) return;
     previewRequestIdRef.current += 1;
     if (previewTimerRef.current) clearTimeout(previewTimerRef.current);
     setRows((currentRows) => [...currentRows.map(clearDerivedValues), createEmptyFeeRow()]);
@@ -498,6 +518,7 @@ export default function Fees() {
   };
 
   const removeFeeRow = (rowKey) => {
+    if (workflowLocked) return;
     previewRequestIdRef.current += 1;
     if (previewTimerRef.current) clearTimeout(previewTimerRef.current);
     latestPreviewKeyRef.current = '';
@@ -508,7 +529,9 @@ export default function Fees() {
   };
 
   const handleEdit = () => {
-    if (loadState.status === 'ready') setRecordMode('edit');
+    if (loadState.status !== 'ready' || workflowStatus !== 'ready') return;
+    if (checkerEditAllowed) setCheckerEditMode(true);
+    if (makerCanEdit || checkerEditAllowed) setRecordMode('edit');
   };
 
   const handleCancel = () => {
@@ -525,6 +548,7 @@ export default function Fees() {
     savedStateRef.current = { manualRowsKey: snapshot.manualRowsKey, notes: snapshot.notes };
     setPreviewState({ ...snapshot.previewState });
     setSaveState({ saving: false, error: '' });
+    setCheckerEditMode(false);
     setRecordMode(snapshot.headerId ? 'view' : 'new');
   };
 
@@ -533,6 +557,10 @@ export default function Fees() {
   };
 
   const handleSave = async () => {
+    if (workflowLocked) {
+      toast.error('This application is read-only under its current workflow status.');
+      return;
+    }
     if (recordMode === 'view' || (recordMode === 'edit' && !hasUnsavedChanges)) return;
     const currentErrors = validateFeeRows(rows, { validateAgainstPreview: true });
     if (hasValidationErrors(currentErrors)) {
@@ -580,11 +608,18 @@ export default function Fees() {
         manualRowsKey: getManualRowsSignature(normalized.lines),
         notes: savedNotes,
       };
+      markScheduleBasisChanged(
+        agentCustomerId,
+        resolvedApplicationProductDetailsId,
+        { feesSignature: getManualRowsSignature(normalized.lines) },
+        'fees'
+      );
       setPreviewState({ status: normalized.lines.length ? 'ready' : 'idle', error: '', errors: {} });
       setSaveState({ saving: false, error: '' });
       setRecordMode('view');
+      if (isCheckerMode) setCheckerEditMode(false);
       toast.success('Fees saved successfully.');
-      navigate(buildContextRoute(ROUTES.MAKER_REPAYMENT_SCHEDULE));
+      if (!isCheckerMode) navigate(buildContextRoute(ROUTES.MAKER_REPAYMENT_SCHEDULE));
     } catch (error) {
       const message = getFeesApiErrorMessage(error, 'Unable to save Fees.');
       setSaveState({ saving: false, error: message });
@@ -621,6 +656,8 @@ export default function Fees() {
         <OperationsWorkflowSteps
           activeStepId="fees"
           applicationId={applicationId}
+          completedStepIds={operationsFeeHeaderId ? ['fees'] : []}
+          roleCode={roleCode}
           onNavigate={(route) => confirmNavigation() && navigate(buildContextRoute(route))}
         />
 
@@ -731,10 +768,10 @@ export default function Fees() {
             <button type="button" className="operations-fees-button operations-fees-button--secondary" onClick={() => confirmNavigation() && navigate(buildContextRoute(ROUTES.MAKER_LOAN_BASIC_DETAILS))}>
               <ArrowLeft size={16} aria-hidden="true" /> Back
             </button>
-            {recordMode === 'view' && <button type="button" className="operations-fees-button operations-fees-button--secondary" onClick={handleEdit}>Edit</button>}
+            {(recordMode === 'view' || recordMode === 'new') && (makerCanEdit || checkerEditAllowed) && <button type="button" className="operations-fees-button operations-fees-button--secondary" onClick={handleEdit}>Edit</button>}
             {recordMode === 'edit' && <button type="button" className="operations-fees-button operations-fees-button--secondary" onClick={handleCancel} disabled={saveState.saving}>Cancel</button>}
             <button type="button" className="operations-fees-button operations-fees-button--primary" onClick={handleSave} disabled={isSaveDisabled}>
-              {saveState.saving ? 'Saving…' : 'Save & Continue'} <ArrowRight size={16} aria-hidden="true" />
+              {saveState.saving ? 'Saving…' : (isCheckerMode ? 'Save Changes' : 'Save & Continue')} <ArrowRight size={16} aria-hidden="true" />
             </button>
             {recordMode === 'view' && <button type="button" className="operations-fees-button operations-fees-button--primary" onClick={handleContinue}>Continue <ArrowRight size={16} aria-hidden="true" /></button>}
           </div>

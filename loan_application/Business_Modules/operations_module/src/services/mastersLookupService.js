@@ -21,6 +21,50 @@ const toOptions = (rows, getId, getLabel) =>
     })
     .filter(Boolean);
 
+export function resolveFrequencyPeriodMonths(option) {
+  if (!option || typeof option !== 'object') return null;
+
+  const periodValue = option.periodMonths
+    ?? option.PeriodMonths
+    ?? option.frequencyPeriodMonths
+    ?? option.FrequencyPeriodMonths
+    ?? option.monthsPerInstallment
+    ?? option.MonthsPerInstallment
+    ?? null;
+  const periodMonths = periodValue == null || String(periodValue).trim() === ''
+    ? null
+    : Number(periodValue);
+  if (Number.isInteger(periodMonths) && [1, 3, 6, 12].includes(periodMonths)) return periodMonths;
+
+  const normalizedName = String(
+    option.frequencyName
+      ?? option.FrequencyName
+      ?? option.label
+      ?? option.name
+      ?? option.Name
+      ?? ''
+  )
+    .trim()
+    .toLowerCase()
+    .replace(/[\s_-]/g, '');
+  if (normalizedName === 'monthly') return 1;
+  if (normalizedName === 'quarterly') return 3;
+  if (['halferly', 'halfyearly'].includes(normalizedName)) return 6;
+  if (normalizedName === 'yearly') return 12;
+
+  const normalizedCode = String(
+    option.frequencyCode
+      ?? option.FrequencyCode
+      ?? option.code
+      ?? option.Code
+      ?? ''
+  )
+    .trim()
+    .toLowerCase()
+    .replace(/[\s_-]/g, '');
+  return normalizedCode === 'mnt' ? 1 : null;
+}
+
 export const mastersLookupService = {
   async getDivisions() {
     const response = await axiosInstance.get('/DivisionMaster');
@@ -43,11 +87,56 @@ export const mastersLookupService = {
 
   async getFrequencies() {
     const response = await axiosInstance.get('/FrequencyMaster');
-    return toOptions(
-      unwrapList(response.data),
-      (row) => row.frequencyId ?? row.FrequencyId ?? row.id,
-      (row) => row.frequencyName ?? row.FrequencyName ?? row.frequencyCode ?? row.FrequencyCode
-    );
+    return unwrapList(response.data)
+      .filter(isActive)
+      .map((row) => {
+        const value = row.frequencyId ?? row.FrequencyId ?? row.id;
+        const frequencyCode = row.frequencyCode ?? row.FrequencyCode ?? null;
+        const frequencyName = row.frequencyName ?? row.FrequencyName ?? null;
+        const periodValue = row.periodMonths
+          ?? row.PeriodMonths
+          ?? row.frequencyPeriodMonths
+          ?? row.FrequencyPeriodMonths
+          ?? row.monthsPerInstallment
+          ?? row.MonthsPerInstallment
+          ?? null;
+        const periodMonths = periodValue == null || String(periodValue).trim() === ''
+          ? null
+          : Number(periodValue);
+        const label = frequencyName || frequencyCode;
+        if (value == null || value === '' || !label) return null;
+        return {
+          value: String(value),
+          label: String(label),
+          frequencyCode: frequencyCode == null ? '' : String(frequencyCode),
+          frequencyName: frequencyName == null ? '' : String(frequencyName),
+          periodMonths: Number.isInteger(periodMonths) && periodMonths > 0 ? periodMonths : null,
+        };
+      })
+      .filter(Boolean);
+  },
+
+  async getEmiDays() {
+    const response = await axiosInstance.get('/EmiDayMaster', { params: { activeOnly: true } });
+    return unwrapList(response.data)
+      .filter(isActive)
+      .map((row) => {
+        const value = row.emiDayMasterId ?? row.EmiDayMasterId ?? row.id;
+        const dayValue = row.dayOfMonth ?? row.DayOfMonth;
+        const dayOfMonth = dayValue == null || String(dayValue).trim() === '' ? null : Number(dayValue);
+        if (value == null || value === '' || !Number.isInteger(dayOfMonth) || dayOfMonth < 1 || dayOfMonth > 31) {
+          return null;
+        }
+        const displayName = row.displayName ?? row.DisplayName;
+        return {
+          value: String(value),
+          label: String(displayName || `${dayOfMonth}${dayOfMonth % 10 === 1 && dayOfMonth !== 11 ? 'st' : dayOfMonth % 10 === 2 && dayOfMonth !== 12 ? 'nd' : dayOfMonth % 10 === 3 && dayOfMonth !== 13 ? 'rd' : 'th'}`),
+          emiDayMasterId: String(value),
+          dayOfMonth,
+          displayName: displayName == null ? '' : String(displayName),
+        };
+      })
+      .filter(Boolean);
   },
 
   async getLoanFlags() {
@@ -85,12 +174,23 @@ export const mastersLookupService = {
 
   async getScheduleMethods() {
     const response = await axiosInstance.get('/ScheduleMethodMaster');
-    return toOptions(
-      unwrapList(response.data),
-      (row) => row.scheduleMethodId ?? row.ScheduleMethodId ?? row.id,
-      (row) =>
-        row.scheduleMethodName ?? row.ScheduleMethodName ?? row.scheduleMethodCode ?? row.ScheduleMethodCode
-    );
+    const supportedCodes = new Set(['SIM', 'PRI+INT']);
+    return unwrapList(response.data)
+      .filter((row) => row?.isActive === true)
+      .map((row) => {
+        const value = row.scheduleMethodId ?? row.ScheduleMethodId ?? row.id;
+        const label = row.scheduleMethodName ?? row.ScheduleMethodName;
+        const code = row.scheduleMethodCode ?? row.ScheduleMethodCode;
+        if (value == null || value === '' || !label || !supportedCodes.has(String(code || '').trim().toUpperCase())) {
+          return null;
+        }
+        return {
+          value: String(value),
+          label: String(label),
+          scheduleMethodCode: String(code).trim(),
+        };
+      })
+      .filter(Boolean);
   },
 
   async getBPITreatments() {

@@ -1,4 +1,5 @@
 import { getStoredUser } from '../../../../../../Core/src/auth/session';
+import { resolveFrequencyPeriodMonths } from '../../../services/mastersLookupService';
 
 function readValue(record, ...keys) {
   if (!record || typeof record !== 'object') return null;
@@ -39,6 +40,26 @@ export function toApiDateTime(value) {
   if (/^\d{4}-\d{2}-\d{2}$/.test(text)) return `${text}T00:00:00`;
   const match = text.match(/^(\d{4}-\d{2}-\d{2})/);
   return match ? `${match[1]}T00:00:00` : text;
+}
+
+export function deriveNextFrequencyDate({ firstDisbursementDate, periodMonths, dayOfMonth }) {
+  if (!isValidCalendarDate(firstDisbursementDate)) return '';
+  if (![1, 3, 6, 12].includes(Number(periodMonths))) return '';
+  if (!Number.isInteger(Number(dayOfMonth)) || Number(dayOfMonth) < 1 || Number(dayOfMonth) > 31) return '';
+
+  const [year, month] = String(firstDisbursementDate).split('-').map(Number);
+  const targetMonth = new Date(Date.UTC(year, month - 1 + Number(periodMonths), 1));
+  const targetYear = targetMonth.getUTCFullYear();
+  const targetMonthIndex = targetMonth.getUTCMonth();
+  const daysInTargetMonth = new Date(Date.UTC(targetYear, targetMonthIndex + 1, 0)).getUTCDate();
+  const selectedDay = Number(dayOfMonth);
+  if (selectedDay > daysInTargetMonth) return '';
+
+  return [
+    targetYear,
+    String(targetMonthIndex + 1).padStart(2, '0'),
+    String(selectedDay).padStart(2, '0'),
+  ].join('-');
 }
 
 export function fromApiDate(value) {
@@ -87,6 +108,8 @@ export function mapLoanBasicDetailsToForm(record) {
       readValue(record, 'capitalizationFrequencyId', 'CapitalizationFrequencyId') ?? ''
     ),
     repaymentFrequency: String(readValue(record, 'paymentFrequencyId', 'PaymentFrequencyId') ?? ''),
+    emiDayMasterId: String(readValue(record, 'emiDayMasterId', 'EmiDayMasterId') ?? ''),
+    emiDayOfMonth: String(readValue(record, 'emiDayOfMonth', 'EmiDayOfMonth') ?? ''),
     scheduleMethodId: String(readValue(record, 'scheduleMethodId', 'ScheduleMethodId') ?? ''),
     bpiTreatmentId: String(readValue(record, 'bpiTreatmentId', 'BPITreatmentId') ?? ''),
     loanBranchId: String(readValue(record, 'loanBranchId', 'LoanBranchId') ?? ''),
@@ -192,6 +215,7 @@ export function buildLoanBasicDetailsPayload({
     interestFrequencyId: toIdOrNull(form.interestFrequency),
     capitalizationFrequencyId: toIdOrNull(form.capitalizationFrequency),
     paymentFrequencyId: toIdOrNull(form.repaymentFrequency),
+    emiDayMasterId: toIdOrNull(form.emiDayMasterId),
     scheduleMethodId: toIdOrNull(form.scheduleMethodId),
     bpiTreatmentId: toIdOrNull(form.bpiTreatmentId),
     loanBranchId: toIdOrNull(form.loanBranchId),
@@ -257,54 +281,11 @@ export function buildPenaltyPayload({
   return payload;
 }
 
-export function buildDisbursementPayload({
-  agentCustomerId,
-  applicationProductDetailsId,
-  amount,
-  date,
-  remarks,
-  createdBy,
-  existingId = null,
-  isActive = true,
-}) {
-  const payload = {
-    agentCustomerId: toIdOrNull(agentCustomerId),
-    applicationProductDetailsId: toIdOrNull(applicationProductDetailsId),
-    disbursementAmount: toNumberOrNull(amount),
-    disbursementDate: toApiDateTime(date),
-    remarks: String(remarks || '').trim() || null,
-    isActive: Boolean(isActive),
-  };
-
-  if (existingId) {
-    payload.operationsDisbursementDetailsId = existingId;
-    payload.modifiedBy = createdBy;
-  } else {
-    payload.createdBy = createdBy;
-  }
-
-  return payload;
-}
-
-export function normalizeDisbursementRow(record) {
-  if (!record) return null;
-  const id = getRecordId(
-    record,
-    'operationsDisbursementDetailsId',
-    'OperationsDisbursementDetailsId',
-    'id'
-  );
-  return {
-    id,
-    amount: readValue(record, 'disbursementAmount', 'DisbursementAmount'),
-    date: fromApiDate(readValue(record, 'disbursementDate', 'DisbursementDate')),
-    remarks: readValue(record, 'remarks', 'Remarks') || '',
-    isActive: record.isActive !== false && record.IsActive !== false,
-    raw: record,
-  };
-}
-
-export function validateLoanBasicDetailsForm(form) {
+export function validateLoanBasicDetailsForm(form, {
+  approvedTenureMonths = null,
+  frequencies = [],
+  emiDays = [],
+} = {}) {
   const required = [
     ['division', 'Division'],
     ['interestCapsBasis', 'Interest Days Basis'],
@@ -320,11 +301,50 @@ export function validateLoanBasicDetailsForm(form) {
     ['interestFrequency', 'Interest Frequency'],
     ['capitalizationFrequency', 'Capitalization Frequency'],
     ['repaymentFrequency', 'Payment Frequency'],
+    ['emiDayMasterId', 'EMI Day'],
   ];
 
   for (const [field, label] of required) {
     if (form[field] === undefined || form[field] === null || String(form[field]).trim() === '') {
       return `${label} is required.`;
+    }
+  }
+
+  const selectedFrequency = frequencies.find((option) => String(option?.value) === String(form.repaymentFrequency));
+  const periodMonths = resolveFrequencyPeriodMonths(selectedFrequency);
+  const tenureMonths = toNumberOrNull(approvedTenureMonths);
+  if (tenureMonths === null || !Number.isInteger(tenureMonths) || tenureMonths <= 0) {
+    return 'Approved sanctioned tenure is unavailable.';
+  }
+  if (periodMonths === null) {
+    return 'The selected Payment Frequency does not have a verified frequency period.';
+  }
+  if (tenureMonths % periodMonths !== 0) {
+    return `Approved tenure of ${tenureMonths} months must be divisible by the selected Payment Frequency period of ${periodMonths} months.`;
+  }
+
+  const selectedEmiDay = emiDays.find((option) => String(option?.value) === String(form.emiDayMasterId));
+  const dayOfMonth = toNumberOrNull(selectedEmiDay?.dayOfMonth ?? form.emiDayOfMonth);
+  if (dayOfMonth === null || !Number.isInteger(dayOfMonth) || dayOfMonth < 1 || dayOfMonth > 31) {
+    return 'A valid EMI Day master selection is required.';
+  }
+
+  const nextDates = [
+    form.nextInterestFrequencyDate,
+    form.nextCapitalizationFrequencyDate,
+    form.nextPaymentFrequencyDate,
+  ].map((value) => String(value || '').trim());
+  if (nextDates.some(Boolean)) {
+    if (nextDates.some((value) => !value) || new Set(nextDates).size !== 1) {
+      return 'All provided next-frequency dates must match the Next Payment Frequency Date.';
+    }
+    const nextDate = nextDates[0];
+    if (!isValidCalendarDate(nextDate)) {
+      return 'Next-frequency dates must be valid calendar dates.';
+    }
+    const selectedDay = Number(nextDate.slice(-2));
+    if (selectedDay !== dayOfMonth) {
+      return `Next-frequency dates must fall on the selected EMI Day (${dayOfMonth}).`;
     }
   }
 
@@ -359,4 +379,16 @@ export function validateLoanBasicDetailsForm(form) {
   }
 
   return '';
+}
+
+function isValidCalendarDate(value) {
+  const match = String(value || '').match(/^(\d{4})-(\d{2})-(\d{2})$/);
+  if (!match) return false;
+  const year = Number(match[1]);
+  const month = Number(match[2]);
+  const day = Number(match[3]);
+  const date = new Date(Date.UTC(year, month - 1, day));
+  return date.getUTCFullYear() === year
+    && date.getUTCMonth() === month - 1
+    && date.getUTCDate() === day;
 }

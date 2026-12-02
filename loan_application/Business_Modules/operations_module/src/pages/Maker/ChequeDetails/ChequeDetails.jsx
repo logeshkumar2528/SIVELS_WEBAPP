@@ -11,16 +11,20 @@ import {
 } from 'lucide-react';
 import { useEffect, useMemo, useRef, useState } from 'react';
 import toast from 'react-hot-toast';
+import { useNavigate } from 'react-router-dom';
 import backOfficeService from '../../../../../back_office/src/back-office/api/backOfficeService';
+import { buildApplicationRoute, ROUTES } from '../../../config/routeConfig';
 import { useOperationsApplication } from '../../../context/OperationsApplicationContext';
 import OperationsWorkflowSteps from '../../../components/OperationsWorkflowSteps';
 import OperationsLayout from '../../../layouts/OperationsLayout';
 import { mastersLookupService } from '../../../services/mastersLookupService';
+import operationsLoanBasicDetailsService from '../../../services/operationsLoanBasicDetailsService';
 import operationsChequeDetailsService, {
   getChequeApiErrorMessage,
   getChequeApiErrorMessageAsync,
   getCreatedByUserId,
 } from '../../../services/operationsChequeDetailsService';
+import operationsWorkflowService, { getWorkflowApiErrorMessage } from '../../../services/operationsWorkflowService';
 import './ChequeDetails.css';
 
 const INITIAL_FORM = {
@@ -142,6 +146,11 @@ function formatIndianCurrency(paise) {
   const rupees = paise / 100n;
   const decimals = String(paise % 100n).padStart(2, '0');
   return `₹${formatIndianInteger(rupees)}.${decimals}`;
+}
+
+function formatOptionalCurrency(value) {
+  const paise = amountToPaise(value);
+  return paise == null ? '—' : formatIndianCurrency(paise);
 }
 
 function toOptionalId(value) {
@@ -305,7 +314,7 @@ function SectionHeading({ title, description, id }) {
   );
 }
 
-function DynamicSelect({ label, value, options, onChange, error, required = false, className = '' }) {
+function DynamicSelect({ label, value, options, onChange, error, required = false, className = '', disabled = false }) {
   return (
     <label className={['operations-cheque-field', className].join(' ').trim()}>
       <span className="operations-cheque-label">
@@ -316,6 +325,7 @@ function DynamicSelect({ label, value, options, onChange, error, required = fals
         value={value}
         onChange={(event) => onChange(event.target.value)}
         aria-invalid={Boolean(error)}
+        disabled={disabled}
       >
         <option value="">Select</option>
         {options.map((option, index) => (
@@ -330,7 +340,20 @@ function DynamicSelect({ label, value, options, onChange, error, required = fals
 }
 
 export default function ChequeDetails() {
-  const { applicationId, application, profile, profileLoading } = useOperationsApplication();
+  const navigate = useNavigate();
+  const {
+    applicationId,
+    application,
+    profile,
+    profileLoading,
+    workflow,
+    workflowStatus,
+    makerCanEdit,
+    checkerCanEdit,
+    roleCode,
+    refreshWorkflow,
+    refreshQueue,
+  } = useOperationsApplication();
   const fileInputRef = useRef(null);
   const fileTargetIdRef = useRef(null);
   const loadRequestIdRef = useRef(0);
@@ -351,10 +374,18 @@ export default function ChequeDetails() {
   const [accountTypeOptions, setAccountTypeOptions] = useState([]);
   const [chequeStatusOptions, setChequeStatusOptions] = useState([]);
   const [resolvedApplicationProductDetailsId, setResolvedApplicationProductDetailsId] = useState(null);
+  const [savedLoanBasic, setSavedLoanBasic] = useState(null);
   const [loadState, setLoadState] = useState({ status: 'idle', error: '' });
   const [saving, setSaving] = useState(false);
   const [deleting, setDeleting] = useState(false);
   const [uploadingFrontendId, setUploadingFrontendId] = useState(null);
+  const [submitModalOpen, setSubmitModalOpen] = useState(false);
+  const [submitRemarks, setSubmitRemarks] = useState('');
+  const [submitState, setSubmitState] = useState({ status: 'idle', error: '' });
+  const isCheckerMode = roleCode === 'CHECKER';
+  const [checkerEditMode, setCheckerEditMode] = useState(false);
+  const checkerEditAllowed = isCheckerMode && checkerCanEdit;
+  const canEditCheque = makerCanEdit || (checkerEditAllowed && checkerEditMode);
 
   const agentCustomerId = validId(application?.agentCustomerId) || validId(applicationId);
   const directApplicationProductDetailsId = validId(application?.applicationProductDetailsId);
@@ -451,6 +482,27 @@ export default function ChequeDetails() {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [agentCustomerId, directApplicationProductDetailsId, profileLoading]);
 
+  useEffect(() => {
+    if (roleCode !== 'MAKER' || !agentCustomerId || !resolvedApplicationProductDetailsId) {
+      setSavedLoanBasic(null);
+      return undefined;
+    }
+
+    let active = true;
+    operationsLoanBasicDetailsService
+      .getByCustomer(agentCustomerId, resolvedApplicationProductDetailsId)
+      .then((record) => {
+        if (active) setSavedLoanBasic(record || null);
+      })
+      .catch(() => {
+        if (active) setSavedLoanBasic(null);
+      });
+
+    return () => {
+      active = false;
+    };
+  }, [agentCustomerId, resolvedApplicationProductDetailsId, roleCode]);
+
   const updateFormField = (field, value) => {
     setForm((current) => ({ ...current, [field]: value }));
     setValidationErrors((current) => (current[field] ? { ...current, [field]: '' } : current));
@@ -485,6 +537,10 @@ export default function ChequeDetails() {
 
   const handleGenerate = (event) => {
     event.preventDefault();
+    if (!canEditCheque) {
+      toast.error('This application is read-only under its current workflow status.');
+      return;
+    }
     const result = validateGenerationForm(form, cheques);
     setValidationErrors(result.errors);
     if (Object.keys(result.errors).length > 0) return;
@@ -518,6 +574,7 @@ export default function ChequeDetails() {
   };
 
   const updateChequeField = (frontendId, field, value) => {
+    if (!canEditCheque) return;
     setCheques((current) => current.map((record) => (
       record.frontendId === frontendId
         ? { ...record, [field]: value, dirty: true }
@@ -559,6 +616,7 @@ export default function ChequeDetails() {
   };
 
   const handleFileChange = async (event) => {
+    if (!canEditCheque) return;
     const frontendId = fileTargetIdRef.current || fileTargetId;
     const file = event.target.files?.[0] || null;
     if (!frontendId || !file) return;
@@ -618,6 +676,7 @@ export default function ChequeDetails() {
   };
 
   const removeDocument = (frontendId) => {
+    if (!canEditCheque) return;
     if (preview?.chequeId === frontendId) setPreview(null);
     setCheques((current) => current.map((record) => (
       record.frontendId === frontendId
@@ -657,6 +716,10 @@ export default function ChequeDetails() {
   const closePreview = () => setPreview(null);
 
   const confirmDelete = async () => {
+    if (!canEditCheque) {
+      toast.error('This application is read-only under its current workflow status.');
+      return;
+    }
     if (!deleteFrontendId) return;
     const target = cheques.find((record) => record.frontendId === deleteFrontendId);
     if (!target) {
@@ -691,6 +754,10 @@ export default function ChequeDetails() {
   };
 
   const handleSave = async () => {
+    if (!canEditCheque) {
+      toast.error('This application is read-only under its current workflow status.');
+      return;
+    }
     if (!agentCustomerId || !resolvedApplicationProductDetailsId) {
       toast.error('Application context is incomplete.');
       return;
@@ -764,6 +831,7 @@ export default function ChequeDetails() {
       }
 
       toast.success('Cheque details saved.');
+      if (isCheckerMode) setCheckerEditMode(false);
     } catch (error) {
       toast.error(getChequeApiErrorMessage(error, 'Unable to save cheque details.'));
     } finally {
@@ -771,11 +839,75 @@ export default function ChequeDetails() {
     }
   };
 
+  const submitToChecker = async () => {
+    if (!makerCanEdit || workflowStatus !== 'ready') {
+      toast.error('Workflow state is not verified for Maker submission.');
+      return;
+    }
+    if (!agentCustomerId || !resolvedApplicationProductDetailsId) {
+      toast.error('Application context is incomplete.');
+      return;
+    }
+    if (
+      String(workflow?.agentCustomerId ?? '') !== String(agentCustomerId)
+      || String(workflow?.applicationProductDetailsId ?? '') !== String(resolvedApplicationProductDetailsId)
+    ) {
+      toast.error('Workflow scope does not match the selected application. Refresh before submitting.');
+      return;
+    }
+    if (isReturnedToMaker && String(workflow?.operationsStatus || '').toUpperCase() !== 'RETURNED_TO_MAKER') {
+      toast.error('Resubmission is allowed only for applications returned to Maker.');
+      return;
+    }
+    if (hasUnsavedChanges) {
+      toast.error('Save Cheque Details before submitting to Checker.');
+      return;
+    }
+    if (submitState.status === 'loading') return;
+
+    setSubmitState({ status: 'loading', error: '' });
+    try {
+      const payload = {
+        agentCustomerId,
+        applicationProductDetailsId: resolvedApplicationProductDetailsId,
+        ...(submitRemarks.trim() ? { remarks: submitRemarks.trim() } : {}),
+      };
+      const response = isReturnedToMaker
+        ? await operationsWorkflowService.resubmit(payload)
+        : await operationsWorkflowService.submit(payload);
+      const refreshed = await refreshWorkflow();
+      const expectedStatus = isReturnedToMaker ? 'RESUBMITTED_TO_CHECKER' : 'SUBMITTED_TO_CHECKER';
+      const responseWorkflow = response?.workflow || response?.Workflow || response;
+      const refreshedWorkflow = refreshed?.workflow || refreshed?.Workflow || refreshed;
+      const confirmedStatus = String(
+        readValue(refreshedWorkflow, 'operationsStatus', 'OperationsStatus')
+          || readValue(responseWorkflow, 'operationsStatus', 'OperationsStatus')
+          || '',
+      ).toUpperCase();
+      if (confirmedStatus !== expectedStatus) {
+        throw new Error(`The backend did not confirm ${expectedStatus}.`);
+      }
+      await refreshQueue({ queueScope: isReturnedToMaker ? 'returned' : 'pending', force: true });
+      await refreshQueue({ queueScope: 'submitted', force: true });
+      setSubmitState({ status: 'success', error: '' });
+      setSubmitModalOpen(false);
+      toast.success(isReturnedToMaker
+        ? 'Application resubmitted to Checker. Maker editing is now locked.'
+        : 'Application submitted to Checker. Maker editing is now locked.');
+      navigate(ROUTES.MAKER_PENDING_APPLICATIONS);
+    } catch (error) {
+      const message = getWorkflowApiErrorMessage(error, 'Unable to submit the application to Checker.');
+      setSubmitState({ status: 'error', error: message });
+      toast.error(message);
+    }
+  };
+
   const previewRecord = preview ? cheques.find((record) => record.frontendId === preview.chequeId) : null;
   const previewIsPdf = previewFile?.type === 'application/pdf' || previewFile?.name?.toLowerCase().endsWith('.pdf');
   const previewIsImage = previewFile?.type?.startsWith('image/');
   const deleteRecord = cheques.find((record) => record.frontendId === deleteFrontendId);
-  const controlsDisabled = loadState.status !== 'ready' || saving || deleting;
+  const controlsDisabled = loadState.status !== 'ready' || saving || deleting || !canEditCheque || workflowStatus !== 'ready';
+  const isReturnedToMaker = String(workflow?.operationsStatus || '').toUpperCase() === 'RETURNED_TO_MAKER';
 
   return (
     <OperationsLayout title="Cheque Details" subtitle="Operations Maker workflow">
@@ -783,6 +915,9 @@ export default function ChequeDetails() {
         <OperationsWorkflowSteps
           activeStepId="cheque-details"
           applicationId={applicationId}
+          roleCode={roleCode}
+          completedStepIds={cheques.some((record) => record.operationsChequeDetailsId != null) ? ['cheque-details'] : []}
+          skippedStepIds={workflow?.mandateRequired === false && workflow?.mandateSkipped === true ? ['mandate-details'] : []}
         />
 
         {loadState.status === 'error' && (
@@ -802,6 +937,7 @@ export default function ChequeDetails() {
               value={form.chequeTypeId}
               options={chequeTypeOptions}
               onChange={(value) => updateFormField('chequeTypeId', value)}
+              disabled={controlsDisabled}
             />
             <label className="operations-cheque-field">
               <span className="operations-cheque-label">MICR</span>
@@ -852,6 +988,7 @@ export default function ChequeDetails() {
               value={form.accountTypeId}
               options={accountTypeOptions}
               onChange={(value) => updateFormField('accountTypeId', value)}
+              disabled={controlsDisabled}
             />
             <label className="operations-cheque-field">
               <span className="operations-cheque-label">IFSC</span>
@@ -868,6 +1005,7 @@ export default function ChequeDetails() {
               value={form.chequeStatusId}
               options={chequeStatusOptions}
               onChange={(value) => updateFormField('chequeStatusId', value)}
+              disabled={controlsDisabled}
             />
             <label className="operations-cheque-field">
               <span className="operations-cheque-label">Cheque Serial No.<span className="operations-cheque-required">*</span></span>
@@ -1071,7 +1209,7 @@ export default function ChequeDetails() {
                         type="button"
                         className="operations-cheque-row-action operations-cheque-row-action--danger"
                         onClick={() => removeDocument(record.frontendId)}
-                        disabled={!record.document}
+                        disabled={!record.document || controlsDisabled}
                         aria-label={`Remove pending document for cheque ${record.serialNumber}`}
                         title="Remove pending document"
                       >
@@ -1097,6 +1235,35 @@ export default function ChequeDetails() {
 
         <footer className="operations-cheque-footer">
           <div className="operations-cheque-footer-actions">
+            {checkerEditAllowed && !checkerEditMode && (
+              <button
+                type="button"
+                className="operations-cheque-button operations-cheque-button--secondary"
+                onClick={() => setCheckerEditMode(true)}
+              >
+                Edit
+              </button>
+            )}
+            {checkerEditAllowed && checkerEditMode && (
+              <button
+                type="button"
+                className="operations-cheque-button operations-cheque-button--secondary"
+                onClick={async () => {
+                  setSaving(true);
+                  try {
+                    await reloadCheques(resolvedApplicationProductDetailsId);
+                    setCheckerEditMode(false);
+                  } catch (error) {
+                    toast.error(getChequeApiErrorMessage(error, 'Unable to restore saved cheque details.'));
+                  } finally {
+                    setSaving(false);
+                  }
+                }}
+                disabled={saving || deleting}
+              >
+                Cancel Changes
+              </button>
+            )}
             <button
               type="button"
               className="operations-cheque-button operations-cheque-button--primary"
@@ -1104,10 +1271,61 @@ export default function ChequeDetails() {
               disabled={controlsDisabled || !hasUnsavedChanges}
             >
               <Save size={15} aria-hidden="true" />
-              {saving ? 'Saving…' : 'Save'}
+              {saving ? 'Saving…' : (isCheckerMode ? 'Save Changes' : 'Save')}
             </button>
+            {!isCheckerMode && <button
+              type="button"
+              className="operations-cheque-button operations-cheque-button--primary"
+              onClick={() => {
+                setSubmitState({ status: 'idle', error: '' });
+                setSubmitModalOpen(true);
+              }}
+              disabled={controlsDisabled || hasUnsavedChanges || submitState.status === 'loading'}
+              title={isReturnedToMaker ? 'Resubmit corrections to Checker' : 'Submit this application to Checker'}
+            >
+              {isReturnedToMaker ? 'Resubmit to Checker' : 'Submit to Checker'}
+            </button>}
           </div>
         </footer>
+
+        {submitModalOpen && (
+          <div className="operations-cheque-modal-overlay" role="presentation">
+            <div className="operations-cheque-confirmation operations-cheque-submit-confirmation" role="dialog" aria-modal="true" aria-labelledby="operations-cheque-submit-title">
+              <div className="operations-cheque-modal-header">
+                <h2 id="operations-cheque-submit-title">{isReturnedToMaker ? 'Resubmit to Checker' : 'Submit to Checker'}</h2>
+                <button type="button" className="operations-cheque-modal-close" onClick={() => setSubmitModalOpen(false)} disabled={submitState.status === 'loading'} aria-label="Close submission confirmation"><X size={18} aria-hidden="true" /></button>
+              </div>
+              <div className="operations-cheque-submit-summary">
+                <p><strong>Customer:</strong> {application?.fullName || '—'}</p>
+                <p><strong>Loan account:</strong> {application?.loanAccountNumber || '—'}</p>
+                <p><strong>Sanctioned amount:</strong> {formatOptionalCurrency(application?.sanctionedLoanAmount ?? application?.sanctionedAmount)}</p>
+                <p><strong>First disbursement:</strong> {formatOptionalCurrency(readValue(savedLoanBasic, 'firstDisbursementAmount', 'FirstDisbursementAmount'))}</p>
+                {isReturnedToMaker && (
+                  <>
+                    <p><strong>Previous Checker remarks:</strong> {workflow?.returnRemarks || workflow?.reviewRemarks || '—'}</p>
+                    <p><strong>Correction guidance:</strong> {Array.isArray(workflow?.returnedSteps) ? workflow.returnedSteps.join(', ') : (workflow?.returnedSteps || '—')}</p>
+                  </>
+                )}
+                <p className="operations-cheque-submit-lock-note">
+                  {isReturnedToMaker
+                    ? 'After backend confirmation, this returned application will be locked while Checker reviews the resubmission.'
+                    : 'After backend confirmation, Maker editing will be locked while Checker reviews this application.'}
+                </p>
+                <label className="operations-cheque-field">
+                  <span className="operations-cheque-label">Submission remarks</span>
+                  <textarea className="operations-cheque-control operations-cheque-control--textarea" rows="3" value={submitRemarks} onChange={(event) => setSubmitRemarks(event.target.value)} disabled={submitState.status === 'loading'} />
+                </label>
+                {submitState.error && <p className="operations-cheque-error" role="alert">{submitState.error}</p>}
+              </div>
+              <div className="operations-cheque-modal-footer">
+                <button type="button" className="operations-cheque-button operations-cheque-button--secondary" onClick={() => setSubmitModalOpen(false)} disabled={submitState.status === 'loading'}>Cancel</button>
+                <button type="button" className="operations-cheque-button operations-cheque-button--primary" onClick={submitToChecker} disabled={submitState.status === 'loading'}>
+                  {submitState.status === 'loading' ? 'Submitting…' : 'Confirm Submission'}
+                </button>
+              </div>
+            </div>
+          </div>
+        )}
 
         {isBranchModalOpen && (
           <div className="operations-cheque-modal-overlay" role="presentation">

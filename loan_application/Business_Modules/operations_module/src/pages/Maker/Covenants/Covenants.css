@@ -103,6 +103,8 @@
   overflow: auto;
 }
 
+.operations-covenants-workflow-lock { min-width: 0; margin: 0; padding: 0; border: 0; }
+
 .operations-covenants-field {
   display: flex;
   flex-direction: column;
