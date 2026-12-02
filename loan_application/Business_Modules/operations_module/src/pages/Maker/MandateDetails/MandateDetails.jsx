@@ -9,7 +9,7 @@ import {
 } from 'lucide-react';
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
-import { buildApplicationRoute, ROUTES } from '../../../config/routeConfig';
+import { buildApplicationRoute, getOperationsWorkflowRoute, ROUTES } from '../../../config/routeConfig';
 import { useOperationsApplication } from '../../../context/OperationsApplicationContext';
 import OperationsWorkflowSteps from '../../../components/OperationsWorkflowSteps';
 import OperationsLayout from '../../../layouts/OperationsLayout';
@@ -179,7 +179,12 @@ function CheckboxField({ label, name, value, onChange, className = '' }) {
 
 export default function MandateDetails() {
   const navigate = useNavigate();
-  const { applicationId } = useOperationsApplication();
+  const { applicationId, roleCode, workflow, workflowStatus, makerCanEdit } = useOperationsApplication();
+  const workflowRoute = (route) => getOperationsWorkflowRoute(route, roleCode);
+  const workflowLocked = !makerCanEdit || workflowStatus !== 'ready';
+  const mandateCanSkip = workflowStatus === 'ready'
+    && workflow?.mandateRequired === false
+    && workflow?.mandateSkipped === true;
   const fileInputRef = useRef(null);
   const [form, setForm] = useState(INITIAL_FORM);
   const [validationErrors, setValidationErrors] = useState({});
@@ -209,6 +214,7 @@ export default function MandateDetails() {
   }, []);
 
   const updateField = (field, value) => {
+    if (workflowLocked) return;
     setForm((current) => ({ ...current, [field]: value }));
     setValidationErrors((current) => (current[field] ? { ...current, [field]: '' } : current));
   };
@@ -226,6 +232,7 @@ export default function MandateDetails() {
 
   const handleSubmit = (event) => {
     event.preventDefault();
+    if (workflowLocked) return;
     validateForm();
   };
 
@@ -236,6 +243,7 @@ export default function MandateDetails() {
   };
 
   const handleDocumentChange = (event) => {
+    if (workflowLocked) return;
     const nextFile = event.target.files?.[0] || null;
     if (!nextFile) return;
     setIsPreviewOpen(false);
@@ -322,9 +330,28 @@ export default function MandateDetails() {
         <OperationsWorkflowSteps
           activeStepId="mandate-details"
           applicationId={applicationId}
+          roleCode={roleCode}
+          completedStepIds={[]}
+          skippedStepIds={mandateCanSkip ? ['mandate-details'] : []}
         />
 
+        {mandateCanSkip ? (
+          <section className="operations-mandate-skip-panel" aria-labelledby="operations-mandate-skip-title">
+            <p className="operations-mandate-eyebrow">MANDATE INTEGRATION PENDING</p>
+            <h2 id="operations-mandate-skip-title">Mandate registration is not required for this application.</h2>
+            <p>This step is optional until mandate integration is enabled. No mandate record has been created.</p>
+            <span className="operations-mandate-skip-status">Skipped · Optional</span>
+            <button
+              type="button"
+              className="operations-mandate-button operations-mandate-button--primary"
+              onClick={() => navigate(buildApplicationRoute(workflowRoute(ROUTES.MAKER_CHEQUE_DETAILS), applicationId))}
+            >
+              Skip &amp; Continue
+            </button>
+          </section>
+        ) : (
         <form className="operations-mandate-form" onSubmit={handleSubmit} noValidate>
+          <fieldset disabled={workflowLocked} className="operations-mandate-workflow-lock">
           <section className="operations-mandate-section" aria-labelledby="operations-mandate-information-title">
             <SectionHeading number="01" title="Mandate Information" id="operations-mandate-information-title" />
             <div className="operations-mandate-grid">
@@ -459,7 +486,9 @@ export default function MandateDetails() {
               <button type="button" className="operations-mandate-button operations-mandate-button--secondary" disabled title="Page close destination is not confirmed.">Close</button>
             </div>
           </footer>
+          </fieldset>
         </form>
+        )}
 
         {activeMasterPopup && (
           <div className="operations-mandate-modal-overlay" role="presentation">

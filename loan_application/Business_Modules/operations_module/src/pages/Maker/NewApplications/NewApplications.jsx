@@ -5,6 +5,7 @@ import { resolveApiUrl } from '../../../../../../Core/src/api/apiConfig';
 import useAuthedObjectUrl from '../../../../../../Core/src/auth/useAuthedObjectUrl';
 import OperationsLayout from '../../../layouts/OperationsLayout';
 import OperationsDocumentViewer from '../../../components/OperationsDocumentViewer';
+import OperationsReadOnlyDocumentViewer from '../../../components/OperationsReadOnlyDocumentViewer';
 import { useOperationsApplication } from '../../../context/OperationsApplicationContext';
 import { ROUTES } from '../../../config/routeConfig';
 import operationsApplicationService from '../../../services/operationsApplicationService';
@@ -56,7 +57,7 @@ function ProfileImage({ application }) {
   }, [imageUrl]);
 
   if (!authenticatedImageUrl || hasError) {
-    return <span className="operations-new-applications-avatar-fallback" aria-hidden="true">{initials || '—'}</span>;
+    return <span className="operations-new-applications-avatar-fallback" aria-hidden="true">{initials || application.agentCustomerId || '—'}</span>;
   }
 
   return (
@@ -102,7 +103,7 @@ export default function NewApplications() {
   const error = queueStatus === 'error'
     ? getErrorMessage(queueError, 'Unable to load New Applications.')
     : '';
-  const loadApplications = refreshQueue;
+  const loadApplications = () => refreshQueue({ force: true });
 
   useEffect(() => {
     mountedRef.current = true;
@@ -142,7 +143,8 @@ export default function NewApplications() {
     try {
       const transitionResponse = await operationsApplicationService.verifyNow(application.agentCustomerId);
       const transitionStatus = extractWorkflowStatus(transitionResponse);
-      const refreshedQueues = await refreshQueue();
+      await refreshQueue({ queueScope: 'new', force: true });
+      const refreshedQueues = await refreshQueue({ queueScope: 'pending', force: true });
       const refreshedApplication = refreshedQueues?.pendingApplications?.find(
         (item) => String(item.agentCustomerId) === String(application.agentCustomerId)
       );
@@ -167,6 +169,7 @@ export default function NewApplications() {
   };
 
   const openDocument = (application, type) => setDocument({ application, type });
+  const openReadOnlyDocuments = (application, mode) => setDocument({ application, type: mode });
 
   return (
     <OperationsLayout title="New Applications">
@@ -211,6 +214,8 @@ export default function NewApplications() {
                       <th scope="col">View Form</th>
                       <th scope="col">Recommendation Sheet</th>
                       <th scope="col">Sanction Letter</th>
+                      <th scope="col">All Documents</th>
+                      <th scope="col">Verification Documents</th>
                       <th scope="col">Verify Now</th>
                     </tr>
                   </thead>
@@ -222,7 +227,10 @@ export default function NewApplications() {
                         <td>
                           <div className="operations-new-applications-customer">
                             <ProfileImage application={application} />
-                            <span>{application.fullName || '—'}</span>
+                            <span className="operations-new-applications-customer-copy">
+                              <strong>{application.fullName || '—'}</strong>
+                              <small>{application.customerCode || '—'}</small>
+                            </span>
                           </div>
                         </td>
                         <td>
@@ -235,6 +243,8 @@ export default function NewApplications() {
                         <td><DocumentAction label="View" onClick={() => openDocument(application, 'form')} /></td>
                         <td><DocumentAction label="View" onClick={() => openDocument(application, 'recommendation')} /></td>
                         <td><DocumentAction label="View" onClick={() => openDocument(application, 'sanction')} /></td>
+                        <td><DocumentAction label="View" onClick={() => openReadOnlyDocuments(application, 'all')} /></td>
+                        <td><DocumentAction label="View" onClick={() => openReadOnlyDocuments(application, 'verification')} /></td>
                         <td>
                           <button
                             type="button"
@@ -249,7 +259,7 @@ export default function NewApplications() {
                     ))}
                     {pageRows.length === 0 && (
                       <tr>
-                        <td colSpan={8} className="operations-new-applications-empty">
+                        <td colSpan={10} className="operations-new-applications-empty">
                           {applications.length === 0 ? 'No new applications are available.' : 'No applications match your search.'}
                         </td>
                       </tr>
@@ -269,7 +279,11 @@ export default function NewApplications() {
           )}
         </section>
       </div>
-      {document && <OperationsDocumentViewer application={document.application} type={document.type} onClose={() => setDocument(null)} />}
+      {document && (document.type === 'all' || document.type === 'verification' ? (
+        <OperationsReadOnlyDocumentViewer application={document.application} mode={document.type} onClose={() => setDocument(null)} />
+      ) : (
+        <OperationsDocumentViewer application={document.application} type={document.type} onClose={() => setDocument(null)} />
+      ))}
     </OperationsLayout>
   );
 }

@@ -11,6 +11,7 @@ import {
   Inbox,
   RefreshCw,
   Search,
+  Send,
   ShieldCheck,
 } from 'lucide-react';
 import { useNavigate } from 'react-router-dom';
@@ -324,19 +325,23 @@ export default function OperationsMakerDashboard({ profile, profileLoading, prof
     pendingApplications,
     queueStatus,
     queueError,
+    makerCounts,
     refreshQueue,
   } = useOperationsApplication();
   const [searchTerm, setSearchTerm] = useState('');
   const [statusFilter, setStatusFilter] = useState('all');
 
-  const metrics = useMemo(() => getDashboardMetrics(newApplications, pendingApplications), [newApplications, pendingApplications]);
+  const metrics = useMemo(
+    () => getDashboardMetrics(newApplications, pendingApplications, makerCounts),
+    [makerCounts, newApplications, pendingApplications],
+  );
   const applications = useMemo(() => sortRecentApplications(
     combineDashboardApplications(newApplications, pendingApplications),
   ), [newApplications, pendingApplications]);
   const queueLoading = queueStatus === 'idle' || queueStatus === 'loading';
 
   const handleRefresh = () => {
-    if (!queueLoading) refreshQueue();
+    if (!queueLoading) refreshQueue({ force: true });
   };
 
   return (
@@ -371,6 +376,8 @@ export default function OperationsMakerDashboard({ profile, profileLoading, prof
             <MetricItem icon={BriefcaseBusiness} label="Active Applications" value={metrics.activeCount} testId="active-applications-metric" tone="active" />
             <MetricItem icon={FilePlus2} label="New Applications" value={metrics.newCount} testId="new-applications-metric" tone="new" />
             <MetricItem icon={Clock3} label="Pending Applications" value={metrics.pendingCount} testId="pending-applications-metric" tone="pending" />
+            <MetricItem icon={Send} label="Submitted to Checker" value={metrics.submittedCount ?? '—'} testId="submitted-to-checker-metric" tone="pending" />
+            <MetricItem icon={RefreshCw} label="Returned to Maker" value={metrics.returnedCount ?? '—'} testId="returned-to-maker-metric" tone="new" />
           </section>
 
           <div className="operations-maker-dashboard-secondary-grid">

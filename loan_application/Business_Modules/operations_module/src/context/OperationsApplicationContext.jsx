@@ -1,10 +1,12 @@
 import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState } from 'react';
-import { useSearchParams } from 'react-router-dom';
+import { useLocation, useSearchParams } from 'react-router-dom';
 import { getStoredRoleCode, getStoredUser } from '../../../../Core/src/auth/session';
 import { PERMISSIONS_CHANGED_EVENT } from '../../../../Core/src/auth/permissions';
 import operationsService from '../services/operationsService';
 import operationsApplicationService from '../services/operationsApplicationService';
+import operationsWorkflowService, { getWorkflowApiErrorMessage } from '../services/operationsWorkflowService';
 import { extractWorkflowStatus } from '../../../../Core/src/utils/applicationWorkflowStatus';
+import { ROUTES } from '../config/routeConfig';
 
 const OperationsApplicationContext = createContext(null);
 
@@ -45,7 +47,10 @@ function normalizeOperationsProfile(value, storedUser) {
 
 function normalizeQueueApplication(record) {
   if (!record || typeof record !== 'object') return null;
-  const source = unwrapRecord(record);
+  const nestedApplication = record.application || record.Application;
+  const source = nestedApplication
+    ? { ...unwrapRecord(nestedApplication), ...unwrapRecord(record) }
+    : unwrapRecord(record);
   const agentCustomerId = readValue(source, 'agentCustomerId', 'AgentCustomerId');
   if (agentCustomerId === null) return null;
   const sourceWorkflowStatus = extractWorkflowStatus(source);
@@ -57,14 +62,18 @@ function normalizeQueueApplication(record) {
   return {
     ...source,
     agentCustomerId: String(agentCustomerId),
+    applicationProductDetailsId: readValue(source, 'applicationProductDetailsId', 'ApplicationProductDetailsId'),
     fullName: String(readValue(source, 'fullName', 'FullName') || '').trim(),
+    customerCode: String(readValue(source, 'customerCode', 'CustomerCode') || '').trim(),
     loanAccountNumber: String(readValue(source, 'loanAccountNumber', 'LoanAccountNumber') || ''),
+    loanProductName: String(readValue(source, 'loanProductName', 'LoanProductName') || ''),
     operationsStatus: String(readValue(source, 'operationsStatus', 'OperationsStatus') || ''),
     statusChangedAt: readValue(source, 'statusChangedAt', 'StatusChangedAt'),
     profileImagePath: String(readValue(source, 'profileImagePath', 'ProfileImagePath') || ''),
     workflowStatus,
     workflowStatusCode: workflowStatus.workflowStatusCode,
-    workflowStatusName: workflowStatus.workflowStatusName,
+    workflowStatusName: workflowStatus.workflowStatusName
+      || String(readValue(source, 'operationsStatus', 'OperationsStatus') || ''),
   };
 }
 
@@ -105,6 +114,43 @@ function normalizeApplication(record, requestedId) {
   };
 }
 
+function normalizeWorkflow(record, requestedCustomerId, requestedProductId) {
+  const source = unwrapRecord(record);
+  const agentCustomerId = readValue(source, 'agentCustomerId', 'AgentCustomerId');
+  const applicationProductDetailsId = readValue(
+    source,
+    'applicationProductDetailsId',
+    'ApplicationProductDetailsId',
+  );
+  if (agentCustomerId == null || String(agentCustomerId) !== String(requestedCustomerId)) return null;
+  if (
+    requestedProductId != null
+    && (applicationProductDetailsId == null
+      || String(applicationProductDetailsId) !== String(requestedProductId))
+  ) return null;
+
+  return {
+    ...source,
+    agentCustomerId: agentCustomerId ?? requestedCustomerId,
+    applicationProductDetailsId: applicationProductDetailsId ?? requestedProductId,
+    operationsApplicationWorkflowId: readValue(source, 'operationsApplicationWorkflowId', 'OperationsApplicationWorkflowId'),
+    operationsStatus: readValue(source, 'operationsStatus', 'OperationsStatus'),
+    workflowStatusCode: readValue(source, 'workflowStatusCode', 'WorkflowStatusCode'),
+    assignedMakerStaffId: readValue(source, 'assignedMakerStaffId', 'AssignedMakerStaffId'),
+    assignedCheckerStaffId: readValue(source, 'assignedCheckerStaffId', 'AssignedCheckerStaffId'),
+    submittedByStaffId: readValue(source, 'submittedByStaffId', 'SubmittedByStaffId'),
+    submittedAt: readValue(source, 'submittedAt', 'SubmittedAt'),
+    reviewedByStaffId: readValue(source, 'reviewedByStaffId', 'ReviewedByStaffId'),
+    reviewedAt: readValue(source, 'reviewedAt', 'ReviewedAt'),
+    reviewRemarks: readValue(source, 'reviewRemarks', 'ReviewRemarks'),
+    returnRemarks: readValue(source, 'returnRemarks', 'ReturnRemarks'),
+    returnedSteps: readValue(source, 'returnedSteps', 'ReturnedSteps'),
+    mandateRequired: readValue(source, 'mandateRequired', 'MandateRequired'),
+    mandateSkipped: readValue(source, 'mandateSkipped', 'MandateSkipped'),
+    readinessGaps: readValue(source, 'readinessGaps', 'ReadinessGaps'),
+  };
+}
+
 function errorMessage(error) {
   const status = error?.response?.status;
   if (status === 401 || status === 403) return 'You are not authorized to access this application.';
@@ -116,10 +162,136 @@ const EMPTY_QUEUE_STATE = {
   status: 'idle',
   newApplications: [],
   pendingApplications: [],
+  returnedApplications: [],
+  submittedToCheckerApplications: [],
   newTotal: null,
   pendingTotal: null,
+  returnedTotal: null,
+  submittedToCheckerTotal: null,
+  newPage: 1,
+  newPageSize: null,
+  newTotalPages: 0,
+  pendingPage: 1,
+  pendingPageSize: null,
+  pendingTotalPages: 0,
+  returnedPage: 1,
+  returnedPageSize: 20,
+  returnedTotalPages: 0,
   error: '',
 };
+
+const EMPTY_CHECKER_QUEUE_STATE = {
+  status: 'idle',
+  newApplications: [],
+  pendingApplications: [],
+  returnedApplications: [],
+  approvedApplications: [],
+  newTotal: null,
+  pendingTotal: null,
+  returnedTotal: null,
+  approvedTotal: null,
+  error: '',
+};
+
+const EMPTY_DASHBOARD_STATE = { status: 'idle', counts: null, error: null };
+const EMPTY_MAKER_COUNT_STATE = {
+  status: 'idle',
+  newApplications: null,
+  pendingApplications: null,
+  submittedToCheckerApplications: null,
+  returnedApplications: null,
+};
+const MAKER_EDITABLE_STATUSES = new Set(['NEW', 'PENDING', 'RETURNED_TO_MAKER']);
+const CUSTOMER_ENRICHMENT_CONCURRENCY = 4;
+const QUEUE_REQUEST_CONCURRENCY = 2;
+
+function isMakerOwned(application, profile, storedUser) {
+  const assignedMakerId = readValue(application, 'assignedMakerStaffId', 'AssignedMakerStaffId');
+  const submittedById = readValue(application, 'submittedByStaffId', 'SubmittedByStaffId');
+  const ownerId = assignedMakerId ?? submittedById;
+  if (ownerId == null || String(ownerId).trim() === '') return true;
+
+  const identityValues = [
+    readValue(profile, 'operationsUserId', 'OperationsUserId', 'id', 'Id'),
+    readValue(profile, 'staffId', 'StaffId'),
+    readValue(profile, 'employeeCode', 'EmployeeCode', 'staffCode', 'StaffCode'),
+    readValue(storedUser, 'operationsUserId', 'OperationsUserId', 'legacyId', 'LegacyId'),
+    readValue(storedUser, 'staffId', 'StaffId'),
+    readValue(storedUser, 'employeeCode', 'EmployeeCode', 'staffCode', 'StaffCode'),
+  ].filter((value) => value !== null && value !== undefined && String(value).trim() !== '');
+
+  // The queue endpoint is already authenticated and scoped by the backend.
+  // Do not hide a backend-authorized row when the local profile has not loaded yet.
+  if (identityValues.length === 0) return true;
+  return identityValues.some((value) => sameIdentifier(value, ownerId));
+}
+
+function isAssignedToChecker(workflow, profile, storedUser) {
+  const assignedCheckerId = readValue(
+    workflow,
+    'assignedCheckerStaffId',
+    'AssignedCheckerStaffId',
+    'assignedStaffId',
+    'AssignedStaffId',
+  );
+  if (assignedCheckerId == null || String(assignedCheckerId).trim() === '') return false;
+
+  const identityValues = [
+    readValue(profile, 'staffId', 'StaffId', 'operationsUserId', 'OperationsUserId', 'id', 'Id'),
+    readValue(storedUser, 'staffId', 'StaffId', 'operationsUserId', 'OperationsUserId', 'id', 'Id'),
+  ].filter((value) => value !== null && value !== undefined && String(value).trim() !== '');
+
+  return identityValues.some((value) => sameIdentifier(value, assignedCheckerId));
+}
+
+function sameIdentifier(left, right) {
+  return left !== null
+    && left !== undefined
+    && right !== null
+    && right !== undefined
+    && String(left).trim() === String(right).trim();
+}
+
+function readVerifiedQueueTotal(queue) {
+  const value = queue?.total ?? queue?.totalCount;
+  const numeric = Number(value);
+  return Number.isFinite(numeric) && numeric >= 0 ? numeric : null;
+}
+
+function customerRecord(response) {
+  if (!response || typeof response !== 'object') return null;
+  return response.application || response.Application || response;
+}
+
+function enrichQueueApplication(application, response) {
+  const customer = customerRecord(response);
+  if (!customer) return application;
+
+  const returnedCustomerId = readValue(customer, 'agentCustomerId', 'AgentCustomerId', 'customerId', 'CustomerId');
+  const customerMatches = sameIdentifier(returnedCustomerId, application.agentCustomerId);
+  const returnedProductId = readValue(customer, 'applicationProductDetailsId', 'ApplicationProductDetailsId');
+  const productMatches = customerMatches
+    && sameIdentifier(returnedProductId, application.applicationProductDetailsId);
+
+  return {
+    ...application,
+    fullName: customerMatches ? (readValue(customer, 'fullName', 'FullName', 'name', 'Name') || application.fullName) : application.fullName,
+    customerCode: customerMatches ? (readValue(customer, 'customerCode', 'CustomerCode') || application.customerCode) : application.customerCode,
+    profileImagePath: customerMatches
+      ? (readValue(customer, 'profileImagePath', 'ProfileImagePath') || application.profileImagePath)
+      : application.profileImagePath,
+    appId: productMatches
+      ? (readValue(customer, 'appId', 'AppId') || application.appId)
+      : application.appId,
+    loanAccountNumber: productMatches
+      ? (readValue(customer, 'loanAccountNumber', 'LoanAccountNumber') || application.loanAccountNumber)
+      : application.loanAccountNumber,
+    loanProductName: productMatches
+      ? (readValue(customer, 'loanProductName', 'LoanProductName') || application.loanProductName)
+      : application.loanProductName,
+    customerDetailsStatus: customerMatches ? (productMatches ? 'ready' : 'product-mismatch') : 'customer-mismatch',
+  };
+}
 
 function getIdentityKey(roleCode, storedUser) {
   return [
@@ -130,7 +302,90 @@ function getIdentityKey(roleCode, storedUser) {
   ].join(':');
 }
 
+async function getAllQueuePages(status, pageSize = 20) {
+  const firstPage = await operationsWorkflowService.getQueue(status, { page: 1, pageSize });
+  const reportedTotalPages = Number(firstPage.totalPages);
+  const reportedTotal = Number(firstPage.totalCount ?? firstPage.total);
+  const reportedPageSize = Number(firstPage.pageSize) || pageSize;
+  const totalPages = Math.max(
+    1,
+    Number.isFinite(reportedTotalPages) && reportedTotalPages > 0
+      ? reportedTotalPages
+      : Number.isFinite(reportedTotal) && reportedTotal > 0
+        ? Math.ceil(reportedTotal / reportedPageSize)
+        : 1,
+  );
+  if (totalPages === 1) return firstPage;
+
+  const remainingPages = await runWithConcurrency(
+    Array.from({ length: totalPages - 1 }, (_, index) => index + 2),
+    (page) => operationsWorkflowService.getQueue(status, { page, pageSize }),
+    QUEUE_REQUEST_CONCURRENCY,
+  );
+  return {
+    ...firstPage,
+    items: [firstPage, ...remainingPages].flatMap((page) => page.items || []),
+  };
+}
+
+async function runWithConcurrency(items, worker, limit) {
+  if (!items.length) return [];
+  const results = new Array(items.length);
+  let nextIndex = 0;
+  const workerCount = Math.min(Math.max(1, limit), items.length);
+
+  const runWorker = async () => {
+    while (nextIndex < items.length) {
+      const index = nextIndex;
+      nextIndex += 1;
+      results[index] = await worker(items[index], index);
+    }
+  };
+
+  await Promise.all(Array.from({ length: workerCount }, runWorker));
+  return results;
+}
+
+function getMakerQueueScope(pathname) {
+  switch (pathname) {
+    case ROUTES.MAKER_DASHBOARD:
+    case ROUTES.ROOT:
+      return 'dashboard';
+    case ROUTES.MAKER_NEW_APPLICATIONS:
+      return 'new';
+    case ROUTES.MAKER_PENDING_APPLICATIONS:
+      return 'pending';
+    case ROUTES.MAKER_RETURNED_APPLICATIONS:
+      return 'returned';
+    case ROUTES.MAKER_SUBMITTED_TO_CHECKER:
+      return 'submitted';
+    default:
+      return 'none';
+  }
+}
+
+function queueApplicationKey(application) {
+  return [
+    application?.agentCustomerId,
+    application?.applicationProductDetailsId,
+  ].map((value) => String(value ?? '').trim()).join(':');
+}
+
+function mergeQueueApplications(...queues) {
+  const merged = new Map();
+  queues.flat().forEach((application) => {
+    const key = queueApplicationKey(application);
+    if (!key || key === ':') return;
+    const current = merged.get(key);
+    const currentTime = Date.parse(String(current?.statusChangedAt || '')) || 0;
+    const nextTime = Date.parse(String(application?.statusChangedAt || '')) || 0;
+    if (!current || nextTime >= currentTime) merged.set(key, application);
+  });
+  return Array.from(merged.values());
+}
+
 export function OperationsApplicationProvider({ children }) {
+  const { pathname } = useLocation();
   const [searchParams] = useSearchParams();
   const applicationId = searchParams.get('applicationId')?.trim() || '';
   const requestIdRef = useRef(0);
@@ -143,10 +398,26 @@ export function OperationsApplicationProvider({ children }) {
   const profileRefreshPromiseRef = useRef(null);
   const profileRefreshKeyRef = useRef(null);
   const [profileState, setProfileState] = useState({ status: 'idle', profile: null, error: null });
+  const profileRef = useRef(null);
   const queueRequestIdRef = useRef(0);
   const queueRefreshPromiseRef = useRef(null);
   const queueRefreshKeyRef = useRef(null);
+  const checkerQueueRequestIdRef = useRef(0);
+  const checkerQueueRefreshPromiseRef = useRef(null);
+  const checkerQueueRefreshKeyRef = useRef(null);
+  const customerDetailsCacheRef = useRef(new Map());
+  const customerDetailsRequestsRef = useRef(new Map());
   const [queueState, setQueueState] = useState(EMPTY_QUEUE_STATE);
+  const queueLoadedKeyRef = useRef(null);
+  const identityLifecycleKeyRef = useRef(null);
+  const [checkerQueueState, setCheckerQueueState] = useState(EMPTY_CHECKER_QUEUE_STATE);
+  const workflowRequestIdRef = useRef(0);
+  const [workflowState, setWorkflowState] = useState({ status: 'idle', data: null, error: '' });
+  const [dashboardState, setDashboardState] = useState(EMPTY_DASHBOARD_STATE);
+  const [makerCountState, setMakerCountState] = useState(EMPTY_MAKER_COUNT_STATE);
+  const makerQueueScope = roleCode === 'MAKER' ? getMakerQueueScope(pathname) : 'none';
+
+  profileRef.current = profileState.profile;
 
   useEffect(() => {
     const refreshIdentity = () => setIdentityRevision((revision) => revision + 1);
@@ -211,42 +482,193 @@ export function OperationsApplicationProvider({ children }) {
     return requestPromise;
   }, [identityKey, roleCode, storedUser]);
 
-  const refreshQueue = useCallback(() => {
+  const getCustomerDetails = useCallback((agentCustomerId) => {
+    const cacheKey = String(agentCustomerId ?? '').trim();
+    if (!cacheKey) return Promise.resolve(null);
+    if (customerDetailsCacheRef.current.has(cacheKey)) {
+      return Promise.resolve(customerDetailsCacheRef.current.get(cacheKey));
+    }
+
+    const existingRequest = customerDetailsRequestsRef.current.get(cacheKey);
+    if (existingRequest) return existingRequest;
+
+    const request = operationsApplicationService.getApplicationById(agentCustomerId)
+      .then((response) => {
+        const record = customerRecord(response);
+        customerDetailsCacheRef.current.set(cacheKey, record);
+        return record;
+      });
+    customerDetailsRequestsRef.current.set(cacheKey, request);
+    request.then(() => {
+      if (customerDetailsRequestsRef.current.get(cacheKey) === request) {
+        customerDetailsRequestsRef.current.delete(cacheKey);
+      }
+    }, () => {
+      if (customerDetailsRequestsRef.current.get(cacheKey) === request) {
+        customerDetailsRequestsRef.current.delete(cacheKey);
+      }
+    });
+    return request;
+  }, []);
+
+  const enrichQueueApplications = useCallback(async (applications, requestId, requestIdRef = queueRequestIdRef) => {
+    const customerIds = [...new Set(applications
+      .map((application) => String(application.agentCustomerId ?? '').trim())
+      .filter(Boolean))];
+    const pendingCustomerIds = customerIds.filter((id) => !customerDetailsCacheRef.current.has(id));
+    let nextIndex = 0;
+
+    const worker = async () => {
+      while (nextIndex < pendingCustomerIds.length) {
+        const customerId = pendingCustomerIds[nextIndex];
+        nextIndex += 1;
+        try {
+          await getCustomerDetails(customerId);
+        } catch {
+          // Keep the workflow row; the UI will use its ID fallback.
+        }
+      }
+    };
+
+    await Promise.all(
+      Array.from(
+        { length: Math.min(CUSTOMER_ENRICHMENT_CONCURRENCY, pendingCustomerIds.length) },
+        worker,
+      ),
+    );
+    if (requestId !== requestIdRef.current) return null;
+
+    return applications.map((application) => enrichQueueApplication(
+      application,
+      customerDetailsCacheRef.current.get(String(application.agentCustomerId ?? '').trim()),
+    ));
+  }, [getCustomerDetails]);
+
+  const refreshQueue = useCallback((options = {}) => {
     if (roleCode !== 'MAKER') {
       queueRequestIdRef.current += 1;
       queueRefreshPromiseRef.current = null;
       queueRefreshKeyRef.current = null;
+      queueLoadedKeyRef.current = null;
       setQueueState(EMPTY_QUEUE_STATE);
       return Promise.resolve(null);
     }
 
-    if (queueRefreshPromiseRef.current && queueRefreshKeyRef.current === identityKey) {
+    const scope = options?.queueScope || makerQueueScope;
+    if (scope === 'none') return Promise.resolve(null);
+
+    const returnedPage = Number(options?.returnedPage) > 0 ? Number(options.returnedPage) : 1;
+    const returnedPageSize = Number(options?.returnedPageSize) > 0 ? Number(options.returnedPageSize) : 20;
+    const requestKey = [identityKey, scope, returnedPage, returnedPageSize].join('|');
+    const force = options?.force === true;
+
+    if (queueRefreshPromiseRef.current && queueRefreshKeyRef.current === requestKey) {
       return queueRefreshPromiseRef.current;
     }
+    if (!force && queueLoadedKeyRef.current === requestKey) return Promise.resolve(null);
 
     const requestId = ++queueRequestIdRef.current;
-    queueRefreshKeyRef.current = identityKey;
+    queueRefreshKeyRef.current = requestKey;
     setQueueState((current) => ({ ...current, status: 'loading', error: '' }));
 
-    let requestPromise;
-    requestPromise = Promise.all([
-      operationsApplicationService.getQueueApplications('NEW'),
-      operationsApplicationService.getQueueApplications('PENDING'),
-    ])
-      .then(([newQueue, pendingQueue]) => {
-        if (requestId !== queueRequestIdRef.current) return null;
+    const queueRequests = [];
+    const addQueueRequest = (key, loader) => queueRequests.push({ key, loader });
+    if (scope === 'dashboard' || scope === 'new') {
+      addQueueRequest('new', () => operationsWorkflowService.getQueue('NEW'));
+    }
+    if (scope === 'dashboard' || scope === 'pending') {
+      addQueueRequest('pending', () => operationsWorkflowService.getQueue('PENDING'));
+    }
+    if (scope === 'returned') {
+      addQueueRequest('returned', () => operationsWorkflowService.getQueue(
+        'RETURNED_TO_MAKER',
+        { page: returnedPage, pageSize: returnedPageSize },
+      ));
+    }
+    if (scope === 'submitted') {
+      addQueueRequest('submitted', () => getAllQueuePages('SUBMITTED_TO_CHECKER'));
+      addQueueRequest('inProgress', () => getAllQueuePages('CHECKER_IN_PROGRESS'));
+      addQueueRequest('resubmitted', () => getAllQueuePages('RESUBMITTED_TO_CHECKER'));
+    }
 
-        const newApplications = newQueue.items.map(normalizeQueueApplication).filter(Boolean);
-        const pendingApplications = pendingQueue.items.map(normalizeQueueApplication).filter(Boolean);
-        setQueueState({
+    let requestPromise;
+    requestPromise = runWithConcurrency(queueRequests, ({ loader }) => loader(), QUEUE_REQUEST_CONCURRENCY)
+      .then(async (results) => {
+        if (requestId !== queueRequestIdRef.current) return null;
+        const resultByKey = Object.fromEntries(queueRequests.map(({ key }, index) => [key, results[index]]));
+        const newQueue = resultByKey.new || null;
+        const pendingQueue = resultByKey.pending || null;
+        const returnedQueue = resultByKey.returned || null;
+        const submittedQueue = scope === 'submitted'
+          ? mergeQueueApplications(
+            ...(resultByKey.submitted?.items || []).map(normalizeQueueApplication),
+            ...(resultByKey.inProgress?.items || []).map(normalizeQueueApplication),
+            ...(resultByKey.resubmitted?.items || []).map(normalizeQueueApplication),
+          ).filter((application) => isMakerOwned(application, profileRef.current, storedUser))
+          : [];
+        if (requestId === queueRequestIdRef.current) {
+          setMakerCountState((current) => ({
+            ...current,
+            status: 'ready',
+            newApplications: scope === 'new' || scope === 'dashboard'
+              ? readVerifiedQueueTotal(newQueue) ?? current.newApplications
+              : current.newApplications,
+            pendingApplications: scope === 'pending' || scope === 'dashboard'
+              ? readVerifiedQueueTotal(pendingQueue) ?? current.pendingApplications
+              : current.pendingApplications,
+            returnedApplications: scope === 'returned'
+              ? readVerifiedQueueTotal(returnedQueue) ?? current.returnedApplications
+              : current.returnedApplications,
+            submittedToCheckerApplications: scope === 'submitted'
+              ? submittedQueue.length
+              : current.submittedToCheckerApplications,
+          }));
+        }
+        const normalizedNewApplications = (newQueue?.items || []).map(normalizeQueueApplication).filter(Boolean);
+        const normalizedPendingApplications = (pendingQueue?.items || []).map(normalizeQueueApplication).filter(Boolean);
+        const normalizedReturnedApplications = (returnedQueue?.items || []).map(normalizeQueueApplication).filter(Boolean);
+        const applicationsToEnrich = scope === 'new'
+          ? normalizedNewApplications
+          : scope === 'pending'
+            ? normalizedPendingApplications
+            : scope === 'returned'
+              ? normalizedReturnedApplications
+              : scope === 'submitted'
+                ? submittedQueue
+                : [...normalizedNewApplications, ...normalizedPendingApplications];
+        const enrichedApplications = await enrichQueueApplications(applicationsToEnrich, requestId);
+        if (!enrichedApplications || requestId !== queueRequestIdRef.current) return null;
+        const newApplications = scope === 'new' || scope === 'dashboard' ? normalizedNewApplications : [];
+        const pendingApplications = scope === 'pending' || scope === 'dashboard' ? normalizedPendingApplications : [];
+        const returnedApplications = scope === 'returned' ? normalizedReturnedApplications : [];
+        const submittedToCheckerApplications = scope === 'submitted' ? submittedQueue : [];
+        const enrichedByKey = new Map(enrichedApplications.map((application) => [queueApplicationKey(application), application]));
+        const applyEnriched = (applications) => applications.map((application) => enrichedByKey.get(queueApplicationKey(application)) || application);
+        const nextQueueState = {
+          ...EMPTY_QUEUE_STATE,
           status: 'ready',
-          newApplications,
-          pendingApplications,
-          newTotal: newQueue.total ?? newApplications.length,
-          pendingTotal: pendingQueue.total ?? pendingApplications.length,
+          newApplications: applyEnriched(newApplications),
+          pendingApplications: applyEnriched(pendingApplications),
+          returnedApplications: applyEnriched(returnedApplications),
+          submittedToCheckerApplications: applyEnriched(submittedToCheckerApplications),
+          newTotal: newQueue?.total ?? newApplications.length,
+          pendingTotal: pendingQueue?.total ?? pendingApplications.length,
+          returnedTotal: returnedQueue?.total ?? returnedApplications.length,
+          submittedToCheckerTotal: submittedToCheckerApplications.length,
+          newPage: newQueue?.page ?? 1,
+          newPageSize: newQueue?.pageSize ?? null,
+          newTotalPages: newQueue?.totalPages ?? 0,
+          pendingPage: pendingQueue?.page ?? 1,
+          pendingPageSize: pendingQueue?.pageSize ?? null,
+          pendingTotalPages: pendingQueue?.totalPages ?? 0,
+          returnedPage: returnedQueue?.page ?? returnedPage,
+          returnedPageSize: returnedQueue?.pageSize ?? returnedPageSize,
+          returnedTotalPages: returnedQueue?.totalPages ?? 0,
           error: '',
-        });
-        return { newApplications, pendingApplications };
+        };
+        setQueueState(nextQueueState);
+        queueLoadedKeyRef.current = requestKey;
+        return nextQueueState;
       })
       .catch((error) => {
         if (requestId === queueRequestIdRef.current) {
@@ -263,7 +685,139 @@ export function OperationsApplicationProvider({ children }) {
 
     queueRefreshPromiseRef.current = requestPromise;
     return requestPromise;
-  }, [identityKey, roleCode]);
+  }, [enrichQueueApplications, identityKey, makerQueueScope, roleCode, storedUser]);
+
+  const refreshCheckerQueue = useCallback((options = {}) => {
+    if (roleCode !== 'CHECKER') {
+      checkerQueueRequestIdRef.current += 1;
+      checkerQueueRefreshPromiseRef.current = null;
+      checkerQueueRefreshKeyRef.current = null;
+      setCheckerQueueState(EMPTY_CHECKER_QUEUE_STATE);
+      return Promise.resolve(null);
+    }
+
+    if (checkerQueueRefreshPromiseRef.current && checkerQueueRefreshKeyRef.current === identityKey) {
+      return checkerQueueRefreshPromiseRef.current;
+    }
+
+    const requestId = ++checkerQueueRequestIdRef.current;
+    checkerQueueRefreshKeyRef.current = identityKey;
+    const pageSize = Number(options?.pageSize) > 0 ? Number(options.pageSize) : 20;
+    setCheckerQueueState((current) => ({ ...current, status: 'loading', error: '' }));
+
+    let requestPromise;
+    requestPromise = Promise.allSettled([
+      getAllQueuePages('SUBMITTED_TO_CHECKER', pageSize),
+      getAllQueuePages('RESUBMITTED_TO_CHECKER', pageSize),
+      getAllQueuePages('CHECKER_IN_PROGRESS', pageSize),
+      getAllQueuePages('RETURNED_TO_MAKER', pageSize),
+      getAllQueuePages('CHECKER_APPROVED', pageSize),
+      getAllQueuePages('LOAN_ACTIVATED', pageSize),
+      operationsWorkflowService.getDashboardCounts(),
+    ])
+      .then(async ([submittedResult, resubmittedResult, pendingResult, returnedResult, approvedResult, activatedResult, dashboardResult]) => {
+        if (requestId !== checkerQueueRequestIdRef.current) return null;
+        const queueResults = [submittedResult, resubmittedResult, pendingResult, returnedResult, approvedResult, activatedResult];
+        const queueFailure = queueResults.find((result) => result.status === 'rejected');
+        if (queueFailure) throw queueFailure.reason;
+
+        const normalizeItems = (result) => result.value.items.map(normalizeQueueApplication).filter(Boolean);
+        const submitted = mergeQueueApplications(normalizeItems(submittedResult), normalizeItems(resubmittedResult));
+        const pending = mergeQueueApplications(normalizeItems(pendingResult));
+        const returned = mergeQueueApplications(normalizeItems(returnedResult));
+        const approved = mergeQueueApplications(normalizeItems(approvedResult), normalizeItems(activatedResult));
+        const enrichedApplications = await enrichQueueApplications(
+          [...submitted, ...pending, ...returned, ...approved],
+          requestId,
+          checkerQueueRequestIdRef,
+        );
+        if (!enrichedApplications || requestId !== checkerQueueRequestIdRef.current) return null;
+
+        const submittedCount = submitted.length;
+        const pendingCount = pending.length;
+        const returnedCount = returned.length;
+        const submittedApplications = enrichedApplications.slice(0, submittedCount);
+        const pendingApplications = enrichedApplications.slice(submittedCount, submittedCount + pendingCount);
+        const returnedApplications = enrichedApplications.slice(submittedCount + pendingCount, submittedCount + pendingCount + returnedCount);
+        const approvedApplications = enrichedApplications.slice(submittedCount + pendingCount + returnedCount);
+
+        setCheckerQueueState({
+          status: 'ready',
+          newApplications: submittedApplications,
+          pendingApplications,
+          returnedApplications,
+          approvedApplications,
+          newTotal: submitted.length,
+          pendingTotal: pending.length,
+          returnedTotal: returned.length,
+          approvedTotal: approved.length,
+          error: '',
+        });
+        if (dashboardResult.status === 'fulfilled') {
+          setDashboardState({ status: 'ready', counts: dashboardResult.value || {}, error: null });
+        } else {
+          setDashboardState({ status: 'error', counts: null, error: dashboardResult.reason });
+        }
+        return {
+          newApplications: submittedApplications,
+          pendingApplications,
+          returnedApplications,
+          approvedApplications,
+        };
+      })
+      .catch((error) => {
+        if (requestId === checkerQueueRequestIdRef.current) {
+          setCheckerQueueState({ ...EMPTY_CHECKER_QUEUE_STATE, status: 'error', error });
+        }
+        return null;
+      })
+      .finally(() => {
+        if (checkerQueueRefreshPromiseRef.current === requestPromise) {
+          checkerQueueRefreshPromiseRef.current = null;
+          checkerQueueRefreshKeyRef.current = null;
+        }
+      });
+
+    checkerQueueRefreshPromiseRef.current = requestPromise;
+    return requestPromise;
+  }, [enrichQueueApplications, identityKey, roleCode]);
+
+  const refreshWorkflow = useCallback(() => {
+    const customerId = state.application?.agentCustomerId || applicationId;
+    if (!customerId) {
+      workflowRequestIdRef.current += 1;
+      setWorkflowState({ status: 'missing', data: null, error: 'A valid application is required before loading workflow state.' });
+      return Promise.resolve(null);
+    }
+
+    const requestId = ++workflowRequestIdRef.current;
+    setWorkflowState({ status: 'loading', data: null, error: '' });
+    return operationsWorkflowService.getByCustomer(customerId)
+      .then((response) => {
+        if (requestId !== workflowRequestIdRef.current) return null;
+        const workflow = normalizeWorkflow(
+          response,
+          customerId,
+          state.application?.applicationProductDetailsId,
+        );
+        if (!workflow) {
+          const error = 'Workflow state does not match the selected customer and product.';
+          setWorkflowState({ status: 'error', data: null, error });
+          return null;
+        }
+        setWorkflowState({ status: 'ready', data: workflow, error: '' });
+        return workflow;
+      })
+      .catch((error) => {
+        if (requestId !== workflowRequestIdRef.current) return null;
+        setWorkflowState({
+          status: 'error',
+          data: null,
+          error: getWorkflowApiErrorMessage(error, 'Unable to load workflow state.'),
+        });
+        return null;
+      });
+  }, [applicationId, state.application]);
 
   const loadApplication = useCallback(async () => {
     if (!applicationId) {
@@ -299,28 +853,77 @@ export function OperationsApplicationProvider({ children }) {
   }, [loadApplication]);
 
   useEffect(() => {
+    if (state.status !== 'ready') {
+      workflowRequestIdRef.current += 1;
+      setWorkflowState({ status: state.status === 'missing' ? 'missing' : 'idle', data: null, error: '' });
+      return undefined;
+    }
+
+    refreshWorkflow();
+    return () => {
+      workflowRequestIdRef.current += 1;
+    };
+  }, [refreshWorkflow, state.status]);
+
+  useEffect(() => {
+    const identityChanged = identityLifecycleKeyRef.current !== identityKey;
+    identityLifecycleKeyRef.current = identityKey;
+    if (!identityChanged) {
+      if (!roleCode) return undefined;
+      refreshProfile();
+      if (roleCode === 'CHECKER') refreshCheckerQueue();
+      return undefined;
+    }
+
+    profileRequestIdRef.current += 1;
+    queueRequestIdRef.current += 1;
+    checkerQueueRequestIdRef.current += 1;
+    profileRefreshPromiseRef.current = null;
+    profileRefreshKeyRef.current = null;
     setProfileState({ status: 'idle', profile: null, error: null });
+    customerDetailsCacheRef.current.clear();
+    customerDetailsRequestsRef.current.clear();
+    profileRef.current = null;
+    queueLoadedKeyRef.current = null;
+    queueRefreshPromiseRef.current = null;
+    queueRefreshKeyRef.current = null;
+    setMakerCountState(EMPTY_MAKER_COUNT_STATE);
     setQueueState(roleCode === 'MAKER' ? { ...EMPTY_QUEUE_STATE, status: 'loading' } : EMPTY_QUEUE_STATE);
+    setCheckerQueueState(roleCode === 'CHECKER' ? { ...EMPTY_CHECKER_QUEUE_STATE, status: 'loading' } : EMPTY_CHECKER_QUEUE_STATE);
+    setDashboardState(roleCode === 'MAKER' || roleCode === 'CHECKER'
+      ? { ...EMPTY_DASHBOARD_STATE, status: 'loading' }
+      : EMPTY_DASHBOARD_STATE);
 
     if (!roleCode) {
       profileRequestIdRef.current += 1;
       queueRequestIdRef.current += 1;
+      checkerQueueRequestIdRef.current += 1;
       return undefined;
     }
     refreshProfile();
-    refreshQueue();
-  }, [identityRevision, identityKey, roleCode, refreshProfile, refreshQueue]);
+    if (roleCode === 'CHECKER') refreshCheckerQueue();
+  }, [identityRevision, identityKey, roleCode, refreshCheckerQueue, refreshProfile]);
+
+  useEffect(() => {
+    if (roleCode === 'MAKER') refreshQueue();
+  }, [makerQueueScope, refreshQueue, roleCode]);
 
   useEffect(() => () => {
     profileRequestIdRef.current += 1;
     queueRequestIdRef.current += 1;
+    checkerQueueRequestIdRef.current += 1;
+    workflowRequestIdRef.current += 1;
     profileRefreshPromiseRef.current = null;
     queueRefreshPromiseRef.current = null;
     profileRefreshKeyRef.current = null;
     queueRefreshKeyRef.current = null;
+    queueLoadedKeyRef.current = null;
+    checkerQueueRefreshPromiseRef.current = null;
+    checkerQueueRefreshKeyRef.current = null;
   }, []);
 
   const value = useMemo(() => ({
+    roleCode,
     applicationId,
     application: state.application,
     status: state.status,
@@ -334,10 +937,70 @@ export function OperationsApplicationProvider({ children }) {
     queueError: queueState.error,
     newApplications: queueState.newApplications,
     pendingApplications: queueState.pendingApplications,
-    newApplicationCount: queueState.status === 'ready' ? queueState.newTotal : null,
-    pendingApplicationCount: queueState.status === 'ready' ? queueState.pendingTotal : null,
+    returnedApplications: queueState.returnedApplications,
+    submittedToCheckerApplications: queueState.submittedToCheckerApplications,
+    makerCountStatus: makerCountState.status,
+    makerCounts: {
+      newApplications: makerCountState.newApplications,
+      pendingApplications: makerCountState.pendingApplications,
+      submittedToCheckerApplications: makerCountState.submittedToCheckerApplications,
+      returnedApplications: makerCountState.returnedApplications,
+    },
+    newApplicationCount: makerCountState.newApplications,
+    pendingApplicationCount: makerCountState.pendingApplications,
+    returnedApplicationCount: makerCountState.returnedApplications,
+    submittedToCheckerApplicationCount: makerCountState.submittedToCheckerApplications,
+    newQueueMetadata: {
+      page: queueState.newPage,
+      pageSize: queueState.newPageSize,
+      total: queueState.newTotal,
+      totalPages: queueState.newTotalPages,
+    },
+    pendingQueueMetadata: {
+      page: queueState.pendingPage,
+      pageSize: queueState.pendingPageSize,
+      total: queueState.pendingTotal,
+      totalPages: queueState.pendingTotalPages,
+    },
+    returnedQueueMetadata: {
+      page: queueState.returnedPage,
+      pageSize: queueState.returnedPageSize,
+      total: queueState.returnedTotal,
+      totalPages: queueState.returnedTotalPages,
+    },
+    returnedPage: queueState.returnedPage,
+    returnedPageSize: queueState.returnedPageSize,
+    returnedTotalPages: queueState.returnedTotalPages,
+    checkerQueueStatus: checkerQueueState.status,
+    checkerQueueError: checkerQueueState.error,
+    checkerNewApplications: checkerQueueState.newApplications,
+    checkerPendingApplications: checkerQueueState.pendingApplications,
+    checkerReturnedApplications: checkerQueueState.returnedApplications,
+    checkerApprovedApplications: checkerQueueState.approvedApplications,
+    checkerNewApplicationCount: checkerQueueState.status === 'ready' ? checkerQueueState.newTotal : null,
+    checkerPendingApplicationCount: checkerQueueState.status === 'ready' ? checkerQueueState.pendingTotal : null,
+    checkerReturnedApplicationCount: checkerQueueState.status === 'ready' ? checkerQueueState.returnedTotal : null,
+    checkerApprovedApplicationCount: checkerQueueState.status === 'ready' ? checkerQueueState.approvedTotal : null,
+    refreshCheckerQueue,
+    dashboardCounts: dashboardState.counts,
+    dashboardStatus: dashboardState.status,
+    dashboardError: dashboardState.error,
+    workflow: workflowState.data,
+    workflowStatus: workflowState.status,
+    workflowError: workflowState.error,
+    workflowLoading: workflowState.status === 'idle' || workflowState.status === 'loading',
+    workflowStatusCode: workflowState.data?.workflowStatusCode || null,
+    operationsStatus: workflowState.data?.operationsStatus || null,
+    makerCanEdit: roleCode === 'MAKER'
+      && workflowState.status === 'ready'
+      && MAKER_EDITABLE_STATUSES.has(String(workflowState.data?.operationsStatus || '').trim().toUpperCase()),
+    checkerCanEdit: roleCode === 'CHECKER'
+      && workflowState.status === 'ready'
+      && String(workflowState.data?.workflowStatusCode || '').trim().toUpperCase() === 'CHECKER_IN_PROGRESS'
+      && isAssignedToChecker(workflowState.data, profileState.profile, storedUser),
+    refreshWorkflow,
     refreshQueue,
-  }), [applicationId, loadApplication, profileState, queueState, refreshProfile, refreshQueue, state]);
+  }), [applicationId, checkerQueueState, dashboardState, loadApplication, makerCountState, profileState, queueState, refreshCheckerQueue, refreshProfile, refreshQueue, refreshWorkflow, roleCode, state, workflowState]);
 
   return (
     <OperationsApplicationContext.Provider value={value}>

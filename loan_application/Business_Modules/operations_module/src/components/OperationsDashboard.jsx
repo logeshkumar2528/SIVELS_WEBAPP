@@ -3,6 +3,7 @@ import { getStoredRoleCode, getStoredUser } from '../../../../Core/src/auth/sess
 import useOperationsProfile from '../hooks/useOperationsProfile';
 import OperationsLayout from '../layouts/OperationsLayout';
 import OperationsMakerDashboard from './OperationsMakerDashboard';
+import OperationsCheckerDashboard from './OperationsCheckerDashboard';
 
 function getDisplayName(profile, storedUser) {
   return profile?.fullName || profile?.name || profile?.displayName
@@ -36,7 +37,16 @@ export default function OperationsDashboard({ roleCode }) {
         />
       )}
 
-      {activeRole !== 'MAKER' && (
+      {activeRole === 'CHECKER' && (
+        <OperationsCheckerDashboard
+          profile={profile}
+          profileLoading={loading}
+          profileError={error}
+          displayName={getDisplayName(profile, storedUser)}
+        />
+      )}
+
+      {activeRole !== 'MAKER' && activeRole !== 'CHECKER' && (
         <>
       <section className="operations-page-heading" aria-labelledby="operations-dashboard-title">
         <div>

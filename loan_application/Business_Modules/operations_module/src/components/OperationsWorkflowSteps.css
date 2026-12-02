@@ -1,32 +1,43 @@
 .operations-workflow-steps {
   display: grid;
   grid-template-columns: repeat(6, minmax(0, 1fr));
-  gap: 8px;
-  margin: 8px 0 18px;
+  gap: 0;
+  margin: 4px 0 12px;
   width: 100%;
+  min-height: 34px;
   box-sizing: border-box;
+  overflow: visible;
 }
 
 .operations-workflow-step {
+  position: relative;
+  z-index: 1;
   display: flex;
   align-items: center;
   justify-content: center;
-  gap: 7px;
+  gap: 6px;
   box-sizing: border-box;
   width: 100%;
-  min-height: 44px;
-  height: auto;
-  padding: 0 10px;
+  min-height: 34px;
+  height: 34px;
+  margin-left: -6px;
+  padding: 0 16px 0 20px;
   color: #718078;
   background: #f4f8f4;
-  border: 1px solid #dfe9e1;
-  border-radius: 10px;
+  border: 0;
+  border-radius: 0;
+  clip-path: polygon(0 0, calc(100% - 12px) 0, 100% 50%, calc(100% - 12px) 100%, 0 100%, 12px 50%);
   cursor: pointer;
   font: inherit;
-  font-size: 11px;
+  font-size: 10.5px;
   font-weight: 700;
   line-height: 1.2;
   text-align: center;
+}
+
+.operations-workflow-step:first-child {
+  margin-left: 0;
+  clip-path: polygon(0 0, calc(100% - 12px) 0, 100% 50%, calc(100% - 12px) 100%, 0 100%);
 }
 
 .operations-workflow-step:disabled {
@@ -34,17 +45,30 @@
   opacity: 0.7;
 }
 
+.operations-workflow-step:hover:not(:disabled) {
+  z-index: 3;
+}
+
 .operations-workflow-step.is-active {
+  color: #ffffff;
+  background: #174a2f;
+  cursor: default;
+}
+
+.operations-workflow-step.is-completed {
   color: #174a2f;
   background: #d9e9de;
-  border-color: #8fbd9d;
-  cursor: default;
+}
+
+.operations-workflow-step.is-pending {
+  color: #718078;
+  background: #f4f8f4;
 }
 
 .operations-workflow-step-number {
   display: grid;
-  width: 22px;
-  height: 22px;
+  width: 19px;
+  height: 19px;
   flex: 0 0 auto;
   place-items: center;
   color: #527964;
@@ -57,13 +81,227 @@
 
 .operations-workflow-step.is-active .operations-workflow-step-number {
   color: #ffffff;
-  background: #174a2f;
+  background: #0d3d27;
+}
+
+.operations-workflow-step.is-completed .operations-workflow-step-number {
+  color: #174a2f;
+  background: #b9d9c2;
+}
+
+.operations-workflow-step.is-skipped .operations-workflow-step-number {
+  color: #52705c;
+  background: #e9f0ea;
+  border: 1px dashed #7ea18a;
 }
 
 .operations-workflow-step-label {
   min-width: 0;
+  overflow: hidden;
   overflow-wrap: anywhere;
-  white-space: normal;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.operations-checker-review-actions {
+  display: flex;
+  justify-content: flex-end;
+  margin: -4px 0 14px;
+}
+
+.operations-checker-return-button {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  min-height: 32px;
+  padding: 7px 12px;
+  color: #fff;
+  background: #174a2f;
+  border: 1px solid #174a2f;
+  border-radius: 6px;
+  cursor: pointer;
+  font: inherit;
+  font-size: 12px;
+  font-weight: 700;
+}
+
+.operations-checker-return-button:disabled {
+  cursor: not-allowed;
+  opacity: 0.65;
+}
+
+.operations-checker-return-button--secondary {
+  color: #174a2f;
+  background: #fff;
+}
+
+.operations-checker-return-overlay {
+  position: fixed;
+  z-index: 1000;
+  inset: 0;
+  display: grid;
+  place-items: center;
+  padding: 18px;
+  background: rgba(15, 42, 27, 0.38);
+}
+
+.operations-checker-return-modal {
+  width: min(560px, 100%);
+  overflow: hidden;
+  background: #fff;
+  border: 1px solid #cfe1d3;
+  border-radius: 10px;
+  box-shadow: 0 18px 48px rgba(15, 42, 27, 0.2);
+}
+
+.operations-checker-return-modal__header,
+.operations-checker-return-modal__footer {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 14px 16px;
+  border-bottom: 1px solid #e1ebe3;
+}
+
+.operations-checker-return-modal__footer {
+  justify-content: flex-end;
+  border-top: 1px solid #e1ebe3;
+  border-bottom: 0;
+}
+
+.operations-checker-return-modal__eyebrow {
+  margin: 0 0 3px;
+  color: #66816e;
+  font-size: 10px;
+  font-weight: 800;
+  letter-spacing: 0.08em;
+}
+
+.operations-checker-return-modal h2 {
+  margin: 0;
+  color: #174a2f;
+  font-size: 18px;
+}
+
+.operations-checker-return-modal__close {
+  display: grid;
+  width: 30px;
+  height: 30px;
+  place-items: center;
+  color: #52705c;
+  background: transparent;
+  border: 0;
+  border-radius: 5px;
+  cursor: pointer;
+}
+
+.operations-checker-return-modal__body {
+  display: grid;
+  gap: 14px;
+  padding: 16px;
+}
+
+.operations-checker-return-modal__hint {
+  margin: 0;
+  color: #52675a;
+  font-size: 12px;
+}
+
+.operations-checker-return-field,
+.operations-checker-return-steps {
+  display: grid;
+  gap: 7px;
+  margin: 0;
+  color: #234b34;
+  font-size: 12px;
+  font-weight: 700;
+}
+
+.operations-checker-return-field strong {
+  color: #b33a32;
+}
+
+.operations-checker-return-field textarea {
+  width: 100%;
+  box-sizing: border-box;
+  resize: vertical;
+  padding: 9px 10px;
+  color: #1e3325;
+  border: 1px solid #c7d9ca;
+  border-radius: 6px;
+  font: inherit;
+  font-weight: 400;
+}
+
+.operations-checker-return-steps {
+  padding: 10px;
+  border: 1px solid #d7e5da;
+  border-radius: 6px;
+}
+
+.operations-checker-return-steps__grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 8px 12px;
+}
+
+.operations-checker-return-steps__grid label {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  color: #466251;
+  font-weight: 500;
+}
+
+.operations-checker-return-error {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  margin: 0;
+  color: #a5362e;
+  font-size: 12px;
+}
+
+@media (max-width: 520px) {
+  .operations-checker-return-modal__header,
+  .operations-checker-return-modal__footer {
+    padding: 12px;
+  }
+
+  .operations-checker-return-modal__body {
+    padding: 12px;
+  }
+
+  .operations-checker-return-steps__grid {
+    grid-template-columns: 1fr;
+  }
+}
+
+/* Shared compact section treatment for the six Maker workflow pages. */
+.operations-loan-section-heading,
+.operations-fees-section-heading,
+.operations-repayment-panel-heading,
+.operations-covenants-panel-heading,
+.operations-mandate-section-heading,
+.operations-cheque-section-heading {
+  min-height: 42px !important;
+  padding: 8px 14px !important;
+  box-sizing: border-box;
+}
+
+.operations-loan-section-heading button,
+.operations-fees-section-heading button,
+.operations-repayment-panel-heading button,
+.operations-covenants-panel-heading button,
+.operations-mandate-section-heading button,
+.operations-cheque-section-heading button {
+  min-height: 30px;
+  height: 32px;
+  padding-top: 0;
+  padding-bottom: 0;
+  box-sizing: border-box;
 }
 
 @media (max-width: 1100px) {
@@ -78,12 +316,21 @@
   }
 
   .operations-workflow-step {
-    height: auto;
-    min-height: 44px;
-    padding: 8px 10px;
+    height: 34px;
+    min-height: 34px;
+    padding: 0 14px 0 18px;
+  }
+}
+
+@media (max-width: 420px) {
+  .operations-workflow-steps {
+    grid-template-columns: 1fr;
+    gap: 2px;
   }
 
-  .operations-workflow-step-label {
-    white-space: normal;
+  .operations-workflow-step,
+  .operations-workflow-step:first-child {
+    margin-left: 0;
+    clip-path: none;
   }
 }

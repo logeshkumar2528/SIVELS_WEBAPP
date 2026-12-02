@@ -54,6 +54,7 @@ describe('operations KFS adapter', () => {
       agentCustomerId: 99,
       applicationProductDetailsId: 101,
       makerStaffId: 44,
+      scheduleVerifiedForKfs: true,
     })).toBe(true);
     expect(isOperationsKfsEligible({
       application,
@@ -77,6 +78,7 @@ describe('operations KFS adapter', () => {
       agentCustomerId: 99,
       applicationProductDetailsId: 101,
       makerStaffId: 44,
+      scheduleVerifiedForKfs: true,
     });
 
     expect(data.schedule.maturityDate).toBe('2028-12-05');
@@ -105,6 +107,7 @@ describe('operations KFS adapter', () => {
       agentCustomerId: 99,
       applicationProductDetailsId: 101,
       makerStaffId: 44,
+      scheduleVerifiedForKfs: true,
     });
 
     expect(data.repaymentTotals).toEqual({ interest: 3000.75, principal: 15416, emi: 18416.75 });
@@ -127,6 +130,7 @@ describe('operations KFS adapter', () => {
       agentCustomerId: 99,
       applicationProductDetailsId: 101,
       makerStaffId: 44,
+      scheduleVerifiedForKfs: true,
     });
 
     expect(data.isEligible).toBe(true);
@@ -178,7 +182,7 @@ describe('operations KFS adapter', () => {
     expect(data.validationError).toMatch(/invalid (Interest Amount|Principal Amount|EMI Amount|Closing Balance)/);
   });
 
-  it('blocks preview-only or invalidated data', () => {
+  it('blocks preview-only or unverified data', () => {
     expect(isOperationsKfsEligible({
       application,
       decision,
@@ -198,7 +202,7 @@ describe('operations KFS adapter', () => {
       agentCustomerId: 99,
       applicationProductDetailsId: 101,
       makerStaffId: 44,
-      invalidated: true,
+      scheduleVerifiedForKfs: false,
     })).toBe(false);
   });
 });

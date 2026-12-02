@@ -10,7 +10,7 @@ import {
 import { useCallback, useEffect, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { downloadDocument } from '../../../../../../Core/src/utils/documentFileActions';
-import { buildApplicationRoute, ROUTES } from '../../../config/routeConfig';
+import { buildApplicationRoute, getOperationsWorkflowRoute, ROUTES } from '../../../config/routeConfig';
 import { useOperationsApplication } from '../../../context/OperationsApplicationContext';
 import OperationsWorkflowSteps from '../../../components/OperationsWorkflowSteps';
 import OperationsLayout from '../../../layouts/OperationsLayout';
@@ -283,7 +283,12 @@ function getCovenantDocument(record) {
 
 export default function Covenants() {
   const navigate = useNavigate();
-  const { applicationId, application } = useOperationsApplication();
+  const { applicationId, application, makerCanEdit, checkerCanEdit, roleCode, workflowStatus } = useOperationsApplication();
+  const workflowRoute = (route) => getOperationsWorkflowRoute(route, roleCode);
+  const isCheckerMode = roleCode === 'CHECKER';
+  const [checkerEditMode, setCheckerEditMode] = useState(false);
+  const checkerEditAllowed = isCheckerMode && checkerCanEdit;
+  const workflowLocked = workflowStatus !== 'ready' || !(makerCanEdit || (checkerEditAllowed && checkerEditMode));
   const applicationProductDetailsId = application?.applicationProductDetailsId
     ?? application?.ApplicationProductDetailsId
     ?? null;
@@ -373,6 +378,7 @@ export default function Covenants() {
   };
 
   const updateFormField = (field, value) => {
+    if (workflowLocked) return;
     setForm((current) => {
       const next = { ...current, [field]: value };
       if (field === 'allowWaiver' && !value) {
@@ -391,6 +397,7 @@ export default function Covenants() {
   };
 
   const selectExclusiveOption = (option) => {
+    if (workflowLocked) return;
     setForm((current) => ({
       ...current,
       allowWaiver: option === 'allowWaiver',
@@ -418,6 +425,7 @@ export default function Covenants() {
   };
 
   const handleFileChange = (field, event) => {
+    if (workflowLocked) return;
     const file = event.target.files?.[0] || null;
     updateFormField(field, file);
   };
@@ -434,6 +442,10 @@ export default function Covenants() {
   );
 
   const persistCurrentForm = async () => {
+    if (workflowLocked) {
+      showToast('error', 'This application is read-only under its current workflow status.');
+      return { ok: false, reason: 'workflow-locked' };
+    }
     const isUpdate = editingId != null;
     const nextErrors = validateForm(form, { isCreate: !isUpdate });
     setValidationErrors(nextErrors);
@@ -507,6 +519,7 @@ export default function Covenants() {
 
   const handleSubmit = async (event) => {
     event.preventDefault();
+    if (workflowLocked) return;
     setSaving(true);
     try {
       const result = await persistCurrentForm();
@@ -514,6 +527,7 @@ export default function Covenants() {
       showToast('success', result.isUpdate ? 'Covenant updated.' : 'Covenant added.');
       resetForm();
       await loadCovenants();
+      if (isCheckerMode) setCheckerEditMode(false);
     } catch (error) {
       showToast('error', getApiErrorMessage(error, editingId != null ? 'Unable to update covenant.' : 'Unable to create covenant.'));
     } finally {
@@ -522,6 +536,8 @@ export default function Covenants() {
   };
 
   const handleEdit = (record) => {
+    if (workflowStatus !== 'ready' || (!makerCanEdit && !checkerEditAllowed)) return;
+    if (checkerEditAllowed) setCheckerEditMode(true);
     setForm({
       covenant: record.covenant || '',
       covenantCondition: record.covenantCondition || '',
@@ -545,6 +561,7 @@ export default function Covenants() {
   };
 
   const handleConfirmDelete = async () => {
+    if (workflowLocked) return;
     if (!deleteId) return;
     setDeleting(true);
     try {
@@ -561,6 +578,10 @@ export default function Covenants() {
   };
 
   const handleSaveCovenant = async () => {
+    if (workflowLocked) {
+      showToast('error', 'This application is read-only under its current workflow status.');
+      return;
+    }
     if (!applicationId || applicationProductDetailsId == null) {
       showToast('error', 'Application context is incomplete. Open covenants from an application.');
       return;
@@ -597,6 +618,7 @@ export default function Covenants() {
       });
       showToast('success', 'Covenants saved.');
       await loadCovenants();
+      if (isCheckerMode) setCheckerEditMode(false);
     } catch (error) {
       showToast('error', getApiErrorMessage(error, 'Unable to save covenants.'));
     } finally {
@@ -614,6 +636,8 @@ export default function Covenants() {
         <OperationsWorkflowSteps
           activeStepId="covenants"
           applicationId={applicationId}
+          roleCode={roleCode}
+          completedStepIds={covenantRecords.length > 0 ? ['covenants'] : []}
         />
 
         {toast && (
@@ -643,11 +667,20 @@ export default function Covenants() {
               <div>
                 <h2 id="operations-covenants-details-title">Covenant Details</h2>
               </div>
+              {checkerEditAllowed && !checkerEditMode && (
+                <button
+                  type="button"
+                  className="operations-covenants-button operations-covenants-button--secondary"
+                  onClick={() => setCheckerEditMode(true)}
+                >
+                  Edit
+                </button>
+              )}
               <button
                 type="submit"
                 form="operations-covenants-form"
                 className="operations-covenants-button operations-covenants-button--primary"
-                disabled={saving || loading}
+                disabled={saving || loading || workflowLocked}
               >
                 <Plus size={15} aria-hidden="true" />
                 {editingId != null ? (saving ? 'Updating…' : 'Update Covenant') : (saving ? 'Adding…' : 'Add Covenant')}
@@ -655,6 +688,7 @@ export default function Covenants() {
             </div>
 
             <form id="operations-covenants-form" className="operations-covenants-form" onSubmit={handleSubmit} noValidate>
+              <fieldset disabled={workflowLocked} className="operations-covenants-workflow-lock">
               <label className="operations-covenants-field">
                 <span className="operations-covenants-label">Covenant <span className="operations-covenants-required">*</span></span>
                 <input
@@ -824,7 +858,26 @@ export default function Covenants() {
               </div>
 
               <div className="operations-covenants-form-actions">
-                <button type="button" className="operations-covenants-button operations-covenants-button--secondary" onClick={() => navigate(buildApplicationRoute(ROUTES.MAKER_REPAYMENT_SCHEDULE, applicationId))}>
+                {checkerEditAllowed && checkerEditMode && (
+                  <button
+                    type="button"
+                    className="operations-covenants-button operations-covenants-button--secondary"
+                    onClick={async () => {
+                      resetForm();
+                      setSaving(true);
+                      try {
+                        await loadCovenants();
+                        setCheckerEditMode(false);
+                      } finally {
+                        setSaving(false);
+                      }
+                    }}
+                    disabled={saving || savingAll}
+                  >
+                    Cancel Changes
+                  </button>
+                )}
+                <button type="button" className="operations-covenants-button operations-covenants-button--secondary" onClick={() => navigate(buildApplicationRoute(workflowRoute(ROUTES.MAKER_REPAYMENT_SCHEDULE), applicationId))}>
                   <ChevronLeft size={15} aria-hidden="true" />
                   Back
                 </button>
@@ -832,11 +885,12 @@ export default function Covenants() {
                   type="button"
                   className="operations-covenants-button operations-covenants-button--primary"
                   onClick={handleSaveCovenant}
-                  disabled={savingAll || saving || loading || (!formIsDirty && covenantRecords.length === 0)}
+                  disabled={savingAll || saving || loading || workflowLocked || (!formIsDirty && covenantRecords.length === 0)}
                 >
-                  {savingAll ? 'Saving…' : 'Save Covenant'}
+                  {savingAll ? 'Saving…' : (isCheckerMode ? 'Save Changes' : 'Save Covenant')}
                 </button>
               </div>
+              </fieldset>
             </form>
           </section>
 
@@ -922,7 +976,7 @@ export default function Covenants() {
                               onClick={() => handleEdit(record)}
                               aria-label={`Edit ${record.covenant}`}
                               title="Edit covenant"
-                              disabled={saving || deleting}
+                              disabled={saving || deleting || workflowLocked}
                             >
                               <PencilLine size={15} aria-hidden="true" />
                             </button>
@@ -932,7 +986,7 @@ export default function Covenants() {
                               onClick={() => setDeleteId(record.operationsCovenantDetailsId)}
                               aria-label={`Delete ${record.covenant}`}
                               title="Delete covenant"
-                              disabled={saving || deleting}
+                              disabled={saving || deleting || workflowLocked}
                             >
                               <Trash2 size={15} aria-hidden="true" />
                             </button>
@@ -962,7 +1016,7 @@ export default function Covenants() {
                   className="operations-covenants-modal-close"
                   onClick={() => setDeleteId(null)}
                   aria-label="Close delete confirmation"
-                  disabled={deleting}
+                  disabled={deleting || workflowLocked}
                 >
                   <X size={18} aria-hidden="true" />
                 </button>
@@ -973,7 +1027,7 @@ export default function Covenants() {
                   type="button"
                   className="operations-covenants-button operations-covenants-button--secondary"
                   onClick={() => setDeleteId(null)}
-                  disabled={deleting}
+                  disabled={deleting || workflowLocked}
                 >
                   Cancel
                 </button>

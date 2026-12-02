@@ -80,28 +80,6 @@ export const operationsLoanBasicDetailsService = {
     }
   },
 
-  async getDisbursementById(id) {
-    const response = await axiosInstance.get(`/OperationsDisbursementDetails/${encodeURIComponent(id)}`);
-    return firstRecord(response.data);
-  },
-
-  async createDisbursement(payload) {
-    const response = await axiosInstance.post('/OperationsDisbursementDetails', payload);
-    return firstRecord(response.data) || unwrap(response.data);
-  },
-
-  async updateDisbursement(id, payload) {
-    const response = await axiosInstance.put(
-      `/OperationsDisbursementDetails/${encodeURIComponent(id)}`,
-      payload
-    );
-    return firstRecord(response.data) || unwrap(response.data);
-  },
-
-  async deleteDisbursement(id) {
-    await axiosInstance.delete(`/OperationsDisbursementDetails/${encodeURIComponent(id)}`);
-  },
-
   async getPenaltyByCustomer(agentCustomerId) {
     try {
       const response = await axiosInstance.get(

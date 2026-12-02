@@ -54,7 +54,14 @@ export default function OperationsLayout({ title, subtitle, children, profile = 
     profile: sharedProfile,
     newApplicationCount,
     pendingApplicationCount,
-    queueStatus,
+    returnedApplicationCount,
+    submittedToCheckerApplicationCount,
+    checkerNewApplicationCount,
+    checkerPendingApplicationCount,
+    checkerReturnedApplicationCount,
+    checkerApprovedApplicationCount,
+    checkerQueueStatus,
+    makerCountStatus,
   } = useOperationsApplication();
   const roleCode = getStoredRoleCode(['MAKER', 'CHECKER']);
   const storedUser = getStoredUser(['MAKER', 'CHECKER']);
@@ -65,7 +72,13 @@ export default function OperationsLayout({ title, subtitle, children, profile = 
       : storedUser;
   const employeeCode = getEmployeeCode(resolvedProfile, storedUser);
   const operationsUserId = getOperationsUserId(resolvedProfile, storedUser);
-  const visibleNav = filterNav(NAV_ITEMS).filter((item) => !item.makerOnly || roleCode === 'MAKER');
+  const resolvedSubtitle = roleCode === 'CHECKER' && String(subtitle || '').toLowerCase().includes('maker')
+    ? 'Operations Checker review'
+    : subtitle;
+  const visibleNav = filterNav(NAV_ITEMS).filter((item) => (
+    (!item.makerOnly || roleCode === 'MAKER')
+    && (!item.checkerOnly || roleCode === 'CHECKER')
+  ));
 
   useEffect(() => {
     document.body.classList.toggle('body--no-scroll', sidebarOpen);
@@ -112,25 +125,56 @@ export default function OperationsLayout({ title, subtitle, children, profile = 
   }), [employeeCode, imageVersion, operationsUserId, resolvedProfile, roleCode, storedUser]);
 
   return (
-    <div className={['layout', 'operations-layout', sidebarOpen ? 'layout--sidebar-open' : ''].join(' ').trim()}>
+    <div className={[
+      'layout',
+      'operations-layout',
+      roleCode === 'MAKER' ? 'operations-layout--maker' : '',
+      sidebarOpen ? 'layout--sidebar-open' : '',
+    ].join(' ').trim()}>
       <OperationsSidebar
         menu={visibleNav}
         activeRoute={
           pathname === ROUTES.PROFILE
             || pathname === ROUTES.MAKER_NEW_APPLICATIONS
             || pathname === ROUTES.MAKER_PENDING_APPLICATIONS
+            || pathname === ROUTES.MAKER_SUBMITTED_TO_CHECKER
+            || pathname === ROUTES.MAKER_RETURNED_APPLICATIONS
+            || pathname === ROUTES.MAKER_FURTHER_DISBURSEMENT
             || pathname === ROUTES.MAKER_LOAN_BASIC_DETAILS
             || pathname === ROUTES.MAKER_FEES
             || pathname === ROUTES.MAKER_REPAYMENT_SCHEDULE
             || pathname === ROUTES.MAKER_COVENANTS
             || pathname === ROUTES.MAKER_MANDATE_DETAILS
             || pathname === ROUTES.MAKER_CHEQUE_DETAILS
+            || pathname === ROUTES.CHECKER_DASHBOARD
+            || pathname === ROUTES.CHECKER_NEW_APPLICATIONS
+            || pathname === ROUTES.CHECKER_PENDING_APPLICATIONS
+            || pathname === ROUTES.CHECKER_RETURNED_APPLICATIONS
+            || pathname === ROUTES.CHECKER_APPROVED_APPLICATIONS
+            || pathname === ROUTES.CHECKER_LOAN_BASIC_DETAILS
+            || pathname === ROUTES.CHECKER_FEES
+            || pathname === ROUTES.CHECKER_REPAYMENT_SCHEDULE
+            || pathname === ROUTES.CHECKER_COVENANTS
+            || pathname === ROUTES.CHECKER_MANDATE_DETAILS
+            || pathname === ROUTES.CHECKER_CHEQUE_DETAILS
             ? pathname
             : ROUTES.ROOT
         }
-        badgeCounts={queueStatus === 'ready' && roleCode === 'MAKER'
-          ? { newApplications: newApplicationCount, pendingApplications: pendingApplicationCount }
-          : {}}
+        badgeCounts={roleCode === 'MAKER' && makerCountStatus === 'ready'
+          ? {
+            newApplications: newApplicationCount,
+            pendingApplications: pendingApplicationCount,
+            submittedToCheckerApplications: submittedToCheckerApplicationCount,
+            returnedApplications: returnedApplicationCount,
+          }
+          : roleCode === 'CHECKER' && checkerQueueStatus === 'ready'
+            ? {
+              checkerNewApplications: checkerNewApplicationCount,
+              checkerPendingApplications: checkerPendingApplicationCount,
+              checkerReturnedApplications: checkerReturnedApplicationCount,
+              checkerApprovedApplications: checkerApprovedApplicationCount,
+            }
+            : {}}
         isOpen={sidebarOpen}
         onNavigate={handleNavigate}
         onClose={() => setSidebarOpen(false)}
@@ -140,7 +184,7 @@ export default function OperationsLayout({ title, subtitle, children, profile = 
       <div className="layout-body">
         <Header
           title={title}
-          subtitle={subtitle}
+          subtitle={resolvedSubtitle}
           date=""
           notificationCount={0}
           user={user}

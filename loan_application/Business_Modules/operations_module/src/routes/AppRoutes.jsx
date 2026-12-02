@@ -3,8 +3,12 @@ import ErrorBoundary from '../../../back_office/src/back-office/components/Error
 import { getStoredLandingPath, getStoredRoleCode } from '../../../../Core/src/auth/session';
 import OperationsDashboard from '../components/OperationsDashboard';
 import OperationsGuard from '../auth/OperationsGuard';
+import CheckerApplications from '../pages/Checker/CheckerApplications/CheckerApplications';
 import NewApplications from '../pages/Maker/NewApplications/NewApplications';
 import PendingApplications from '../pages/Maker/PendingApplications/PendingApplications';
+import SubmittedToCheckerApplications from '../pages/Maker/SubmittedToCheckerApplications/SubmittedToCheckerApplications';
+import ReturnedApplications from '../pages/Maker/ReturnedApplications/ReturnedApplications';
+import FurtherDisbursement from '../pages/Maker/FurtherDisbursement/FurtherDisbursement';
 import LoanBasicDetails from '../pages/Maker/LoanBasicDetails/LoanBasicDetails';
 import RepaymentSchedule from '../pages/Maker/RepaymentSchedule/RepaymentSchedule';
 import Fees from '../pages/Maker/Fees/Fees';
@@ -21,7 +25,8 @@ function OperationsRoot() {
   if (roleCode === 'MAKER') return <Navigate to={ROUTES.MAKER_DASHBOARD} replace />;
   if (roleCode === 'CHECKER') {
     const landingPath = getStoredLandingPath(['CHECKER']);
-    return <Navigate to={landingPath === '/login' ? '/login' : landingPath} replace />;
+    const safeLandingPath = String(landingPath || '');
+    return <Navigate to={safeLandingPath.startsWith('/operations/checker/') ? safeLandingPath : ROUTES.CHECKER_DASHBOARD} replace />;
   }
   return <Navigate to="/login" replace />;
 }
@@ -29,8 +34,11 @@ function OperationsRoot() {
 function CheckerLanding() {
   const location = useLocation();
   const landingPath = getStoredLandingPath(['CHECKER']);
-  if (landingPath === location.pathname) return <OperationsDashboard roleCode="CHECKER" />;
-  return <Navigate to={landingPath === '/login' ? '/login' : landingPath} replace />;
+  const safeLandingPath = String(landingPath || '');
+  if (location.pathname === ROUTES.CHECKER_DASHBOARD || safeLandingPath === location.pathname) {
+    return <OperationsDashboard roleCode="CHECKER" />;
+  }
+  return <Navigate to={safeLandingPath.startsWith('/operations/checker/') ? safeLandingPath : ROUTES.CHECKER_DASHBOARD} replace />;
 }
 
 export default function AppRoutes() {
@@ -75,6 +83,30 @@ export default function AppRoutes() {
           element={
             <OperationsGuard allowedRoles={['MAKER']}>
               <PendingApplications />
+            </OperationsGuard>
+          }
+        />
+        <Route
+          path={ROUTES.MAKER_SUBMITTED_TO_CHECKER}
+          element={
+            <OperationsGuard allowedRoles={['MAKER']}>
+              <SubmittedToCheckerApplications />
+            </OperationsGuard>
+          }
+        />
+        <Route
+          path={ROUTES.MAKER_RETURNED_APPLICATIONS}
+          element={
+            <OperationsGuard allowedRoles={['MAKER']}>
+              <ReturnedApplications />
+            </OperationsGuard>
+          }
+        />
+        <Route
+          path={ROUTES.MAKER_FURTHER_DISBURSEMENT}
+          element={
+            <OperationsGuard allowedRoles={['MAKER']}>
+              <FurtherDisbursement />
             </OperationsGuard>
           }
         />
@@ -132,6 +164,106 @@ export default function AppRoutes() {
           path={ROUTES.MAKER_CHEQUE_DETAILS}
           element={
             <OperationsGuard allowedRoles={['MAKER']}>
+              <OperationsApplicationGate title="Cheque Details">
+                <ChequeDetails />
+              </OperationsApplicationGate>
+            </OperationsGuard>
+          }
+        />
+        <Route
+          path={ROUTES.CHECKER_DASHBOARD}
+          element={
+            <OperationsGuard allowedRoles={['CHECKER']}>
+              <OperationsDashboard roleCode="CHECKER" />
+            </OperationsGuard>
+          }
+        />
+        <Route
+          path={ROUTES.CHECKER_NEW_APPLICATIONS}
+          element={
+            <OperationsGuard allowedRoles={['CHECKER']}>
+              <CheckerApplications queueKey="new" title="New Applications" />
+            </OperationsGuard>
+          }
+        />
+        <Route
+          path={ROUTES.CHECKER_PENDING_APPLICATIONS}
+          element={
+            <OperationsGuard allowedRoles={['CHECKER']}>
+              <CheckerApplications queueKey="pending" title="Pending Applications" />
+            </OperationsGuard>
+          }
+        />
+        <Route
+          path={ROUTES.CHECKER_RETURNED_APPLICATIONS}
+          element={
+            <OperationsGuard allowedRoles={['CHECKER']}>
+              <CheckerApplications queueKey="returned" title="Returned Applications" />
+            </OperationsGuard>
+          }
+        />
+        <Route
+          path={ROUTES.CHECKER_APPROVED_APPLICATIONS}
+          element={
+            <OperationsGuard allowedRoles={['CHECKER']}>
+              <CheckerApplications queueKey="approved" title="Approved Applications" />
+            </OperationsGuard>
+          }
+        />
+        <Route
+          path={ROUTES.CHECKER_LOAN_BASIC_DETAILS}
+          element={
+            <OperationsGuard allowedRoles={['CHECKER']}>
+              <OperationsApplicationGate title="Loan Basic Details">
+                <LoanBasicDetails />
+              </OperationsApplicationGate>
+            </OperationsGuard>
+          }
+        />
+        <Route
+          path={ROUTES.CHECKER_FEES}
+          element={
+            <OperationsGuard allowedRoles={['CHECKER']}>
+              <OperationsApplicationGate title="Fees">
+                <Fees />
+              </OperationsApplicationGate>
+            </OperationsGuard>
+          }
+        />
+        <Route
+          path={ROUTES.CHECKER_REPAYMENT_SCHEDULE}
+          element={
+            <OperationsGuard allowedRoles={['CHECKER']}>
+              <OperationsApplicationGate title="Repayment Schedule">
+                <RepaymentSchedule />
+              </OperationsApplicationGate>
+            </OperationsGuard>
+          }
+        />
+        <Route
+          path={ROUTES.CHECKER_COVENANTS}
+          element={
+            <OperationsGuard allowedRoles={['CHECKER']}>
+              <OperationsApplicationGate title="Covenants">
+                <Covenants />
+              </OperationsApplicationGate>
+            </OperationsGuard>
+          }
+        />
+        <Route
+          path={ROUTES.CHECKER_MANDATE_DETAILS}
+          element={
+            <OperationsGuard allowedRoles={['CHECKER']}>
+              <OperationsApplicationGate title="Mandate Details">
+                <MandateDetails />
+              </OperationsApplicationGate>
+            </OperationsGuard>
+          }
+        />
+        <Route
+          path={ROUTES.CHECKER_CHEQUE_DETAILS}
+          element={
+            <OperationsGuard allowedRoles={['CHECKER']}>
               <OperationsApplicationGate title="Cheque Details">
                 <ChequeDetails />
               </OperationsApplicationGate>

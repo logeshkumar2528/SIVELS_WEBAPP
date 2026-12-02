@@ -5,12 +5,24 @@ import useAuthedObjectUrl from '../../../../../../Core/src/auth/useAuthedObjectU
 import { resolveApiUrl } from '../../../../../../Core/src/api/apiConfig';
 import OperationsLayout from '../../../layouts/OperationsLayout';
 import OperationsDocumentViewer from '../../../components/OperationsDocumentViewer';
+import OperationsReadOnlyDocumentViewer from '../../../components/OperationsReadOnlyDocumentViewer';
 import { useOperationsApplication } from '../../../context/OperationsApplicationContext';
+import { getWorkflowStatusName } from '../../../components/operationsDashboardUtils';
 import { ROUTES } from '../../../config/routeConfig';
 import { extractApiErrorMessage } from '../../../../../../Core/src/utils/apiErrorHandler';
 import './PendingApplications.css';
 
 const PAGE_SIZE = 10;
+const WORKFLOW_STATUS_LABELS = Object.freeze({
+  MAKER_VERIFICATION_IN_PROGRESS: 'Maker Verification In Progress',
+});
+
+function getPendingStatusLabel(application) {
+  const workflowStatusCode = String(application?.workflowStatusCode || '').trim().toUpperCase();
+  return WORKFLOW_STATUS_LABELS[workflowStatusCode]
+    || getWorkflowStatusName(application)
+    || 'Status unavailable';
+}
 
 function getStatusChangedTime(application) {
   const rawValue = application?.statusChangedAt;
@@ -52,7 +64,7 @@ function ProfileImage({ application }) {
   useEffect(() => setHasError(false), [imageUrl]);
 
   if (!authenticatedImageUrl || hasError) {
-    return <span className="operations-new-applications-avatar-fallback" aria-hidden="true">{initials || '—'}</span>;
+    return <span className="operations-new-applications-avatar-fallback" aria-hidden="true">{initials || application.agentCustomerId || '—'}</span>;
   }
 
   return <img className="operations-new-applications-avatar" src={authenticatedImageUrl} alt="" onError={() => setHasError(true)} />;
@@ -88,7 +100,7 @@ export default function PendingApplications() {
   const error = queueStatus === 'error'
     ? getErrorMessage(queueError, 'Unable to load Pending Applications.')
     : '';
-  const loadApplications = refreshQueue;
+  const loadApplications = () => refreshQueue({ force: true });
 
   const filteredApplications = useMemo(() => {
     const orderedApplications = sortByLatestStatusChange(applications);
@@ -109,6 +121,7 @@ export default function PendingApplications() {
   }, [currentPage, totalPages]);
 
   const openDocument = (application, type) => setDocument({ application, type });
+  const openReadOnlyDocuments = (application, mode) => setDocument({ application, type: mode });
 
   return (
     <OperationsLayout title="Pending Applications">
@@ -143,6 +156,8 @@ export default function PendingApplications() {
                       <th scope="col">View Form</th>
                       <th scope="col">Recommendation Sheet</th>
                       <th scope="col">Sanction Letter</th>
+                      <th scope="col">All Documents</th>
+                      <th scope="col">Verification Documents</th>
                       <th scope="col">Action</th>
                     </tr>
                   </thead>
@@ -151,21 +166,31 @@ export default function PendingApplications() {
                       <tr key={application.agentCustomerId}>
                         <td className="operations-new-applications-index">{(currentPage - 1) * PAGE_SIZE + rowIndex + 1}</td>
                         <td>{application.loanAccountNumber || '—'}</td>
-                        <td><div className="operations-new-applications-customer"><ProfileImage application={application} /><span>{application.fullName || '—'}</span></div></td>
+                        <td>
+                          <div className="operations-new-applications-customer">
+                            <ProfileImage application={application} />
+                            <span className="operations-new-applications-customer-copy">
+                              <strong>{application.fullName || '—'}</strong>
+                              <small>{application.customerCode || '—'}</small>
+                            </span>
+                          </div>
+                        </td>
                         <td>
                           <div className="operations-new-applications-status">
                             <span className="operations-new-applications-status-chip">
-                              {application.workflowStatusName || 'Status unavailable'}
+                              {getPendingStatusLabel(application)}
                             </span>
                           </div>
                         </td>
                         <td><DocumentAction label="View" onClick={() => openDocument(application, 'form')} /></td>
                         <td><DocumentAction label="View" onClick={() => openDocument(application, 'recommendation')} /></td>
                         <td><DocumentAction label="View" onClick={() => openDocument(application, 'sanction')} /></td>
+                        <td><DocumentAction label="View" onClick={() => openReadOnlyDocuments(application, 'all')} /></td>
+                        <td><DocumentAction label="View" onClick={() => openReadOnlyDocuments(application, 'verification')} /></td>
                         <td><button type="button" className="operations-new-applications-verify-button" onClick={() => navigate(`${ROUTES.MAKER_LOAN_BASIC_DETAILS}?applicationId=${encodeURIComponent(application.agentCustomerId)}`)}>Continue</button></td>
                       </tr>
                     ))}
-                    {pageRows.length === 0 && <tr><td colSpan={8} className="operations-new-applications-empty">{applications.length === 0 ? 'No pending applications are available.' : 'No applications match your search.'}</td></tr>}
+                    {pageRows.length === 0 && <tr><td colSpan={10} className="operations-new-applications-empty">{applications.length === 0 ? 'No pending applications are available.' : 'No applications match your search.'}</td></tr>}
                   </tbody>
                 </table>
               </div>
@@ -180,7 +205,11 @@ export default function PendingApplications() {
           )}
         </section>
       </div>
-      {document && <OperationsDocumentViewer application={document.application} type={document.type} onClose={() => setDocument(null)} />}
+      {document && (document.type === 'all' || document.type === 'verification' ? (
+        <OperationsReadOnlyDocumentViewer application={document.application} mode={document.type} onClose={() => setDocument(null)} />
+      ) : (
+        <OperationsDocumentViewer application={document.application} type={document.type} onClose={() => setDocument(null)} />
+      ))}
     </OperationsLayout>
   );
 }
