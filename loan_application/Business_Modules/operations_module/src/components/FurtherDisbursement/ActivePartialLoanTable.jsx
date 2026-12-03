@@ -39,26 +39,18 @@ function CustomerAvatar({ loan }) {
   useEffect(() => setHasError(false), [imageUrl]);
 
   if (!authenticatedImageUrl || hasError) {
-    return <span className="operations-further-disbursement-avatar-fallback" aria-hidden="true">{initialsFor(loan)}</span>;
+    return <span className="operations-new-applications-avatar-fallback" aria-hidden="true">{initialsFor(loan)}</span>;
   }
 
-  return <img className="operations-further-disbursement-avatar" src={authenticatedImageUrl} alt="" onError={() => setHasError(true)} />;
+  return <img className="operations-new-applications-avatar" src={authenticatedImageUrl} alt="" onError={() => setHasError(true)} />;
 }
 
 export default function ActivePartialLoanTable({ loans, onViewDetails }) {
   return (
-    <div className="operations-further-disbursement-table-wrap">
-      <table className="operations-further-disbursement-table">
+    <div className="operations-new-applications-table-wrap">
+      <table className="operations-new-applications-table operations-new-applications-table--further-disbursement">
         <colgroup>
-          <col className="operations-further-disbursement-col--customer" />
-          <col className="operations-further-disbursement-col--product" />
-          <col className="operations-further-disbursement-col--amount" />
-          <col className="operations-further-disbursement-col--amount" />
-          <col className="operations-further-disbursement-col--amount" />
-          <col className="operations-further-disbursement-col--amount" />
-          <col className="operations-further-disbursement-col--method" />
-          <col className="operations-further-disbursement-col--date" />
-          <col className="operations-further-disbursement-col--action" />
+          <col /><col /><col /><col /><col /><col /><col /><col /><col />
         </colgroup>
         <thead>
           <tr>
@@ -76,17 +68,17 @@ export default function ActivePartialLoanTable({ loans, onViewDetails }) {
         <tbody>
           {loans.map((loan) => (
             <tr key={`${loan.agentCustomerId}-${loan.applicationProductDetailsId}`}>
-              <td className="operations-further-disbursement-customer-cell">
-                <div className="operations-further-disbursement-customer">
+              <td>
+                <div className="operations-new-applications-customer">
                   <CustomerAvatar loan={loan} />
-                  <span className="operations-further-disbursement-customer-copy">
+                  <span className="operations-new-applications-customer-copy">
                     <strong>{displayValue(loan.customerName || loan.agentCustomerId)}</strong>
                     <small>{displayValue(loan.customerCode)}</small>
                   </span>
                 </div>
               </td>
-              <td className="operations-further-disbursement-product-cell">
-                <span className="operations-further-disbursement-product-copy">
+              <td>
+                <span className="operations-new-applications-customer-copy">
                   <strong>{displayValue(loan.loanAccountNumber)}</strong>
                   <small>{displayValue(loan.loanProductName)}</small>
                 </span>
@@ -100,7 +92,7 @@ export default function ActivePartialLoanTable({ loans, onViewDetails }) {
               <td>
                 <button
                   type="button"
-                  className="operations-further-disbursement-view-button"
+                  className="operations-new-applications-verify-button"
                   onClick={() => onViewDetails(loan)}
                 >
                   <Eye size={14} aria-hidden="true" />
@@ -111,7 +103,7 @@ export default function ActivePartialLoanTable({ loans, onViewDetails }) {
           ))}
           {loans.length === 0 && (
             <tr>
-              <td colSpan={9} className="operations-further-disbursement-empty">No active partial loans match the selected filters.</td>
+              <td colSpan={9} className="operations-new-applications-empty">No active partial loans match the selected filters.</td>
             </tr>
           )}
         </tbody>

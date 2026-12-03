@@ -13,6 +13,7 @@ import {
   getLoanAccountNumber,
   getWorkflowStatusName,
 } from '../../../components/operationsDashboardUtils';
+import '../NewApplications/NewApplications.css';
 import './ReturnedApplications.css';
 
 const PAGE_SIZE = 20;
@@ -40,9 +41,9 @@ function ProfileImage({ application }) {
 
   useEffect(() => setHasError(false), [imageUrl]);
   if (!authenticatedImageUrl || hasError) {
-    return <span className="operations-returned-applications-avatar-fallback" aria-hidden="true">{initials || 'ID'}</span>;
+    return <span className="operations-new-applications-avatar-fallback" aria-hidden="true">{initials || 'ID'}</span>;
   }
-  return <img className="operations-returned-applications-avatar" src={authenticatedImageUrl} alt="" onError={() => setHasError(true)} />;
+  return <img className="operations-new-applications-avatar" src={authenticatedImageUrl} alt="" onError={() => setHasError(true)} />;
 }
 
 export default function ReturnedApplications() {
@@ -95,41 +96,35 @@ export default function ReturnedApplications() {
 
   return (
     <OperationsLayout title="Returned Applications" subtitle="Operations Maker workflow">
-      <div className="operations-returned-applications-page">
-        <section className="operations-returned-applications-card" aria-labelledby="operations-returned-applications-title">
-          <div className="operations-returned-applications-heading">
-            <div>
-              <p className="operations-returned-applications-eyebrow">MAKER QUEUE</p>
-              <h1 id="operations-returned-applications-title">Returned Applications</h1>
-              <p>Correct the requested steps and resubmit when the backend confirms the return.</p>
-            </div>
-            <button type="button" onClick={() => refreshQueue({ force: true })} disabled={loading}>
+      <div className="operations-new-applications-page">
+        <section className="operations-new-applications-card" aria-label="Returned Applications list">
+          <div className="operations-new-applications-toolbar">
+            <label className="operations-new-applications-search">
+              <input
+                type="search"
+                value={searchTerm}
+                onChange={(event) => setSearchTerm(event.target.value)}
+                placeholder="Search customer, account or return remark"
+                aria-label="Search Returned Applications"
+              />
+            </label>
+            <span className="operations-new-applications-count">{filteredApplications.length} of {returnedApplicationCount ?? returnedApplications.length}</span>
+            <button className="operations-new-applications-toolbar-action" type="button" onClick={() => refreshQueue({ force: true })} disabled={loading}>
               <RefreshCw size={15} aria-hidden="true" /> Refresh
             </button>
           </div>
 
-          <div className="operations-returned-applications-toolbar">
-            <input
-              type="search"
-              value={searchTerm}
-              onChange={(event) => setSearchTerm(event.target.value)}
-              placeholder="Search customer, account or return remark"
-              aria-label="Search Returned Applications"
-            />
-            <span>{filteredApplications.length} of {returnedApplicationCount ?? returnedApplications.length}</span>
-          </div>
-
           {error ? (
-            <div className="operations-returned-applications-state" role="alert">
+            <div className="operations-new-applications-state operations-new-applications-state--error" role="alert">
               <p>{error}</p>
               <button type="button" onClick={() => refreshQueue({ force: true })} disabled={loading}>Retry</button>
             </div>
           ) : loading ? (
-            <div className="operations-returned-applications-state" role="status">Loading returned applications…</div>
+            <div className="operations-new-applications-state" role="status">Loading returned applications…</div>
           ) : (
             <>
-            <div className="operations-returned-applications-table-wrap">
-              <table className="operations-returned-applications-table">
+            <div className="operations-new-applications-table-wrap">
+              <table className="operations-new-applications-table operations-new-applications-table--returned">
                 <thead>
                   <tr>
                     <th>Customer</th>
@@ -145,9 +140,9 @@ export default function ReturnedApplications() {
                   {filteredApplications.map((application) => (
                     <tr key={application.agentCustomerId}>
                       <td>
-                        <div className="operations-returned-applications-customer">
+                        <div className="operations-new-applications-customer">
                           <ProfileImage application={application} />
-                          <span>
+                          <span className="operations-new-applications-customer-copy">
                             <strong>{application.fullName || application.agentCustomerId || '—'}</strong>
                             <small>{getCustomerCode(application) || '—'}</small>
                           </span>
@@ -156,17 +151,17 @@ export default function ReturnedApplications() {
                       <td>{getLoanAccountNumber(application) || '—'}</td>
                       <td>{readValue(application, 'returnRemarks', 'ReturnRemarks') || '—'}</td>
                       <td>{readValue(application, 'returnedSteps', 'ReturnedSteps') || '—'}</td>
-                      <td><span className="operations-returned-applications-status">{getWorkflowStatusName(application) || 'RETURNED_TO_MAKER'}</span></td>
-                      <td><button type="button" className="operations-returned-applications-icon-button" onClick={() => openHistory(application)} aria-label={`View history for ${application.fullName || application.agentCustomerId}`}><History size={15} aria-hidden="true" /></button></td>
-                      <td><button type="button" onClick={() => navigate(buildApplicationRoute(ROUTES.MAKER_LOAN_BASIC_DETAILS, application.agentCustomerId))}>Correct Application</button></td>
+                      <td><span className="operations-new-applications-status"><span className="operations-new-applications-status-chip">{getWorkflowStatusName(application) || 'RETURNED_TO_MAKER'}</span></span></td>
+                      <td><button type="button" className="operations-new-applications-document-button" onClick={() => openHistory(application)} aria-label={`View history for ${application.fullName || application.agentCustomerId}`}><History size={15} aria-hidden="true" /></button></td>
+                      <td><button type="button" className="operations-new-applications-verify-button" onClick={() => navigate(buildApplicationRoute(ROUTES.MAKER_LOAN_BASIC_DETAILS, application.agentCustomerId))}>Correct Application</button></td>
                     </tr>
                   ))}
-                  {filteredApplications.length === 0 && <tr><td colSpan={7}>No returned applications are available.</td></tr>}
+                  {filteredApplications.length === 0 && <tr><td colSpan={7} className="operations-new-applications-empty">No returned applications are available.</td></tr>}
                 </tbody>
               </table>
             </div>
             {(returnedTotalPages > 1 || (returnedApplicationCount || 0) > PAGE_SIZE) && (
-              <div className="operations-returned-applications-pagination">
+              <div className="operations-new-applications-pagination">
                 <button type="button" onClick={() => setCurrentPage((page) => Math.max(1, page - 1))} disabled={currentPage <= 1}>Previous</button>
                 <span>Page {returnedPage || currentPage} of {returnedTotalPages || Math.max(1, Math.ceil((returnedApplicationCount || 0) / PAGE_SIZE))}</span>
                 <button type="button" onClick={() => setCurrentPage((page) => page + 1)} disabled={returnedTotalPages > 0 ? currentPage >= returnedTotalPages : filteredApplications.length < PAGE_SIZE}>Next</button>

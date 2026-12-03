@@ -75,6 +75,7 @@ function syncSessionScope(scope) {
 function scheduleRelease(cacheKey, entry) {
   if (entry.releaseTimer) clearTimeout(entry.releaseTimer);
   if (entry.consumers > 0) return;
+  if (objectUrlCache.get(cacheKey) !== entry) return;
   entry.releaseTimer = setTimeout(() => {
     if (entry.consumers > 0) return;
     if (objectUrlCache.get(cacheKey) !== entry) return;
@@ -176,19 +177,31 @@ function getCacheEntry(cacheKey, url) {
  * URL is never handed to an unauthenticated element.
  */
 export function useAuthedObjectUrl(url) {
+  return useAuthedObjectUrlState(url).value;
+}
+
+/**
+ * Resolves a protected API image while exposing its lifecycle state to wrappers
+ * that need to distinguish loading from an authenticated fetch failure.
+ */
+export function useAuthedObjectUrlState(url) {
   const needsFetch = needsAuthedFetch(url);
   const scope = needsFetch ? sessionScope() : '';
   const cacheKey = needsFetch ? `${scope}:${url}` : '';
-  const [resolved, setResolved] = useState({ key: null, value: null });
+  const [resolved, setResolved] = useState({ key: null, value: null, status: 'idle' });
+  const [cacheGeneration, setCacheGeneration] = useState(0);
 
   attachCacheListeners();
   if (needsFetch) syncSessionScope(scope);
 
   useEffect(() => {
-    const clearResolved = () => setResolved({ key: null, value: null });
+    const clearResolved = () => {
+      setResolved({ key: null, value: null, status: 'idle' });
+      if (needsFetch) setCacheGeneration((generation) => generation + 1);
+    };
     window.addEventListener(OBJECT_URL_CACHE_CLEARED_EVENT, clearResolved);
     return () => window.removeEventListener(OBJECT_URL_CACHE_CLEARED_EVENT, clearResolved);
-  }, []);
+  }, [needsFetch]);
 
   useEffect(() => {
     if (!needsFetch) return undefined;
@@ -196,11 +209,17 @@ export function useAuthedObjectUrl(url) {
     const entry = getCacheEntry(cacheKey, url);
     entry.consumers += 1;
     let active = true;
+    setResolved((previous) => (
+      previous.key === cacheKey && previous.status === 'ready'
+        ? previous
+        : { key: cacheKey, value: null, status: 'loading' }
+    ));
     loadEntry(entry).then((loadedEntry) => {
       if (!active) return;
       setResolved({
         key: cacheKey,
         value: loadedEntry.status === 'ready' ? loadedEntry.objectUrl : null,
+        status: loadedEntry.status === 'ready' ? 'ready' : 'error',
       });
     });
 
@@ -209,10 +228,21 @@ export function useAuthedObjectUrl(url) {
       entry.consumers = Math.max(0, entry.consumers - 1);
       scheduleRelease(cacheKey, entry);
     };
-  }, [cacheKey, needsFetch, url]);
+  }, [cacheGeneration, cacheKey, needsFetch, url]);
 
-  if (!needsFetch) return url;
-  return resolved.key === cacheKey ? resolved.value : null;
+  if (!needsFetch) {
+    return {
+      key: '',
+      value: url,
+      status: url ? 'ready' : 'idle',
+    };
+  }
+
+  if (resolved.key !== cacheKey) {
+    return { key: cacheKey, value: null, status: 'loading' };
+  }
+
+  return resolved;
 }
 
 export default useAuthedObjectUrl;

@@ -483,7 +483,8 @@
 .history-actions-cell {
   display: flex;
   align-items: center;
-  gap: 12px;
+  gap: 8px;
+  flex-wrap: wrap;
 }
 
 .btn-view-details {
@@ -503,6 +504,31 @@
 
 .btn-view-details:hover {
   background-color: var(--color-primary-light);
+}
+
+.btn-submit-rm {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  color: var(--color-primary);
+  font-size: 12px;
+  font-weight: 600;
+  cursor: pointer;
+  background: none;
+  border: none;
+  padding: 4px 6px;
+  border-radius: var(--radius-sm);
+  white-space: nowrap;
+  transition: background-color var(--transition-fast);
+}
+
+.btn-submit-rm:hover:not(:disabled) {
+  background-color: var(--color-primary-light);
+}
+
+.btn-submit-rm:disabled {
+  opacity: 0.65;
+  cursor: not-allowed;
 }
 
 .btn-edit-customer {
@@ -558,6 +584,162 @@
 .btn-more-options:hover {
   background-color: var(--color-border-light);
   color: var(--color-text-primary);
+}
+
+.history-submit-success {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin: 1rem 1.25rem 0;
+  padding: 10px 12px;
+  border: 1px solid #bbf7d0;
+  border-radius: 8px;
+  background-color: #f0fdf4;
+  color: #166534;
+  font-size: 13px;
+  font-weight: 600;
+}
+
+/* Submit to RM Confirmation Modal */
+.history-submit-modal-backdrop {
+  position: fixed;
+  inset: 0;
+  z-index: 9999;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  background-color: rgba(15, 23, 42, 0.5);
+  backdrop-filter: blur(4px);
+  padding: 1rem;
+}
+
+.history-submit-modal-content {
+  width: 100%;
+  max-width: 520px;
+  box-sizing: border-box;
+  padding: 1.5rem;
+  border: 1px solid #e2e8f0;
+  border-radius: 14px;
+  background-color: #ffffff;
+  box-shadow: 0 20px 25px -5px rgba(0, 0, 0, 0.1), 0 8px 10px -6px rgba(0, 0, 0, 0.1);
+}
+
+.history-submit-modal-header {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  margin-bottom: 1rem;
+}
+
+.history-submit-modal-icon {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  width: 40px;
+  height: 40px;
+  flex-shrink: 0;
+  border-radius: 10px;
+  background-color: #ecfdf5;
+  color: var(--color-primary);
+}
+
+.history-submit-modal-title {
+  margin: 0;
+  color: #0f172a;
+  font-size: 1.125rem;
+  font-weight: 600;
+}
+
+.history-submit-modal-summary {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 12px;
+  margin-bottom: 1rem;
+  padding: 12px;
+  border: 1px solid #e2e8f0;
+  border-radius: 10px;
+  background-color: #f8fafc;
+}
+
+.history-submit-modal-summary > div {
+  min-width: 0;
+}
+
+.history-submit-modal-label {
+  display: block;
+  margin-bottom: 3px;
+  color: #64748b;
+  font-size: 11px;
+  font-weight: 600;
+  text-transform: uppercase;
+  letter-spacing: 0.03em;
+}
+
+.history-submit-modal-summary strong {
+  display: block;
+  overflow-wrap: anywhere;
+  color: #0f172a;
+  font-size: 13px;
+  font-weight: 600;
+}
+
+.history-submit-modal-error {
+  margin-bottom: 1rem;
+  padding: 10px 14px;
+  border: 1px solid #fca5a5;
+  border-radius: 8px;
+  background-color: #fef2f2;
+  color: #991b1b;
+  font-size: 13px;
+}
+
+.history-submit-modal-message {
+  margin: 0 0 1.5rem;
+  color: #64748b;
+  font-size: 0.925rem;
+  line-height: 1.5;
+}
+
+.history-submit-modal-actions {
+  display: flex;
+  justify-content: flex-end;
+  gap: 0.75rem;
+}
+
+.history-submit-modal-btn-cancel,
+.history-submit-modal-btn-confirm {
+  padding: 0.5rem 1rem;
+  border-radius: 8px;
+  font-size: 0.875rem;
+  font-weight: 600;
+  cursor: pointer;
+  transition: background-color 0.15s ease;
+}
+
+.history-submit-modal-btn-cancel {
+  border: 1px solid #cbd5e1;
+  background-color: #ffffff;
+  color: #334155;
+}
+
+.history-submit-modal-btn-cancel:hover:not(:disabled) {
+  background-color: #f8fafc;
+}
+
+.history-submit-modal-btn-confirm {
+  border: none;
+  background-color: var(--color-primary);
+  color: #ffffff;
+}
+
+.history-submit-modal-btn-confirm:hover:not(:disabled) {
+  background-color: var(--color-primary-dark, #166534);
+}
+
+.history-submit-modal-btn-cancel:disabled,
+.history-submit-modal-btn-confirm:disabled {
+  opacity: 0.65;
+  cursor: not-allowed;
 }
 
 /* Delete Confirmation Modal */
@@ -686,6 +868,21 @@
   .btn-add-customer-filter {
     margin-left: 0;
     justify-content: center;
+  }
+}
+
+@media (max-width: 640px) {
+  .history-submit-modal-summary {
+    grid-template-columns: 1fr;
+  }
+
+  .history-submit-modal-actions {
+    flex-direction: column-reverse;
+  }
+
+  .history-submit-modal-btn-cancel,
+  .history-submit-modal-btn-confirm {
+    width: 100%;
   }
 }
 

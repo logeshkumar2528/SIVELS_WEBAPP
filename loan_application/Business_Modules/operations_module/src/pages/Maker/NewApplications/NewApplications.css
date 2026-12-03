@@ -68,6 +68,7 @@
   gap: 8px;
   width: min(100%, 460px);
   max-width: 100%;
+  min-width: 0;
   min-height: 36px;
   padding: 0 11px;
   color: var(--color-text-secondary);
@@ -92,6 +93,35 @@
   color: var(--color-text-secondary);
   font-size: 0.78rem;
   overflow-wrap: anywhere;
+}
+
+.operations-new-applications-toolbar-action {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  flex: 0 0 auto;
+  gap: 6px;
+  min-height: 36px;
+  box-sizing: border-box;
+  padding: 0 10px;
+  color: var(--color-primary);
+  background: var(--color-surface);
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius-sm);
+  font-size: 0.74rem;
+  font-weight: 700;
+  white-space: nowrap;
+  cursor: pointer;
+}
+
+.operations-new-applications-toolbar-action:hover {
+  color: #fff;
+  background: var(--color-primary);
+}
+
+.operations-new-applications-toolbar-action:disabled {
+  cursor: not-allowed;
+  opacity: 0.55;
 }
 
 .operations-new-applications-alert {
@@ -146,17 +176,17 @@
 
 .operations-new-applications-table th:nth-child(1),
 .operations-new-applications-table td:nth-child(1) {
-  width: 5%;
+  width: 4%;
 }
 
 .operations-new-applications-table th:nth-child(2),
 .operations-new-applications-table td:nth-child(2) {
-  width: 14%;
+  width: 13%;
 }
 
 .operations-new-applications-table th:nth-child(3),
 .operations-new-applications-table td:nth-child(3) {
-  width: 17%;
+  width: 16%;
 }
 
 .operations-new-applications-table th:nth-child(4),
@@ -174,12 +204,12 @@
 .operations-new-applications-table td:nth-child(8),
 .operations-new-applications-table th:nth-child(9),
 .operations-new-applications-table td:nth-child(9) {
-  width: 8.2%;
+  width: 9.4%;
 }
 
 .operations-new-applications-table th:nth-child(10),
 .operations-new-applications-table td:nth-child(10) {
-  width: 11%;
+  width: 8%;
   padding-right: 8px;
   padding-left: 4px;
 }
@@ -197,9 +227,10 @@
   background: var(--color-primary);
   font-size: 0.72rem;
   font-weight: 700;
+  line-height: 1.2;
   text-align: left;
   vertical-align: middle;
-  overflow-wrap: normal;
+  overflow-wrap: break-word;
   word-break: normal;
   hyphens: none;
   white-space: normal;

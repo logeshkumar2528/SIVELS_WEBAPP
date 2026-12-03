@@ -2,7 +2,7 @@ import React from 'react';
 import { render, screen, waitFor } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import AuthImage from './AuthImage';
-import { needsAuthedFetch } from './useAuthedObjectUrl';
+import { clearAuthedObjectUrlCache, needsAuthedFetch } from './useAuthedObjectUrl';
 import { API_BASE_URL } from '../api/apiConfig';
 import { navigation, resetAuthEventsForTests } from './authEvents';
 import { resetRefreshStateForTests } from './refreshSession';
@@ -38,6 +38,7 @@ describe('AuthImage', () => {
   });
 
   afterEach(() => {
+    clearAuthedObjectUrlCache({ notify: false });
     vi.unstubAllGlobals();
     vi.restoreAllMocks();
   });
@@ -54,13 +55,36 @@ describe('AuthImage', () => {
     expect(new Headers(init.headers).get('Authorization')).toBe('Bearer access-1');
   });
 
-  it('falls back to the original URL when the fetch fails so onError can fire', async () => {
+  it('reports protected fetch failure without exposing the unauthenticated URL', async () => {
     const src = `${API_BASE_URL}/AgentMaster/9/profile-image`;
     fetchMock.mockResolvedValueOnce(new Response('', { status: 404 }));
+    const onError = vi.fn();
+
+    render(<AuthImage src={src} alt="avatar" onError={onError} />);
+
+    await waitFor(() => expect(onError).toHaveBeenCalledTimes(1));
+    const image = screen.getByAltText('avatar');
+    expect(image.getAttribute('src')).not.toBe(src);
+    expect(image.getAttribute('src')).toMatch(/^data:image\/gif/);
+    expect(onError.mock.calls[0][0]).toMatchObject({
+      authenticatedFetchFailed: true,
+      currentTarget: image,
+    });
+  });
+
+  it('reloads a protected image after the authenticated image cache is cleared', async () => {
+    const src = `${API_BASE_URL}/RMMaster/8/profile-image`;
+    const imageResponse = () => new Response('img', {
+      status: 200,
+      headers: { 'Content-Type': 'image/png' },
+    });
+    fetchMock.mockResolvedValueOnce(imageResponse()).mockResolvedValueOnce(imageResponse());
 
     render(<AuthImage src={src} alt="avatar" />);
 
-    await waitFor(() => expect(screen.getByAltText('avatar').getAttribute('src')).toBe(src));
+    await waitFor(() => expect(screen.getByAltText('avatar').getAttribute('src')).toBe('blob:authed-image'));
+    clearAuthedObjectUrlCache();
+    await waitFor(() => expect(fetchMock).toHaveBeenCalledTimes(2));
   });
 
   it('passes non-API sources straight through without fetching', () => {
