@@ -7,6 +7,7 @@ import operationsApplicationService from '../../../services/operationsApplicatio
 import operationsFurtherDisbursementService, { getFurtherDisbursementApiErrorMessage } from '../../../services/operationsFurtherDisbursementService';
 import operationsLoanBasicDetailsService from '../../../services/operationsLoanBasicDetailsService';
 import operationsRepaymentScheduleService from '../../../services/operationsRepaymentScheduleService';
+import '../NewApplications/NewApplications.css';
 import './FurtherDisbursement.css';
 
 const PAGE_SIZE = 10;
@@ -350,36 +351,26 @@ export default function FurtherDisbursement() {
           />
         ) : (
           <>
-            <div className="operations-further-disbursement-page-header">
-              <div>
-                <p className="operations-further-disbursement-eyebrow">Maker workspace</p>
-                <h1>Active Partial Loans</h1>
-                <p>Review eligibility, disbursement history and the active repayment schedule.</p>
-              </div>
-              <div className="operations-further-disbursement-header-actions">
-                <span className="operations-further-disbursement-count">{loanState.items.length} active loan{loanState.items.length === 1 ? '' : 's'}</span>
-                <button type="button" className="operations-further-disbursement-secondary-button" onClick={handleRefresh} disabled={loanState.status === 'loading'}>
-                  <RefreshCw size={15} aria-hidden="true" />
-                  Refresh
-                </button>
-              </div>
-            </div>
-
-            <section className="operations-further-disbursement-card" aria-label="Active partial loan filters and results">
-              <div className="operations-further-disbursement-toolbar">
-                <label className="operations-further-disbursement-search">
+            <section className="operations-new-applications-card" aria-label="Active partial loan filters and results">
+              <div className="operations-new-applications-toolbar">
+                <label className="operations-new-applications-search">
                   <Search size={16} aria-hidden="true" />
-                  <span className="operations-further-disbursement-sr-only">Search by customer, account, product or internal ID</span>
+                  <span className="operations-new-applications-sr-only">Search by customer, account, product or internal ID</span>
                   <input value={searchTerm} onChange={(event) => setSearchTerm(event.target.value)} placeholder="Search customer, account, product or ID" />
                 </label>
                 <label className="operations-further-disbursement-filter">
                   <SlidersHorizontal size={15} aria-hidden="true" />
-                  <span className="operations-further-disbursement-sr-only">Schedule Method</span>
+                  <span className="operations-new-applications-sr-only">Schedule Method</span>
                   <select value={scheduleFilter} onChange={(event) => setScheduleFilter(event.target.value)}>
                     <option value="">All Schedule Methods</option>
                     {scheduleOptions.map((option) => <option key={option} value={option}>{option}</option>)}
                   </select>
                 </label>
+                <span className="operations-new-applications-count">{loanState.items.length} active loan{loanState.items.length === 1 ? '' : 's'}</span>
+                <button type="button" className="operations-new-applications-toolbar-action" onClick={handleRefresh} disabled={loanState.status === 'loading'}>
+                  <RefreshCw size={15} aria-hidden="true" />
+                  Refresh
+                </button>
                 {(searchTerm || scheduleFilter) && <button type="button" className="operations-further-disbursement-clear-button" onClick={clearFilters}><X size={14} aria-hidden="true" /> Clear</button>}
               </div>
 
@@ -394,7 +385,7 @@ export default function FurtherDisbursement() {
               {loanState.status === 'ready' && <ActivePartialLoanTable loans={visibleLoans} onViewDetails={setSelectedLoan} />}
 
               {loanState.status === 'ready' && filteredLoans.length > 0 && (
-                <div className="operations-further-disbursement-pagination">
+                <div className="operations-new-applications-pagination">
                   <span>Showing {(currentPage - 1) * PAGE_SIZE + 1}–{Math.min(currentPage * PAGE_SIZE, filteredLoans.length)} of {filteredLoans.length}</span>
                   <div>
                     <button type="button" onClick={() => setPage((value) => Math.max(1, value - 1))} disabled={currentPage === 1} aria-label="Previous page"><ChevronLeft size={16} /></button>

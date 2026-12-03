@@ -11,6 +11,7 @@ import {
   CheckCircle2,
   RotateCcw,
   Calendar,
+  Send,
 } from 'lucide-react'
 import Pagination from '../../components/Pagination/Pagination'
 import ViewCustomerModal from '../../components/ViewCustomerModal/ViewCustomerModal'
@@ -28,7 +29,9 @@ import { useAgentIdentity } from '../../hooks/useAgentIdentity'
 import { useAuth } from '../../../../../../Core/src/context/AuthContext'
 import { isCustomerOwnedByAgent } from '../../utils/agentOwnershipHelper'
 import { extractWorkflowStatus } from '../../../../../../Core/src/utils/applicationWorkflowStatus'
+import { submitCustomerToRm } from '../../../../../../Core/src/utils/rmSubmission'
 import {
+  WORKFLOW_STATUS_CODES,
   WORKFLOW_STATUS_FILTERS,
   getWorkflowStatusPresentation,
   isNewApplication,
@@ -75,6 +78,12 @@ function SubmissionHistory() {
   const [customerToDelete, setCustomerToDelete] = useState(null)
   const [isDeleting, setIsDeleting] = useState(false)
   const [deleteError, setDeleteError] = useState(null)
+
+  // RM submission recovery state
+  const [customerToSubmit, setCustomerToSubmit] = useState(null)
+  const [isSubmittingToRm, setIsSubmittingToRm] = useState(false)
+  const [submitError, setSubmitError] = useState(null)
+  const [submitSuccess, setSubmitSuccess] = useState('')
 
   // Pagination States
   const [currentPage, setCurrentPage] = useState(1)
@@ -352,6 +361,89 @@ function SubmissionHistory() {
     })
   }
 
+  const canSubmitToRm = (customer) => {
+    const status = customer?.workflowStatus || extractWorkflowStatus(customer)
+    const hasLegacyStatus =
+      status?.legacyStatus !== null &&
+      status?.legacyStatus !== undefined &&
+      String(status.legacyStatus).trim() !== ''
+    return Boolean(
+      agentId &&
+      isCustomerOwnedByAgent(customer, agentId) &&
+      status?.workflowStatusCode === WORKFLOW_STATUS_CODES.NEW_APPLICATION &&
+      hasLegacyStatus &&
+      Number(status.legacyStatus) === 0
+    )
+  }
+
+  const handleOpenSubmitModal = (customer) => {
+    if (!canSubmitToRm(customer)) return
+    setSubmitError(null)
+    setSubmitSuccess('')
+    setCustomerToSubmit(customer)
+  }
+
+  const handleCloseSubmitModal = () => {
+    if (!isSubmittingToRm) {
+      setCustomerToSubmit(null)
+      setSubmitError(null)
+    }
+  }
+
+  const handleConfirmSubmitToRm = async () => {
+    if (!customerToSubmit || isSubmittingToRm) return
+
+    const customerId =
+      customerToSubmit.agentCustomerId || customerToSubmit.AgentCustomerId || customerToSubmit.id
+    if (!customerId) {
+      setSubmitError('Unable to identify this customer application.')
+      return
+    }
+
+    setIsSubmittingToRm(true)
+    setSubmitError(null)
+
+    try {
+      // Re-check the authoritative record immediately before the mutation so a stale
+      // history row cannot submit an application that has already moved forward.
+      const latestCustomer = await agentCustomerService.getCustomerById(customerId)
+      if (!isCustomerOwnedByAgent(latestCustomer, agentId) || !canSubmitToRm(latestCustomer)) {
+        setSubmitError('This application is no longer eligible for submission to RM. Please refresh the history.')
+        await fetchSubmissions()
+        return
+      }
+
+      // The shared helper performs the PUT and confirms RM_VERIFICATION_PENDING via GET.
+      await submitCustomerToRm({
+        customerService: agentCustomerService,
+        customerId,
+      })
+
+      setCustomerToSubmit(null)
+      setSubmitError(null)
+      setSubmitSuccess('Customer application submitted to RM successfully.')
+      await fetchSubmissions()
+    } catch (err) {
+      console.error('Failed to submit customer to RM', err)
+      const errInfo = getApiErrorMessage(err)
+      const errMsg =
+        errInfo?.global ||
+        err?.response?.data?.message ||
+        err?.message ||
+        'Unable to submit this application to RM. Please try again.'
+      setSubmitError(errMsg)
+
+      // Reconcile the list with the authoritative backend state before allowing a retry.
+      try {
+        await fetchSubmissions()
+      } catch (refreshError) {
+        console.error('Failed to refresh submission history after RM submission error', refreshError)
+      }
+    } finally {
+      setIsSubmittingToRm(false)
+    }
+  }
+
   const handleOpenDeleteModal = (customer) => {
     setCustomerToDelete(customer)
     setDeleteError(null)
@@ -451,6 +543,12 @@ function SubmissionHistory() {
     <div className="submission-history">
       {/* Main Table Card */}
       <div className="submission-history-card">
+        {submitSuccess && (
+          <div className="history-submit-success" role="status">
+            <CheckCircle2 size={16} /> {submitSuccess}
+          </div>
+        )}
+
         {/* Filter Bar */}
         <div className="filter-bar">
           <div className="filter-search-box">
@@ -642,6 +740,17 @@ function SubmissionHistory() {
                           >
                             <Eye size={15} strokeWidth={1.8} /> View Details
                           </button>
+                          {canSubmitToRm(item) && (
+                              <button
+                                type="button"
+                                className="btn-submit-rm"
+                                onClick={() => handleOpenSubmitModal(item)}
+                                title="Submit customer application to RM"
+                                aria-label={`Submit ${item.fullName || 'Customer'} to RM`}
+                              >
+                                <Send size={14} strokeWidth={1.8} /> Submit to RM
+                              </button>
+                          )}
                           {isNewApplication(item.workflowStatus) && (
                             <>
                               <button
@@ -755,6 +864,79 @@ function SubmissionHistory() {
                 disabled={isDeleting}
               >
                 {isDeleting ? 'Deleting...' : 'Yes, Delete'}
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* Submit to RM Confirmation Modal */}
+      {customerToSubmit && (
+        <div
+          className="history-submit-modal-backdrop"
+          onClick={handleCloseSubmitModal}
+          role="dialog"
+          aria-modal="true"
+          aria-labelledby="submit-rm-modal-title"
+        >
+          <div
+            className="history-submit-modal-content"
+            onClick={(e) => e.stopPropagation()}
+          >
+            <div className="history-submit-modal-header">
+              <div className="history-submit-modal-icon">
+                <Send size={20} />
+              </div>
+              <h3 id="submit-rm-modal-title" className="history-submit-modal-title">
+                Submit Application to RM
+              </h3>
+            </div>
+
+            {submitError && (
+              <div className="history-submit-modal-error" role="alert">
+                {submitError}
+              </div>
+            )}
+
+            <div className="history-submit-modal-summary">
+              <div>
+                <span className="history-submit-modal-label">Customer Name</span>
+                <strong>{customerToSubmit.fullName || '—'}</strong>
+              </div>
+              <div>
+                <span className="history-submit-modal-label">Customer Code</span>
+                <strong>{customerToSubmit.customerCode || customerToSubmit.CustomerCode || '—'}</strong>
+              </div>
+              <div>
+                <span className="history-submit-modal-label">Loan Product</span>
+                <strong>{customerToSubmit.loanProductName || customerToSubmit.loanProduct || customerToSubmit.productName || '—'}</strong>
+              </div>
+              <div>
+                <span className="history-submit-modal-label">Requested Loan Amount</span>
+                <strong>{formatCurrency(customerToSubmit.expectedLoanAmount)}</strong>
+              </div>
+            </div>
+
+            <p className="history-submit-modal-message">
+              Are you sure you want to submit this application to RM for verification?
+            </p>
+
+            <div className="history-submit-modal-actions">
+              <button
+                type="button"
+                className="history-submit-modal-btn-cancel"
+                onClick={handleCloseSubmitModal}
+                disabled={isSubmittingToRm}
+              >
+                Cancel
+              </button>
+              <button
+                type="button"
+                className="history-submit-modal-btn-confirm"
+                onClick={handleConfirmSubmitToRm}
+                disabled={isSubmittingToRm}
+              >
+                {isSubmittingToRm ? 'Submitting...' : 'Confirm Submission'}
               </button>
             </div>
           </div>
