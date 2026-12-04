@@ -88,7 +88,7 @@ export const fmtDateTime = (v) => {
 
 /* ── Export Hook ───────────────────────────────────────────────────── */
 
-export function usePrintAndPdf(ref, { title, fileName, onPdfGenerated }) {
+export function usePrintAndPdf(ref, { title, fileName, onPdfGenerated, onBeforePdfGenerated }) {
   const [isExporting, setIsExporting] = useState(false);
   const [exportAction, setExportAction] = useState(null);
   const [exportError, setExportError] = useState(null);
@@ -147,6 +147,7 @@ export function usePrintAndPdf(ref, { title, fileName, onPdfGenerated }) {
       if (!pdf) return;
       if (action === 'save') {
         if (!onPdfGenerated) throw new Error('Save is not configured for this document.');
+        if (onBeforePdfGenerated) await onBeforePdfGenerated();
         await onPdfGenerated(pdf, fileName);
         setExportSuccess('PDF saved successfully.');
         return;
@@ -160,7 +161,7 @@ export function usePrintAndPdf(ref, { title, fileName, onPdfGenerated }) {
       setIsExporting(false);
       setExportAction(null);
     }
-  }, [buildPdf, fileName, onPdfGenerated, title]);
+  }, [buildPdf, fileName, onBeforePdfGenerated, onPdfGenerated, title]);
 
   const handleDownloadPdf = useCallback(async () => runExport('download'), [runExport]);
   const handleSavePdf = useCallback(async () => runExport('save'), [runExport]);

@@ -3,12 +3,16 @@ import { useEffect, useMemo, useRef, useState } from 'react';
 import toast from 'react-hot-toast';
 import { useLocation, useNavigate } from 'react-router-dom';
 import backOfficeService from '../../../../../back_office/src/back-office/api/backOfficeService';
+import { getStoredUser } from '../../../../../../Core/src/auth/session';
 import { getFees } from '../../../../../../Master_Module/src/api/masters/feeMasterApi';
 import { buildApplicationRoute, getOperationsWorkflowRoute, ROUTES } from '../../../config/routeConfig';
 import { useOperationsApplication } from '../../../context/OperationsApplicationContext';
 import OperationsWorkflowSteps from '../../../components/OperationsWorkflowSteps';
 import OperationsLayout from '../../../layouts/OperationsLayout';
 import operationsFeesService, { getFeesApiErrorMessage } from '../../../services/operationsFeesService';
+import operationsFurtherDisbursementService from '../../../services/operationsFurtherDisbursementService';
+import { loadFurtherDisbursementEligibility } from '../../../components/FurtherDisbursement/furtherDisbursementEligibility';
+import { getRequestParts, hasData } from '../../../components/FurtherDisbursement/furtherDisbursementData';
 import { markScheduleBasisChanged } from '../../../services/operationsScheduleFreshness';
 import {
   createEmptyFeeRow,
@@ -117,6 +121,49 @@ function getDisbursementValues(response) {
   };
 }
 
+function getRequestDisbursementValues(response) {
+  return {
+    grossDisbursementAmount: response?.trancheGrossDisbursementAmount ?? response?.TrancheGrossDisbursementAmount ?? null,
+    totalApplicableFeeDeduction: response?.trancheFeeDeduction ?? response?.TrancheFeeDeduction ?? null,
+    finalNetDisbursementAmount: response?.trancheNetDisbursementAmount ?? response?.TrancheNetDisbursementAmount ?? null,
+  };
+}
+
+function getRequestDraftLines(response) {
+  const policy = response?.feesCollectedOnFirstDisbursementOnly ?? response?.FeesCollectedOnFirstDisbursementOnly;
+  const restricted = response?.additionalFeesNotAllowed ?? response?.AdditionalFeesNotAllowed;
+  if (policy !== true || restricted !== true) {
+    throw new Error('The further disbursement fee policy could not be confirmed.');
+  }
+  if (!response || (!Object.prototype.hasOwnProperty.call(response, 'draft') && !Object.prototype.hasOwnProperty.call(response, 'Draft'))) {
+    throw new Error('The request fee draft could not be verified.');
+  }
+  const draft = response.draft ?? response.Draft;
+  if (draft == null) return [];
+  const lines = draft.lines ?? draft.Lines;
+  if (!Array.isArray(lines)) throw new Error('The request fee draft lines could not be verified.');
+  return lines;
+}
+
+function getRequestFeeTotals(normalizedDraft) {
+  const totals = getHeaderTotals(normalizedDraft?.header);
+  const rows = normalizedDraft?.lines || [];
+  const fields = {
+    totalCalculatedFee: 'calculatedFee',
+    totalTotPaid: 'totalPaid',
+    totalNetGst: 'netGst',
+    totalTotRemaining: 'totalRemaining',
+  };
+  Object.entries(fields).forEach(([total, field]) => {
+    if (totals[total] != null || !rows.length) return;
+    const values = rows.map((row) => row[field]);
+    if (values.every((value) => value !== '' && value != null && Number.isFinite(Number(value)))) {
+      totals[total] = values.reduce((sum, value) => sum + Number(value), 0);
+    }
+  });
+  return totals;
+}
+
 function clearDerivedValues(row) {
   return DERIVED_FIELDS.reduce((next, field) => ({ ...next, [field]: '' }), { ...row });
 }
@@ -131,7 +178,7 @@ function errorSummary(errors) {
     .filter(Boolean)[0] || '';
 }
 
-function FeeRow({ row, index, feeOptions, selectedFeeIds, errors, onChange, onRemove, disabled }) {
+function FeeRow({ row, index, feeOptions, selectedFeeIds, errors, onChange, onRemove, disabled, historical = false }) {
   const rowErrors = errors?.[index] || {};
   const feeName = row.feeName || `Fee line ${index + 1}`;
   const currentFeeId = normalizeFeeId(row.feeId);
@@ -243,7 +290,7 @@ function FeeRow({ row, index, feeOptions, selectedFeeIds, errors, onChange, onRe
         </td>
       ))}
       <td className="operations-fees-cell operations-fees-cell--action">
-        <button
+        {!historical && <button
           type="button"
           className="operations-fees-remove-button"
           aria-label={`Remove fee line ${index + 1}`}
@@ -252,17 +299,50 @@ function FeeRow({ row, index, feeOptions, selectedFeeIds, errors, onChange, onRe
           disabled={disabled}
         >
           <Trash2 size={15} aria-hidden="true" />
-        </button>
+        </button>}
       </td>
     </tr>
   );
 }
 
-export default function Fees() {
+function FeesTable({ rows, feeOptions, selectedFeeIds, errors, onChange, onRemove, disabled, emptyMessage, historical = false }) {
+  return (
+    <div className="operations-fees-table-wrap">
+      <table className="operations-fees-table">
+        <colgroup>
+          <col className="operations-fees-col operations-fees-col--serial" /><col className="operations-fees-col operations-fees-col--name" /><col className="operations-fees-col operations-fees-col--gst-treatment" />
+          {MANUAL_COLUMNS.map((column) => <col className={`operations-fees-col ${column.className}`} key={column.key} />)}
+          {PRE_PAYMENT_DERIVED_COLUMNS.map((column) => <col className={`operations-fees-col ${column.className}`} key={column.key} />)}
+          {PAYMENT_COLUMNS.map((column) => <col className={`operations-fees-col ${column.className}`} key={column.key} />)}
+          {POST_PAYMENT_DERIVED_COLUMNS.map((column) => <col className={`operations-fees-col ${column.className}`} key={column.key} />)}
+          {TEXT_COLUMNS.map((column) => <col className={`operations-fees-col ${column.className}`} key={column.key} />)}
+          <col className="operations-fees-col operations-fees-col--action" />
+        </colgroup>
+        <thead><tr>
+          <th scope="col">S.No</th><th scope="col">Fee Name / ID</th><th scope="col">GST Treatment</th>
+          {MANUAL_COLUMNS.map((column) => <th scope="col" className={column.className} key={column.key}>{column.label}</th>)}
+          {PRE_PAYMENT_DERIVED_COLUMNS.map((column) => <th scope="col" className={column.className} key={column.key}>{column.label}</th>)}
+          {PAYMENT_COLUMNS.map((column) => <th scope="col" className={column.className} key={column.key}>{column.label}</th>)}
+          {POST_PAYMENT_DERIVED_COLUMNS.map((column) => <th scope="col" className={column.className} key={column.key}>{column.label}</th>)}
+          {TEXT_COLUMNS.map((column) => <th scope="col" className={column.className} key={column.key}>{column.label}</th>)}
+          <th scope="col" className="operations-fees-col--action">Action</th>
+        </tr></thead>
+        <tbody>
+          {rows.length === 0 ? (emptyMessage ? <tr><td className="operations-fees-empty-state" colSpan={19}>{emptyMessage}</td></tr> : null) : rows.map((row, index) => (
+            <FeeRow key={row.rowKey} row={row} index={index} feeOptions={feeOptions} selectedFeeIds={selectedFeeIds} errors={errors} onChange={onChange} onRemove={onRemove} disabled={disabled} historical={historical} />
+          ))}
+        </tbody>
+      </table>
+    </div>
+  );
+}
+
+export function InitialFees({ requestMode = false } = {}) {
   const navigate = useNavigate();
   const location = useLocation();
   const {
     applicationId,
+    applicationProductDetailsId: contextProductId,
     application,
     profile,
     profileLoading,
@@ -270,7 +350,9 @@ export default function Fees() {
     makerCanEdit,
     checkerCanEdit,
     roleCode,
+    workflow,
     workflowStatus,
+    requestId: furtherDisbursementRequestId,
   } = useOperationsApplication();
   const requestIdRef = useRef(0);
   const previewRequestIdRef = useRef(0);
@@ -281,6 +363,8 @@ export default function Fees() {
   const savedSnapshotRef = useRef(null);
   const [masterOptions, setMasterOptions] = useState([]);
   const [rows, setRows] = useState([]);
+  const [baselineRows, setBaselineRows] = useState([]);
+  const [baselineHeader, setBaselineHeader] = useState(EMPTY_HEADER);
   const [header, setHeader] = useState(EMPTY_HEADER);
   const [disbursement, setDisbursement] = useState({ grossDisbursementAmount: null, totalApplicableFeeDeduction: null, finalNetDisbursementAmount: null });
   const [operationsFeeHeaderId, setOperationsFeeHeaderId] = useState(null);
@@ -289,6 +373,8 @@ export default function Fees() {
   const [loadState, setLoadState] = useState({ status: 'idle', error: '' });
   const [previewState, setPreviewState] = useState({ status: 'idle', error: '', errors: {} });
   const [saveState, setSaveState] = useState({ saving: false, error: '' });
+  const [clearState, setClearState] = useState({ saving: false, error: '' });
+  const clearInProgressRef = useRef(false);
   const [recordMode, setRecordMode] = useState('new');
   const isCheckerMode = roleCode === 'CHECKER';
   const [checkerEditMode, setCheckerEditMode] = useState(false);
@@ -316,6 +402,16 @@ export default function Fees() {
 
   const buildContextRoute = (route) => {
     const resolvedRoute = getOperationsWorkflowRoute(route, roleCode);
+    if (requestMode) {
+      const params = new URLSearchParams(location.search);
+      const customerId = agentCustomerId || applicationId;
+      const productId = resolvedApplicationProductDetailsId || directApplicationProductDetailsId || contextProductId;
+      if (customerId != null) params.set('applicationId', String(customerId));
+      if (productId != null) params.set('applicationProductDetailsId', String(productId));
+      params.set('mode', 'FURTHER_DISBURSEMENT');
+      if (furtherDisbursementRequestId != null) params.set('requestId', String(furtherDisbursementRequestId));
+      return `${resolvedRoute}?${params.toString()}`;
+    }
     return location.search ? `${resolvedRoute}${location.search}` : buildApplicationRoute(resolvedRoute, applicationId);
   };
   const confirmNavigation = () => (
@@ -327,6 +423,16 @@ export default function Fees() {
 
   const workflowLocked = workflowStatus !== 'ready' || !(makerCanEdit || (checkerEditAllowed && checkerEditMode));
   const controlsDisabled = loadState.status !== 'ready' || saveState.saving || recordMode === 'view' || workflowLocked;
+  const storedUser = requestMode && isCheckerMode ? getStoredUser(['CHECKER']) || getStoredUser() || {} : {};
+  const assignedCheckerId = readValue(workflow, 'assignedCheckerStaffId', 'AssignedCheckerStaffId', 'assignedStaffId', 'AssignedStaffId');
+  const checkerIdentities = [
+    readValue(profile, 'staffId', 'StaffId', 'operationsUserId', 'OperationsUserId', 'id', 'Id'),
+    readValue(storedUser, 'staffId', 'StaffId', 'operationsUserId', 'OperationsUserId', 'id', 'Id'),
+  ].filter((value) => value != null && String(value).trim() !== '');
+  const canClearRequestFees = workflowStatus === 'ready' && (makerCanEdit || (
+    checkerCanEdit && assignedCheckerId != null
+    && checkerIdentities.some((value) => String(value).trim() === String(assignedCheckerId).trim())
+  ));
 
   useEffect(() => {
     const requestId = ++requestIdRef.current;
@@ -334,6 +440,8 @@ export default function Fees() {
     latestPreviewKeyRef.current = '';
     suppressPreviewRef.current = true;
     setRows([]);
+    setBaselineRows([]);
+    setBaselineHeader(EMPTY_HEADER);
     setMasterOptions([]);
     setHeader(EMPTY_HEADER);
     setDisbursement({ grossDisbursementAmount: null, totalApplicableFeeDeduction: null, finalNetDisbursementAmount: null });
@@ -346,6 +454,7 @@ export default function Fees() {
     setCheckerEditMode(false);
     setPreviewState({ status: 'idle', error: '', errors: {} });
     setSaveState({ saving: false, error: '' });
+    setClearState({ saving: false, error: '' });
 
     if (profileLoading) {
       setLoadState({ status: 'loading', error: '' });
@@ -376,6 +485,51 @@ export default function Fees() {
         }
         if (!applicationProductDetailsId) throw new Error('Application Product Details are unavailable for the selected application.');
         setResolvedApplicationProductDetailsId(applicationProductDetailsId);
+
+        if (requestMode && furtherDisbursementRequestId) {
+          const [masterResult, requestResult] = await Promise.all([
+            getFees(),
+            operationsFurtherDisbursementService.getRequestFees(furtherDisbursementRequestId),
+          ]);
+          if (!isMounted || requestId !== requestIdRef.current) return;
+          getRequestDraftLines(requestResult);
+          const activeMasters = normalizeFeeMasterRecords(masterResult);
+          const { baseline: requestBaseline, draft: requestDraft } = getRequestParts(requestResult);
+          const approvedResponse = hasData(requestBaseline)
+            ? requestBaseline
+            : await operationsFeesService.getByCustomer(agentCustomerId, applicationProductDetailsId);
+          if (!isMounted || requestId !== requestIdRef.current) return;
+          const normalizedBaseline = approvedResponse ? mapFeesResponse(approvedResponse) : null;
+          const normalizedRequest = mapFeesResponse(requestDraft);
+          const restoredRows = normalizedRequest.lines;
+          const restoredNotes = normalizedRequest.header?.notes ?? normalizedRequest.header?.Notes ?? requestDraft?.notes ?? requestDraft?.Notes ?? '';
+          const restoredHeader = getRequestFeeTotals(normalizedRequest);
+          const restoredDisbursement = getRequestDisbursementValues(requestResult);
+          const restoredManualRowsKey = getManualRowsSignature(restoredRows);
+          setMasterOptions(mergeFeeMasterOptions(activeMasters, [...(normalizedBaseline?.lines || []), ...restoredRows]));
+          setBaselineRows(normalizedBaseline?.lines || []);
+          setBaselineHeader(getHeaderTotals(normalizedBaseline?.header));
+          setRows(restoredRows);
+          setHeader(restoredHeader);
+          setDisbursement(restoredDisbursement);
+          setOperationsFeeHeaderId(validId(furtherDisbursementRequestId));
+          setNotes(restoredNotes);
+          latestPreviewKeyRef.current = restoredManualRowsKey;
+          savedStateRef.current = { manualRowsKey: restoredManualRowsKey, notes: restoredNotes };
+          savedSnapshotRef.current = {
+            rows: cloneFeeRows(restoredRows),
+            header: { ...restoredHeader },
+            disbursement: { ...restoredDisbursement },
+            notes: restoredNotes,
+            headerId: validId(furtherDisbursementRequestId),
+            manualRowsKey: restoredManualRowsKey,
+            previewState: { status: 'ready', error: '', errors: {} },
+          };
+          setRecordMode(restoredRows.length ? 'view' : 'new');
+          setPreviewState({ status: 'ready', error: '', errors: {} });
+          setLoadState({ status: 'ready', error: '' });
+          return;
+        }
 
         const [masterResult, savedResult] = await Promise.allSettled([
           getFees(),
@@ -433,9 +587,10 @@ export default function Fees() {
     loadFees();
     return () => {
       isMounted = false;
+      if (requestMode && requestIdRef.current === requestId) requestIdRef.current += 1;
       previewRequestIdRef.current += 1;
     };
-  }, [agentCustomerId, applicationId, contextSignature, directApplicationProductDetailsId, operationsUserId, profileError, profileLoading, reloadKey]);
+  }, [agentCustomerId, applicationId, contextSignature, directApplicationProductDetailsId, furtherDisbursementRequestId, operationsUserId, profileError, profileLoading, reloadKey, requestMode]);
 
   useEffect(() => () => {
     if (previewTimerRef.current) clearTimeout(previewTimerRef.current);
@@ -443,6 +598,7 @@ export default function Fees() {
 
   useEffect(() => {
     if (loadState.status !== 'ready') return undefined;
+    if (requestMode) return undefined;
     if (suppressPreviewRef.current) {
       suppressPreviewRef.current = false;
       return undefined;
@@ -490,10 +646,14 @@ export default function Fees() {
     return () => {
       if (previewTimerRef.current) clearTimeout(previewTimerRef.current);
     };
-  }, [agentCustomerId, loadState.status, manualRowsKey, notes, operationsUserId, previewRetryKey, resolvedApplicationProductDetailsId]);
+  }, [agentCustomerId, loadState.status, manualRowsKey, notes, operationsUserId, previewRetryKey, requestMode, resolvedApplicationProductDetailsId]);
 
   const updateRow = (rowKey, field, value, relatedFeeName, metadata = {}) => {
     if (workflowLocked) return;
+    if (requestMode) {
+      setHeader(EMPTY_HEADER);
+      setDisbursement({ grossDisbursementAmount: null, totalApplicableFeeDeduction: null, finalNetDisbursementAmount: null });
+    }
     setRows((currentRows) => currentRows.map((row) => (
         row.rowKey === rowKey
         ? clearDerivedValues({
@@ -552,11 +712,51 @@ export default function Fees() {
     setRecordMode(snapshot.headerId ? 'view' : 'new');
   };
 
+  const requestContinuationBlocked = requestMode && (loadState.status !== 'ready' || rows.length > 0 || clearState.saving
+    || !furtherDisbursementRequestId || !(agentCustomerId || applicationId)
+    || !(resolvedApplicationProductDetailsId || directApplicationProductDetailsId || contextProductId));
+
   const handleContinue = () => {
+    if (requestContinuationBlocked) return;
     navigate(buildContextRoute(ROUTES.MAKER_REPAYMENT_SCHEDULE));
   };
 
+  const handleClearRequestDraft = async () => {
+    if (!requestMode || !canClearRequestFees || !furtherDisbursementRequestId || loadState.status !== 'ready'
+      || rows.length === 0 || clearInProgressRef.current) return;
+    const activeLoad = requestIdRef.current;
+    clearInProgressRef.current = true;
+    setClearState({ saving: true, error: '' });
+    try {
+      await loadFurtherDisbursementEligibility(agentCustomerId, resolvedApplicationProductDetailsId || directApplicationProductDetailsId || contextProductId);
+      await operationsFurtherDisbursementService.updateRequestFees(furtherDisbursementRequestId, { lines: [] });
+      const response = await operationsFurtherDisbursementService.getRequestFees(furtherDisbursementRequestId);
+      const persistedLines = getRequestDraftLines(response);
+      if (persistedLines.length !== 0) throw new Error('The existing fee draft has not been cleared.');
+      if (activeLoad !== requestIdRef.current) return;
+      const { baseline } = getRequestParts(response);
+      if (hasData(baseline)) {
+        const normalizedBaseline = mapFeesResponse(baseline);
+        setBaselineRows(normalizedBaseline.lines);
+        setBaselineHeader(getHeaderTotals(normalizedBaseline.header));
+      }
+      setRows([]);
+      setDisbursement(getRequestDisbursementValues(response));
+      setHeader(EMPTY_HEADER);
+      savedStateRef.current = { manualRowsKey: getManualRowsSignature([]), notes: '' };
+      setNotes('');
+      setClearState({ saving: false, error: '' });
+    } catch (error) {
+      if (activeLoad === requestIdRef.current) {
+        setClearState({ saving: false, error: getFeesApiErrorMessage(error, 'Unable to clear the existing fee draft.') });
+      }
+    } finally {
+      clearInProgressRef.current = false;
+    }
+  };
+
   const handleSave = async () => {
+    if (requestMode) return;
     if (workflowLocked) {
       toast.error('This application is read-only under its current workflow status.');
       return;
@@ -576,29 +776,32 @@ export default function Fees() {
 
     setSaveState({ saving: true, error: '' });
     try {
-      const response = await operationsFeesService.save(buildFeesPayload({
+      const feesPayload = buildFeesPayload({
         agentCustomerId,
         applicationProductDetailsId: resolvedApplicationProductDetailsId,
         createdBy: operationsUserId,
         notes,
         rows,
-      }));
+      });
+      const response = await operationsFeesService.save(feesPayload);
       const persistedResponse = await operationsFeesService.getByCustomer(agentCustomerId, resolvedApplicationProductDetailsId);
       if (!persistedResponse) throw new Error('Fees were saved, but persistence verification returned no saved record.');
       const normalized = mapFeesResponse(persistedResponse || response);
+      const persistedHeader = getHeaderTotals(normalized.header);
+      const persistedDisbursement = getDisbursementValues(normalized);
       setRows(normalized.lines);
-      setHeader(getHeaderTotals(normalized.header));
-      setDisbursement(getDisbursementValues(normalized));
-      setOperationsFeeHeaderId(normalized.header?.operationsFeeHeaderId ?? normalized.header?.OperationsFeeHeaderId ?? null);
+      setHeader(persistedHeader);
+      setDisbursement(persistedDisbursement);
+      const savedHeaderId = validId(normalized.header?.operationsFeeHeaderId ?? normalized.header?.OperationsFeeHeaderId);
+      setOperationsFeeHeaderId(savedHeaderId);
       setNotes(normalized.header?.notes ?? normalized.header?.Notes ?? notes);
       latestPreviewKeyRef.current = getManualRowsSignature(normalized.lines);
       const savedNotes = normalized.header?.notes ?? normalized.header?.Notes ?? notes;
-      const savedHeaderId = validId(normalized.header?.operationsFeeHeaderId ?? normalized.header?.OperationsFeeHeaderId);
       if (!savedHeaderId) throw new Error('Fees were saved, but the persistence response did not contain a valid fee header ID.');
       savedSnapshotRef.current = {
         rows: cloneFeeRows(normalized.lines),
-        header: { ...getHeaderTotals(normalized.header) },
-        disbursement: { ...getDisbursementValues(normalized) },
+        header: { ...persistedHeader },
+        disbursement: { ...persistedDisbursement },
         notes: savedNotes,
         headerId: savedHeaderId,
         manualRowsKey: getManualRowsSignature(normalized.lines),
@@ -645,10 +848,8 @@ export default function Fees() {
     || saveState.saving
     || recordMode === 'view'
     || (recordMode === 'edit' && !hasUnsavedChanges)
-    || previewState.status === 'pending'
-    || previewState.status === 'error'
-    || hasValidationErrors(saveValidationErrors)
-    || !previewReadyForCurrentState;
+    || (!requestMode && (previewState.status === 'pending' || previewState.status === 'error' || !previewReadyForCurrentState))
+    || hasValidationErrors(requestMode && !previewReadyForCurrentState ? validationErrors : saveValidationErrors);
 
   return (
     <OperationsLayout title="Fees" subtitle="Operations Maker workflow">
@@ -658,7 +859,14 @@ export default function Fees() {
           applicationId={applicationId}
           completedStepIds={operationsFeeHeaderId ? ['fees'] : []}
           roleCode={roleCode}
-          onNavigate={(route) => confirmNavigation() && navigate(buildContextRoute(route))}
+          onNavigate={(route) => {
+            const loanBasicRoute = getOperationsWorkflowRoute(ROUTES.MAKER_LOAN_BASIC_DETAILS, roleCode);
+            if (requestMode && (clearState.saving || (requestContinuationBlocked && route !== loanBasicRoute))) {
+              toast.error(rows.length > 0 ? 'Clear the existing fee draft before continuing.' : 'Wait until request fees are verified.');
+              return;
+            }
+            if (confirmNavigation()) navigate(buildContextRoute(route));
+          }}
         />
 
         <section className="operations-fees-section operations-fees-loan-summary" aria-label="Loan summary">
@@ -670,42 +878,62 @@ export default function Fees() {
         {loadState.status === 'loading' && <div className="operations-fees-state" role="status">Loading Fee Master and saved Fees...</div>}
         {loadState.status === 'error' && <div className="operations-fees-state operations-fees-state--error" role="alert"><span>{loadState.error}</span><button type="button" className="operations-fees-button operations-fees-button--secondary" onClick={() => setReloadKey((value) => value + 1)}><RefreshCw size={15} aria-hidden="true" /> Retry</button></div>}
 
-        <section className="operations-fees-section" aria-labelledby="operations-fees-details">
+        {requestMode && loadState.status === 'ready' && (
+          <section className="operations-fees-section" aria-labelledby="operations-fees-baseline-details">
+            <div className="operations-fees-section-heading">
+              <h2 id="operations-fees-baseline-details">Approved Fees — Historical</h2>
+            </div>
+            <FeesTable
+              rows={baselineRows}
+              feeOptions={masterOptions}
+              selectedFeeIds={new Set()}
+              errors={{}}
+              disabled
+              historical
+              emptyMessage="No approved fee lines."
+            />
+            <div className="operations-fees-metrics" aria-label="Approved fee totals">
+              {[
+                ['Total Calculated Fee', baselineHeader.totalCalculatedFee],
+                ['Total Paid', baselineHeader.totalTotPaid],
+                ['GST Amount', baselineHeader.totalNetGst],
+                ['Total Remaining', baselineHeader.totalTotRemaining],
+              ].map(([label, value]) => (
+                <div className="operations-fees-metric" key={label}><span>{label}</span><strong>{formatCurrency(value)}</strong></div>
+              ))}
+            </div>
+          </section>
+        )}
+
+        {requestMode && loadState.status === 'ready' && (
+          <div className="operations-fees-state" role="status">
+            All applicable loan fees are deducted during the first disbursement. No additional fees apply.
+          </div>
+        )}
+        {requestMode && loadState.status === 'ready' && rows.length > 0 && (
+          <div className="operations-fees-state operations-fees-state--error" role="alert">
+            <span>An existing fee draft must be cleared before continuing.</span>
+            {canClearRequestFees ? (
+              <button type="button" className="operations-fees-button operations-fees-button--secondary" onClick={handleClearRequestDraft} disabled={clearState.saving}>
+                {clearState.saving ? 'Clearing…' : 'Clear Existing Fee Draft'}
+              </button>
+            ) : <span>Only an authorized user can clear this draft.</span>}
+          </div>
+        )}
+        {requestMode && clearState.error && <div className="operations-fees-state operations-fees-state--error" role="alert">{clearState.error}</div>}
+
+        {!requestMode && <section className="operations-fees-section" aria-labelledby="operations-fees-details">
           <div className="operations-fees-section-heading operations-fees-section-heading--actions">
-            <div><h2 id="operations-fees-details">Fee Details</h2></div>
+            <div><h2 id="operations-fees-details">{requestMode ? 'Current Tranche Fee Details' : 'Fee Details'}</h2></div>
              <div className="operations-fees-section-actions">
                <button type="button" className="operations-fees-button operations-fees-button--secondary" onClick={addFeeRow} disabled={addFeeLineDisabled}><Plus size={15} aria-hidden="true" /> Add Fee Line</button>
                {loadState.status === 'ready' && unusedActiveFeeOptions.length === 0 && <span className="operations-fees-helper">All available fee types have been added.</span>}
              </div>
           </div>
-          <div className="operations-fees-table-wrap">
-            <table className="operations-fees-table">
-              <colgroup>
-                 <col className="operations-fees-col operations-fees-col--serial" /><col className="operations-fees-col operations-fees-col--name" /><col className="operations-fees-col operations-fees-col--gst-treatment" />
-                 {MANUAL_COLUMNS.map((column) => <col className={`operations-fees-col ${column.className}`} key={column.key} />)}
-                 {PRE_PAYMENT_DERIVED_COLUMNS.map((column) => <col className={`operations-fees-col ${column.className}`} key={column.key} />)}
-                 {PAYMENT_COLUMNS.map((column) => <col className={`operations-fees-col ${column.className}`} key={column.key} />)}
-                 {POST_PAYMENT_DERIVED_COLUMNS.map((column) => <col className={`operations-fees-col ${column.className}`} key={column.key} />)}
-                {TEXT_COLUMNS.map((column) => <col className={`operations-fees-col ${column.className}`} key={column.key} />)}
-                 <col className="operations-fees-col operations-fees-col--action" />
-              </colgroup>
-              <thead><tr>
-                 <th scope="col">S.No</th><th scope="col">Fee Name / ID</th><th scope="col">GST Treatment</th>
-                 {MANUAL_COLUMNS.map((column) => <th scope="col" className={column.className} key={column.key}>{column.label}</th>)}
-                 {PRE_PAYMENT_DERIVED_COLUMNS.map((column) => <th scope="col" className={column.className} key={column.key}>{column.label}</th>)}
-                 {PAYMENT_COLUMNS.map((column) => <th scope="col" className={column.className} key={column.key}>{column.label}</th>)}
-                 {POST_PAYMENT_DERIVED_COLUMNS.map((column) => <th scope="col" className={column.className} key={column.key}>{column.label}</th>)}
-                {TEXT_COLUMNS.map((column) => <th scope="col" className={column.className} key={column.key}>{column.label}</th>)}
-                 <th scope="col" className="operations-fees-col--action">Action</th>
-              </tr></thead>
-              <tbody>
-                {rows.length === 0 && loadState.status === 'ready' ? <tr><td className="operations-fees-empty-state" colSpan={19}>No saved fee lines. Use Add Fee Line to begin.</td></tr> : rows.map((row, index) => <FeeRow key={row.rowKey} row={row} index={index} feeOptions={masterOptions} selectedFeeIds={selectedFeeIds} errors={validationErrors} onChange={updateRow} onRemove={removeFeeRow} disabled={controlsDisabled} />)}
-              </tbody>
-            </table>
-          </div>
-        </section>
+          <FeesTable rows={rows} feeOptions={masterOptions} selectedFeeIds={selectedFeeIds} errors={validationErrors} onChange={updateRow} onRemove={removeFeeRow} disabled={controlsDisabled} emptyMessage={loadState.status === 'ready' ? 'No saved fee lines. Use Add Fee Line to begin.' : ''} />
+        </section>}
 
-        {(previewState.status === 'pending' || previewState.status === 'invalid' || previewState.status === 'error') && (
+        {!requestMode && (previewState.status === 'pending' || previewState.status === 'invalid' || previewState.status === 'error') && (
           <div className="operations-fees-preview-status" role={previewState.status === 'error' ? 'alert' : 'status'}>
             {previewState.status === 'pending' && <span>Calculating latest Fees...</span>}
             {previewState.status === 'invalid' && <span>{previewState.error || 'Correct the highlighted fields before preview.'}</span>}
@@ -727,7 +955,7 @@ export default function Fees() {
         <section className="operations-fees-totals" aria-label="Fees and disbursement totals">
           <div className="operations-fees-totals-panel">
             <div className="operations-fees-totals-heading">
-              <h3>Disbursement</h3>
+              <h3>{requestMode ? 'Current Tranche Disbursement' : 'Disbursement'}</h3>
             </div>
             <div className="operations-fees-formula" role="group" aria-label="Disbursement Summary">
               <div className="operations-fees-formula-item">
@@ -747,9 +975,9 @@ export default function Fees() {
             </div>
           </div>
 
-          <div className="operations-fees-totals-panel" aria-label="Financial summary">
+          {!requestMode && <div className="operations-fees-totals-panel" aria-label="Financial summary">
             <div className="operations-fees-totals-heading">
-              <h3>Fee Totals</h3>
+              <h3>{requestMode ? 'Current Tranche Fee Totals' : 'Fee Totals'}</h3>
             </div>
             <div className="operations-fees-metrics">
               {summaryCards.map(([label, value]) => (
@@ -759,24 +987,35 @@ export default function Fees() {
                 </div>
               ))}
             </div>
-          </div>
+          </div>}
         </section>
 
         <footer className="operations-fees-footer">
           {saveState.error && <div className="operations-fees-save-error" role="alert">{saveState.error}</div>}
           <div className="operations-fees-actions operations-fees-actions--navigation">
-            <button type="button" className="operations-fees-button operations-fees-button--secondary" onClick={() => confirmNavigation() && navigate(buildContextRoute(ROUTES.MAKER_LOAN_BASIC_DETAILS))}>
+            <button type="button" className="operations-fees-button operations-fees-button--secondary" disabled={requestMode && clearState.saving} onClick={() => confirmNavigation() && navigate(buildContextRoute(ROUTES.MAKER_LOAN_BASIC_DETAILS))}>
               <ArrowLeft size={16} aria-hidden="true" /> Back
             </button>
-            {(recordMode === 'view' || recordMode === 'new') && (makerCanEdit || checkerEditAllowed) && <button type="button" className="operations-fees-button operations-fees-button--secondary" onClick={handleEdit}>Edit</button>}
-            {recordMode === 'edit' && <button type="button" className="operations-fees-button operations-fees-button--secondary" onClick={handleCancel} disabled={saveState.saving}>Cancel</button>}
-            <button type="button" className="operations-fees-button operations-fees-button--primary" onClick={handleSave} disabled={isSaveDisabled}>
-              {saveState.saving ? 'Saving…' : (isCheckerMode ? 'Save Changes' : 'Save & Continue')} <ArrowRight size={16} aria-hidden="true" />
-            </button>
-            {recordMode === 'view' && <button type="button" className="operations-fees-button operations-fees-button--primary" onClick={handleContinue}>Continue <ArrowRight size={16} aria-hidden="true" /></button>}
+            {requestMode ? (
+              <button type="button" className="operations-fees-button operations-fees-button--primary" onClick={handleContinue} disabled={requestContinuationBlocked}>Continue <ArrowRight size={16} aria-hidden="true" /></button>
+            ) : (
+              <>
+                {(recordMode === 'view' || recordMode === 'new') && (makerCanEdit || checkerEditAllowed) && <button type="button" className="operations-fees-button operations-fees-button--secondary" onClick={handleEdit}>Edit</button>}
+                {recordMode === 'edit' && <button type="button" className="operations-fees-button operations-fees-button--secondary" onClick={handleCancel} disabled={saveState.saving}>Cancel</button>}
+                <button type="button" className="operations-fees-button operations-fees-button--primary" onClick={handleSave} disabled={isSaveDisabled}>
+                  {saveState.saving ? 'Saving…' : (isCheckerMode ? 'Save Changes' : 'Save & Continue')} <ArrowRight size={16} aria-hidden="true" />
+                </button>
+                {recordMode === 'view' && <button type="button" className="operations-fees-button operations-fees-button--primary" onClick={handleContinue}>Continue <ArrowRight size={16} aria-hidden="true" /></button>}
+              </>
+            )}
           </div>
         </footer>
       </div>
     </OperationsLayout>
   );
+}
+
+export default function Fees() {
+  const { isFurtherDisbursement } = useOperationsApplication();
+  return <InitialFees requestMode={isFurtherDisbursement} />;
 }

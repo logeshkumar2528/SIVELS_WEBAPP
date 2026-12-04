@@ -8,7 +8,7 @@ import OperationsDocumentViewer from '../../../components/OperationsDocumentView
 import OperationsReadOnlyDocumentViewer from '../../../components/OperationsReadOnlyDocumentViewer';
 import { useOperationsApplication } from '../../../context/OperationsApplicationContext';
 import { getWorkflowStatusName } from '../../../components/operationsDashboardUtils';
-import { ROUTES } from '../../../config/routeConfig';
+import { buildOperationsRoute, ROUTES } from '../../../config/routeConfig';
 import { extractApiErrorMessage } from '../../../../../../Core/src/utils/apiErrorHandler';
 import './PendingApplications.css';
 
@@ -18,6 +18,12 @@ const WORKFLOW_STATUS_LABELS = Object.freeze({
 });
 
 function getPendingStatusLabel(application) {
+  if (application?.furtherDisbursementRequestId) {
+    return {
+      DRAFT: 'Further Disbursement Draft',
+      PREVIEWED: 'Further Disbursement Previewed',
+    }[String(application.requestStatus || '').trim().toUpperCase()] || 'Further Disbursement';
+  }
   const workflowStatusCode = String(application?.workflowStatusCode || '').trim().toUpperCase();
   return WORKFLOW_STATUS_LABELS[workflowStatusCode]
     || getWorkflowStatusName(application)
@@ -163,7 +169,7 @@ export default function PendingApplications() {
                   </thead>
                   <tbody>
                     {pageRows.map((application, rowIndex) => (
-                      <tr key={application.agentCustomerId}>
+                      <tr key={application.furtherDisbursementRequestId ? `FURTHER_DISBURSEMENT:${application.furtherDisbursementRequestId}` : `INITIAL_LOAN:${application.agentCustomerId}:${application.applicationProductDetailsId}`}>
                         <td className="operations-new-applications-index">{(currentPage - 1) * PAGE_SIZE + rowIndex + 1}</td>
                         <td>{application.loanAccountNumber || '—'}</td>
                         <td>
@@ -171,7 +177,7 @@ export default function PendingApplications() {
                             <ProfileImage application={application} />
                             <span className="operations-new-applications-customer-copy">
                               <strong>{application.fullName || '—'}</strong>
-                              <small>{application.customerCode || '—'}</small>
+                            <small>{application.customerCode || '—'}{application.furtherDisbursementRequestId && ` · Further Disbursement ${application.disbursementSequence || '—'} · Amount ${application.currentDisbursementAmount ?? application.disbursementAmount ?? '—'}`}</small>
                             </span>
                           </div>
                         </td>
@@ -187,7 +193,14 @@ export default function PendingApplications() {
                         <td><DocumentAction label="View" onClick={() => openDocument(application, 'sanction')} /></td>
                         <td><DocumentAction label="View" onClick={() => openReadOnlyDocuments(application, 'all')} /></td>
                         <td><DocumentAction label="View" onClick={() => openReadOnlyDocuments(application, 'verification')} /></td>
-                        <td><button type="button" className="operations-new-applications-verify-button" onClick={() => navigate(`${ROUTES.MAKER_LOAN_BASIC_DETAILS}?applicationId=${encodeURIComponent(application.agentCustomerId)}`)}>Continue</button></td>
+                        <td><button type="button" className="operations-new-applications-verify-button" onClick={() => application.furtherDisbursementRequestId
+                          ? navigate(buildOperationsRoute(ROUTES.MAKER_LOAN_BASIC_DETAILS, {
+                            applicationId: application.agentCustomerId,
+                            applicationProductDetailsId: application.applicationProductDetailsId,
+                            mode: 'FURTHER_DISBURSEMENT',
+                            requestId: application.furtherDisbursementRequestId,
+                          }))
+                          : navigate(`${ROUTES.MAKER_LOAN_BASIC_DETAILS}?applicationId=${encodeURIComponent(application.agentCustomerId)}`)}>Continue</button></td>
                       </tr>
                     ))}
                     {pageRows.length === 0 && <tr><td colSpan={10} className="operations-new-applications-empty">{applications.length === 0 ? 'No pending applications are available.' : 'No applications match your search.'}</td></tr>}

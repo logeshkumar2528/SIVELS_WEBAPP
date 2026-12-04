@@ -28,12 +28,40 @@ const REPAYMENT_AMOUNT_FIELDS = [
   ['rawClosingBalance', 'closingBalance', 'ClosingBalance', 'Closing Balance'],
 ];
 
+function readScheduleIdentity(schedule) {
+  return {
+    id: readValue(
+      schedule,
+      'operationsRepaymentScheduleId',
+      'OperationsRepaymentScheduleId',
+      'repaymentScheduleId',
+      'RepaymentScheduleId',
+      'scheduleId',
+      'ScheduleId',
+      'id',
+      'Id',
+    ),
+    version: readValue(schedule, 'scheduleVersion', 'ScheduleVersion', 'version', 'Version'),
+  };
+}
+
+function resolveFrequencyLabel(periodMonths, suppliedLabel) {
+  if (suppliedLabel && String(suppliedLabel).trim()) return String(suppliedLabel).trim();
+  if (Number(periodMonths) === 1) return 'Monthly';
+  if (Number(periodMonths) === 3) return 'Quarterly';
+  if (Number(periodMonths) === 6) return 'Half-Yearly';
+  if (Number(periodMonths) === 12) return 'Yearly';
+  return 'Installment';
+}
+
 export function normalizeOperationsKfsRepaymentRows(details) {
   if (!Array.isArray(details)) return [];
   return details.map((row, index) => {
     const normalized = {
       installment: readValue(row, 'emiNo', 'EmiNo') ?? index + 1,
       date: readValue(row, 'emiDate', 'EmiDate'),
+      rawDaysInPeriod: parseRepaymentAmount(readValue(row, 'daysInPeriod', 'DaysInPeriod')),
+      rawOpeningBalance: parseRepaymentAmount(readValue(row, 'openingBalance', 'OpeningBalance')),
     };
     REPAYMENT_AMOUNT_FIELDS.forEach(([normalizedKey, key, alternateKey]) => {
       normalized[normalizedKey] = parseRepaymentAmount(readValue(row, key, alternateKey));
@@ -126,6 +154,7 @@ export function isOperationsKfsEligible({
   applicationProductDetailsId,
   makerStaffId,
   scheduleVerifiedForKfs = false,
+  postApprovalKfs = null,
 }) {
   const operationsStatus = String(
     readValue(application, 'operationsStatus', 'OperationsStatus') || ''
@@ -133,14 +162,24 @@ export function isOperationsKfsEligible({
   const assignedMakerStaffId = readValue(application, 'assignedMakerStaffId', 'AssignedMakerStaffId');
   const customerCode = String(readValue(application, 'customerCode', 'CustomerCode') || '').trim();
 
+  const isPostApproval = postApprovalKfs?.enabled === true;
+  const workflowEligible = isPostApproval
+    ? Boolean(
+      postApprovalKfs.requestApproved
+        && postApprovalKfs.activeScheduleVerified
+        && postApprovalKfs.uploadPermission
+        && postApprovalKfs.aprVerified
+    )
+    : operationsStatus === 'PENDING'
+      && positiveNumber(makerStaffId)
+      && positiveNumber(assignedMakerStaffId)
+      && sameIdentifier(assignedMakerStaffId, makerStaffId);
+
   return Boolean(
     scheduleVerifiedForKfs
       && positiveNumber(agentCustomerId)
       && positiveNumber(applicationProductDetailsId)
-      && operationsStatus === 'PENDING'
-      && positiveNumber(makerStaffId)
-      && positiveNumber(assignedMakerStaffId)
-      && sameIdentifier(assignedMakerStaffId, makerStaffId)
+      && workflowEligible
       && customerCode
       && hasCompleteApprovedTerms(decision)
       && hasPersistedSchedule(schedule, details, agentCustomerId, applicationProductDetailsId)
@@ -158,6 +197,9 @@ export function buildOperationsKfsData({
   applicationProductDetailsId,
   makerStaffId,
   scheduleVerifiedForKfs = false,
+  paymentFrequencyPeriodMonths = null,
+  paymentFrequencyLabel = '',
+  postApprovalKfs = null,
 }) {
   const normalizedFees = fees && fees.header !== undefined && fees.lines !== undefined
     ? fees
@@ -166,6 +208,26 @@ export function buildOperationsKfsData({
       : null;
   const repaymentRows = normalizeOperationsKfsRepaymentRows(details);
   const repaymentValidation = validateOperationsKfsRepaymentRows(repaymentRows);
+  const scheduleIdentity = readScheduleIdentity(schedule);
+  const isPostApproval = postApprovalKfs?.enabled === true;
+  const customerCode = String(readValue(application, 'customerCode', 'CustomerCode') || '').trim();
+  const dataReady = Boolean(
+    positiveNumber(agentCustomerId)
+      && positiveNumber(applicationProductDetailsId)
+      && customerCode
+      && hasCompleteApprovedTerms(decision)
+      && hasPersistedSchedule(schedule, details, agentCustomerId, applicationProductDetailsId)
+      && normalizedFees
+  );
+  const cumulativeNetDisbursement = readValue(
+    normalizedFees,
+    'cumulativeNetDisbursement',
+    'CumulativeNetDisbursement',
+    'totalNetDisbursement',
+    'TotalNetDisbursement',
+    'finalNetDisbursementAmount',
+    'FinalNetDisbursementAmount',
+  );
 
   return {
     application,
@@ -176,6 +238,7 @@ export function buildOperationsKfsData({
     repaymentTotals: repaymentValidation.valid ? sumOperationsKfsRepaymentRows(repaymentRows) : null,
     repaymentValidation,
     validationError: repaymentValidation.valid ? '' : repaymentValidation.error,
+    dataReady,
     fees: normalizedFees,
     agentCustomerId,
     applicationProductDetailsId,
@@ -183,6 +246,16 @@ export function buildOperationsKfsData({
     loanProductId: readValue(application, 'loanProductId', 'LoanProductId'),
     loanProductName: readValue(application, 'loanProductName', 'LoanProductName'),
     uploadedBy: makerStaffId,
+    postApproval: isPostApproval,
+    operationsFurtherDisbursementRequestId: postApprovalKfs?.operationsFurtherDisbursementRequestId ?? null,
+    operationsRepaymentScheduleId: scheduleIdentity.id,
+    scheduleVersion: scheduleIdentity.version,
+    paymentFrequencyPeriodMonths,
+    paymentFrequencyLabel: resolveFrequencyLabel(paymentFrequencyPeriodMonths, paymentFrequencyLabel),
+    installmentCount: repaymentRows.length,
+    cumulativeNetDisbursement,
+    aprVerified: postApprovalKfs?.aprVerified === true,
+    aprPercent: postApprovalKfs?.aprPercent ?? null,
     isEligible: isOperationsKfsEligible({
       application,
       decision,
@@ -193,6 +266,7 @@ export function buildOperationsKfsData({
       applicationProductDetailsId,
       makerStaffId,
       scheduleVerifiedForKfs,
+      postApprovalKfs,
     }),
   };
 }

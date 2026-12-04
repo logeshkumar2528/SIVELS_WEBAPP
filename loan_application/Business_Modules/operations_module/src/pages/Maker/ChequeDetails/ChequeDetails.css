@@ -494,10 +494,40 @@
   padding: 14px 18px;
 }
 
+.operations-cheque-submit-confirmation {
+  display: flex;
+  flex-direction: column;
+}
+
+.operations-cheque-submit-confirmation .operations-cheque-modal-header,
+.operations-cheque-submit-confirmation .operations-cheque-modal-footer {
+  flex-shrink: 0;
+}
+
+.operations-cheque-submit-confirmation .operations-cheque-submit-summary {
+  min-height: 0;
+  overflow-y: auto;
+}
+
 .operations-cheque-submit-confirmation .operations-cheque-modal-footer {
   justify-content: flex-end;
   padding: 12px 18px 16px;
   border-top: 1px solid #d9e6dd;
+}
+
+.operations-cheque-approval-confirmation {
+  display: flex;
+  flex-direction: column;
+}
+
+.operations-cheque-approval-confirmation .operations-cheque-modal-header,
+.operations-cheque-approval-confirmation .operations-cheque-modal-footer {
+  flex-shrink: 0;
+}
+
+.operations-cheque-approval-body {
+  min-height: 0;
+  overflow-y: auto;
 }
 
 .operations-cheque-modal-header {

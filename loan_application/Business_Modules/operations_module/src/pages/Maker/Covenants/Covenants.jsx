@@ -8,7 +8,7 @@ import {
   X,
 } from 'lucide-react';
 import { useCallback, useEffect, useState } from 'react';
-import { useNavigate } from 'react-router-dom';
+import { useLocation, useNavigate } from 'react-router-dom';
 import { downloadDocument } from '../../../../../../Core/src/utils/documentFileActions';
 import { buildApplicationRoute, getOperationsWorkflowRoute, ROUTES } from '../../../config/routeConfig';
 import { useOperationsApplication } from '../../../context/OperationsApplicationContext';
@@ -21,6 +21,9 @@ import {
   getCreatedByUserId,
   operationsCovenantDetailsService,
 } from '../../../services/operationsCovenantDetailsService';
+import operationsFurtherDisbursementService from '../../../services/operationsFurtherDisbursementService';
+import { loadFurtherDisbursementEligibility } from '../../../components/FurtherDisbursement/furtherDisbursementEligibility';
+import { getCollection, getRequestParts, hasData, mergeCollections } from '../../../components/FurtherDisbursement/furtherDisbursementData';
 import './Covenants.css';
 
 const OTC_STATUS = {
@@ -281,10 +284,14 @@ function getCovenantDocument(record) {
   return null;
 }
 
-export default function Covenants() {
+export function InitialCovenants({ requestMode = false } = {}) {
   const navigate = useNavigate();
-  const { applicationId, application, makerCanEdit, checkerCanEdit, roleCode, workflowStatus } = useOperationsApplication();
+  const location = useLocation();
+  const { applicationId, application, makerCanEdit, checkerCanEdit, roleCode, workflowStatus, requestId: furtherDisbursementRequestId, refreshWorkflow } = useOperationsApplication();
   const workflowRoute = (route) => getOperationsWorkflowRoute(route, roleCode);
+  const buildContextRoute = (route) => location.search
+    ? `${workflowRoute(route)}${location.search}`
+    : buildApplicationRoute(workflowRoute(route), applicationId);
   const isCheckerMode = roleCode === 'CHECKER';
   const [checkerEditMode, setCheckerEditMode] = useState(false);
   const checkerEditAllowed = isCheckerMode && checkerCanEdit;
@@ -349,6 +356,23 @@ export default function Covenants() {
     if (!applicationId) return;
     setLoading(true);
     try {
+      if (requestMode && furtherDisbursementRequestId) {
+        const response = await operationsFurtherDisbursementService.getRequestCovenants(furtherDisbursementRequestId);
+        const { baseline, draft } = getRequestParts(response);
+        const approved = hasData(baseline)
+          ? baseline
+          : await operationsCovenantDetailsService.listByCustomer(applicationId, applicationProductDetailsId);
+        const baselineRows = getCollection(baseline || approved, ['covenants', 'Covenants', 'items', 'Items', 'records', 'Records']);
+        const draftRows = getCollection(draft, ['covenants', 'Covenants', 'items', 'Items', 'records', 'Records']);
+        const source = mergeCollections(
+          baselineRows,
+          draftRows,
+          (row) => row?.operationsCovenantDetailsId ?? row?.OperationsCovenantDetailsId,
+        );
+        setCovenantRecords(source.map(mapApiRecord).filter(Boolean));
+        setBlockStatus({ isBlocked: false, reason: '', covenantId: null });
+        return;
+      }
       const [list, block] = await Promise.all([
         operationsCovenantDetailsService.listByCustomer(applicationId, applicationProductDetailsId),
         operationsCovenantDetailsService.getDisbursementBlockStatus(applicationId, applicationProductDetailsId),
@@ -365,7 +389,7 @@ export default function Covenants() {
     } finally {
       setLoading(false);
     }
-  }, [applicationId, applicationProductDetailsId, showToast]);
+  }, [applicationId, applicationProductDetailsId, furtherDisbursementRequestId, requestMode, showToast]);
 
   useEffect(() => {
     loadCovenants();
@@ -519,6 +543,10 @@ export default function Covenants() {
 
   const handleSubmit = async (event) => {
     event.preventDefault();
+    if (requestMode) {
+      await handleSaveCovenant();
+      return;
+    }
     if (workflowLocked) return;
     setSaving(true);
     try {
@@ -563,6 +591,12 @@ export default function Covenants() {
   const handleConfirmDelete = async () => {
     if (workflowLocked) return;
     if (!deleteId) return;
+    if (requestMode) {
+      setCovenantRecords((current) => current.filter((record) => record.operationsCovenantDetailsId !== deleteId));
+      if (editingId === deleteId) resetForm();
+      setDeleteId(null);
+      return;
+    }
     setDeleting(true);
     try {
       await operationsCovenantDetailsService.remove(deleteId);
@@ -580,6 +614,39 @@ export default function Covenants() {
   const handleSaveCovenant = async () => {
     if (workflowLocked) {
       showToast('error', 'This application is read-only under its current workflow status.');
+      return;
+    }
+    if (requestMode) {
+      if (!furtherDisbursementRequestId) return;
+      let nextRecords = [...covenantRecords];
+      if (formIsDirty) {
+        const nextErrors = validateForm(form, { isCreate: true });
+        setValidationErrors(nextErrors);
+        if (Object.keys(nextErrors).length > 0) return;
+        nextRecords = [...nextRecords, mapApiRecord({
+          ...form,
+          operationsCovenantDetailsId: editingId,
+        })];
+      }
+      if (nextRecords.length === 0) {
+        showToast('error', 'Enter covenant details and choose an option before saving.');
+        return;
+      }
+      setSavingAll(true);
+      try {
+        await loadFurtherDisbursementEligibility(applicationId, applicationProductDetailsId);
+        await operationsFurtherDisbursementService.updateRequestCovenants(furtherDisbursementRequestId, { covenants: nextRecords });
+        await loadFurtherDisbursementEligibility(applicationId, applicationProductDetailsId);
+        await operationsFurtherDisbursementService.previewRequest(furtherDisbursementRequestId, {});
+        await refreshWorkflow();
+        showToast('success', 'Covenants saved for this request.');
+        resetForm();
+        await loadCovenants();
+      } catch (error) {
+        showToast('error', getApiErrorMessage(error, 'Unable to save request covenants.'));
+      } finally {
+        setSavingAll(false);
+      }
       return;
     }
     if (!applicationId || applicationProductDetailsId == null) {
@@ -877,7 +944,7 @@ export default function Covenants() {
                     Cancel Changes
                   </button>
                 )}
-                <button type="button" className="operations-covenants-button operations-covenants-button--secondary" onClick={() => navigate(buildApplicationRoute(workflowRoute(ROUTES.MAKER_REPAYMENT_SCHEDULE), applicationId))}>
+                <button type="button" className="operations-covenants-button operations-covenants-button--secondary" onClick={() => navigate(buildContextRoute(ROUTES.MAKER_REPAYMENT_SCHEDULE))}>
                   <ChevronLeft size={15} aria-hidden="true" />
                   Back
                 </button>
@@ -1046,4 +1113,9 @@ export default function Covenants() {
       </div>
     </OperationsLayout>
   );
+}
+
+export default function Covenants() {
+  const { isFurtherDisbursement } = useOperationsApplication();
+  return <InitialCovenants requestMode={isFurtherDisbursement} />;
 }

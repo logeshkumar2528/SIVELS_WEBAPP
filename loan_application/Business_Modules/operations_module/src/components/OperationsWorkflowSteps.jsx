@@ -1,10 +1,11 @@
 import { useState } from 'react';
 import { AlertTriangle, CornerUpLeft, X } from 'lucide-react';
 import { useNavigate } from 'react-router-dom';
-import { getStoredRoleCode } from '../../../../Core/src/auth/session';
-import { buildApplicationRoute, getOperationsWorkflowRoute, ROUTES } from '../config/routeConfig';
+import { getStoredRoleCode, getStoredUser } from '../../../../Core/src/auth/session';
+import { buildOperationsRoute, getOperationsWorkflowRoute, ROUTES } from '../config/routeConfig';
 import { extractWorkflowStatus } from '../../../../Core/src/utils/applicationWorkflowStatus';
 import operationsWorkflowService, { getWorkflowApiErrorMessage } from '../services/operationsWorkflowService';
+import operationsFurtherDisbursementService, { getFurtherDisbursementApiErrorMessage } from '../services/operationsFurtherDisbursementService';
 import { useOperationsApplication } from '../context/OperationsApplicationContext';
 import './OperationsWorkflowSteps.css';
 
@@ -24,9 +25,23 @@ export default function OperationsWorkflowSteps({
   completedStepIds = [],
   skippedStepIds = [],
   roleCode,
+  onReturnStateChange,
 }) {
   const navigate = useNavigate();
-  const { application, workflow, roleCode: contextRoleCode, checkerCanEdit, refreshCheckerQueue, refreshWorkflow } = useOperationsApplication();
+  const {
+    application,
+    workflow,
+    roleCode: contextRoleCode,
+    checkerCanEdit,
+    refreshCheckerQueue,
+    refreshWorkflow,
+    applicationProductDetailsId,
+    mode,
+    requestId,
+    furtherDisbursementEligibility,
+    furtherDisbursementEligibilityStatus,
+    furtherDisbursementEligibilityError,
+  } = useOperationsApplication();
   const currentRoleCode = roleCode || getStoredRoleCode(['MAKER', 'CHECKER']);
   const isChecker = String(currentRoleCode || contextRoleCode || '').trim().toUpperCase() === 'CHECKER';
   const [returnModalOpen, setReturnModalOpen] = useState(false);
@@ -74,16 +89,31 @@ export default function OperationsWorkflowSteps({
     }
 
     setReturnState({ status: 'loading', error: '' });
+    onReturnStateChange?.(true);
     try {
-      await operationsWorkflowService.returnToMaker({
-        agentCustomerId,
-        applicationProductDetailsId,
-        remarks: returnRemarks.trim(),
-        ...(returnedSteps.length ? { returnedSteps } : {}),
-      });
+      const storedUser = getStoredUser(['MAKER', 'CHECKER']) || getStoredUser() || {};
+      const reviewedBy = Number(storedUser?.operationsUserId ?? storedUser?.OperationsUserId ?? storedUser?.staffId ?? storedUser?.userId);
+      if (mode === 'FURTHER_DISBURSEMENT' && requestId) {
+        await operationsFurtherDisbursementService.reviewRequest({
+          operationsFurtherDisbursementRequestId: Number(requestId),
+          approve: false,
+          reviewRemarks: returnRemarks.trim(),
+          ...(Number.isFinite(reviewedBy) && reviewedBy > 0 ? { reviewedBy } : {}),
+        });
+      } else {
+        await operationsWorkflowService.returnToMaker({
+          agentCustomerId,
+          applicationProductDetailsId,
+          remarks: returnRemarks.trim(),
+          ...(returnedSteps.length ? { returnedSteps } : {}),
+        });
+      }
       const refreshed = await refreshWorkflow();
       const refreshedStatus = extractWorkflowStatus(refreshed || {});
-      if (String(refreshedStatus?.workflowStatusCode || '').trim().toUpperCase() !== 'RETURNED_TO_MAKER') {
+      const expectedReturnStatuses = mode === 'FURTHER_DISBURSEMENT'
+        ? ['RETURNED', 'RETURNED_TO_MAKER']
+        : ['RETURNED_TO_MAKER'];
+      if (!expectedReturnStatuses.includes(String(refreshedStatus?.workflowStatusCode || '').trim().toUpperCase())) {
         throw new Error('The backend did not confirm RETURNED_TO_MAKER. Refresh and retry.');
       }
       await refreshCheckerQueue({ force: true });
@@ -93,7 +123,11 @@ export default function OperationsWorkflowSteps({
       setReturnedSteps([]);
       navigate(ROUTES.CHECKER_PENDING_APPLICATIONS);
     } catch (error) {
-      setReturnState({ status: 'error', error: getWorkflowApiErrorMessage(error, 'Unable to return the application to Maker.') });
+      setReturnState({ status: 'error', error: mode === 'FURTHER_DISBURSEMENT'
+        ? getFurtherDisbursementApiErrorMessage(error, 'Unable to return the request to Maker.')
+        : getWorkflowApiErrorMessage(error, 'Unable to return the application to Maker.') });
+    } finally {
+      onReturnStateChange?.(false);
     }
   };
 
@@ -125,7 +159,12 @@ export default function OperationsWorkflowSteps({
                 onNavigate(route);
                 return;
               }
-              navigate(buildApplicationRoute(route, applicationId));
+                navigate(buildOperationsRoute(route, {
+                  applicationId,
+                  applicationProductDetailsId: applicationProductDetailsId || application?.applicationProductDetailsId,
+                  mode,
+                  requestId,
+                }));
             }}
           >
             <span className="operations-workflow-step-number">{index + 1}</span>
@@ -134,6 +173,16 @@ export default function OperationsWorkflowSteps({
           );
         })}
       </nav>
+      {mode === 'FURTHER_DISBURSEMENT'
+        && (furtherDisbursementEligibility?.otcHoldBlocksDisbursement === true
+          || furtherDisbursementEligibilityStatus === 'error') && (
+        <div className="operations-workflow-otc-alert" role="alert">
+          {furtherDisbursementEligibility?.blockReason
+            || furtherDisbursementEligibility?.BlockReason
+            || furtherDisbursementEligibilityError
+            || 'Further Disbursement eligibility is unavailable. Refresh before continuing.'}
+        </div>
+      )}
       {canReturn && (
         <div className="operations-checker-review-actions">
           <button type="button" className="operations-checker-return-button" onClick={() => { setReturnState({ status: 'idle', error: '' }); setReturnModalOpen(true); }}>

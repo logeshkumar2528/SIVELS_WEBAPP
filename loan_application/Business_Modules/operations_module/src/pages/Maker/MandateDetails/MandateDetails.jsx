@@ -8,12 +8,14 @@ import {
   X,
 } from 'lucide-react';
 import { useEffect, useMemo, useRef, useState } from 'react';
-import { useNavigate } from 'react-router-dom';
+import { useLocation, useNavigate } from 'react-router-dom';
 import { buildApplicationRoute, getOperationsWorkflowRoute, ROUTES } from '../../../config/routeConfig';
 import { useOperationsApplication } from '../../../context/OperationsApplicationContext';
 import OperationsWorkflowSteps from '../../../components/OperationsWorkflowSteps';
 import OperationsLayout from '../../../layouts/OperationsLayout';
 import { mastersLookupService } from '../../../services/mastersLookupService';
+import operationsFurtherDisbursementService from '../../../services/operationsFurtherDisbursementService';
+import { loadFurtherDisbursementEligibility } from '../../../components/FurtherDisbursement/furtherDisbursementEligibility';
 import './MandateDetails.css';
 
 const INITIAL_FORM = {
@@ -177,16 +179,22 @@ function CheckboxField({ label, name, value, onChange, className = '' }) {
   );
 }
 
-export default function MandateDetails() {
+export function InitialMandateDetails({ requestMode = false } = {}) {
   const navigate = useNavigate();
-  const { applicationId, roleCode, workflow, workflowStatus, makerCanEdit } = useOperationsApplication();
+  const location = useLocation();
+  const { applicationId, applicationProductDetailsId, roleCode, workflow, workflowStatus, makerCanEdit, requestId: furtherDisbursementRequestId, refreshWorkflow } = useOperationsApplication();
   const workflowRoute = (route) => getOperationsWorkflowRoute(route, roleCode);
+  const buildContextRoute = (route) => location.search
+    ? `${workflowRoute(route)}${location.search}`
+    : buildApplicationRoute(workflowRoute(route), applicationId);
   const workflowLocked = !makerCanEdit || workflowStatus !== 'ready';
   const mandateCanSkip = workflowStatus === 'ready'
     && workflow?.mandateRequired === false
     && workflow?.mandateSkipped === true;
   const fileInputRef = useRef(null);
   const [form, setForm] = useState(INITIAL_FORM);
+  const [skipState, setSkipState] = useState({ saving: false, error: '' });
+  const skipInProgressRef = useRef(false);
   const [validationErrors, setValidationErrors] = useState({});
   const [masterModalType, setMasterModalType] = useState(null);
   const [masterSearchTerm, setMasterSearchTerm] = useState('');
@@ -199,6 +207,7 @@ export default function MandateDetails() {
   const [accountTypeOptions, setAccountTypeOptions] = useState([]);
 
   useEffect(() => {
+    if (requestMode) return undefined;
     let isMounted = true;
     mastersLookupService.getAccountTypes()
       .then((options) => {
@@ -211,7 +220,7 @@ export default function MandateDetails() {
     return () => {
       isMounted = false;
     };
-  }, []);
+  }, [requestMode]);
 
   const updateField = (field, value) => {
     if (workflowLocked) return;
@@ -230,10 +239,40 @@ export default function MandateDetails() {
     return Object.keys(errors).length === 0;
   };
 
-  const handleSubmit = (event) => {
+  const handleSubmit = async (event) => {
     event.preventDefault();
     if (workflowLocked) return;
-    validateForm();
+    if (!validateForm()) return;
+  };
+
+  const handleSkipAndContinue = async () => {
+    if (!requestMode || !furtherDisbursementRequestId || !applicationId || !applicationProductDetailsId || workflowLocked || skipInProgressRef.current) return;
+    skipInProgressRef.current = true;
+    setSkipState({ saving: true, error: '' });
+    try {
+      await loadFurtherDisbursementEligibility(applicationId, applicationProductDetailsId);
+      await operationsFurtherDisbursementService.updateRequestMandate(furtherDisbursementRequestId, { mandateSkipped: true });
+      await loadFurtherDisbursementEligibility(applicationId, applicationProductDetailsId);
+      await operationsFurtherDisbursementService.previewRequest(furtherDisbursementRequestId, {});
+      await refreshWorkflow();
+      const params = new URLSearchParams(location.search);
+      params.set('applicationId', String(applicationId));
+      params.set('applicationProductDetailsId', String(applicationProductDetailsId));
+      params.set('mode', 'FURTHER_DISBURSEMENT');
+      params.set('requestId', String(furtherDisbursementRequestId));
+      navigate(`${workflowRoute(ROUTES.MAKER_CHEQUE_DETAILS)}?${params.toString()}`);
+    } catch (error) {
+      setSkipState({
+        saving: false,
+        error: error?.response?.data?.blockReason
+          || error?.response?.data?.BlockReason
+          || error?.response?.data?.message
+          || error?.message
+          || 'Unable to skip mandate for this request.',
+      });
+    } finally {
+      skipInProgressRef.current = false;
+    }
   };
 
   const clearDocument = () => {
@@ -324,6 +363,35 @@ export default function MandateDetails() {
     </div>
   );
 
+  if (requestMode) {
+    return (
+      <OperationsLayout title="Mandate Details" subtitle="Operations Maker workflow">
+        <div className="operations-mandate-page">
+          <OperationsWorkflowSteps
+            activeStepId="mandate-details"
+            applicationId={applicationId}
+            roleCode={roleCode}
+            completedStepIds={[]}
+            skippedStepIds={workflow?.mandateSkipped === true ? ['mandate-details'] : []}
+          />
+          <section className="operations-mandate-skip-panel" aria-labelledby="operations-mandate-request-skip-title">
+            <h2 id="operations-mandate-request-skip-title">Mandate details are deferred.</h2>
+            <p>Skip this optional step to continue to Cheque Details.</p>
+            {skipState.error && <span className="operations-mandate-error" role="alert">{skipState.error}</span>}
+            <button
+              type="button"
+              className="operations-mandate-button operations-mandate-button--primary"
+              onClick={handleSkipAndContinue}
+              disabled={workflowLocked || skipState.saving || !furtherDisbursementRequestId || !applicationId || !applicationProductDetailsId}
+            >
+              {skipState.saving ? 'Saving…' : 'Skip & Continue'}
+            </button>
+          </section>
+        </div>
+      </OperationsLayout>
+    );
+  }
+
   return (
     <OperationsLayout title="Mandate Details" subtitle="Operations Maker workflow">
       <div className="operations-mandate-page">
@@ -344,12 +412,13 @@ export default function MandateDetails() {
             <button
               type="button"
               className="operations-mandate-button operations-mandate-button--primary"
-              onClick={() => navigate(buildApplicationRoute(workflowRoute(ROUTES.MAKER_CHEQUE_DETAILS), applicationId))}
+              onClick={() => navigate(buildContextRoute(ROUTES.MAKER_CHEQUE_DETAILS))}
             >
               Skip &amp; Continue
             </button>
           </section>
-        ) : (
+        ) : null}
+        {!mandateCanSkip && (
         <form className="operations-mandate-form" onSubmit={handleSubmit} noValidate>
           <fieldset disabled={workflowLocked} className="operations-mandate-workflow-lock">
           <section className="operations-mandate-section" aria-labelledby="operations-mandate-information-title">
@@ -481,8 +550,8 @@ export default function MandateDetails() {
               <select className="operations-mandate-save-submit-select" disabled defaultValue="" aria-label="Save or submit action">
                 <option value="">Save / Submit</option>
               </select>
-              <button type="button" className="operations-mandate-button operations-mandate-button--secondary" disabled title="Save is not connected yet.">Save</button>
-              <button type="submit" className="operations-mandate-button operations-mandate-button--primary" disabled title="Submit is not connected yet.">Submit</button>
+              <button type="button" className="operations-mandate-button operations-mandate-button--secondary" disabled={!requestMode} onClick={handleSubmit} title={requestMode ? 'Save request mandate' : 'Save is not connected yet.'}>Save</button>
+              <button type="submit" className="operations-mandate-button operations-mandate-button--primary" disabled={!requestMode} title={requestMode ? 'Submit request mandate' : 'Submit is not connected yet.'}>Submit</button>
               <button type="button" className="operations-mandate-button operations-mandate-button--secondary" disabled title="Page close destination is not confirmed.">Close</button>
             </div>
           </footer>
@@ -569,4 +638,9 @@ export default function MandateDetails() {
       </div>
     </OperationsLayout>
   );
+}
+
+export default function MandateDetails() {
+  const { isFurtherDisbursement } = useOperationsApplication();
+  return <InitialMandateDetails requestMode={isFurtherDisbursement} />;
 }

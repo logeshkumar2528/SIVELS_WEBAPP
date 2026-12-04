@@ -5,6 +5,8 @@ import { PERMISSIONS_CHANGED_EVENT } from '../../../../Core/src/auth/permissions
 import operationsService from '../services/operationsService';
 import operationsApplicationService from '../services/operationsApplicationService';
 import operationsWorkflowService, { getWorkflowApiErrorMessage } from '../services/operationsWorkflowService';
+import operationsFurtherDisbursementService, { FURTHER_DISBURSEMENT_REQUEST_STATUSES } from '../services/operationsFurtherDisbursementService';
+import { evaluateFurtherDisbursementEligibility } from '../components/FurtherDisbursement/furtherDisbursementEligibility';
 import { extractWorkflowStatus } from '../../../../Core/src/utils/applicationWorkflowStatus';
 import { ROUTES } from '../config/routeConfig';
 
@@ -23,6 +25,12 @@ function unwrapRecord(value) {
   if (value.result && typeof value.result === 'object' && !Array.isArray(value.result)) return value.result;
   if (value.data && typeof value.data === 'object' && !Array.isArray(value.data)) return value.data;
   return value;
+}
+
+function readBoolean(value) {
+  if (value === true || value === 1) return true;
+  if (typeof value === 'string') return ['true', '1', 'yes'].includes(value.trim().toLowerCase());
+  return false;
 }
 
 function normalizeOperationsProfile(value, storedUser) {
@@ -48,22 +56,43 @@ function normalizeOperationsProfile(value, storedUser) {
 function normalizeQueueApplication(record) {
   if (!record || typeof record !== 'object') return null;
   const nestedApplication = record.application || record.Application;
+  const nestedRequest = record.request || record.Request;
   const source = nestedApplication
-    ? { ...unwrapRecord(nestedApplication), ...unwrapRecord(record) }
-    : unwrapRecord(record);
-  const agentCustomerId = readValue(source, 'agentCustomerId', 'AgentCustomerId');
+    ? { ...unwrapRecord(nestedRequest), ...unwrapRecord(nestedApplication), ...unwrapRecord(record) }
+    : { ...unwrapRecord(nestedRequest), ...unwrapRecord(record) };
+  const agentCustomerId = readValue(source, 'agentCustomerId', 'AgentCustomerId', 'customerId', 'CustomerId');
   if (agentCustomerId === null) return null;
   const sourceWorkflowStatus = extractWorkflowStatus(source);
   const recordWorkflowStatus = extractWorkflowStatus(record);
   const workflowStatus = sourceWorkflowStatus.hasDetailedWorkflowStatus
     ? sourceWorkflowStatus
     : recordWorkflowStatus;
+  const furtherDisbursementRequestId = readValue(source, 'operationsFurtherDisbursementRequestId', 'OperationsFurtherDisbursementRequestId', 'requestId', 'RequestId', 'id', 'Id');
+  const requestStatus = String(readValue(source, 'requestStatus', 'RequestStatus', 'status', 'Status') || '').trim().toUpperCase();
+  const requestTypeValue = String(readValue(source, 'requestType', 'RequestType') || '').trim().toUpperCase();
+  const isFurtherDisbursement = requestTypeValue === 'FURTHER_DISBURSEMENT'
+    || (furtherDisbursementRequestId !== null
+    && furtherDisbursementRequestId !== undefined
+    && String(furtherDisbursementRequestId).trim() !== '');
+  const requestType = isFurtherDisbursement
+    ? 'FURTHER_DISBURSEMENT'
+    : (readValue(source, 'requestType', 'RequestType') || 'INITIAL_LOAN');
 
   return {
     ...source,
     agentCustomerId: String(agentCustomerId),
-    applicationProductDetailsId: readValue(source, 'applicationProductDetailsId', 'ApplicationProductDetailsId'),
-    fullName: String(readValue(source, 'fullName', 'FullName') || '').trim(),
+    applicationProductDetailsId: readValue(source, 'applicationProductDetailsId', 'ApplicationProductDetailsId', 'productId', 'ProductId'),
+    furtherDisbursementRequestId,
+    requestStatus: isFurtherDisbursement ? requestStatus : '',
+    requestType,
+    disbursementSequence: readValue(source, 'disbursementSequence', 'DisbursementSequence', 'sequence', 'Sequence'),
+    disbursementAmount: readValue(source, 'disbursementAmount', 'DisbursementAmount', 'currentDisbursementAmount', 'CurrentDisbursementAmount', 'amount', 'Amount'),
+    currentDisbursementAmount: readValue(source, 'currentDisbursementAmount', 'CurrentDisbursementAmount', 'disbursementAmount', 'DisbursementAmount', 'amount', 'Amount'),
+    makerCanEditRequest: readBoolean(readValue(source, 'makerCanEditRequest', 'MakerCanEditRequest')),
+    checkerCanEditRequest: readBoolean(readValue(source, 'checkerCanEditRequest', 'CheckerCanEditRequest')),
+    assignedMakerStaffId: readValue(source, 'assignedMakerStaffId', 'AssignedMakerStaffId'),
+    assignedCheckerStaffId: readValue(source, 'assignedCheckerStaffId', 'AssignedCheckerStaffId'),
+    fullName: String(readValue(source, 'fullName', 'FullName', 'customerFullName', 'CustomerFullName', 'customerName', 'CustomerName') || '').trim(),
     customerCode: String(readValue(source, 'customerCode', 'CustomerCode') || '').trim(),
     loanAccountNumber: String(readValue(source, 'loanAccountNumber', 'LoanAccountNumber') || ''),
     loanProductName: String(readValue(source, 'loanProductName', 'LoanProductName') || ''),
@@ -71,6 +100,7 @@ function normalizeQueueApplication(record) {
     statusChangedAt: readValue(source, 'statusChangedAt', 'StatusChangedAt'),
     profileImagePath: String(readValue(source, 'profileImagePath', 'ProfileImagePath') || ''),
     workflowStatus,
+    // The original loan workflow and the FD request workflow are separate state machines.
     workflowStatusCode: workflowStatus.workflowStatusCode,
     workflowStatusName: workflowStatus.workflowStatusName
       || String(readValue(source, 'operationsStatus', 'OperationsStatus') || ''),
@@ -148,6 +178,33 @@ function normalizeWorkflow(record, requestedCustomerId, requestedProductId) {
     mandateRequired: readValue(source, 'mandateRequired', 'MandateRequired'),
     mandateSkipped: readValue(source, 'mandateSkipped', 'MandateSkipped'),
     readinessGaps: readValue(source, 'readinessGaps', 'ReadinessGaps'),
+  };
+}
+
+function normalizeFurtherDisbursementRequest(record, requestedCustomerId, requestedProductId, requestedRequestId) {
+  const source = unwrapRecord(record);
+  const customerId = readValue(source, 'agentCustomerId', 'AgentCustomerId', 'customerId', 'CustomerId');
+  const productId = readValue(source, 'applicationProductDetailsId', 'ApplicationProductDetailsId');
+  const requestId = readValue(source, 'operationsFurtherDisbursementRequestId', 'OperationsFurtherDisbursementRequestId', 'requestId', 'RequestId', 'id', 'Id');
+  if (customerId == null || String(customerId) !== String(requestedCustomerId)) return null;
+  if (productId == null || String(productId) !== String(requestedProductId)) return null;
+  if (requestedRequestId != null && requestId != null && String(requestId) !== String(requestedRequestId)) return null;
+  const requestStatus = String(readValue(source, 'requestStatus', 'RequestStatus', 'status', 'Status') || '').trim().toUpperCase();
+  return {
+    ...source,
+    operationsFurtherDisbursementRequestId: requestId ?? requestedRequestId,
+    requestStatus,
+    status: requestStatus,
+    workflowStatusCode: requestStatus,
+    workflowStatusName: requestStatus,
+    operationsStatus: requestStatus,
+    agentCustomerId: customerId,
+    applicationProductDetailsId: productId,
+    disbursementSequence: readValue(source, 'disbursementSequence', 'DisbursementSequence', 'sequence', 'Sequence'),
+    makerCanEditRequest: readBoolean(readValue(source, 'makerCanEditRequest', 'MakerCanEditRequest')),
+    checkerCanEditRequest: readBoolean(readValue(source, 'checkerCanEditRequest', 'CheckerCanEditRequest')),
+    assignedCheckerStaffId: readValue(source, 'assignedCheckerStaffId', 'AssignedCheckerStaffId'),
+    assignedMakerStaffId: readValue(source, 'assignedMakerStaffId', 'AssignedMakerStaffId'),
   };
 }
 
@@ -328,6 +385,32 @@ async function getAllQueuePages(status, pageSize = 20) {
   };
 }
 
+async function getAllFurtherDisbursementRequestPages(status, pageSize = 20) {
+  const firstPage = await operationsFurtherDisbursementService.getRequestQueue(status, { page: 1, pageSize });
+  const reportedTotalPages = Number(firstPage.totalPages);
+  const reportedTotal = Number(firstPage.totalCount ?? firstPage.total);
+  const reportedPageSize = Number(firstPage.pageSize) || pageSize;
+  const totalPages = Math.max(
+    1,
+    Number.isFinite(reportedTotalPages) && reportedTotalPages > 0
+      ? reportedTotalPages
+      : Number.isFinite(reportedTotal) && reportedTotal > 0
+        ? Math.ceil(reportedTotal / reportedPageSize)
+        : 1,
+  );
+  if (totalPages === 1) return firstPage;
+
+  const remainingPages = await runWithConcurrency(
+    Array.from({ length: totalPages - 1 }, (_, index) => index + 2),
+    (page) => operationsFurtherDisbursementService.getRequestQueue(status, { page, pageSize }),
+    QUEUE_REQUEST_CONCURRENCY,
+  );
+  return {
+    ...firstPage,
+    items: [firstPage, ...remainingPages].flatMap((page) => page.items || []),
+  };
+}
+
 async function runWithConcurrency(items, worker, limit) {
   if (!items.length) return [];
   const results = new Array(items.length);
@@ -365,7 +448,13 @@ function getMakerQueueScope(pathname) {
 }
 
 function queueApplicationKey(application) {
+  if (application?.furtherDisbursementRequestId !== null
+    && application?.furtherDisbursementRequestId !== undefined
+    && String(application.furtherDisbursementRequestId).trim() !== '') {
+    return `FURTHER_DISBURSEMENT:${String(application.furtherDisbursementRequestId).trim()}`;
+  }
   return [
+    'INITIAL_LOAN',
     application?.agentCustomerId,
     application?.applicationProductDetailsId,
   ].map((value) => String(value ?? '').trim()).join(':');
@@ -388,8 +477,16 @@ export function OperationsApplicationProvider({ children }) {
   const { pathname } = useLocation();
   const [searchParams] = useSearchParams();
   const applicationId = searchParams.get('applicationId')?.trim() || '';
+  const applicationProductDetailsId = searchParams.get('applicationProductDetailsId')?.trim() || '';
+  const mode = searchParams.get('mode')?.trim().toUpperCase() || '';
+  const requestId = searchParams.get('requestId')?.trim() || '';
+  const isFurtherDisbursement = mode === 'FURTHER_DISBURSEMENT';
   const requestIdRef = useRef(0);
   const [state, setState] = useState({ status: 'idle', application: null, error: '' });
+  const [furtherDisbursementState, setFurtherDisbursementState] = useState({ status: 'idle', data: null, error: '' });
+  const furtherDisbursementRequestRef = useRef(0);
+  const [furtherDisbursementEligibilityState, setFurtherDisbursementEligibilityState] = useState({ status: 'idle', data: null, error: '' });
+  const furtherDisbursementEligibilityRef = useRef(0);
   const [identityRevision, setIdentityRevision] = useState(0);
   const roleCode = useMemo(() => getStoredRoleCode(['MAKER', 'CHECKER']), [identityRevision]);
   const storedUser = useMemo(() => getStoredUser(['MAKER', 'CHECKER']), [identityRevision]);
@@ -418,6 +515,36 @@ export function OperationsApplicationProvider({ children }) {
   const makerQueueScope = roleCode === 'MAKER' ? getMakerQueueScope(pathname) : 'none';
 
   profileRef.current = profileState.profile;
+  const furtherDisbursementOtcMutationAllowed = isFurtherDisbursement
+    && furtherDisbursementEligibilityState.status === 'ready'
+    && evaluateFurtherDisbursementEligibility(furtherDisbursementEligibilityState.data).allowed;
+
+  const refreshFurtherDisbursementEligibility = useCallback(() => {
+    if (!isFurtherDisbursement || !applicationId || !applicationProductDetailsId) {
+      furtherDisbursementEligibilityRef.current += 1;
+      setFurtherDisbursementEligibilityState({ status: 'idle', data: null, error: '' });
+      return Promise.resolve(null);
+    }
+
+    const eligibilityRequestId = ++furtherDisbursementEligibilityRef.current;
+    setFurtherDisbursementEligibilityState((current) => ({ ...current, status: 'loading', error: '' }));
+    return operationsFurtherDisbursementService.getEligibility(applicationId, applicationProductDetailsId)
+      .then((eligibility) => {
+        if (eligibilityRequestId !== furtherDisbursementEligibilityRef.current) return null;
+        setFurtherDisbursementEligibilityState({ status: 'ready', data: eligibility, error: '' });
+        return eligibility;
+      })
+      .catch((error) => {
+        if (eligibilityRequestId !== furtherDisbursementEligibilityRef.current) return null;
+        const message = error?.response?.data?.blockReason
+          || error?.response?.data?.BlockReason
+          || error?.response?.data?.message
+          || error?.message
+          || 'Further Disbursement eligibility is unavailable. Refresh before continuing.';
+        setFurtherDisbursementEligibilityState({ status: 'error', data: null, error: message });
+        return null;
+      });
+  }, [applicationId, applicationProductDetailsId, isFurtherDisbursement]);
 
   useEffect(() => {
     const refreshIdentity = () => setIdentityRevision((revision) => revision + 1);
@@ -578,34 +705,65 @@ export function OperationsApplicationProvider({ children }) {
     }
     if (scope === 'dashboard' || scope === 'pending') {
       addQueueRequest('pending', () => operationsWorkflowService.getQueue('PENDING'));
+      addQueueRequest('fdDraft', () => getAllFurtherDisbursementRequestPages(FURTHER_DISBURSEMENT_REQUEST_STATUSES.DRAFT));
+      addQueueRequest('fdPreviewed', () => getAllFurtherDisbursementRequestPages(FURTHER_DISBURSEMENT_REQUEST_STATUSES.PREVIEWED));
     }
-    if (scope === 'returned') {
-      addQueueRequest('returned', () => operationsWorkflowService.getQueue(
-        'RETURNED_TO_MAKER',
-        { page: returnedPage, pageSize: returnedPageSize },
-      ));
+    if (scope === 'returned' || scope === 'dashboard') {
+      addQueueRequest('returned', () => getAllQueuePages('RETURNED_TO_MAKER', returnedPageSize));
+      addQueueRequest('fdReturned', () => getAllFurtherDisbursementRequestPages(FURTHER_DISBURSEMENT_REQUEST_STATUSES.RETURNED));
     }
-    if (scope === 'submitted') {
+    if (scope === 'submitted' || scope === 'dashboard') {
       addQueueRequest('submitted', () => getAllQueuePages('SUBMITTED_TO_CHECKER'));
       addQueueRequest('inProgress', () => getAllQueuePages('CHECKER_IN_PROGRESS'));
       addQueueRequest('resubmitted', () => getAllQueuePages('RESUBMITTED_TO_CHECKER'));
+      // Activated loans remain in the existing Maker Submitted Applications
+      // navigation so the Maker can open Loan Basic Details and start an
+      // eligibility-gated further disbursement request there.
+      addQueueRequest('activated', () => getAllQueuePages('LOAN_ACTIVATED'));
+      addQueueRequest('fdSubmitted', () => getAllFurtherDisbursementRequestPages(FURTHER_DISBURSEMENT_REQUEST_STATUSES.SUBMITTED));
+      addQueueRequest('fdInProgress', () => getAllFurtherDisbursementRequestPages(FURTHER_DISBURSEMENT_REQUEST_STATUSES.CHECKER_IN_PROGRESS));
     }
 
     let requestPromise;
-    requestPromise = runWithConcurrency(queueRequests, ({ loader }) => loader(), QUEUE_REQUEST_CONCURRENCY)
+    requestPromise = runWithConcurrency(
+      queueRequests,
+      async ({ loader }) => {
+        try {
+          return { status: 'fulfilled', value: await loader() };
+        } catch (error) {
+          return { status: 'rejected', reason: error };
+        }
+      },
+      QUEUE_REQUEST_CONCURRENCY,
+    )
       .then(async (results) => {
         if (requestId !== queueRequestIdRef.current) return null;
         const resultByKey = Object.fromEntries(queueRequests.map(({ key }, index) => [key, results[index]]));
-        const newQueue = resultByKey.new || null;
-        const pendingQueue = resultByKey.pending || null;
-        const returnedQueue = resultByKey.returned || null;
-        const submittedQueue = scope === 'submitted'
+        const queueValue = (key) => resultByKey[key]?.status === 'fulfilled' ? resultByKey[key].value : null;
+        const queueError = Object.values(resultByKey).find((result) => result?.status === 'rejected')?.reason || null;
+        const newQueue = queueValue('new');
+        const pendingQueue = queueValue('pending');
+        const returnedQueue = queueValue('returned');
+        const fdPendingQueues = [queueValue('fdDraft'), queueValue('fdPreviewed')].filter(Boolean);
+        const fdReturnedQueue = queueValue('fdReturned');
+        const submittedQueue = scope === 'submitted' || scope === 'dashboard'
           ? mergeQueueApplications(
-            ...(resultByKey.submitted?.items || []).map(normalizeQueueApplication),
-            ...(resultByKey.inProgress?.items || []).map(normalizeQueueApplication),
-            ...(resultByKey.resubmitted?.items || []).map(normalizeQueueApplication),
+            ...(queueValue('submitted')?.items || []).map(normalizeQueueApplication),
+            ...(queueValue('inProgress')?.items || []).map(normalizeQueueApplication),
+            ...(queueValue('resubmitted')?.items || []).map(normalizeQueueApplication),
+            ...(queueValue('activated')?.items || []).map(normalizeQueueApplication),
+            ...(queueValue('fdSubmitted')?.items || []).map(normalizeQueueApplication),
+            ...(queueValue('fdInProgress')?.items || []).map(normalizeQueueApplication),
           ).filter((application) => isMakerOwned(application, profileRef.current, storedUser))
           : [];
+        const pendingApplicationsFromQueues = mergeQueueApplications(
+          ...(pendingQueue?.items || []).map(normalizeQueueApplication),
+          ...fdPendingQueues.flatMap((queue) => (queue.items || []).map(normalizeQueueApplication)),
+        ).filter(Boolean);
+        const returnedApplicationsFromQueues = mergeQueueApplications(
+          ...(returnedQueue?.items || []).map(normalizeQueueApplication),
+          ...(fdReturnedQueue?.items || []).map(normalizeQueueApplication),
+        ).filter(Boolean);
         if (requestId === queueRequestIdRef.current) {
           setMakerCountState((current) => ({
             ...current,
@@ -614,19 +772,21 @@ export function OperationsApplicationProvider({ children }) {
               ? readVerifiedQueueTotal(newQueue) ?? current.newApplications
               : current.newApplications,
             pendingApplications: scope === 'pending' || scope === 'dashboard'
-              ? readVerifiedQueueTotal(pendingQueue) ?? current.pendingApplications
+              ? (readVerifiedQueueTotal(pendingQueue) ?? 0)
+                + fdPendingQueues.reduce((total, queue) => total + (readVerifiedQueueTotal(queue) ?? 0), 0)
               : current.pendingApplications,
-            returnedApplications: scope === 'returned'
-              ? readVerifiedQueueTotal(returnedQueue) ?? current.returnedApplications
+            returnedApplications: scope === 'returned' || scope === 'dashboard'
+              ? (readVerifiedQueueTotal(returnedQueue) ?? 0)
+                + (readVerifiedQueueTotal(fdReturnedQueue) ?? 0)
               : current.returnedApplications,
-            submittedToCheckerApplications: scope === 'submitted'
+            submittedToCheckerApplications: scope === 'submitted' || scope === 'dashboard'
               ? submittedQueue.length
               : current.submittedToCheckerApplications,
           }));
         }
         const normalizedNewApplications = (newQueue?.items || []).map(normalizeQueueApplication).filter(Boolean);
-        const normalizedPendingApplications = (pendingQueue?.items || []).map(normalizeQueueApplication).filter(Boolean);
-        const normalizedReturnedApplications = (returnedQueue?.items || []).map(normalizeQueueApplication).filter(Boolean);
+        const normalizedPendingApplications = pendingApplicationsFromQueues;
+        const normalizedReturnedApplications = returnedApplicationsFromQueues;
         const applicationsToEnrich = scope === 'new'
           ? normalizedNewApplications
           : scope === 'pending'
@@ -646,14 +806,16 @@ export function OperationsApplicationProvider({ children }) {
         const applyEnriched = (applications) => applications.map((application) => enrichedByKey.get(queueApplicationKey(application)) || application);
         const nextQueueState = {
           ...EMPTY_QUEUE_STATE,
-          status: 'ready',
+          status: queueError ? 'error' : 'ready',
           newApplications: applyEnriched(newApplications),
           pendingApplications: applyEnriched(pendingApplications),
           returnedApplications: applyEnriched(returnedApplications),
           submittedToCheckerApplications: applyEnriched(submittedToCheckerApplications),
           newTotal: newQueue?.total ?? newApplications.length,
-          pendingTotal: pendingQueue?.total ?? pendingApplications.length,
-          returnedTotal: returnedQueue?.total ?? returnedApplications.length,
+          pendingTotal: (readVerifiedQueueTotal(pendingQueue) ?? 0)
+            + fdPendingQueues.reduce((total, queue) => total + (readVerifiedQueueTotal(queue) ?? 0), 0),
+          returnedTotal: (readVerifiedQueueTotal(returnedQueue) ?? 0)
+            + (readVerifiedQueueTotal(fdReturnedQueue) ?? 0),
           submittedToCheckerTotal: submittedToCheckerApplications.length,
           newPage: newQueue?.page ?? 1,
           newPageSize: newQueue?.pageSize ?? null,
@@ -663,8 +825,11 @@ export function OperationsApplicationProvider({ children }) {
           pendingTotalPages: pendingQueue?.totalPages ?? 0,
           returnedPage: returnedQueue?.page ?? returnedPage,
           returnedPageSize: returnedQueue?.pageSize ?? returnedPageSize,
-          returnedTotalPages: returnedQueue?.totalPages ?? 0,
-          error: '',
+          returnedTotalPages: Math.max(1, Math.ceil(
+            ((readVerifiedQueueTotal(returnedQueue) ?? 0) + (readVerifiedQueueTotal(fdReturnedQueue) ?? 0))
+            / returnedPageSize,
+          )),
+          error: queueError || '',
         };
         setQueueState(nextQueueState);
         queueLoadedKeyRef.current = requestKey;
@@ -713,19 +878,33 @@ export function OperationsApplicationProvider({ children }) {
       getAllQueuePages('RETURNED_TO_MAKER', pageSize),
       getAllQueuePages('CHECKER_APPROVED', pageSize),
       getAllQueuePages('LOAN_ACTIVATED', pageSize),
+      getAllFurtherDisbursementRequestPages(FURTHER_DISBURSEMENT_REQUEST_STATUSES.SUBMITTED, pageSize),
+      getAllFurtherDisbursementRequestPages(FURTHER_DISBURSEMENT_REQUEST_STATUSES.CHECKER_IN_PROGRESS, pageSize),
+      getAllFurtherDisbursementRequestPages(FURTHER_DISBURSEMENT_REQUEST_STATUSES.RETURNED, pageSize),
+      getAllFurtherDisbursementRequestPages(FURTHER_DISBURSEMENT_REQUEST_STATUSES.APPROVED, pageSize),
       operationsWorkflowService.getDashboardCounts(),
     ])
-      .then(async ([submittedResult, resubmittedResult, pendingResult, returnedResult, approvedResult, activatedResult, dashboardResult]) => {
+      .then(async ([submittedResult, resubmittedResult, pendingResult, returnedResult, approvedResult, activatedResult, fdSubmittedResult, fdPendingResult, fdReturnedResult, fdApprovedResult, dashboardResult]) => {
         if (requestId !== checkerQueueRequestIdRef.current) return null;
         const queueResults = [submittedResult, resubmittedResult, pendingResult, returnedResult, approvedResult, activatedResult];
-        const queueFailure = queueResults.find((result) => result.status === 'rejected');
-        if (queueFailure) throw queueFailure.reason;
+        const fdQueueResults = [fdSubmittedResult, fdPendingResult, fdReturnedResult, fdApprovedResult];
+        const queueFailure = [...queueResults, ...fdQueueResults].find((result) => result.status === 'rejected');
 
-        const normalizeItems = (result) => result.value.items.map(normalizeQueueApplication).filter(Boolean);
-        const submitted = mergeQueueApplications(normalizeItems(submittedResult), normalizeItems(resubmittedResult));
-        const pending = mergeQueueApplications(normalizeItems(pendingResult));
-        const returned = mergeQueueApplications(normalizeItems(returnedResult));
-        const approved = mergeQueueApplications(normalizeItems(approvedResult), normalizeItems(activatedResult));
+        const normalizeItems = (result) => result?.status === 'fulfilled'
+          ? (result.value.items || []).map(normalizeQueueApplication).filter(Boolean)
+          : [];
+        const submitted = mergeQueueApplications(
+          normalizeItems(submittedResult),
+          normalizeItems(resubmittedResult),
+          normalizeItems(fdSubmittedResult),
+        );
+        const pending = mergeQueueApplications(normalizeItems(pendingResult), normalizeItems(fdPendingResult));
+        const returned = mergeQueueApplications(normalizeItems(returnedResult), normalizeItems(fdReturnedResult));
+        const approved = mergeQueueApplications(
+          normalizeItems(approvedResult),
+          normalizeItems(activatedResult),
+          normalizeItems(fdApprovedResult),
+        );
         const enrichedApplications = await enrichQueueApplications(
           [...submitted, ...pending, ...returned, ...approved],
           requestId,
@@ -742,7 +921,7 @@ export function OperationsApplicationProvider({ children }) {
         const approvedApplications = enrichedApplications.slice(submittedCount + pendingCount + returnedCount);
 
         setCheckerQueueState({
-          status: 'ready',
+          status: queueFailure ? 'error' : 'ready',
           newApplications: submittedApplications,
           pendingApplications,
           returnedApplications,
@@ -751,7 +930,7 @@ export function OperationsApplicationProvider({ children }) {
           pendingTotal: pending.length,
           returnedTotal: returned.length,
           approvedTotal: approved.length,
-          error: '',
+          error: queueFailure?.reason || '',
         });
         if (dashboardResult.status === 'fulfilled') {
           setDashboardState({ status: 'ready', counts: dashboardResult.value || {}, error: null });
@@ -790,11 +969,46 @@ export function OperationsApplicationProvider({ children }) {
       return Promise.resolve(null);
     }
 
-    const requestId = ++workflowRequestIdRef.current;
+    if (isFurtherDisbursement) {
+      if (!requestId || !applicationProductDetailsId) {
+        const error = 'A valid further disbursement request context is required.';
+        setFurtherDisbursementState({ status: 'error', data: null, error });
+        setWorkflowState({ status: 'error', data: null, error });
+        return Promise.resolve(null);
+      }
+      const applicationProductId = state.application?.applicationProductDetailsId;
+      if (applicationProductId != null && String(applicationProductId) !== String(applicationProductDetailsId)) {
+        const error = 'The request product does not belong to the selected application.';
+        setFurtherDisbursementState({ status: 'error', data: null, error });
+        setWorkflowState({ status: 'error', data: null, error });
+        return Promise.resolve(null);
+      }
+      const requestLoadId = ++furtherDisbursementRequestRef.current;
+      setFurtherDisbursementState({ status: 'loading', data: null, error: '' });
+      refreshFurtherDisbursementEligibility();
+      return operationsFurtherDisbursementService.getRequestById(requestId)
+        .then((response) => {
+          if (requestLoadId !== furtherDisbursementRequestRef.current) return null;
+          const request = normalizeFurtherDisbursementRequest(response, customerId, applicationProductDetailsId, requestId);
+          if (!request) throw new Error('The further disbursement request does not match the selected customer and product.');
+          setFurtherDisbursementState({ status: 'ready', data: request, error: '' });
+          setWorkflowState({ status: 'ready', data: request, error: '' });
+          return request;
+        })
+        .catch((error) => {
+          if (requestLoadId !== furtherDisbursementRequestRef.current) return null;
+          const message = errorMessage(error);
+          setFurtherDisbursementState({ status: 'error', data: null, error: message });
+          setWorkflowState({ status: 'error', data: null, error: message });
+          return null;
+        });
+    }
+
+    const workflowRequestId = ++workflowRequestIdRef.current;
     setWorkflowState({ status: 'loading', data: null, error: '' });
     return operationsWorkflowService.getByCustomer(customerId)
       .then((response) => {
-        if (requestId !== workflowRequestIdRef.current) return null;
+        if (workflowRequestId !== workflowRequestIdRef.current) return null;
         const workflow = normalizeWorkflow(
           response,
           customerId,
@@ -809,7 +1023,7 @@ export function OperationsApplicationProvider({ children }) {
         return workflow;
       })
       .catch((error) => {
-        if (requestId !== workflowRequestIdRef.current) return null;
+        if (workflowRequestId !== workflowRequestIdRef.current) return null;
         setWorkflowState({
           status: 'error',
           data: null,
@@ -817,7 +1031,7 @@ export function OperationsApplicationProvider({ children }) {
         });
         return null;
       });
-  }, [applicationId, state.application]);
+  }, [applicationId, applicationProductDetailsId, isFurtherDisbursement, refreshFurtherDisbursementEligibility, requestId, state.application]);
 
   const loadApplication = useCallback(async () => {
     if (!applicationId) {
@@ -855,6 +1069,9 @@ export function OperationsApplicationProvider({ children }) {
   useEffect(() => {
     if (state.status !== 'ready') {
       workflowRequestIdRef.current += 1;
+      setFurtherDisbursementState(isFurtherDisbursement
+        ? { status: 'idle', data: null, error: '' }
+        : { status: 'idle', data: null, error: '' });
       setWorkflowState({ status: state.status === 'missing' ? 'missing' : 'idle', data: null, error: '' });
       return undefined;
     }
@@ -863,7 +1080,7 @@ export function OperationsApplicationProvider({ children }) {
     return () => {
       workflowRequestIdRef.current += 1;
     };
-  }, [refreshWorkflow, state.status]);
+  }, [isFurtherDisbursement, refreshWorkflow, state.status]);
 
   useEffect(() => {
     const identityChanged = identityLifecycleKeyRef.current !== identityKey;
@@ -913,6 +1130,7 @@ export function OperationsApplicationProvider({ children }) {
     queueRequestIdRef.current += 1;
     checkerQueueRequestIdRef.current += 1;
     workflowRequestIdRef.current += 1;
+    furtherDisbursementEligibilityRef.current += 1;
     profileRefreshPromiseRef.current = null;
     queueRefreshPromiseRef.current = null;
     profileRefreshKeyRef.current = null;
@@ -925,6 +1143,10 @@ export function OperationsApplicationProvider({ children }) {
   const value = useMemo(() => ({
     roleCode,
     applicationId,
+    applicationProductDetailsId,
+    mode,
+    requestId,
+    isFurtherDisbursement,
     application: state.application,
     status: state.status,
     error: state.error,
@@ -989,18 +1211,41 @@ export function OperationsApplicationProvider({ children }) {
     workflowStatus: workflowState.status,
     workflowError: workflowState.error,
     workflowLoading: workflowState.status === 'idle' || workflowState.status === 'loading',
+    furtherDisbursementRequest: furtherDisbursementState.data,
+    furtherDisbursementStatus: furtherDisbursementState.status,
+    furtherDisbursementError: furtherDisbursementState.error,
+    furtherDisbursementEligibility: furtherDisbursementEligibilityState.data,
+    furtherDisbursementEligibilityStatus: furtherDisbursementEligibilityState.status,
+    furtherDisbursementEligibilityError: furtherDisbursementEligibilityState.error,
+    requestPermissions: {
+      makerCanEditRequest: Boolean(furtherDisbursementState.data?.makerCanEditRequest),
+      checkerCanEditRequest: Boolean(furtherDisbursementState.data?.checkerCanEditRequest),
+    },
     workflowStatusCode: workflowState.data?.workflowStatusCode || null,
     operationsStatus: workflowState.data?.operationsStatus || null,
-    makerCanEdit: roleCode === 'MAKER'
-      && workflowState.status === 'ready'
-      && MAKER_EDITABLE_STATUSES.has(String(workflowState.data?.operationsStatus || '').trim().toUpperCase()),
-    checkerCanEdit: roleCode === 'CHECKER'
-      && workflowState.status === 'ready'
-      && String(workflowState.data?.workflowStatusCode || '').trim().toUpperCase() === 'CHECKER_IN_PROGRESS'
-      && isAssignedToChecker(workflowState.data, profileState.profile, storedUser),
+    makerCanEdit: isFurtherDisbursement
+      ? roleCode === 'MAKER'
+        && furtherDisbursementState.status === 'ready'
+        && furtherDisbursementOtcMutationAllowed
+        && Boolean(furtherDisbursementState.data?.makerCanEditRequest)
+        && [FURTHER_DISBURSEMENT_REQUEST_STATUSES.DRAFT, FURTHER_DISBURSEMENT_REQUEST_STATUSES.PREVIEWED, FURTHER_DISBURSEMENT_REQUEST_STATUSES.RETURNED].includes(String(furtherDisbursementState.data?.requestStatus || '').toUpperCase())
+      : roleCode === 'MAKER'
+        && workflowState.status === 'ready'
+        && MAKER_EDITABLE_STATUSES.has(String(workflowState.data?.operationsStatus || '').trim().toUpperCase()),
+    checkerCanEdit: isFurtherDisbursement
+      ? roleCode === 'CHECKER'
+        && furtherDisbursementState.status === 'ready'
+        && Boolean(furtherDisbursementState.data?.checkerCanEditRequest)
+        && String(furtherDisbursementState.data?.requestStatus || '').toUpperCase() === FURTHER_DISBURSEMENT_REQUEST_STATUSES.CHECKER_IN_PROGRESS
+      : roleCode === 'CHECKER'
+        && workflowState.status === 'ready'
+        && String(workflowState.data?.workflowStatusCode || '').trim().toUpperCase() === 'CHECKER_IN_PROGRESS'
+        && isAssignedToChecker(workflowState.data, profileState.profile, storedUser),
     refreshWorkflow,
+    refreshFurtherDisbursementEligibility,
+    furtherDisbursementOtcMutationAllowed,
     refreshQueue,
-  }), [applicationId, checkerQueueState, dashboardState, loadApplication, makerCountState, profileState, queueState, refreshCheckerQueue, refreshProfile, refreshQueue, refreshWorkflow, roleCode, state, workflowState]);
+  }), [applicationId, applicationProductDetailsId, checkerQueueState, dashboardState, furtherDisbursementEligibilityState, furtherDisbursementOtcMutationAllowed, furtherDisbursementState, isFurtherDisbursement, loadApplication, makerCountState, mode, profileState, queueState, refreshCheckerQueue, refreshFurtherDisbursementEligibility, refreshProfile, refreshQueue, refreshWorkflow, requestId, roleCode, state, workflowState]);
 
   return (
     <OperationsApplicationContext.Provider value={value}>

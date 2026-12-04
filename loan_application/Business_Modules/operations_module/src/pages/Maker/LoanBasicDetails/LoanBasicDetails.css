@@ -30,6 +30,17 @@
   border-bottom: 1px solid #d5e3d8;
 }
 
+.operations-loan-section-heading--with-action {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 16px;
+}
+
+.operations-loan-further-disbursement-button {
+  flex: 0 0 auto;
+}
+
 .operations-loan-section-heading h2 {
   margin: 0;
   color: #174a2f;

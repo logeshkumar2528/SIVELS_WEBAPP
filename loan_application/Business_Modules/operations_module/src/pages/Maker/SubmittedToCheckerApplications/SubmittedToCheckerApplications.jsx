@@ -7,7 +7,7 @@ import OperationsDocumentViewer from '../../../components/OperationsDocumentView
 import OperationsReadOnlyDocumentViewer from '../../../components/OperationsReadOnlyDocumentViewer';
 import { getWorkflowStatusName } from '../../../components/operationsDashboardUtils';
 import { useOperationsApplication } from '../../../context/OperationsApplicationContext';
-import { buildApplicationRoute, ROUTES } from '../../../config/routeConfig';
+import { buildOperationsRoute, ROUTES } from '../../../config/routeConfig';
 import { getWorkflowApiErrorMessage } from '../../../services/operationsWorkflowService';
 import OperationsLayout from '../../../layouts/OperationsLayout';
 import '../NewApplications/NewApplications.css';
@@ -17,6 +17,7 @@ const STATUS_LABELS = Object.freeze({
   SUBMITTED_TO_CHECKER: 'Submitted to Checker',
   CHECKER_IN_PROGRESS: 'Checker Verification In Progress',
   RESUBMITTED_TO_CHECKER: 'Resubmitted to Checker',
+  LOAN_ACTIVATED: 'Loan Activated',
 });
 
 function displayValue(value) {
@@ -24,7 +25,15 @@ function displayValue(value) {
 }
 
 function statusLabel(application) {
-  const code = String(application?.workflowStatusCode || '').trim().toUpperCase();
+  const code = application?.furtherDisbursementRequestId
+    ? String(application?.requestStatus || '').trim().toUpperCase()
+    : String(application?.workflowStatusCode || '').trim().toUpperCase();
+  if (application?.furtherDisbursementRequestId) {
+    return {
+      SUBMITTED: 'Further Disbursement Submitted to Checker',
+      CHECKER_IN_PROGRESS: 'Further Disbursement Verification In Progress',
+    }[code] || 'Further Disbursement';
+  }
   return STATUS_LABELS[code] || getWorkflowStatusName(application) || displayValue(application?.operationsStatus);
 }
 
@@ -60,6 +69,7 @@ function DocumentAction({ onClick }) {
 export default function SubmittedToCheckerApplications() {
   const navigate = useNavigate();
   const [searchTerm, setSearchTerm] = useState('');
+  const [statusFilter, setStatusFilter] = useState('ALL');
   const [currentPage, setCurrentPage] = useState(1);
   const [document, setDocument] = useState(null);
   const { submittedToCheckerApplications, queueStatus, queueError, refreshQueue } = useOperationsApplication();
@@ -71,8 +81,13 @@ export default function SubmittedToCheckerApplications() {
 
   const filteredApplications = useMemo(() => {
     const term = searchTerm.trim().toLowerCase();
-    if (!term) return applications;
-    return applications.filter((application) => [
+    return applications.filter((application) => {
+      const code = application?.furtherDisbursementRequestId
+        ? String(application?.requestStatus || '').trim().toUpperCase()
+        : String(application?.workflowStatusCode || application?.operationsStatus || '').trim().toUpperCase();
+      if (statusFilter !== 'ALL' && code !== statusFilter) return false;
+      if (!term) return true;
+      return [
       application.fullName,
       application.customerCode,
       application.agentCustomerId,
@@ -81,13 +96,15 @@ export default function SubmittedToCheckerApplications() {
       application.loanProductName,
       application.workflowStatusCode,
       application.workflowStatusName,
-    ].some((value) => String(value ?? '').toLowerCase().includes(term)));
-  }, [applications, searchTerm]);
+      application.requestStatus,
+      ].some((value) => String(value ?? '').toLowerCase().includes(term));
+    });
+  }, [applications, searchTerm, statusFilter]);
 
   const totalPages = Math.max(1, Math.ceil(filteredApplications.length / PAGE_SIZE));
   const pageRows = filteredApplications.slice((currentPage - 1) * PAGE_SIZE, currentPage * PAGE_SIZE);
 
-  useEffect(() => setCurrentPage(1), [searchTerm]);
+  useEffect(() => setCurrentPage(1), [searchTerm, statusFilter]);
   useEffect(() => {
     if (currentPage > totalPages) setCurrentPage(totalPages);
   }, [currentPage, totalPages]);
@@ -110,6 +127,17 @@ export default function SubmittedToCheckerApplications() {
                 placeholder="Search customer, account, product or status"
                 aria-label="Search Submitted to Checker applications"
               />
+            </label>
+            <label>
+              <span className="operations-new-applications-sr-only">Filter by status</span>
+              <select value={statusFilter} onChange={(event) => setStatusFilter(event.target.value)} aria-label="Filter submitted applications by status">
+                <option value="ALL">All statuses</option>
+                <option value="SUBMITTED_TO_CHECKER">Submitted to Checker</option>
+                <option value="SUBMITTED">Further Disbursement Submitted to Checker</option>
+                <option value="CHECKER_IN_PROGRESS">Checker Verification In Progress</option>
+                <option value="RESUBMITTED_TO_CHECKER">Resubmitted to Checker</option>
+                <option value="LOAN_ACTIVATED">Loan Activated</option>
+              </select>
             </label>
             <span className="operations-new-applications-count">Showing {filteredApplications.length} of {applications.length}</span>
           </div>
@@ -141,7 +169,7 @@ export default function SubmittedToCheckerApplications() {
                   </thead>
                   <tbody>
                     {pageRows.map((application, rowIndex) => (
-                      <tr key={`${application.agentCustomerId}-${application.applicationProductDetailsId}`}>
+                      <tr key={`${application.agentCustomerId}-${application.applicationProductDetailsId}-${application.furtherDisbursementRequestId || ''}`}>
                         <td className="operations-new-applications-index">{(currentPage - 1) * PAGE_SIZE + rowIndex + 1}</td>
                         <td>{displayValue(application.loanAccountNumber)}</td>
                         <td>
@@ -149,7 +177,7 @@ export default function SubmittedToCheckerApplications() {
                             <ProfileImage application={application} />
                             <span className="operations-new-applications-customer-copy">
                               <strong>{displayValue(application.fullName || application.agentCustomerId)}</strong>
-                              <small>{displayValue(application.customerCode)}</small>
+                              <small>{displayValue(application.customerCode)}{application.furtherDisbursementRequestId && ` · Further Disbursement ${application.disbursementSequence || '—'} · Amount ${displayValue(application.currentDisbursementAmount ?? application.disbursementAmount)}`}</small>
                             </span>
                           </div>
                         </td>
@@ -163,7 +191,14 @@ export default function SubmittedToCheckerApplications() {
                           <button
                             type="button"
                             className="operations-new-applications-verify-button"
-                            onClick={() => navigate(buildApplicationRoute(ROUTES.MAKER_LOAN_BASIC_DETAILS, application.agentCustomerId))}
+                            onClick={() => navigate(buildOperationsRoute(ROUTES.MAKER_LOAN_BASIC_DETAILS, {
+                              applicationId: application.agentCustomerId,
+                              applicationProductDetailsId: application.applicationProductDetailsId,
+                              ...(application.furtherDisbursementRequestId ? {
+                                mode: 'FURTHER_DISBURSEMENT',
+                                requestId: application.furtherDisbursementRequestId,
+                              } : {}),
+                            }))}
                           >
                             View Details
                           </button>

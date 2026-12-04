@@ -5,7 +5,7 @@ import useAuthedObjectUrl from '../../../../../../Core/src/auth/useAuthedObjectU
 import { resolveApiUrl } from '../../../../../../Core/src/api/apiConfig';
 import OperationsLayout from '../../../layouts/OperationsLayout';
 import { useOperationsApplication } from '../../../context/OperationsApplicationContext';
-import { buildApplicationRoute, ROUTES } from '../../../config/routeConfig';
+import { buildApplicationRoute, buildOperationsRoute, ROUTES } from '../../../config/routeConfig';
 import operationsWorkflowService, { getWorkflowApiErrorMessage } from '../../../services/operationsWorkflowService';
 import {
   formatDashboardDate,
@@ -51,21 +51,13 @@ export default function ReturnedApplications() {
   const {
     returnedApplications,
     returnedApplicationCount,
-    returnedPage,
-    returnedTotalPages,
     queueStatus,
     queueError,
     refreshQueue,
   } = useOperationsApplication();
   const [searchTerm, setSearchTerm] = useState('');
   const [historyState, setHistoryState] = useState({ id: null, status: 'idle', rows: [], error: '' });
-  const [currentPage, setCurrentPage] = useState(returnedPage || 1);
-
-  useEffect(() => {
-    if (currentPage !== (returnedPage || 1)) {
-      refreshQueue({ returnedPage: currentPage, returnedPageSize: PAGE_SIZE, force: true });
-    }
-  }, [currentPage, refreshQueue, returnedPage]);
+  const [currentPage, setCurrentPage] = useState(1);
 
   const filteredApplications = useMemo(() => {
     const term = searchTerm.trim().toLowerCase();
@@ -80,6 +72,13 @@ export default function ReturnedApplications() {
       application.returnedSteps,
     ].some((value) => String(value ?? '').toLowerCase().includes(term)));
   }, [returnedApplications, searchTerm]);
+
+  const totalPages = Math.max(1, Math.ceil(filteredApplications.length / PAGE_SIZE));
+  const pageRows = filteredApplications.slice((currentPage - 1) * PAGE_SIZE, currentPage * PAGE_SIZE);
+
+  useEffect(() => {
+    if (currentPage > totalPages) setCurrentPage(totalPages);
+  }, [currentPage, totalPages]);
 
   const openHistory = async (application) => {
     setHistoryState({ id: application.agentCustomerId, status: 'loading', rows: [], error: '' });
@@ -137,34 +136,41 @@ export default function ReturnedApplications() {
                   </tr>
                 </thead>
                 <tbody>
-                  {filteredApplications.map((application) => (
-                    <tr key={application.agentCustomerId}>
+                  {pageRows.map((application) => (
+                      <tr key={application.furtherDisbursementRequestId ? `FURTHER_DISBURSEMENT:${application.furtherDisbursementRequestId}` : `INITIAL_LOAN:${application.agentCustomerId}:${application.applicationProductDetailsId}`}>
                       <td>
                         <div className="operations-new-applications-customer">
                           <ProfileImage application={application} />
                           <span className="operations-new-applications-customer-copy">
                             <strong>{application.fullName || application.agentCustomerId || '—'}</strong>
-                            <small>{getCustomerCode(application) || '—'}</small>
+                            <small>{getCustomerCode(application) || '—'}{application.furtherDisbursementRequestId && ` · Further Disbursement ${application.disbursementSequence || '—'} · Amount ${application.currentDisbursementAmount ?? application.disbursementAmount ?? '—'}`}</small>
                           </span>
                         </div>
                       </td>
                       <td>{getLoanAccountNumber(application) || '—'}</td>
                       <td>{readValue(application, 'returnRemarks', 'ReturnRemarks') || '—'}</td>
                       <td>{readValue(application, 'returnedSteps', 'ReturnedSteps') || '—'}</td>
-                      <td><span className="operations-new-applications-status"><span className="operations-new-applications-status-chip">{getWorkflowStatusName(application) || 'RETURNED_TO_MAKER'}</span></span></td>
+                      <td><span className="operations-new-applications-status"><span className="operations-new-applications-status-chip">{application.furtherDisbursementRequestId ? 'Further Disbursement Returned' : getWorkflowStatusName(application) || 'RETURNED_TO_MAKER'}</span></span></td>
                       <td><button type="button" className="operations-new-applications-document-button" onClick={() => openHistory(application)} aria-label={`View history for ${application.fullName || application.agentCustomerId}`}><History size={15} aria-hidden="true" /></button></td>
-                      <td><button type="button" className="operations-new-applications-verify-button" onClick={() => navigate(buildApplicationRoute(ROUTES.MAKER_LOAN_BASIC_DETAILS, application.agentCustomerId))}>Correct Application</button></td>
+                      <td><button type="button" className="operations-new-applications-verify-button" onClick={() => application.furtherDisbursementRequestId
+                        ? navigate(buildOperationsRoute(ROUTES.MAKER_LOAN_BASIC_DETAILS, {
+                          applicationId: application.agentCustomerId,
+                          applicationProductDetailsId: application.applicationProductDetailsId,
+                          mode: 'FURTHER_DISBURSEMENT',
+                          requestId: application.furtherDisbursementRequestId,
+                        }))
+                        : navigate(buildApplicationRoute(ROUTES.MAKER_LOAN_BASIC_DETAILS, application.agentCustomerId))}>Correct Application</button></td>
                     </tr>
                   ))}
                   {filteredApplications.length === 0 && <tr><td colSpan={7} className="operations-new-applications-empty">No returned applications are available.</td></tr>}
                 </tbody>
               </table>
             </div>
-            {(returnedTotalPages > 1 || (returnedApplicationCount || 0) > PAGE_SIZE) && (
+            {(totalPages > 1 || (returnedApplicationCount || 0) > PAGE_SIZE) && (
               <div className="operations-new-applications-pagination">
                 <button type="button" onClick={() => setCurrentPage((page) => Math.max(1, page - 1))} disabled={currentPage <= 1}>Previous</button>
-                <span>Page {returnedPage || currentPage} of {returnedTotalPages || Math.max(1, Math.ceil((returnedApplicationCount || 0) / PAGE_SIZE))}</span>
-                <button type="button" onClick={() => setCurrentPage((page) => page + 1)} disabled={returnedTotalPages > 0 ? currentPage >= returnedTotalPages : filteredApplications.length < PAGE_SIZE}>Next</button>
+                <span>Page {currentPage} of {totalPages}</span>
+                <button type="button" onClick={() => setCurrentPage((page) => page + 1)} disabled={currentPage >= totalPages}>Next</button>
               </div>
             )}
             </>

@@ -37,7 +37,7 @@ export function getWorkflowApiErrorMessage(error, fallback = 'Unable to complete
     ? data.trim()
     : data?.message || data?.Message || data?.title || data?.Title || data?.error || data?.Error;
   const readinessGaps = typeof data === 'object' && data
-    ? (data.readinessGaps ?? data.ReadinessGaps)
+    ? (data.readinessGaps ?? data.ReadinessGaps ?? data.gaps ?? data.Gaps)
     : null;
   const gapText = Array.isArray(readinessGaps)
     ? readinessGaps.filter(Boolean).join(', ')
@@ -99,6 +99,11 @@ const operationsWorkflowService = {
 
   async resubmit(payload) {
     const response = await axiosInstance.post(`${BASE_ENDPOINT}/resubmit`, payload);
+    return unwrapResponse(response);
+  },
+
+  async approve(payload) {
+    const response = await axiosInstance.post(`${BASE_ENDPOINT}/approve`, payload);
     return unwrapResponse(response);
   },
 };

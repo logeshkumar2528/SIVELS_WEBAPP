@@ -26,7 +26,9 @@ function messageFromData(data) {
   if (typeof data === 'string' && data.trim()) return data.trim();
   if (typeof data !== 'object') return null;
   return (
-    data.message
+    data.blockReason
+    || data.BlockReason
+    || data.message
     || data.Message
     || data.title
     || data.error

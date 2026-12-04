@@ -208,6 +208,9 @@ export const approvalDocumentService = {
     customerCode,
     documentType,
     uploadedBy,
+    operationsRepaymentScheduleId,
+    scheduleVersion,
+    operationsFurtherDisbursementRequestId,
   }) => {
     const missing = [];
     if (!pdf) missing.push('PDF');
@@ -220,6 +223,14 @@ export const approvalDocumentService = {
       ? String(uploadedBy).trim()
       : '';
     if (!uploaderId || uploaderId === '0') missing.push('uploadedBy');
+    const hasScheduleBinding = operationsRepaymentScheduleId != null
+      || scheduleVersion != null
+      || operationsFurtherDisbursementRequestId != null;
+    if (hasScheduleBinding) {
+      if (operationsRepaymentScheduleId == null) missing.push('operationsRepaymentScheduleId');
+      if (scheduleVersion == null) missing.push('scheduleVersion');
+      if (operationsFurtherDisbursementRequestId == null) missing.push('operationsFurtherDisbursementRequestId');
+    }
     if (missing.length) {
       throw new Error(`Application document upload details are incomplete: ${missing.join(', ')}.`);
     }
@@ -231,6 +242,11 @@ export const approvalDocumentService = {
     formData.append('customerCode', String(customerCode));
     formData.append('documentType', String(documentType));
     formData.append('uploadedBy', uploaderId);
+    if (hasScheduleBinding) {
+      formData.append('operationsRepaymentScheduleId', String(operationsRepaymentScheduleId));
+      formData.append('scheduleVersion', String(scheduleVersion));
+      formData.append('operationsFurtherDisbursementRequestId', String(operationsFurtherDisbursementRequestId));
+    }
 
     const existingDocument = await approvalDocumentService.getApplicationDocument(
       applicationProductDetailsId,

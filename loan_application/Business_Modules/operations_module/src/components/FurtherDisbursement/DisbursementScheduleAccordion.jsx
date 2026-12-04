@@ -1,6 +1,7 @@
 import { useEffect, useMemo, useState } from 'react';
 import { ChevronDown } from 'lucide-react';
 import { formatIndianAmount } from '../../../../../Core/src/utils/amountHelper';
+import './DisbursementScheduleAccordion.css';
 
 function readValue(record, key, ...aliases) {
   if (!record || typeof record !== 'object') return null;
@@ -39,12 +40,31 @@ function formatNumber(value) {
   return Number.isFinite(number) ? String(number) : String(value);
 }
 
+function numericAmount(value) {
+  if (value === null || value === undefined || value === '') return null;
+  const number = Number(String(value).replace(/,/g, '').trim());
+  return Number.isFinite(number) ? number : null;
+}
+
+function sumRows(rows, field) {
+  return rows.reduce((total, row) => {
+    const amount = numericAmount(readValue(row, field, `${field.charAt(0).toUpperCase()}${field.slice(1)}`));
+    return amount === null ? total : total + amount;
+  }, 0);
+}
+
 function displayValue(value) {
   return value === null || value === undefined || value === '' ? '—' : String(value);
 }
 
 function isTrue(value) {
   return value === true || ['true', '1', 'yes'].includes(String(value || '').trim().toLowerCase());
+}
+
+function sameIdentifier(left, right) {
+  return left !== null && left !== undefined
+    && right !== null && right !== undefined
+    && String(left).trim() === String(right).trim();
 }
 
 function normalizeSchedule(value) {
@@ -142,11 +162,67 @@ export function DisbursementInstallmentTable({ rows, emptyText = 'No installment
   );
 }
 
-export function buildDisbursementScheduleSections(boundaries, scheduleState) {
-  const { details } = normalizeSchedule(scheduleState);
-  if (!Array.isArray(boundaries) || !boundaries.length || !details.length) return null;
+function ScheduleTotals({ rows, title }) {
+  if (!rows.length) return null;
+  const orderedRows = [...rows].sort((left, right) => (
+    Number(readValue(left, 'emiNo', 'EmiNo')) - Number(readValue(right, 'emiNo', 'EmiNo'))
+  ));
+  const finalRow = orderedRows[orderedRows.length - 1];
+  return (
+    <dl className="operations-further-disbursement-accordion-summary">
+      <div><dt>{title} EMI</dt><dd>{formatAmount(sumRows(rows, 'emiAmount'))}</dd></div>
+      <div><dt>{title} Interest</dt><dd>{formatAmount(sumRows(rows, 'interestAmount'))}</dd></div>
+      <div><dt>{title} Principal</dt><dd>{formatAmount(sumRows(rows, 'principalAmount'))}</dd></div>
+      <div><dt>{title} Repayment</dt><dd>{formatAmount(sumRows(rows, 'emiAmount'))}</dd></div>
+      <div><dt>{title} Final Closing Balance</dt><dd>{formatAmount(readValue(finalRow, 'closingBalance', 'ClosingBalance'))}</dd></div>
+    </dl>
+  );
+}
 
-  const normalizedBoundaries = boundaries.map((boundary) => ({
+function scheduleIdentity(scheduleState) {
+  const { schedule } = normalizeSchedule(scheduleState);
+  return {
+    schedule,
+    id: readValue(
+      schedule,
+      'activeScheduleId',
+      'ActiveScheduleId',
+      'operationsRepaymentScheduleId',
+      'OperationsRepaymentScheduleId',
+      'repaymentScheduleId',
+      'RepaymentScheduleId',
+      'scheduleId',
+      'ScheduleId',
+      'id',
+      'Id',
+    ),
+    version: readValue(
+      schedule,
+      'activeScheduleVersion',
+      'ActiveScheduleVersion',
+      'scheduleVersion',
+      'ScheduleVersion',
+      'version',
+      'Version',
+    ),
+  };
+}
+
+export function validateDisbursementBoundaryHistory(
+  boundaries,
+  scheduleState,
+  { agentCustomerId = null, applicationProductDetailsId = null } = {},
+) {
+  if (!Array.isArray(boundaries) || !boundaries.length) {
+    return { valid: false, error: 'No further-disbursement history is available.' };
+  }
+
+  const { schedule, id: activeScheduleId, version: activeScheduleVersion } = scheduleIdentity(scheduleState);
+  if (!schedule || activeScheduleId === null || activeScheduleVersion === null) {
+    return { valid: false, error: 'The active repayment schedule identity is unavailable.' };
+  }
+
+  const normalizedBoundaries = boundaries.map((boundary, index) => ({
     boundary,
     sequence: readValue(boundary, 'sequence'),
     amount: readValue(boundary, 'disbursementAmount'),
@@ -155,6 +231,9 @@ export function buildDisbursementScheduleSections(boundaries, scheduleState) {
     appliedFromEmiNo: Number(readValue(boundary, 'appliedFromEmiNo')),
     relatedScheduleId: readValue(boundary, 'relatedScheduleId'),
     relatedScheduleVersion: readValue(boundary, 'relatedScheduleVersion'),
+    boundaryCustomerId: readValue(boundary, 'agentCustomerId', 'customerId'),
+    boundaryProductId: readValue(boundary, 'applicationProductDetailsId', 'productId'),
+    index,
   }));
 
   if (normalizedBoundaries.some((item) => (
@@ -166,42 +245,85 @@ export function buildDisbursementScheduleSections(boundaries, scheduleState) {
     || item.appliedFromEmiNo <= 0
     || item.relatedScheduleId === null
     || item.relatedScheduleVersion === null
-  ))) return null;
-
-  const seenBoundaryEmis = new Set();
-  let previousBoundaryEmi = null;
-  for (const item of normalizedBoundaries) {
-    if (seenBoundaryEmis.has(item.appliedFromEmiNo)) return null;
-    if (previousBoundaryEmi !== null && item.appliedFromEmiNo <= previousBoundaryEmi) return null;
-    seenBoundaryEmis.add(item.appliedFromEmiNo);
-    previousBoundaryEmi = item.appliedFromEmiNo;
+    || (item.boundaryCustomerId !== null && !sameIdentifier(item.boundaryCustomerId, agentCustomerId))
+    || (item.boundaryProductId !== null && !sameIdentifier(item.boundaryProductId, applicationProductDetailsId))
+  ))) {
+    return { valid: false, error: 'Further-disbursement history contains invalid boundary metadata.' };
   }
 
+  normalizedBoundaries.sort((left, right) => {
+    const sequenceDifference = Number(left.sequence) - Number(right.sequence);
+    return Number.isFinite(sequenceDifference) && sequenceDifference !== 0
+      ? sequenceDifference
+      : left.index - right.index;
+  });
+
+  let previousAppliedFromEmiNo = null;
+  for (const item of normalizedBoundaries) {
+    if (previousAppliedFromEmiNo !== null && item.appliedFromEmiNo < previousAppliedFromEmiNo) {
+      return { valid: false, error: 'Further-disbursement history contains an invalid EMI boundary order.' };
+    }
+    previousAppliedFromEmiNo = item.appliedFromEmiNo;
+  }
+
+  const activeMatches = normalizedBoundaries.filter((item) => (
+    sameIdentifier(item.relatedScheduleId, activeScheduleId)
+    && sameIdentifier(item.relatedScheduleVersion, activeScheduleVersion)
+  ));
+  if (activeMatches.length !== 1) {
+    return { valid: false, error: 'Further-disbursement history does not match the active repayment schedule.' };
+  }
+
+  const explicitlyActive = normalizedBoundaries.filter((item) => {
+    const activeValue = readValue(item.boundary, 'isActive', 'active', 'isCurrent', 'isLatestDisbursement');
+    return activeValue !== null && isTrue(activeValue);
+  });
+  if (explicitlyActive.length > 1 || (explicitlyActive.length === 1 && explicitlyActive[0] !== activeMatches[0])) {
+    return { valid: false, error: 'Further-disbursement history contains an inconsistent active schedule marker.' };
+  }
+
+  return {
+    valid: true,
+    boundaries: normalizedBoundaries,
+    activeBoundary: activeMatches[0],
+  };
+}
+
+export function buildDisbursementScheduleSections(boundaries, scheduleState, identityOptions = {}) {
+  const { details } = normalizeSchedule(scheduleState);
+  if (!Array.isArray(boundaries) || !boundaries.length || !details.length) return null;
+
+  const validation = validateDisbursementBoundaryHistory(boundaries, scheduleState, identityOptions);
+  if (!validation.valid) return null;
+
+  const normalizedBoundaries = validation.boundaries;
   const detailEmis = details.map((row) => Number(readValue(row, 'emiNo', 'EmiNo')));
   if (detailEmis.some((emiNo) => !Number.isInteger(emiNo)) || new Set(detailEmis).size !== detailEmis.length) return null;
-  const maxDetailEmi = Math.max(...detailEmis);
-  const assignedEmis = new Set();
-  const mappedSections = normalizedBoundaries.map((item, index) => {
-    const nextBoundary = normalizedBoundaries[index + 1];
-    const endEmi = nextBoundary ? nextBoundary.appliedFromEmiNo - 1 : maxDetailEmi;
-    if (endEmi < item.appliedFromEmiNo) return null;
-    const installments = details.filter((row) => {
-      const emiNo = Number(readValue(row, 'emiNo', 'EmiNo'));
-      return emiNo >= item.appliedFromEmiNo && emiNo <= endEmi;
+
+  const activeBoundaryIndex = normalizedBoundaries.indexOf(validation.activeBoundary);
+  const installmentsByBoundary = normalizedBoundaries.map(() => []);
+  details.forEach((row) => {
+    const emiNo = Number(readValue(row, 'emiNo', 'EmiNo'));
+    let ownerIndex = -1;
+    normalizedBoundaries.forEach((item, index) => {
+      if (item.appliedFromEmiNo <= emiNo) ownerIndex = index;
     });
-    if (!installments.length) return null;
-    installments.forEach((row) => assignedEmis.add(Number(readValue(row, 'emiNo', 'EmiNo'))));
+    if (ownerIndex < 0) ownerIndex = 0;
+    installmentsByBoundary[ownerIndex].push(row);
+  });
+
+  return normalizedBoundaries.map((item, index) => {
+    const installments = installmentsByBoundary[index];
+    const installmentEmis = installments.map((row) => Number(readValue(row, 'emiNo', 'EmiNo')));
     return {
       ...item.boundary,
       installments,
-      emiStartNo: item.appliedFromEmiNo,
-      emiEndNo: endEmi,
-      isLatest: index === normalizedBoundaries.length - 1,
+      emiStartNo: installments.length ? Math.min(...installmentEmis) : null,
+      emiEndNo: installments.length ? Math.max(...installmentEmis) : null,
+      isLatest: index === activeBoundaryIndex,
+      isCurrent: index === activeBoundaryIndex,
     };
   });
-
-  if (mappedSections.some((section) => !section) || assignedEmis.size !== detailEmis.length) return null;
-  return mappedSections;
 }
 
 function SectionSummary({ section }) {
@@ -211,6 +333,7 @@ function SectionSummary({ section }) {
     ['Revised Outstanding Principal', sectionValue(section, 'outstandingPrincipalAfter')],
     ['Remaining Tenure at Revision', sectionValue(section, 'remainingTenureAtRevision', 'remainingTenure')],
     ['Effective EMI Date', sectionValue(section, 'effectiveEmiDate', 'appliedFromEmiDate')],
+    ['Schedule Status', isTrue(readValue(section, 'isLatest', 'isCurrent', 'isActive', 'active')) ? 'Active' : 'Historical'],
   ];
   if (!fields.some(([, value]) => value !== null && value !== undefined && value !== '')) return null;
 
@@ -258,7 +381,16 @@ export function DisbursementScheduleSection({ section, sectionKey, expanded, onT
       >
         <div className="operations-further-disbursement-accordion-content-inner">
           <SectionSummary section={section} />
-          <DisbursementInstallmentTable rows={rows} />
+          {rows.length ? (
+            <>
+              <DisbursementInstallmentTable rows={rows} />
+              <ScheduleTotals rows={rows} title="Section" />
+            </>
+          ) : (
+            <div className="operations-further-disbursement-empty" role="status">
+              Historical installment rows are not available in the active schedule.
+            </div>
+          )}
         </div>
       </div>
     </section>
@@ -295,10 +427,10 @@ export default function DisbursementScheduleAccordion({ boundaries, sections, fa
       section,
       rows: getSectionRows(section),
       key: `${String(readValue(section, 'id', 'disbursementId', 'scheduleSectionId', 'sequence') ?? 'metadata')}-${index}`,
-    })).filter(({ rows }) => rows.length > 0) : []),
+    })).filter(({ section }) => section && typeof section === 'object') : []),
     [sectionSource]
   );
-  const sectionSignature = normalizedSections.map(({ key, rows }) => `${key}:${rows.length}`).join('|');
+  const sectionSignature = normalizedSections.map(({ key, rows, section }) => `${key}:${rows.length}:${isTrue(readValue(section, 'isLatest', 'isCurrent'))}`).join('|');
   const [expandedKeys, setExpandedKeys] = useState(() => new Set());
 
   useEffect(() => {
@@ -315,6 +447,11 @@ export default function DisbursementScheduleAccordion({ boundaries, sections, fa
   if (!normalizedSections.length) {
     return <ContinuousScheduleFallback scheduleState={fallbackSchedule} loading={loading} />;
   }
+
+  const fallbackRows = normalizeSchedule(fallbackSchedule).details;
+  const overallRows = fallbackRows.length
+    ? fallbackRows
+    : normalizedSections.flatMap(({ rows }) => rows);
 
   const toggleSection = (key) => {
     setExpandedKeys((current) => {
@@ -344,6 +481,7 @@ export default function DisbursementScheduleAccordion({ boundaries, sections, fa
           />
         ))}
       </div>
+      <ScheduleTotals rows={overallRows} title="Overall" />
     </section>
   );
 }

@@ -167,6 +167,24 @@ export function mapLoanBasicDetailsToForm(record) {
   return form;
 }
 
+export function mapFurtherDisbursementDraftToForm(record) {
+  if (!record || typeof record !== 'object') return {};
+  const result = {};
+  const amount = readValue(record, 'disbursementAmount', 'DisbursementAmount');
+  const date = readValue(record, 'disbursementDate', 'DisbursementDate');
+  const rate = readValue(record, 'proposedInterestRatePercent', 'ProposedInterestRatePercent');
+  const baseRate = readValue(record, 'proposedBaseRate', 'ProposedBaseRate');
+  const margin = readValue(record, 'proposedMargin', 'ProposedMargin');
+  const remarks = record.remarks ?? record.Remarks;
+  if (amount != null) result.furtherDisbursementAmount = String(amount);
+  if (date != null) result.furtherDisbursementDate = fromApiDate(date);
+  if (rate != null) result.proposedInterestRate = String(rate);
+  if (baseRate != null) result.proposedBaseRate = String(baseRate);
+  if (margin != null) result.proposedMargin = String(margin);
+  if (remarks != null) result.remarks = String(remarks);
+  return result;
+}
+
 export function mapPenaltyToForm(record) {
   if (!record) return {};
   const apply = Boolean(readValue(record, 'applyOverduePenalty', 'ApplyOverduePenalty'));
