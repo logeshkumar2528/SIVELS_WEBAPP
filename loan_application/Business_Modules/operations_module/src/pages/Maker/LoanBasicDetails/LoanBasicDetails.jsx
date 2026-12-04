@@ -1,11 +1,17 @@
 import { ArrowLeft, ArrowRight } from 'lucide-react';
 import { useEffect, useMemo, useRef, useState } from 'react';
-import { useNavigate } from 'react-router-dom';
+import { useLocation, useNavigate } from 'react-router-dom';
 import backOfficeService from '../../../../../back_office/src/back-office/api/backOfficeService';
 import approvalDocumentService from '../../../../../../Core/src/features/approval-documents/services/approvalDocumentService';
 import { LOGIN_PATH } from '../../../../../../Core/src/auth/authEvents';
-import { buildApplicationRoute, getOperationsWorkflowRoute, ROUTES } from '../../../config/routeConfig';
+import { buildApplicationRoute, buildOperationsRoute, getOperationsWorkflowRoute, ROUTES } from '../../../config/routeConfig';
 import { useOperationsApplication } from '../../../context/OperationsApplicationContext';
+import {
+  resolveFurtherDisbursementEntry,
+  startFurtherDisbursementRequest,
+} from '../../../components/FurtherDisbursement/furtherDisbursementRequestEntry';
+import { loadFurtherDisbursementEligibility } from '../../../components/FurtherDisbursement/furtherDisbursementEligibility';
+import operationsFurtherDisbursementService, { getFurtherDisbursementApiErrorMessage } from '../../../services/operationsFurtherDisbursementService';
 import OperationsWorkflowSteps from '../../../components/OperationsWorkflowSteps';
 import OperationsLayout from '../../../layouts/OperationsLayout';
 import { mastersLookupService, resolveFrequencyPeriodMonths } from '../../../services/mastersLookupService';
@@ -22,10 +28,12 @@ import {
   deriveNextFrequencyDate,
   getCreatedByUserId,
   getRecordId,
+  mapFurtherDisbursementDraftToForm,
   mapLoanBasicDetailsToForm,
   mapPenaltyToForm,
   validateLoanBasicDetailsForm,
 } from './loanBasicDetailsPayload';
+import { getRequestLoanBasicSources, getRequestParts, hasData } from '../../../components/FurtherDisbursement/furtherDisbursementData';
 import './LoanBasicDetails.css';
 
 const INITIAL_FORM = {
@@ -40,6 +48,14 @@ const INITIAL_FORM = {
   loanBranchId: '',
   product: '',
   disbursementAmount: '',
+  furtherDisbursementAmount: '',
+  furtherDisbursementDate: '',
+  proposedInterestRate: '',
+  proposedBaseRate: '',
+  proposedMargin: '',
+  proposedTotalDisbursements: '',
+  proposedRemainingDisbursementAmount: '',
+  remarks: '',
   netLoanAmount: '',
   totalDisbursements: '',
   repaymentMode: '',
@@ -82,6 +98,10 @@ const EMPTY_OPTIONS = [];
 const FORMATTED_AMOUNT_FIELDS = new Set([
   'loanAmount',
   'disbursementAmount',
+  'furtherDisbursementAmount',
+  'availableDisbursementAmount',
+  'proposedTotalDisbursements',
+  'proposedRemainingDisbursementAmount',
   'netLoanAmount',
   'totalDisbursements',
   'remainingDisbursementAmount',
@@ -274,6 +294,87 @@ function recordedFirstDisbursementState(records, applicationProductDetailsId) {
       amount > 0
     );
   });
+}
+
+function firstDisbursementCorrectionBlockReason(records, applicationProductDetailsId, operationsStatus, workflowStatusCode) {
+  const normalizedOperationsStatus = String(operationsStatus || '').trim().toUpperCase();
+  const normalizedWorkflowStatusCode = String(workflowStatusCode || '').trim().toUpperCase();
+  const terminalStatuses = new Set([
+    'CHECKER_APPROVED',
+    'LOAN_ACTIVATED',
+    'APPROVED',
+    'ACTIVATED',
+  ]);
+
+  if (terminalStatuses.has(normalizedOperationsStatus) || terminalStatuses.has(normalizedWorkflowStatusCode)) {
+    return 'First Disbursement Amount cannot be corrected after approval or loan activation.';
+  }
+  if (!Array.isArray(records)) {
+    return 'Existing disbursement records could not be verified.';
+  }
+
+  const activePositiveRows = records.filter((record) => (
+    record
+    && isActiveDisbursement(record)
+    && finiteNumber(readValue(record, 'disbursementAmount', 'DisbursementAmount')) !== null
+    && finiteNumber(readValue(record, 'disbursementAmount', 'DisbursementAmount')) > 0
+  ));
+  const hasUnscopedActiveRow = activePositiveRows.some((record) => (
+    readValue(record, 'applicationProductDetailsId', 'ApplicationProductDetailsId') == null
+  ));
+  if (hasUnscopedActiveRow) {
+    return 'First Disbursement Amount cannot be corrected until the existing disbursement record scope is verified.';
+  }
+
+  const productRows = activePositiveRows.filter((record) => sameIdentifier(
+    readValue(record, 'applicationProductDetailsId', 'ApplicationProductDetailsId'),
+    applicationProductDetailsId
+  ));
+  if (productRows.length > 1) {
+    return 'First Disbursement Amount cannot be corrected after another active disbursement record exists.';
+  }
+  if (productRows.length === 1) {
+    const remarks = String(readValue(productRows[0], 'remarks', 'Remarks', 'disbursementType', 'DisbursementType') || '')
+      .trim()
+      .toUpperCase();
+    const sequence = Number(readValue(productRows[0], 'sequence', 'Sequence', 'disbursementSequence', 'DisbursementSequence'));
+    if ((Number.isInteger(sequence) && sequence > 1) || (remarks && remarks !== 'FIRST_DISBURSEMENT' && sequence !== 1)) {
+      return 'The existing ledger record is not verified as the first disbursement.';
+    }
+  }
+
+  return '';
+}
+
+const SCHEDULE_BASIS_FORM_FIELDS = [
+  'loanAmount',
+  'disbursementAmount',
+  'totalDisbursements',
+  'loanStartDate',
+  'repaymentFrequency',
+  'emiDayMasterId',
+  'emiDayOfMonth',
+  'nextInterestFrequencyDate',
+  'nextCapitalizationFrequencyDate',
+  'nextPaymentFrequencyDate',
+  'scheduleMethodId',
+  'interestRate',
+];
+
+const REQUEST_FIELDS = [
+  { name: 'availableDisbursementAmount', label: 'Available Remaining Amount', type: 'number', readOnly: true },
+  { name: 'furtherDisbursementAmount', label: 'Further Disbursement Amount', type: 'number', required: true },
+  { name: 'furtherDisbursementDate', label: 'Further Disbursement Date', type: 'date', required: true },
+  { name: 'proposedInterestRate', label: 'Proposed Interest Rate (%)', type: 'number', required: true },
+  { name: 'proposedBaseRate', label: 'Proposed Base Rate (%)', type: 'number', required: true },
+  { name: 'proposedMargin', label: 'Proposed Margin (%)', type: 'number', readOnly: true },
+  { name: 'proposedTotalDisbursements', label: 'Proposed Total Disbursements', type: 'number', readOnly: true },
+  { name: 'proposedRemainingDisbursementAmount', label: 'Proposed Remaining Amount', type: 'number', readOnly: true },
+  { name: 'remarks', label: 'Remarks', type: 'text' },
+];
+
+function formValuesDiffer(left, right, fields) {
+  return fields.some((field) => String(left?.[field] ?? '').trim() !== String(right?.[field] ?? '').trim());
 }
 
 const SECTIONS = [
@@ -475,11 +576,15 @@ function Field({ field, value, onChange, options = EMPTY_OPTIONS }) {
       ) : field.type === 'select' ? (
         <select
           className="operations-loan-control"
-          value={value}
+          value={value ?? ''}
           disabled={field.disabled}
           onChange={(event) => onChange(field.name, event.target.value)}
         >
           <option value="">Select</option>
+          {field.protectedMaster && value != null && String(value) !== ''
+            && !options.some((option) => sameIdentifier(option.value, value)) && (
+            <option value={value}>Selected value unavailable</option>
+          )}
           {options.map((option) => (
             <option key={option.value} value={option.value}>
               {option.label}
@@ -501,17 +606,52 @@ function Field({ field, value, onChange, options = EMPTY_OPTIONS }) {
   );
 }
 
-export default function LoanBasicDetails() {
+export function InitialLoanBasicDetails({ requestMode = false } = {}) {
   const navigate = useNavigate();
+  const location = useLocation();
   const {
     applicationId,
+    applicationProductDetailsId: contextApplicationProductDetailsId,
     application,
+    profile,
     makerCanEdit,
     checkerCanEdit,
     roleCode,
     workflowStatus,
+    operationsStatus,
+    workflowStatusCode,
+    workflow,
+    requestId: furtherDisbursementRequestId,
+    refreshWorkflow,
   } = useOperationsApplication();
+  const autoFillIdsRef = useRef(INITIAL_AUTO_FILL_IDS);
+  const agentCustomerId = application?.agentCustomerId || applicationId;
+  const applicationProductDetailsId = contextApplicationProductDetailsId
+    || application?.applicationProductDetailsId
+    || application?.ApplicationProductDetailsId
+    || autoFillIdsRef.current.applicationProductDetailsId
+    || readValue(application, 'applicationProductDetailsId', 'ApplicationProductDetailsId');
+  const isMakerRole = String(roleCode || '').trim().toUpperCase() === 'MAKER';
+  const loanStatus = String(
+    operationsStatus
+      || application?.operationsStatus
+      || application?.OperationsStatus
+      || workflow?.operationsStatus
+      || workflow?.OperationsStatus
+      || workflowStatusCode
+      || application?.workflowStatusCode
+      || application?.WorkflowStatusCode
+      || '',
+  ).trim().toUpperCase();
+  const activatedFlag = [application, workflow].some((record) => {
+    const value = readValue(record, 'isLoanActivated', 'IsLoanActivated');
+    return value === true || value === 1 || ['true', '1', 'yes'].includes(String(value || '').trim().toLowerCase());
+  });
+  const activatedLoan = activatedFlag || loanStatus === 'LOAN_ACTIVATED';
   const workflowRoute = (route) => getOperationsWorkflowRoute(route, roleCode);
+  const buildContextRoute = (route) => location.search
+    ? `${workflowRoute(route)}${location.search}`
+    : buildApplicationRoute(workflowRoute(route), applicationId);
   const isCheckerMode = roleCode === 'CHECKER';
   const [checkerEditMode, setCheckerEditMode] = useState(false);
   const checkerEditAllowed = isCheckerMode && checkerCanEdit;
@@ -519,7 +659,6 @@ export default function LoanBasicDetails() {
   const workflowLocked = workflowStatus !== 'ready' || !canEditLoanBasic;
   const [form, setForm] = useState(INITIAL_FORM);
   const persistedFormRef = useRef(INITIAL_FORM);
-  const autoFillIdsRef = useRef(INITIAL_AUTO_FILL_IDS);
   const [approvedTenureMonths, setApprovedTenureMonths] = useState(null);
   const [interestRateExplicit, setInterestRateExplicit] = useState(false);
   const [applicationDataState, setApplicationDataState] = useState({
@@ -529,6 +668,8 @@ export default function LoanBasicDetails() {
   });
   const [autoFillRequest, setAutoFillRequest] = useState(0);
   const previousApplicationIdRef = useRef(null);
+  const previousRequestIdentityRef = useRef(null);
+  const editedRequestFieldsRef = useRef(new Set());
   const requestSequenceRef = useRef(0);
   const frequencyDateDerivationRef = useRef({ requestId: 0, baseline: null, skipInitial: false });
   const [masterOptions, setMasterOptions] = useState({
@@ -544,6 +685,8 @@ export default function LoanBasicDetails() {
     interestTypes: [],
     emiDays: [],
   });
+  const [masterLoadState, setMasterLoadState] = useState({ status: 'loading', failed: [] });
+  const [masterReloadKey, setMasterReloadKey] = useState(0);
   const [savedBasicId, setSavedBasicId] = useState(null);
   const [savedPenaltyId, setSavedPenaltyId] = useState(null);
   const [saveState, setSaveState] = useState({ saving: false, error: '', success: '' });
@@ -553,12 +696,83 @@ export default function LoanBasicDetails() {
   const interestRateEditedRef = useRef(false);
   const persistedScheduleMethodIdRef = useRef(null);
   const [firstDisbursementRecorded, setFirstDisbursementRecorded] = useState(null);
+  const [disbursementState, setDisbursementState] = useState({ status: 'idle', rows: [], error: '' });
   const [marginPreviewActive, setMarginPreviewActive] = useState(false);
+  const [furtherDisbursementState, setFurtherDisbursementState] = useState({
+    status: 'idle',
+    action: null,
+    requestId: null,
+    requestStatus: '',
+    error: '',
+  });
+
+  useEffect(() => {
+    let active = true;
+    if (requestMode || !isMakerRole || !activatedLoan || !agentCustomerId || !applicationProductDetailsId) {
+      setFurtherDisbursementState({ status: 'idle', action: null, requestId: null, requestStatus: '', error: '' });
+      return () => { active = false; };
+    }
+
+    setFurtherDisbursementState({ status: 'loading', action: null, requestId: null, requestStatus: '', error: '' });
+    resolveFurtherDisbursementEntry({ agentCustomerId, applicationProductDetailsId })
+      .then((entry) => {
+        if (active) {
+          setFurtherDisbursementState({
+            status: entry.action ? 'ready' : 'blocked',
+            action: entry.action,
+            requestId: entry.requestId,
+            requestStatus: entry.requestStatus,
+            error: entry.eligibilityError || '',
+          });
+        }
+      })
+      .catch((error) => {
+        if (active) setFurtherDisbursementState({ status: 'error', action: null, requestId: null, requestStatus: '', error: getFurtherDisbursementApiErrorMessage(error, 'Unable to verify further disbursement eligibility.') });
+      });
+
+    return () => { active = false; };
+  }, [activatedLoan, agentCustomerId, applicationProductDetailsId, isMakerRole, requestMode]);
+
+  const handleOpenFurtherDisbursement = async () => {
+    if (!furtherDisbursementState.action || !agentCustomerId || !applicationProductDetailsId) return;
+    setFurtherDisbursementState((current) => ({ ...current, status: 'starting', error: '' }));
+    try {
+      const createdBy = profile?.operationsUserId ?? profile?.OperationsUserId ?? profile?.staffId ?? profile?.StaffId;
+      const result = await startFurtherDisbursementRequest({ agentCustomerId, applicationProductDetailsId, createdBy });
+      const requestId = result.requestId;
+      setFurtherDisbursementState((current) => ({
+        ...current,
+        action: result.action || current.action,
+        requestId,
+        error: '',
+        status: 'ready',
+      }));
+      navigate(buildOperationsRoute(ROUTES.MAKER_LOAN_BASIC_DETAILS, {
+        applicationId: agentCustomerId,
+        applicationProductDetailsId,
+        mode: 'FURTHER_DISBURSEMENT',
+        requestId,
+      }));
+    } catch (error) {
+      setFurtherDisbursementState((current) => ({ ...current, status: 'error', error: getFurtherDisbursementApiErrorMessage(error, 'Unable to open the further disbursement request.') }));
+    }
+  };
 
   useEffect(() => {
     let isMounted = true;
 
     const loadMasters = async () => {
+      setMasterLoadState({ status: 'loading', failed: [] });
+      const failed = [];
+      const loadMaster = async (label, load) => {
+        try {
+          return await load();
+        } catch (error) {
+          console.error(`Failed to load ${label}:`, error);
+          failed.push(label);
+          return [];
+        }
+      };
       const [
         divisions,
         paymentMethods,
@@ -572,50 +786,17 @@ export default function LoanBasicDetails() {
         interestTypes,
         emiDays,
       ] = await Promise.all([
-        mastersLookupService.getDivisions().catch((error) => {
-          console.error('Failed to load divisions:', error);
-          return [];
-        }),
-        mastersLookupService.getPaymentMethods().catch((error) => {
-          console.error('Failed to load payment methods:', error);
-          return [];
-        }),
-        mastersLookupService.getFrequencies().catch((error) => {
-          console.error('Failed to load frequencies:', error);
-          return [];
-        }),
-        mastersLookupService.getLoanFlags().catch((error) => {
-          console.error('Failed to load loan flags:', error);
-          return [];
-        }),
-        mastersLookupService.getCurrencies().catch((error) => {
-          console.error('Failed to load currencies:', error);
-          return [];
-        }),
-        mastersLookupService.getDayBases().catch((error) => {
-          console.error('Failed to load day bases:', error);
-          return [];
-        }),
-        mastersLookupService.getScheduleMethods().catch((error) => {
-          console.error('Failed to load schedule methods:', error);
-          return [];
-        }),
-        mastersLookupService.getBPITreatments().catch((error) => {
-          console.error('Failed to load BPI treatments:', error);
-          return [];
-        }),
-        mastersLookupService.getLoanBranches().catch((error) => {
-          console.error('Failed to load loan branches:', error);
-          return [];
-        }),
-        mastersLookupService.getInterestTypes().catch((error) => {
-          console.error('Failed to load interest types:', error);
-          return [];
-        }),
-        mastersLookupService.getEmiDays().catch((error) => {
-          console.error('Failed to load EMI days:', error);
-          return [];
-        }),
+        loadMaster('divisions', () => mastersLookupService.getDivisions()),
+        loadMaster('payment methods', () => mastersLookupService.getPaymentMethods()),
+        loadMaster('frequencies', () => mastersLookupService.getFrequencies()),
+        loadMaster('loan flags', () => mastersLookupService.getLoanFlags()),
+        loadMaster('currencies', () => mastersLookupService.getCurrencies()),
+        loadMaster('day bases', () => mastersLookupService.getDayBases()),
+        loadMaster('schedule methods', () => mastersLookupService.getScheduleMethods()),
+        loadMaster('BPI treatments', () => mastersLookupService.getBPITreatments()),
+        loadMaster('loan branches', () => mastersLookupService.getLoanBranches()),
+        loadMaster('interest types', () => mastersLookupService.getInterestTypes()),
+        loadMaster('EMI days', () => mastersLookupService.getEmiDays()),
       ]);
 
       if (!isMounted) return;
@@ -632,13 +813,14 @@ export default function LoanBasicDetails() {
         interestTypes,
         emiDays,
       });
+      setMasterLoadState({ status: failed.length ? 'error' : 'ready', failed });
     };
 
     loadMasters();
     return () => {
       isMounted = false;
     };
-  }, []);
+  }, [masterReloadKey]);
 
   useEffect(() => {
     const requestId = ++requestSequenceRef.current;
@@ -647,9 +829,28 @@ export default function LoanBasicDetails() {
     const isNewApplication = previousApplicationIdRef.current !== applicationId;
     previousApplicationIdRef.current = applicationId;
     const agentCustomerId = application?.agentCustomerId || applicationId;
+    const requestIdentity = requestMode
+      ? [agentCustomerId, contextApplicationProductDetailsId, furtherDisbursementRequestId].join(':')
+      : null;
+    if (previousRequestIdentityRef.current !== requestIdentity) {
+      editedRequestFieldsRef.current = new Set();
+      previousRequestIdentityRef.current = requestIdentity;
+      if (requestMode && !isNewApplication) {
+        setForm((current) => ({
+          ...current,
+          furtherDisbursementAmount: '',
+          furtherDisbursementDate: '',
+          proposedInterestRate: '',
+          proposedBaseRate: '',
+          proposedMargin: '',
+          remarks: '',
+        }));
+      }
+    }
 
     setApprovedTenureMonths(null);
     setFirstDisbursementRecorded(null);
+    setDisbursementState({ status: 'loading', rows: [], error: '' });
 
     if (isNewApplication) {
       setForm(INITIAL_FORM);
@@ -748,6 +949,9 @@ export default function LoanBasicDetails() {
         approvalDocumentService.getLatestCreditDecision(agentCustomerId),
         approvalDocumentService.getLoanIdentifierByCustomer(agentCustomerId),
         operationsLoanBasicDetailsService.getPenaltyByCustomer(agentCustomerId),
+        requestMode && furtherDisbursementRequestId
+          ? operationsFurtherDisbursementService.getRequestLoanBasic(furtherDisbursementRequestId)
+          : Promise.resolve(null),
       ]);
 
       if (!isActive || requestId !== requestSequenceRef.current) return;
@@ -757,6 +961,7 @@ export default function LoanBasicDetails() {
         creditDecisionResult,
         loanIdentifierResult,
         opsPenaltyResult,
+        requestLoanBasicResult,
       ] = results;
       const unavailable = [];
       const nextForm = {};
@@ -767,6 +972,12 @@ export default function LoanBasicDetails() {
       };
       const contextAgentCustomerId = readValue(application, 'agentCustomerId', 'AgentCustomerId') || agentCustomerId;
       const contextApplicationProductDetailsId = applicationDetails.applicationProductDetailsId;
+      const requestResponse = requestLoanBasicResult.status === 'fulfilled' ? requestLoanBasicResult.value : null;
+      const requestParts = getRequestParts(requestResponse);
+      const requestBaselineIsAuthoritative = requestMode
+        && hasData(requestParts.baseline)
+        && readValue(requestParts.baseline, 'applicationProductDetailsId', 'ApplicationProductDetailsId') != null
+        && readValue(requestParts.baseline, 'loanAmount', 'LoanAmount') != null;
 
       if (contextCustomerName == null) unavailable.push('Customer details are unavailable; Customer remains empty.');
 
@@ -890,10 +1101,12 @@ export default function LoanBasicDetails() {
         try {
           opsBasicResult = {
             status: 'fulfilled',
-            value: await operationsLoanBasicDetailsService.getByCustomer(
-              agentCustomerId,
-              resolvedApplicationProductDetailsId
-            ),
+            value: requestBaselineIsAuthoritative
+              ? requestParts.baseline
+              : await operationsLoanBasicDetailsService.getByCustomer(
+                agentCustomerId,
+                resolvedApplicationProductDetailsId
+              ),
           };
         } catch (error) {
           opsBasicResult = { status: 'rejected', reason: error };
@@ -923,6 +1136,11 @@ export default function LoanBasicDetails() {
           : recordedFirstDisbursementState(disbursementRows, resolvedApplicationProductDetailsId);
       if (isActive && requestId === requestSequenceRef.current) {
         setFirstDisbursementRecorded(recordedState);
+        setDisbursementState({
+          status: disbursementLoadError ? 'error' : 'ready',
+          rows: disbursementLoadError ? [] : disbursementRows,
+          error: disbursementLoadError ? 'Existing disbursement records could not be verified.' : '',
+        });
       }
       if (disbursementLoadError) {
         const status = disbursementLoadError?.response?.status;
@@ -998,6 +1216,52 @@ export default function LoanBasicDetails() {
         unavailable.push('Unable to load saved Overdue Penalty Details.');
       }
 
+      if (requestMode && furtherDisbursementRequestId) {
+        let requestMetadata = requestParts.request;
+        let requestFields = requestLoanBasicResult.status === 'fulfilled'
+          ? Object.assign({}, ...getRequestLoanBasicSources(requestResponse).map(mapFurtherDisbursementDraftToForm))
+          : {};
+        if (requestLoanBasicResult.status === 'rejected') {
+          unavailable.push('Unable to load the further disbursement draft; approved values remain read-only.');
+        }
+        try {
+          const details = await operationsFurtherDisbursementService.getRequestById(furtherDisbursementRequestId);
+          const detailRequest = getRequestParts(details).request || details;
+          const detailCustomer = readValue(detailRequest, 'agentCustomerId', 'AgentCustomerId', 'customerId', 'CustomerId');
+          const detailProduct = readValue(detailRequest, 'applicationProductDetailsId', 'ApplicationProductDetailsId');
+          const detailId = readValue(detailRequest, 'operationsFurtherDisbursementRequestId', 'OperationsFurtherDisbursementRequestId', 'requestId', 'RequestId', 'id', 'Id');
+          if ((detailCustomer != null && !sameIdentifier(detailCustomer, agentCustomerId))
+            || (detailProduct != null && !sameIdentifier(detailProduct, resolvedApplicationProductDetailsId))
+            || (detailId != null && !sameIdentifier(detailId, furtherDisbursementRequestId))) {
+            throw new Error('The saved request does not match the selected customer and product.');
+          }
+          requestMetadata = detailRequest;
+          const detailFields = Object.assign({}, ...getRequestLoanBasicSources(details).map(mapFurtherDisbursementDraftToForm));
+          requestFields = { ...detailFields, ...requestFields };
+        } catch (error) {
+          if (requestFields.furtherDisbursementAmount == null || !requestFields.furtherDisbursementDate) {
+            unavailable.push(getFurtherDisbursementApiErrorMessage(error, 'Unable to restore saved request details.'));
+          }
+        }
+        const approvedTotal = readValue(requestMetadata, 'totalDisbursed', 'TotalDisbursed');
+        const approvedRemaining = readValue(requestMetadata, 'remainingDisbursementAmount', 'RemainingDisbursementAmount');
+        if (readValue(nextForm, 'totalDisbursements') == null && approvedTotal != null) {
+          nextForm.totalDisbursements = String(approvedTotal);
+        }
+        if (readValue(nextForm, 'remainingDisbursementAmount') == null && approvedRemaining != null) {
+          nextForm.remainingDisbursementAmount = String(approvedRemaining);
+        }
+        const approvedRate = finiteNumber(nextForm.interestRate);
+        const approvedBaseRate = finiteNumber(nextForm.baseRate);
+        const defaultMargin = approvedRate !== null && approvedBaseRate !== null
+          ? (approvedRate - approvedBaseRate).toFixed(2)
+          : nextForm.margin;
+        Object.assign(nextForm, requestFields);
+        nextForm.proposedInterestRate = requestFields.proposedInterestRate ?? nextForm.interestRate ?? '';
+        nextForm.proposedBaseRate = requestFields.proposedBaseRate ?? nextForm.baseRate ?? '';
+        nextForm.proposedMargin = requestFields.proposedMargin ?? defaultMargin ?? '';
+      }
+
       if (!isActive || requestId !== requestSequenceRef.current) return;
       const hasSavedInterestRate = validInterestRate(savedInterestRate) !== null;
       if (!interestRateEditedRef.current) setInterestRateExplicit(hasSavedInterestRate);
@@ -1008,6 +1272,9 @@ export default function LoanBasicDetails() {
           : null;
       setForm((current) => {
         const next = { ...current, ...nextForm };
+        if (requestMode) {
+          editedRequestFieldsRef.current.forEach((field) => { next[field] = current[field]; });
+        }
         if (interestRateEditedRef.current) {
           next.interestRate = current.interestRate;
         }
@@ -1032,6 +1299,7 @@ export default function LoanBasicDetails() {
 
     loadApplicationData().catch((error) => {
       if (!isActive || requestId !== requestSequenceRef.current) return;
+      setDisbursementState({ status: 'error', rows: [], error: 'Existing disbursement records could not be verified.' });
       setApplicationDataState({
         loading: false,
         error: error?.response?.data?.message || error?.message || 'Unable to load application data.',
@@ -1042,7 +1310,7 @@ export default function LoanBasicDetails() {
     return () => {
       isActive = false;
     };
-  }, [applicationId, application, autoFillRequest]);
+  }, [applicationId, application, autoFillRequest, contextApplicationProductDetailsId, furtherDisbursementRequestId, requestMode]);
 
   useEffect(() => {
     const frequencies = masterOptions.frequencies;
@@ -1166,7 +1434,11 @@ export default function LoanBasicDetails() {
   );
 
   const updateField = (field, value) => {
-    if (field === 'disbursementAmount' && firstDisbursementRecorded === true) return;
+    if (field === 'disbursementAmount' && !firstDisbursementCorrectionAllowed) return;
+    if (requestMode && REQUEST_FIELDS.some((item) => item.name === field && !item.readOnly)) {
+      editedRequestFieldsRef.current.add(field);
+      if (field === 'proposedInterestRate' || field === 'proposedBaseRate') editedRequestFieldsRef.current.add('proposedMargin');
+    }
     setForm((current) => {
       if (field === 'repaymentFrequency') {
         return {
@@ -1202,6 +1474,18 @@ export default function LoanBasicDetails() {
       setScheduleNotice('');
     }
     if (field === 'baseRate') setMarginPreviewActive(true);
+    if (field === 'proposedInterestRate' || field === 'proposedBaseRate') {
+      setForm((current) => {
+        const nextRate = field === 'proposedInterestRate' ? value : current.proposedInterestRate;
+        const nextBaseRate = field === 'proposedBaseRate' ? value : current.proposedBaseRate;
+        const rate = finiteNumber(nextRate);
+        const baseRate = finiteNumber(nextBaseRate);
+        return {
+          ...current,
+          proposedMargin: rate !== null && baseRate !== null ? (rate - baseRate).toFixed(2) : '',
+        };
+      });
+    }
     setSaveState((current) => (current.error || current.success ? { ...current, error: '', success: '' } : current));
   };
 
@@ -1223,10 +1507,22 @@ export default function LoanBasicDetails() {
     setAutoFillRequest((current) => current + 1);
   };
 
-  const agentCustomerId = application?.agentCustomerId || applicationId;
-  const applicationProductDetailsId =
-    autoFillIdsRef.current.applicationProductDetailsId ||
-    readValue(application, 'applicationProductDetailsId', 'ApplicationProductDetailsId');
+  const firstDisbursementCorrectionBlock = firstDisbursementCorrectionBlockReason(
+    disbursementState.status === 'ready' ? disbursementState.rows : null,
+    applicationProductDetailsId,
+    operationsStatus,
+    workflowStatusCode,
+  );
+  const makerCorrectionWorkflowAllowed = roleCode === 'MAKER'
+    && makerCanEdit
+    && ['PENDING', 'RETURNED_TO_MAKER'].includes(String(operationsStatus || '').trim().toUpperCase());
+  const checkerCorrectionWorkflowAllowed = isCheckerMode && checkerEditAllowed && checkerEditMode;
+  const firstDisbursementCorrectionAllowed = canEditLoanBasic
+    && disbursementState.status === 'ready'
+    && !firstDisbursementCorrectionBlock
+    && (firstDisbursementRecorded === false
+      || (firstDisbursementRecorded === true
+        && (makerCorrectionWorkflowAllowed || checkerCorrectionWorkflowAllowed)));
 
   useEffect(() => {
     let active = true;
@@ -1258,7 +1554,7 @@ export default function LoanBasicDetails() {
   const loanAmountValue = finiteNumber(form.loanAmount);
   const totalDisbursementsValue = finiteNumber(form.totalDisbursements);
   const firstDisbursementValue = finiteNumber(form.disbursementAmount);
-  const canPreviewInitialDisbursement = savedBasicId == null && firstDisbursementRecorded === false;
+  const canPreviewInitialDisbursement = !requestMode && savedBasicId == null && firstDisbursementRecorded === false;
   const hasValidInitialDisbursement =
     canPreviewInitialDisbursement && firstDisbursementValue !== null && firstDisbursementValue >= 0;
   const totalDisbursementsDisplay = hasValidInitialDisbursement
@@ -1282,6 +1578,15 @@ export default function LoanBasicDetails() {
   const backendMarginValue = finiteNumber(form.margin);
   const backendMarginDisplay = backendMarginValue !== null ? backendMarginValue.toFixed(2) : form.margin;
   const marginDisplay = savedBasicId == null || marginPreviewActive ? calculatedMargin : backendMarginDisplay;
+  const furtherDisbursementValue = finiteNumber(form.furtherDisbursementAmount);
+  const approvedTotalDisbursements = finiteNumber(form.totalDisbursements);
+  const approvedRemainingDisbursement = finiteNumber(form.remainingDisbursementAmount);
+  const proposedTotalDisbursements = furtherDisbursementValue !== null && approvedTotalDisbursements !== null
+    ? String(approvedTotalDisbursements + furtherDisbursementValue)
+    : '';
+  const proposedRemainingDisbursementAmount = furtherDisbursementValue !== null && approvedRemainingDisbursement !== null
+    ? String(Math.max(0, approvedRemainingDisbursement - furtherDisbursementValue))
+    : '';
 
   const hasUnsavedInterestRateChange = (() => {
     const currentRate = form.interestRate === undefined || form.interestRate === null || String(form.interestRate).trim() === ''
@@ -1292,6 +1597,47 @@ export default function LoanBasicDetails() {
 
   const handleSaveAndContinue = async () => {
     if (workflowLocked) return;
+    if (requestMode) {
+      if (!furtherDisbursementRequestId || !agentCustomerId || !applicationProductDetailsId) return;
+      const requestedAmount = finiteNumber(form.furtherDisbursementAmount);
+      if (requestedAmount == null || requestedAmount <= 0 || !form.furtherDisbursementDate) {
+        setSaveState({ saving: false, error: 'Enter a valid disbursement amount and date.', success: '' });
+        return;
+      }
+      setSaveState({ saving: true, error: '', success: '' });
+      try {
+        await loadFurtherDisbursementEligibility(agentCustomerId, applicationProductDetailsId);
+        await operationsFurtherDisbursementService.updateRequestLoanBasic(furtherDisbursementRequestId, {
+          disbursementAmount: requestedAmount,
+          disbursementDate: form.furtherDisbursementDate,
+          proposedInterestRatePercent: finiteNumber(form.proposedInterestRate),
+          proposedBaseRate: finiteNumber(form.proposedBaseRate),
+          proposedMargin: finiteNumber(form.proposedMargin),
+          remarks: form.remarks || '',
+        });
+        await loadFurtherDisbursementEligibility(agentCustomerId, applicationProductDetailsId);
+        await operationsFurtherDisbursementService.previewRequest(furtherDisbursementRequestId, {});
+        await refreshWorkflow();
+        setSaveState({ saving: false, error: '', success: 'Further disbursement loan details saved.' });
+        navigate(buildOperationsRoute(getOperationsWorkflowRoute(ROUTES.MAKER_FEES, roleCode), {
+          applicationId: agentCustomerId,
+          applicationProductDetailsId,
+          mode: 'FURTHER_DISBURSEMENT',
+          requestId: furtherDisbursementRequestId,
+        }));
+      } catch (error) {
+        setSaveState({ saving: false, error: getFurtherDisbursementApiErrorMessage(error, 'Unable to save further disbursement loan details.'), success: '' });
+      }
+      return;
+    }
+    if (!firstDisbursementCorrectionAllowed && firstDisbursementRecorded === true) {
+      setSaveState({
+        saving: false,
+        error: firstDisbursementCorrectionBlock || 'First Disbursement Amount cannot be corrected in the current workflow state.',
+        success: '',
+      });
+      return;
+    }
     const validationError = validateLoanBasicDetailsForm(form, {
       approvedTenureMonths,
       frequencies: masterOptions.frequencies,
@@ -1323,6 +1669,9 @@ export default function LoanBasicDetails() {
       ? null
       : String(form.interestRate).trim();
     const interestRateChanged = previousInterestRate !== currentInterestRate;
+    const previousPersistedForm = persistedFormRef.current || {};
+    const firstDisbursementChanged = formValuesDiffer(previousPersistedForm, form, ['disbursementAmount']);
+    const scheduleBasisChanged = formValuesDiffer(previousPersistedForm, form, SCHEDULE_BASIS_FORM_FIELDS);
     try {
       try {
         const block = await operationsCovenantDetailsService.getDisbursementBlockStatus(
@@ -1404,28 +1753,30 @@ export default function LoanBasicDetails() {
       );
       const authoritativeInterestRate =
         validInterestRate(responseInterestRate) ?? validInterestRate(responseRtrProposedRoi);
-      setForm((current) => ({
-        ...current,
-        scheduleMethodId: authoritativeScheduleMethodId || current.scheduleMethodId,
+      const authoritativeForm = {
+        ...form,
+        scheduleMethodId: authoritativeScheduleMethodId || form.scheduleMethodId,
         interestRate: authoritativeInterestRate !== null ? String(authoritativeInterestRate) : '',
-        baseRate: responseBaseRate != null ? String(responseBaseRate) : current.baseRate,
-        margin: responseMargin != null ? String(responseMargin) : current.margin,
+        baseRate: responseBaseRate != null ? String(responseBaseRate) : form.baseRate,
+        margin: responseMargin != null ? String(responseMargin) : form.margin,
         maturityDate: dateInputValue(responseMaturityDate),
-        loanAmount: responseLoanAmount != null ? String(responseLoanAmount) : current.loanAmount,
+        loanAmount: responseLoanAmount != null ? String(responseLoanAmount) : form.loanAmount,
         disbursementAmount:
           responseFirstDisbursementAmount != null
             ? String(responseFirstDisbursementAmount)
-            : current.disbursementAmount,
+            : form.disbursementAmount,
         totalDisbursements:
           responseTotalDisbursements != null
             ? String(responseTotalDisbursements)
-            : current.totalDisbursements,
-        netLoanAmount: responseNetLoanAmount != null ? String(responseNetLoanAmount) : current.netLoanAmount,
+            : form.totalDisbursements,
+        netLoanAmount: responseNetLoanAmount != null ? String(responseNetLoanAmount) : form.netLoanAmount,
         remainingDisbursementAmount:
           responseRemainingDisbursementAmount != null
             ? String(responseRemainingDisbursementAmount)
-            : current.remainingDisbursementAmount,
-      }));
+            : form.remainingDisbursementAmount,
+      };
+      setForm(authoritativeForm);
+      persistedFormRef.current = { ...authoritativeForm };
       setInterestRateExplicit(validInterestRate(responseInterestRate) !== null);
       interestRateEditedRef.current = false;
       setMarginPreviewActive(false);
@@ -1433,32 +1784,37 @@ export default function LoanBasicDetails() {
       initialInterestRateRef.current = validInterestRate(responseInterestRate) === null
         ? null
         : String(responseInterestRate);
-      if (finiteNumber(form.disbursementAmount) !== null && finiteNumber(form.disbursementAmount) > 0) {
-        setFirstDisbursementRecorded(true);
-      }
 
-      markScheduleBasisChanged(
-        agentCustomerId,
-        applicationProductDetailsId,
-        {
-          ...basicResult,
-          tenureMonths: approvedTenureMonths,
-          paymentFrequencyId: form.repaymentFrequency,
-          emiDayMasterId: form.emiDayMasterId,
-          emiDayOfMonth: form.emiDayOfMonth,
-          loanStartDate: form.loanStartDate,
-          nextInterestFrequencyDate: form.nextInterestFrequencyDate,
-          nextCapitalizationFrequencyDate: form.nextCapitalizationFrequencyDate,
-          nextPaymentFrequencyDate: form.nextPaymentFrequencyDate,
-          interestRatePercent: authoritativeInterestRate,
-          scheduleMethodId: authoritativeScheduleMethodId,
-          scheduleMethodCode: selectedScheduleMethod?.scheduleMethodCode,
-          loanAmount: responseLoanAmount ?? form.loanAmount,
-          firstDisbursementAmount: responseFirstDisbursementAmount ?? form.disbursementAmount,
-          totalDisbursements: responseTotalDisbursements ?? form.totalDisbursements,
-        },
-        scheduleMethodChanged ? 'schedule-method' : 'loan-basic'
-      );
+      if (scheduleBasisChanged) {
+        markScheduleBasisChanged(
+          agentCustomerId,
+          applicationProductDetailsId,
+          {
+            ...basicResult,
+            tenureMonths: approvedTenureMonths,
+            paymentFrequencyId: authoritativeForm.repaymentFrequency,
+            emiDayMasterId: authoritativeForm.emiDayMasterId,
+            emiDayOfMonth: authoritativeForm.emiDayOfMonth,
+            loanStartDate: authoritativeForm.loanStartDate,
+            nextInterestFrequencyDate: authoritativeForm.nextInterestFrequencyDate,
+            nextCapitalizationFrequencyDate: authoritativeForm.nextCapitalizationFrequencyDate,
+            nextPaymentFrequencyDate: authoritativeForm.nextPaymentFrequencyDate,
+            interestRatePercent: authoritativeInterestRate,
+            scheduleMethodId: authoritativeScheduleMethodId,
+            scheduleMethodCode: selectedScheduleMethod?.scheduleMethodCode,
+            loanAmount: authoritativeForm.loanAmount,
+            firstDisbursementAmount: authoritativeForm.disbursementAmount,
+            totalDisbursements: authoritativeForm.totalDisbursements,
+          },
+          firstDisbursementChanged
+            ? 'first-disbursement'
+            : scheduleMethodChanged
+              ? 'schedule-method'
+              : interestRateChanged
+                ? 'interest-rate'
+                : 'loan-basic'
+        );
+      }
 
       const penaltyPayload = buildPenaltyPayload({
         form,
@@ -1480,8 +1836,22 @@ export default function LoanBasicDetails() {
         ) || savedPenaltyId;
       if (nextPenaltyId) setSavedPenaltyId(nextPenaltyId);
 
+      const refreshedDisbursementRows = await operationsLoanBasicDetailsService.getDisbursementsByCustomer(agentCustomerId);
+      const refreshedRecordedState = recordedFirstDisbursementState(
+        refreshedDisbursementRows,
+        applicationProductDetailsId
+      );
+      if (refreshedRecordedState === null) {
+        throw new Error('Loan Basic Details were saved, but the updated disbursement ledger could not be verified for this product.');
+      }
+      setDisbursementState({ status: 'ready', rows: refreshedDisbursementRows, error: '' });
+      setFirstDisbursementRecorded(refreshedRecordedState);
+
       setSaveState({ saving: false, error: '', success: 'Loan basic details saved successfully.' });
       const notices = [];
+      if (firstDisbursementChanged && activeScheduleState.schedule) {
+        notices.push('The First Disbursement Amount was changed and saved. Verify and regenerate the repayment schedule before continuing, then refresh KFS.');
+      }
       if (scheduleMethodChanged && activeScheduleState.schedule) {
         notices.push('The Schedule Method was changed and saved. Verify and regenerate the repayment schedule before continuing.');
       }
@@ -1493,7 +1863,7 @@ export default function LoanBasicDetails() {
         setCheckerEditMode(false);
         setAutoFillRequest((current) => current + 1);
       } else {
-        navigate(buildApplicationRoute(workflowRoute(ROUTES.MAKER_FEES), applicationId));
+        navigate(buildContextRoute(ROUTES.MAKER_FEES));
       }
     } catch (error) {
       if (error?.response?.status === 401) {
@@ -1508,6 +1878,8 @@ export default function LoanBasicDetails() {
     }
   };
 
+  const requestDataLoadBlocked = requestMode && (applicationDataState.loading || Boolean(applicationDataState.error) || masterLoadState.status === 'loading');
+
   return (
     <OperationsLayout title="Loan Basic Details" subtitle="Operations Maker workflow">
       <div className="operations-loan-page">
@@ -1518,9 +1890,26 @@ export default function LoanBasicDetails() {
           completedStepIds={savedBasicId ? ['loan-basic-details'] : []}
         />
 
+        {!requestMode && (furtherDisbursementState.status === 'error' || furtherDisbursementState.status === 'blocked') && (
+          <div className="operations-state-card operations-state-card--error" role="alert">
+            <p>{furtherDisbursementState.error}</p>
+          </div>
+        )}
+
         {applicationDataState.loading && (
           <div className="operations-state-card" role="status">
             Loading application details…
+          </div>
+        )}
+        {requestMode && masterLoadState.status === 'loading' && (
+          <div className="operations-state-card" role="status">Loading loan master options…</div>
+        )}
+        {requestMode && masterLoadState.status === 'error' && (
+          <div className="operations-state-card operations-state-card--error" role="alert">
+            <p>Some loan master options could not be loaded: {masterLoadState.failed.join(', ')}.</p>
+            <button type="button" className="operations-secondary-button" onClick={() => setMasterReloadKey((current) => current + 1)}>
+              Retry
+            </button>
           </div>
         )}
         {applicationDataState.error && (
@@ -1563,8 +1952,8 @@ export default function LoanBasicDetails() {
           </div>
         )}
 
+        {!requestDataLoadBlocked && (
         <form className="operations-loan-form" onSubmit={(event) => event.preventDefault()} noValidate>
-          <fieldset disabled={workflowLocked} className="operations-loan-workflow-lock">
           {SECTIONS.map((section) => (
               <section
                 className={[
@@ -1575,19 +1964,51 @@ export default function LoanBasicDetails() {
                   .trim()}
                 key={section.id}
               >
-              <div className="operations-loan-section-heading">
+              <div className={[
+                'operations-loan-section-heading',
+                section.id === 'key-details' ? 'operations-loan-section-heading--with-action' : '',
+              ].join(' ').trim()}>
                 <div>
                   <h2>{section.title}</h2>
                 </div>
+                {section.id === 'key-details'
+                  && !requestMode
+                  && Boolean(furtherDisbursementState.action)
+                  && (furtherDisbursementState.status === 'ready' || furtherDisbursementState.status === 'starting')
+                  && (
+                    <button
+                      type="button"
+                      className="operations-loan-button operations-loan-button--primary operations-loan-further-disbursement-button"
+                      onClick={handleOpenFurtherDisbursement}
+                      disabled={furtherDisbursementState.status === 'starting'}
+                    >
+                      {furtherDisbursementState.status === 'starting'
+                        ? 'Opening…'
+                        : furtherDisbursementState.action === 'view'
+                          ? 'View Disbursement'
+                          : furtherDisbursementState.action === 'resume'
+                            ? 'Resume Disbursement'
+                            : 'Disbursement'}
+                    </button>
+                  )}
               </div>
+              <fieldset disabled={workflowLocked} className="operations-loan-workflow-lock">
               <div className="operations-loan-fields">
                 {section.fields.map((field) => (
                   <Field
                     key={field.name}
                     field={
-                      field.name === 'disbursementAmount' && firstDisbursementRecorded === true
-                        ? { ...field, readOnly: true }
-                        : field
+                      requestMode
+                        ? field.type === 'select' && field.optionsKey
+                          ? { ...field, readOnly: false, disabled: true, protectedMaster: true }
+                          : { ...field, readOnly: true, disabled: true }
+                        : field.name === 'disbursementAmount' && !firstDisbursementCorrectionAllowed
+                          ? {
+                            ...field,
+                            readOnly: true,
+                            disabled: true,
+                          }
+                          : field
                     }
                     value={
                       field.name === 'remainingDisbursementAmount'
@@ -1603,10 +2024,34 @@ export default function LoanBasicDetails() {
                   />
                 ))}
               </div>
-
+              </fieldset>
             </section>
           ))}
-          </fieldset>
+
+          {requestMode && (
+            <section className="operations-loan-section" aria-labelledby="further-disbursement-details-title">
+              <div className="operations-loan-section-heading">
+                <h2 id="further-disbursement-details-title">Further Disbursement Details</h2>
+              </div>
+              <div className="operations-loan-fields">
+                {REQUEST_FIELDS.map((field) => (
+                  <Field
+                    key={field.name}
+                    field={{ ...field, disabled: workflowLocked }}
+                    value={field.name === 'availableDisbursementAmount'
+                      ? remainingDisbursementAmount
+                      : field.name === 'proposedTotalDisbursements'
+                        ? proposedTotalDisbursements
+                        : field.name === 'proposedRemainingDisbursementAmount'
+                          ? proposedRemainingDisbursementAmount
+                          : form[field.name]}
+                    onChange={updateField}
+                    options={EMPTY_OPTIONS}
+                  />
+                ))}
+              </div>
+            </section>
+          )}
 
           <footer className="operations-loan-footer">
             <div className="operations-loan-actions">
@@ -1639,6 +2084,8 @@ export default function LoanBasicDetails() {
                   className="operations-loan-button operations-loan-button--primary"
                   onClick={handleSaveAndContinue}
                   disabled={
+                    workflowLocked
+                    ||
                     saveState.saving
                     || applicationDataState.loading
                     || Boolean(applicationDataState.error)
@@ -1651,7 +2098,13 @@ export default function LoanBasicDetails() {
             </div>
           </footer>
         </form>
+        )}
       </div>
     </OperationsLayout>
   );
+}
+
+export default function LoanBasicDetails() {
+  const { isFurtherDisbursement } = useOperationsApplication();
+  return <InitialLoanBasicDetails requestMode={isFurtherDisbursement} />;
 }

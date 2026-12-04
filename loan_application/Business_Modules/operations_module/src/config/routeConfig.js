@@ -7,7 +7,6 @@ export const ROUTES = {
   MAKER_PENDING_APPLICATIONS: `${BASE}/maker/pending-applications`,
   MAKER_SUBMITTED_TO_CHECKER: `${BASE}/maker/submitted-to-checker`,
   MAKER_RETURNED_APPLICATIONS: `${BASE}/maker/returned-applications`,
-  MAKER_FURTHER_DISBURSEMENT: `${BASE}/further-disbursement`,
   MAKER_LOAN_BASIC_DETAILS: `${BASE}/maker/loan-basic-details`,
   MAKER_FEES: `${BASE}/maker/fees`,
   MAKER_REPAYMENT_SCHEDULE: `${BASE}/maker/repayment-schedule`,
@@ -50,7 +49,6 @@ export const buildRoute = {
   makerNewApplications: () => ROUTES.MAKER_NEW_APPLICATIONS,
   makerPendingApplications: () => ROUTES.MAKER_PENDING_APPLICATIONS,
   makerReturnedApplications: () => ROUTES.MAKER_RETURNED_APPLICATIONS,
-  makerFurtherDisbursement: () => ROUTES.MAKER_FURTHER_DISBURSEMENT,
   makerLoanBasicDetails: () => ROUTES.MAKER_LOAN_BASIC_DETAILS,
   makerFees: () => ROUTES.MAKER_FEES,
   makerRepaymentSchedule: () => ROUTES.MAKER_REPAYMENT_SCHEDULE,
@@ -72,9 +70,20 @@ export const buildRoute = {
 };
 
 export function buildApplicationRoute(route, applicationId) {
-  if (applicationId === undefined || applicationId === null || String(applicationId).trim() === '') {
-    return route;
-  }
+  return buildOperationsRoute(route, { applicationId });
+}
 
-  return `${route}?applicationId=${encodeURIComponent(String(applicationId))}`;
+export function buildOperationsRoute(route, context = {}) {
+  const entries = [
+    ['applicationId', context.applicationId],
+    ['applicationProductDetailsId', context.applicationProductDetailsId],
+    ['mode', context.mode],
+    ['requestId', context.requestId],
+  ].filter(([, value]) => value !== undefined && value !== null && String(value).trim() !== '');
+
+  if (!entries.length) return route;
+  const query = entries
+    .map(([key, value]) => `${key}=${encodeURIComponent(String(value))}`)
+    .join('&');
+  return `${route}?${query}`;
 }

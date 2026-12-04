@@ -139,7 +139,6 @@ export default function OperationsLayout({ title, subtitle, children, profile = 
             || pathname === ROUTES.MAKER_PENDING_APPLICATIONS
             || pathname === ROUTES.MAKER_SUBMITTED_TO_CHECKER
             || pathname === ROUTES.MAKER_RETURNED_APPLICATIONS
-            || pathname === ROUTES.MAKER_FURTHER_DISBURSEMENT
             || pathname === ROUTES.MAKER_LOAN_BASIC_DETAILS
             || pathname === ROUTES.MAKER_FEES
             || pathname === ROUTES.MAKER_REPAYMENT_SCHEDULE

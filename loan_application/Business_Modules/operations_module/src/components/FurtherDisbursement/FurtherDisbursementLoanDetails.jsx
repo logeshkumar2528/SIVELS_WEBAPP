@@ -7,6 +7,7 @@ import DisbursementScheduleAccordion, { formatDisbursementSequenceLabel } from '
 import FurtherDisbursementRequestModal from './FurtherDisbursementRequestModal';
 import RevisedSchedulePreview from './RevisedSchedulePreview';
 import operationsFurtherDisbursementService, { getFurtherDisbursementApiErrorMessage } from '../../services/operationsFurtherDisbursementService';
+import { loadFurtherDisbursementEligibility } from './furtherDisbursementEligibility';
 
 function formatAmount(value) {
   if (value === null || value === undefined || value === '' || !Number.isFinite(Number(value))) return '—';
@@ -95,11 +96,11 @@ function normalizeRequestRows(value) {
 }
 
 function hasSubmittedRequest(rows) {
-  return rows.some((row) => String(readValue(row, 'requestStatus') || '').trim().toUpperCase() === 'SUBMITTED');
+  return rows.some((row) => String(readValue(row, 'requestStatus', 'RequestStatus', 'status', 'Status') || '').trim().toUpperCase() === 'SUBMITTED');
 }
 
 function requestIdFrom(row) {
-  return readValue(row, 'operationsFurtherDisbursementRequestId');
+  return readValue(row, 'operationsFurtherDisbursementRequestId', 'OperationsFurtherDisbursementRequestId', 'requestId', 'RequestId', 'id', 'Id');
 }
 
 function RequestHistory({ rows, loading, error, detailState, onViewDetails }) {
@@ -133,10 +134,10 @@ function RequestHistory({ rows, loading, error, detailState, onViewDetails }) {
                 return (
                   <tr key={`${requestId ?? 'request'}-${index}`}>
                     <td>{displayValue(requestId)}</td>
-                    <td>{displayValue(readValue(row, 'requestStatus'))}</td>
-                    <td className="operations-further-disbursement-history-financial">{formatAmount(readValue(row, 'disbursementAmount'))}</td>
-                    <td>{formatDate(readValue(row, 'disbursementDate'))}</td>
-                    <td>{displayValue(readValue(row, 'remarks'))}</td>
+                    <td>{displayValue(readValue(row, 'requestStatus', 'RequestStatus', 'status', 'Status'))}</td>
+                    <td className="operations-further-disbursement-history-financial">{formatAmount(readValue(row, 'disbursementAmount', 'DisbursementAmount'))}</td>
+                    <td>{formatDate(readValue(row, 'disbursementDate', 'DisbursementDate'))}</td>
+                    <td>{displayValue(readValue(row, 'remarks', 'Remarks'))}</td>
                     <td>
                       {requestId != null && (
                         <button type="button" className="operations-further-disbursement-view-button" onClick={() => onViewDetails(requestId)} disabled={detailState.status === 'loading' && detailState.id === requestId}>
@@ -234,7 +235,7 @@ function DisbursementHistory({ rows, boundaryRows, eligibility, loan, loading })
   );
 }
 
-export default function FurtherDisbursementLoanDetails({ loan, detailsState, onBack, onSubmitted }) {
+export default function FurtherDisbursementLoanDetails({ loan, detailsState, onBack, onSubmitted, onStartRequest }) {
   const [requestModalOpen, setRequestModalOpen] = useState(false);
   const [reviewModalOpen, setReviewModalOpen] = useState(false);
   const [previewInput, setPreviewInput] = useState(null);
@@ -294,6 +295,7 @@ export default function FurtherDisbursementLoanDetails({ loan, detailsState, onB
     setPreviewState({ status: 'pending', data: null, error: '' });
     setSubmissionState({ status: 'idle', error: '' });
     try {
+      await loadFurtherDisbursementEligibility(loan.agentCustomerId, loan.applicationProductDetailsId, { requireCanFurtherDisburse: true });
       const data = await operationsFurtherDisbursementService.previewFurtherDisbursement(payload);
       if (requestId !== previewRequestRef.current) return false;
       setPreviewState({ status: 'ready', data, error: '' });
@@ -370,6 +372,7 @@ export default function FurtherDisbursementLoanDetails({ loan, detailsState, onB
     submissionInFlightRef.current = true;
     setSubmissionState({ status: 'submitting', error: '' });
     try {
+      await loadFurtherDisbursementEligibility(loan.agentCustomerId, loan.applicationProductDetailsId, { requireCanFurtherDisburse: true });
       const response = await operationsFurtherDisbursementService.submitFurtherDisbursement({
         agentCustomerId: loan.agentCustomerId,
         applicationProductDetailsId: loan.applicationProductDetailsId,
@@ -429,12 +432,20 @@ export default function FurtherDisbursementLoanDetails({ loan, detailsState, onB
         <button
           type="button"
           className="operations-further-disbursement-primary-button operations-further-disbursement-request-button"
-          onClick={() => { invalidatePreview(); setRequestModalOpen(true); }}
+          onClick={() => onStartRequest?.(loan, detailsState)}
           disabled={!canRequest || detailsState.status === 'loading'}
           title={existingSubmittedRequest ? 'A SUBMITTED request already exists for this customer and product.' : (!canRequest && eligibility?.blockReason ? eligibility.blockReason : undefined)}
         >
           <Plus size={15} aria-hidden="true" />
-          Further Disbursement
+          Disbursement
+        </button>
+        <button
+          type="button"
+          className="operations-further-disbursement-secondary-button"
+          onClick={() => { invalidatePreview(); setRequestModalOpen(true); }}
+          disabled={!canRequest || detailsState.status === 'loading'}
+        >
+          Legacy Preview
         </button>
       </div>
 

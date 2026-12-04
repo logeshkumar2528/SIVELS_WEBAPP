@@ -18,17 +18,17 @@ const stateStyle = {
 
 export default function OperationsApplicationGate({ children, title = 'Maker workflow' }) {
   const navigate = useNavigate();
-  const { status, error, retry, roleCode } = useOperationsApplication();
+  const { status, error, retry, roleCode, isFurtherDisbursement, furtherDisbursementStatus, furtherDisbursementError } = useOperationsApplication();
   const isChecker = roleCode === 'CHECKER';
 
-  if (status === 'ready') return children;
+  if (status === 'ready' && (!isFurtherDisbursement || furtherDisbursementStatus === 'ready')) return children;
 
-  const isLoading = status === 'loading' || status === 'idle';
+  const isLoading = status === 'loading' || status === 'idle' || (isFurtherDisbursement && (furtherDisbursementStatus === 'loading' || furtherDisbursementStatus === 'idle'));
   return (
     <OperationsLayout title={title} subtitle={isChecker ? 'Operations Checker review' : 'Operations Maker workflow'}>
       <div style={stateStyle} role={isLoading ? 'status' : 'alert'}>
         <h2>{isLoading ? 'Loading application' : 'Application unavailable'}</h2>
-        <p>{isLoading ? 'Validating the selected application…' : error}</p>
+        <p>{isLoading ? 'Validating the selected application…' : (furtherDisbursementError || error)}</p>
         {!isLoading && (
           <div style={{ display: 'flex', gap: '10px', justifyContent: 'center', flexWrap: 'wrap' }}>
             <button type="button" onClick={retry} style={{ display: 'inline-flex', alignItems: 'center', gap: '6px' }}>

@@ -11,8 +11,9 @@ import { useOperationsApplication } from '../../../context/OperationsApplication
 import { extractApiErrorMessage } from '../../../../../../Core/src/utils/apiErrorHandler';
 import { extractWorkflowStatus } from '../../../../../../Core/src/utils/applicationWorkflowStatus';
 import { getWorkflowStatusName } from '../../../components/operationsDashboardUtils';
-import { buildApplicationRoute, ROUTES } from '../../../config/routeConfig';
+import { buildApplicationRoute, buildOperationsRoute, ROUTES } from '../../../config/routeConfig';
 import operationsWorkflowService, { getWorkflowApiErrorMessage } from '../../../services/operationsWorkflowService';
+import operationsFurtherDisbursementService from '../../../services/operationsFurtherDisbursementService';
 import '../../Maker/NewApplications/NewApplications.css';
 
 const PAGE_SIZE = 10;
@@ -22,12 +23,22 @@ const WORKFLOW_STATUS_LABELS = {
   RESUBMITTED_TO_CHECKER: 'Resubmitted to Checker',
   CHECKER_IN_PROGRESS: 'Checker Verification In Progress',
   RETURNED_TO_MAKER: 'Returned to Maker',
-  CHECKER_APPROVED: 'Approved',
+  CHECKER_APPROVED: 'Checker Approved',
   LOAN_ACTIVATED: 'Loan Activated',
 };
 
 function getStatusLabel(application) {
-  const statusCode = String(application?.workflowStatusCode || '').trim().toUpperCase();
+  const statusCode = application?.furtherDisbursementRequestId
+    ? String(application?.requestStatus || '').trim().toUpperCase()
+    : String(application?.workflowStatusCode || '').trim().toUpperCase();
+  if (application?.furtherDisbursementRequestId) {
+    return {
+      SUBMITTED: 'Submitted to Checker',
+      CHECKER_IN_PROGRESS: 'Checker Verification In Progress',
+      RETURNED: 'Returned to Maker',
+      APPROVED: 'Checker Approved',
+    }[statusCode] || statusCode || 'Status unavailable';
+  }
   return WORKFLOW_STATUS_LABELS[statusCode]
     || getWorkflowStatusName(application)
     || application?.operationsStatus
@@ -123,7 +134,9 @@ function isAssignedToCurrentChecker(record, profile, storedUser) {
 }
 
 function applicationKey(application) {
-  return `${application?.agentCustomerId || ''}:${application?.applicationProductDetailsId || ''}`;
+  return application?.furtherDisbursementRequestId
+    ? `FURTHER_DISBURSEMENT:${application.furtherDisbursementRequestId}`
+    : `INITIAL_LOAN:${application?.agentCustomerId || ''}:${application?.applicationProductDetailsId || ''}`;
 }
 
 function ProfileImage({ application }) {
@@ -260,17 +273,54 @@ export default function CheckerApplications({ queueKey = 'new', title = 'New App
 
   const handleStartReview = async (application) => {
     const key = applicationKey(application);
-    const statusCode = String(application?.workflowStatusCode || '').trim().toUpperCase();
+    const isFurtherDisbursement = Boolean(application?.furtherDisbursementRequestId);
+    const statusCode = isFurtherDisbursement
+      ? String(application?.requestStatus || '').trim().toUpperCase()
+      : String(application?.workflowStatusCode || '').trim().toUpperCase();
     if (
       actionKey
       || !application?.agentCustomerId
       || !application?.applicationProductDetailsId
-      || !['SUBMITTED_TO_CHECKER', 'RESUBMITTED_TO_CHECKER'].includes(statusCode)
+      || !(isFurtherDisbursement
+        ? ['SUBMITTED'].includes(statusCode)
+        : ['SUBMITTED_TO_CHECKER', 'RESUBMITTED_TO_CHECKER'].includes(statusCode))
     ) return;
 
     setActionKey(key);
     setActionError('');
     try {
+      if (isFurtherDisbursement) {
+        await operationsFurtherDisbursementService.startReview(application.furtherDisbursementRequestId, {});
+        const [requestResponse, workflowResponse] = await Promise.all([
+          operationsFurtherDisbursementService.getRequestById(application.furtherDisbursementRequestId),
+          operationsWorkflowService.getByCustomer(application.agentCustomerId),
+        ]);
+        const request = requestResponse?.request || requestResponse?.Request || requestResponse;
+        const requestCustomerId = readValue(request, 'agentCustomerId', 'AgentCustomerId', 'customerId', 'CustomerId');
+        const requestProductId = readValue(request, 'applicationProductDetailsId', 'ApplicationProductDetailsId');
+        const requestId = readValue(request, 'operationsFurtherDisbursementRequestId', 'OperationsFurtherDisbursementRequestId', 'requestId', 'RequestId', 'id', 'Id');
+        const requestStatus = String(readValue(request, 'requestStatus', 'RequestStatus', 'status', 'Status') || '').trim().toUpperCase();
+        if (!sameIdentifier(requestId, application.furtherDisbursementRequestId)
+          || !sameIdentifier(requestCustomerId, application.agentCustomerId)
+          || !sameIdentifier(requestProductId, application.applicationProductDetailsId)
+          || requestStatus !== 'CHECKER_IN_PROGRESS'
+          || !readValue(request, 'checkerCanEditRequest', 'CheckerCanEditRequest')
+          || !isAssignedToCurrentChecker(request, profile, storedUser)) {
+          throw new Error('The server did not confirm this Further Disbursement request is assigned to the current Checker. Refresh and retry.');
+        }
+        const originalWorkflowStatus = extractWorkflowStatus(workflowResponse);
+        if (originalWorkflowStatus.workflowStatusCode !== 'LOAN_ACTIVATED') {
+          throw new Error('The original loan is no longer LOAN_ACTIVATED. Refresh before continuing.');
+        }
+        await refreshCheckerQueue({ force: true });
+        if (mountedRef.current) navigate(buildOperationsRoute(ROUTES.CHECKER_LOAN_BASIC_DETAILS, {
+          applicationId: application.agentCustomerId,
+          applicationProductDetailsId: application.applicationProductDetailsId,
+          mode: 'FURTHER_DISBURSEMENT',
+          requestId: application.furtherDisbursementRequestId,
+        }));
+        return;
+      }
       try {
         await operationsWorkflowService.startReview({
           agentCustomerId: application.agentCustomerId,
@@ -298,11 +348,49 @@ export default function CheckerApplications({ queueKey = 'new', title = 'New App
   };
 
   const handleContinueReview = (application) => {
+    const isFurtherDisbursement = Boolean(application?.furtherDisbursementRequestId);
+    const statusCode = isFurtherDisbursement
+      ? String(application?.requestStatus || '').trim().toUpperCase()
+      : String(application?.workflowStatusCode || '').trim().toUpperCase();
     if (
       actionKey
-      || String(application?.workflowStatusCode || '').trim().toUpperCase() !== 'CHECKER_IN_PROGRESS'
+      || statusCode !== 'CHECKER_IN_PROGRESS'
+      || !readValue(application, 'checkerCanEditRequest', 'CheckerCanEditRequest') && isFurtherDisbursement
       || !isAssignedToCurrentChecker(application, profile, storedUser)
     ) return;
+    if (application?.furtherDisbursementRequestId) {
+      navigate(buildOperationsRoute(ROUTES.CHECKER_LOAN_BASIC_DETAILS, {
+        applicationId: application.agentCustomerId,
+        applicationProductDetailsId: application.applicationProductDetailsId,
+        mode: 'FURTHER_DISBURSEMENT',
+        requestId: application.furtherDisbursementRequestId,
+      }));
+      return;
+    }
+    navigate(buildApplicationRoute(ROUTES.CHECKER_LOAN_BASIC_DETAILS, application.agentCustomerId));
+  };
+
+  const handleViewApprovedApplication = (application) => {
+    const isFurtherDisbursement = Boolean(application?.furtherDisbursementRequestId);
+    const statusCode = isFurtherDisbursement
+      ? String(application?.requestStatus || '').trim().toUpperCase()
+      : String(application?.workflowStatusCode || '').trim().toUpperCase();
+    if (
+      actionKey
+      || !(isFurtherDisbursement ? ['APPROVED'].includes(statusCode) : ['CHECKER_APPROVED', 'LOAN_ACTIVATED'].includes(statusCode))
+      || !application?.agentCustomerId
+      || !application?.applicationProductDetailsId
+    ) return;
+
+    if (application?.furtherDisbursementRequestId) {
+      navigate(buildOperationsRoute(ROUTES.CHECKER_LOAN_BASIC_DETAILS, {
+        applicationId: application.agentCustomerId,
+        applicationProductDetailsId: application.applicationProductDetailsId,
+        mode: 'FURTHER_DISBURSEMENT',
+        requestId: application.furtherDisbursementRequestId,
+      }));
+      return;
+    }
     navigate(buildApplicationRoute(ROUTES.CHECKER_LOAN_BASIC_DETAILS, application.agentCustomerId));
   };
 
@@ -361,23 +449,30 @@ export default function CheckerApplications({ queueKey = 'new', title = 'New App
                   <tbody>
                     {pageRows.map((application, rowIndex) => {
                       const returnRemarks = application.returnRemarks || application.workflow?.returnRemarks;
-                      const statusCode = String(application?.workflowStatusCode || '').trim().toUpperCase();
+                      const isFurtherDisbursement = Boolean(application?.furtherDisbursementRequestId);
+                      const statusCode = isFurtherDisbursement
+                        ? String(application?.requestStatus || '').trim().toUpperCase()
+                        : String(application?.workflowStatusCode || '').trim().toUpperCase();
                       const currentApplicationKey = applicationKey(application);
                       const canStartReview = queueKey === 'new'
-                        && ['SUBMITTED_TO_CHECKER', 'RESUBMITTED_TO_CHECKER'].includes(statusCode)
+                        && (isFurtherDisbursement ? ['SUBMITTED'].includes(statusCode) : ['SUBMITTED_TO_CHECKER', 'RESUBMITTED_TO_CHECKER'].includes(statusCode))
                         && Boolean(application.agentCustomerId)
                         && Boolean(application.applicationProductDetailsId);
                       const canContinueReview = queueKey === 'pending'
                         && statusCode === 'CHECKER_IN_PROGRESS'
-                        && isAssignedToCurrentChecker(application, profile, storedUser);
-                      const actionEnabled = canStartReview || canContinueReview;
+                        && (!isFurtherDisbursement || (readValue(application, 'checkerCanEditRequest', 'CheckerCanEditRequest') && isAssignedToCurrentChecker(application, profile, storedUser)));
+                      const canViewApprovedApplication = queueKey === 'approved'
+                        && (isFurtherDisbursement ? ['APPROVED'].includes(statusCode) : ['CHECKER_APPROVED', 'LOAN_ACTIVATED'].includes(statusCode))
+                        && Boolean(application.agentCustomerId)
+                        && Boolean(application.applicationProductDetailsId);
+                      const actionEnabled = canStartReview || canContinueReview || canViewApprovedApplication;
                       const actionTitle = queueKey === 'new'
                         ? (canStartReview ? 'Start Checker review' : 'This application is not eligible to start review.')
                         : queueKey === 'pending'
                           ? (canContinueReview ? 'Continue assigned Checker review' : 'This application is assigned to another Checker or is not in progress.')
-                          : 'Checker details actions are planned for a later phase.';
+                          : (canViewApprovedApplication ? 'View approved application details' : 'Approved application identifiers or status are unavailable.');
                       return (
-                        <tr key={`${application.agentCustomerId}:${application.applicationProductDetailsId || ''}`}>
+                        <tr key={currentApplicationKey}>
                           <td className="operations-new-applications-index">
                             {(currentPage - 1) * PAGE_SIZE + rowIndex + 1}
                           </td>
@@ -387,7 +482,7 @@ export default function CheckerApplications({ queueKey = 'new', title = 'New App
                               <ProfileImage application={application} />
                               <span className="operations-new-applications-customer-copy">
                                 <strong>{application.fullName || application.agentCustomerId || '—'}</strong>
-                                <small>{application.customerCode || '—'}</small>
+                                <small>{application.customerCode || '—'}{isFurtherDisbursement && ` · Further Disbursement${application.disbursementSequence ? ` ${application.disbursementSequence}` : ''} · Amount ${application.currentDisbursementAmount ?? application.disbursementAmount ?? '—'}`}</small>
                               </span>
                             </div>
                           </td>
@@ -410,7 +505,11 @@ export default function CheckerApplications({ queueKey = 'new', title = 'New App
                             <button
                               type="button"
                               className="operations-new-applications-verify-button"
-                              onClick={() => (queueKey === 'new' ? handleStartReview(application) : handleContinueReview(application))}
+                              onClick={() => {
+                                if (queueKey === 'new') handleStartReview(application);
+                                else if (queueKey === 'pending') handleContinueReview(application);
+                                else handleViewApprovedApplication(application);
+                              }}
                               disabled={Boolean(actionKey) || !actionEnabled}
                               title={actionTitle}
                             >

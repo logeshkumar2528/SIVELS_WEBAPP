@@ -2,12 +2,34 @@ import axiosInstance from '../../../../Core/src/api/axiosInstance';
 
 const BASE_ENDPOINT = '/OperationsFurtherDisbursement';
 
+export const FURTHER_DISBURSEMENT_REQUEST_STATUSES = Object.freeze({
+  DRAFT: 'DRAFT',
+  PREVIEWED: 'PREVIEWED',
+  SUBMITTED: 'SUBMITTED',
+  CHECKER_IN_PROGRESS: 'CHECKER_IN_PROGRESS',
+  RETURNED: 'RETURNED',
+  APPROVED: 'APPROVED',
+  CANCELLED: 'CANCELLED',
+});
+
 function unwrapResponse(response) {
   const payload = response?.data ?? response;
   if (payload == null) return null;
-  if (payload.value !== undefined) return payload.value;
-  if (payload.data !== undefined) return payload.data;
-  if (payload.result !== undefined) return payload.result;
+  if (payload.value !== undefined) {
+    return payload.value && typeof payload.value === 'object' && !Array.isArray(payload.value)
+      ? { ...payload, ...payload.value }
+      : payload.value;
+  }
+  if (payload.data !== undefined) {
+    return payload.data && typeof payload.data === 'object' && !Array.isArray(payload.data)
+      ? { ...payload, ...payload.data }
+      : payload.data;
+  }
+  if (payload.result !== undefined) {
+    return payload.result && typeof payload.result === 'object' && !Array.isArray(payload.result)
+      ? { ...payload, ...payload.result }
+      : payload.result;
+  }
   return payload;
 }
 
@@ -28,7 +50,7 @@ export function getFurtherDisbursementApiErrorMessage(
   const data = error?.response?.data;
   const backendMessage = typeof data === 'string'
     ? data.trim()
-    : data?.message || data?.Message || data?.title || data?.error;
+    : data?.blockReason || data?.BlockReason || data?.message || data?.Message || data?.title || data?.error;
 
   if (status === 401) return backendMessage || 'Session expired. Please sign in again.';
   if (status === 403) return backendMessage || 'You do not have permission to view this loan.';
@@ -80,8 +102,145 @@ const operationsFurtherDisbursementService = {
     return unwrapResponse(response);
   },
 
+  async getRequestQueue(status, {
+    page = 1,
+    pageSize = 20,
+    agentCustomerId,
+    applicationProductDetailsId,
+  } = {}) {
+    const params = { status, page, pageSize };
+    if (agentCustomerId !== undefined && agentCustomerId !== null && String(agentCustomerId).trim() !== '') {
+      params.agentCustomerId = agentCustomerId;
+    }
+    if (applicationProductDetailsId !== undefined
+      && applicationProductDetailsId !== null
+      && String(applicationProductDetailsId).trim() !== '') {
+      params.applicationProductDetailsId = applicationProductDetailsId;
+    }
+
+    const response = await axiosInstance.get(`${BASE_ENDPOINT}/requests`, { params });
+    const value = unwrapResponse(response);
+    const source = Array.isArray(value) ? {} : (value || {});
+    const items = Array.isArray(value)
+      ? value
+      : (source.items ?? source.Items ?? []);
+    const normalizedPage = Number(source.page ?? source.Page ?? page) || page;
+    const normalizedPageSize = Number(source.pageSize ?? source.PageSize ?? pageSize) || pageSize;
+    const totalCountValue = source.totalCount ?? source.TotalCount ?? source.total ?? source.Total;
+    const totalCount = Number.isFinite(Number(totalCountValue)) ? Number(totalCountValue) : items.length;
+    const totalPagesValue = source.totalPages ?? source.TotalPages;
+    const totalPages = Number.isFinite(Number(totalPagesValue)) && Number(totalPagesValue) > 0
+      ? Number(totalPagesValue)
+      : Math.max(1, Math.ceil(totalCount / normalizedPageSize));
+
+    return {
+      ...source,
+      items,
+      page: normalizedPage,
+      pageSize: normalizedPageSize,
+      totalCount,
+      total: totalCount,
+      totalPages,
+    };
+  },
+
   async getRequestById(requestId) {
     const response = await axiosInstance.get(`${BASE_ENDPOINT}/requests/${encodeURIComponent(requestId)}`);
+    return unwrapResponse(response);
+  },
+
+  async getKfsRefreshStatus(agentCustomerId, applicationProductDetailsId) {
+    try {
+      const response = await axiosInstance.get(
+        `${BASE_ENDPOINT}/kfs-refresh-status`,
+        withLoanQuery(agentCustomerId, applicationProductDetailsId)
+      );
+      return unwrapResponse(response);
+    } catch (error) {
+      // An activated loan without a Further Disbursement history has no KFS
+      // refresh record. Preserve the original initial-loan KFS flow in that case.
+      if (error?.response?.status === 404) return null;
+      throw error;
+    }
+  },
+
+  async createDraft(payload) {
+    const response = await axiosInstance.post(`${BASE_ENDPOINT}/requests/draft`, payload);
+    return unwrapResponse(response);
+  },
+
+  async getRequestLoanBasic(requestId) {
+    const response = await axiosInstance.get(`${BASE_ENDPOINT}/requests/${encodeURIComponent(requestId)}/loan-basic`);
+    return unwrapResponse(response);
+  },
+
+  async updateRequestLoanBasic(requestId, payload) {
+    const response = await axiosInstance.put(`${BASE_ENDPOINT}/requests/${encodeURIComponent(requestId)}/loan-basic`, payload);
+    return unwrapResponse(response);
+  },
+
+  async getRequestPreview(requestId) {
+    const response = await axiosInstance.get(`${BASE_ENDPOINT}/requests/${encodeURIComponent(requestId)}/preview`);
+    return unwrapResponse(response);
+  },
+
+  async previewRequest(requestId, payload = {}) {
+    const response = await axiosInstance.post(`${BASE_ENDPOINT}/requests/${encodeURIComponent(requestId)}/preview`, payload);
+    return unwrapResponse(response);
+  },
+
+  async startReview(requestId, payload = {}) {
+    const response = await axiosInstance.post(`${BASE_ENDPOINT}/requests/${encodeURIComponent(requestId)}/start-review`, payload);
+    return unwrapResponse(response);
+  },
+
+  async cancelRequest(requestId, payload = {}) {
+    const response = await axiosInstance.post(`${BASE_ENDPOINT}/requests/${encodeURIComponent(requestId)}/cancel`, payload);
+    return unwrapResponse(response);
+  },
+
+  async getRequestFees(requestId) {
+    const response = await axiosInstance.get(`${BASE_ENDPOINT}/requests/${encodeURIComponent(requestId)}/fees`);
+    return unwrapResponse(response);
+  },
+
+  async updateRequestFees(requestId, payload) {
+    const response = await axiosInstance.put(`${BASE_ENDPOINT}/requests/${encodeURIComponent(requestId)}/fees`, payload);
+    return unwrapResponse(response);
+  },
+
+  async getRequestCovenants(requestId) {
+    const response = await axiosInstance.get(`${BASE_ENDPOINT}/requests/${encodeURIComponent(requestId)}/covenants`);
+    return unwrapResponse(response);
+  },
+
+  async updateRequestCovenants(requestId, payload) {
+    const response = await axiosInstance.put(`${BASE_ENDPOINT}/requests/${encodeURIComponent(requestId)}/covenants`, payload);
+    return unwrapResponse(response);
+  },
+
+  async getRequestCheques(requestId) {
+    const response = await axiosInstance.get(`${BASE_ENDPOINT}/requests/${encodeURIComponent(requestId)}/cheques`);
+    return unwrapResponse(response);
+  },
+
+  async updateRequestCheques(requestId, payload) {
+    const response = await axiosInstance.put(`${BASE_ENDPOINT}/requests/${encodeURIComponent(requestId)}/cheques`, payload);
+    return unwrapResponse(response);
+  },
+
+  async getRequestMandate(requestId) {
+    const response = await axiosInstance.get(`${BASE_ENDPOINT}/requests/${encodeURIComponent(requestId)}/mandate`);
+    return unwrapResponse(response);
+  },
+
+  async updateRequestMandate(requestId, payload) {
+    const response = await axiosInstance.put(`${BASE_ENDPOINT}/requests/${encodeURIComponent(requestId)}/mandate`, payload);
+    return unwrapResponse(response);
+  },
+
+  async reviewRequest(payload) {
+    const response = await axiosInstance.post(`${BASE_ENDPOINT}/review`, payload);
     return unwrapResponse(response);
   },
 

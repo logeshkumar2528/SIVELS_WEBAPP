@@ -50,14 +50,6 @@ export const NAV_ITEMS = [
     showZeroBadge: true,
   },
   {
-    id: 'further-disbursement',
-    label: 'Further Disbursement',
-    route: ROUTES.MAKER_FURTHER_DISBURSEMENT,
-    icon: 'FilePlus',
-    section: 'OPERATIONS',
-    makerOnly: true,
-  },
-  {
     id: 'checker-dashboard',
     label: 'Dashboard',
     route: ROUTES.CHECKER_DASHBOARD,

@@ -1,8 +1,11 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { ChevronLeft, ChevronRight, RefreshCw, Search, SlidersHorizontal, TriangleAlert, X } from 'lucide-react';
+import { useNavigate } from 'react-router-dom';
+import { buildOperationsRoute, ROUTES } from '../../../config/routeConfig';
 import OperationsLayout from '../../../layouts/OperationsLayout';
 import ActivePartialLoanTable from '../../../components/FurtherDisbursement/ActivePartialLoanTable';
 import FurtherDisbursementLoanDetails from '../../../components/FurtherDisbursement/FurtherDisbursementLoanDetails';
+import { startFurtherDisbursementRequest } from '../../../components/FurtherDisbursement/furtherDisbursementRequestEntry';
 import operationsApplicationService from '../../../services/operationsApplicationService';
 import operationsFurtherDisbursementService, { getFurtherDisbursementApiErrorMessage } from '../../../services/operationsFurtherDisbursementService';
 import operationsLoanBasicDetailsService from '../../../services/operationsLoanBasicDetailsService';
@@ -118,6 +121,9 @@ function normalizeLoan(row) {
     scheduleMethodCode: row?.scheduleMethodCode ?? row?.ScheduleMethodCode ?? null,
     activeScheduleId: row?.activeScheduleId ?? row?.ActiveScheduleId ?? null,
     scheduleVersion: row?.scheduleVersion ?? row?.ScheduleVersion ?? null,
+    canFurtherDisburse: row?.canFurtherDisburse ?? row?.CanFurtherDisburse ?? null,
+    otcHoldBlocksDisbursement: row?.otcHoldBlocksDisbursement ?? row?.OtcHoldBlocksDisbursement ?? null,
+    blockReason: row?.blockReason ?? row?.BlockReason ?? null,
     operationsStatus: row?.operationsStatus ?? row?.OperationsStatus ?? null,
     customerName: row?.fullName ?? row?.FullName ?? null,
     customerCode: row?.customerCode ?? row?.CustomerCode ?? null,
@@ -129,6 +135,7 @@ function normalizeLoan(row) {
 }
 
 export default function FurtherDisbursement() {
+  const navigate = useNavigate();
   const [loanState, setLoanState] = useState({ status: 'idle', items: [], error: '' });
   const [searchTerm, setSearchTerm] = useState('');
   const [scheduleFilter, setScheduleFilter] = useState('');
@@ -151,6 +158,8 @@ export default function FurtherDisbursement() {
   const detailsRequestRef = useRef(0);
   const customerDetailsCacheRef = useRef(new Map());
   const customerDetailsRequestsRef = useRef(new Map());
+  const startRequestInFlightRef = useRef(false);
+  const [startRequestError, setStartRequestError] = useState('');
 
   const getCustomerDetails = useCallback((agentCustomerId) => {
     const cacheKey = String(agentCustomerId ?? '').trim();
@@ -339,15 +348,39 @@ export default function FurtherDisbursement() {
     setScheduleFilter('');
   };
 
+  const handleStartRequest = async (loan) => {
+    if (startRequestInFlightRef.current) return;
+    startRequestInFlightRef.current = true;
+    setStartRequestError('');
+    try {
+      const { requestId: resolvedRequestId } = await startFurtherDisbursementRequest({
+        agentCustomerId: loan.agentCustomerId,
+        applicationProductDetailsId: loan.applicationProductDetailsId,
+      });
+      navigate(buildOperationsRoute(ROUTES.MAKER_LOAN_BASIC_DETAILS, {
+        applicationId: loan.agentCustomerId,
+        applicationProductDetailsId: loan.applicationProductDetailsId,
+        mode: 'FURTHER_DISBURSEMENT',
+        requestId: resolvedRequestId,
+      }));
+    } catch (error) {
+      setStartRequestError(getFurtherDisbursementApiErrorMessage(error, 'Unable to open the further disbursement request.'));
+    } finally {
+      startRequestInFlightRef.current = false;
+    }
+  };
+
   return (
     <OperationsLayout title="Further Disbursement" subtitle="Operations Maker workspace">
       <div className="operations-further-disbursement-page">
+        {startRequestError && <div className="operations-further-disbursement-alert operations-further-disbursement-alert--error" role="alert"><TriangleAlert size={17} aria-hidden="true" /><span>{startRequestError}</span></div>}
         {selectedLoan ? (
           <FurtherDisbursementLoanDetails
             loan={selectedLoan}
             detailsState={detailsState}
             onBack={() => setSelectedLoan(null)}
             onSubmitted={() => setDetailsReloadKey((value) => value + 1)}
+            onStartRequest={handleStartRequest}
           />
         ) : (
           <>

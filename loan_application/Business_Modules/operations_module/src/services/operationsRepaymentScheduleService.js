@@ -14,6 +14,8 @@ export function getRepaymentScheduleApiErrorMessage(error, fallback = 'Unable to
   const data = error?.response?.data;
   return (
     (typeof data === 'string' && data.trim())
+    || data?.blockReason
+    || data?.BlockReason
     || data?.message
     || data?.Message
     || data?.title

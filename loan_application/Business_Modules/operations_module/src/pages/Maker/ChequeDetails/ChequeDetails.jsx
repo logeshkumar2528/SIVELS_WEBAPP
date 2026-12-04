@@ -11,20 +11,41 @@ import {
 } from 'lucide-react';
 import { useEffect, useMemo, useRef, useState } from 'react';
 import toast from 'react-hot-toast';
-import { useNavigate } from 'react-router-dom';
+import { useLocation, useNavigate } from 'react-router-dom';
 import backOfficeService from '../../../../../back_office/src/back-office/api/backOfficeService';
+import approvalDocumentService from '../../../../../../Core/src/features/approval-documents/services/approvalDocumentService';
+import { extractWorkflowStatus } from '../../../../../../Core/src/utils/applicationWorkflowStatus';
 import { buildApplicationRoute, ROUTES } from '../../../config/routeConfig';
 import { useOperationsApplication } from '../../../context/OperationsApplicationContext';
 import OperationsWorkflowSteps from '../../../components/OperationsWorkflowSteps';
 import OperationsLayout from '../../../layouts/OperationsLayout';
-import { mastersLookupService } from '../../../services/mastersLookupService';
+import { mastersLookupService, resolveFrequencyPeriodMonths } from '../../../services/mastersLookupService';
+import operationsFeesService from '../../../services/operationsFeesService';
 import operationsLoanBasicDetailsService from '../../../services/operationsLoanBasicDetailsService';
+import operationsRepaymentScheduleService from '../../../services/operationsRepaymentScheduleService';
+import {
+  buildCanonicalScheduleBasisRecord,
+  getFurtherDisbursementPreviewFreshness,
+  getScheduleFreshness,
+} from '../../../services/operationsScheduleFreshness';
 import operationsChequeDetailsService, {
   getChequeApiErrorMessage,
   getChequeApiErrorMessageAsync,
   getCreatedByUserId,
 } from '../../../services/operationsChequeDetailsService';
 import operationsWorkflowService, { getWorkflowApiErrorMessage } from '../../../services/operationsWorkflowService';
+import operationsFurtherDisbursementService from '../../../services/operationsFurtherDisbursementService';
+import { loadFurtherDisbursementEligibility } from '../../../components/FurtherDisbursement/furtherDisbursementEligibility';
+import {
+  getCollection,
+  getRequestLoanBasicSources,
+  getRequestParts,
+  hasData,
+  mapFurtherDisbursementPreview,
+  mergeCollections,
+  validateFurtherDisbursementPreview,
+} from '../../../components/FurtherDisbursement/furtherDisbursementData';
+import { getManualRowsSignature, mapFeesResponse } from '../Fees/feesPayload';
 import './ChequeDetails.css';
 
 const INITIAL_FORM = {
@@ -74,6 +95,72 @@ function firstRecord(value) {
   if (value?.data && typeof value.data === 'object' && !Array.isArray(value.data)) return value.data;
   if (value?.result && typeof value.result === 'object' && !Array.isArray(value.result)) return value.result;
   return value && typeof value === 'object' ? value : null;
+}
+
+function listRecords(value) {
+  const payload = value?.value ?? value?.data ?? value?.result ?? value;
+  if (Array.isArray(payload)) return payload;
+  if (Array.isArray(payload?.items)) return payload.items;
+  if (Array.isArray(payload?.Items)) return payload.Items;
+  return payload && typeof payload === 'object' ? [payload] : [];
+}
+
+function resolveApplicationReference(...sources) {
+  const keys = [
+    'appId',
+    'AppId',
+    'App_Id',
+    'applicationNo',
+    'ApplicationNo',
+    'applicationNumber',
+    'ApplicationNumber',
+    'applicationReference',
+    'ApplicationReference',
+  ];
+  for (const source of sources) {
+    const value = readValue(source, ...keys);
+    const normalized = value == null ? '' : String(value).trim();
+    if (normalized && !['-', 'N/A'].includes(normalized.toUpperCase())) return normalized;
+  }
+  return '';
+}
+
+function normalizeGapList(value) {
+  if (Array.isArray(value)) return value.flatMap((item) => normalizeGapList(item));
+  if (value && typeof value === 'object') return Object.values(value).flatMap((item) => normalizeGapList(item));
+  if (value == null || String(value).trim() === '') return [];
+  return String(value).split(/[,;|]/).map((item) => item.trim()).filter(Boolean);
+}
+
+function workflowReadinessGaps(record) {
+  return normalizeGapList(readValue(record, 'readinessGaps', 'ReadinessGaps', 'gaps', 'Gaps'));
+}
+
+function getScheduleRecord(value) {
+  const payload = value?.value ?? value?.data ?? value?.result ?? value;
+  const record = Array.isArray(payload) ? payload[0] || null : payload;
+  return record?.schedule ?? record?.Schedule ?? record;
+}
+
+function hasActiveFirstDisbursement(records, applicationProductDetailsId) {
+  return (Array.isArray(records) ? records : []).some((record) => {
+    const productId = readValue(record, 'applicationProductDetailsId', 'ApplicationProductDetailsId');
+    if (productId != null && String(productId) !== String(applicationProductDetailsId)) return false;
+    const active = readValue(record, 'isActive', 'IsActive');
+    const amount = toAmountNumber(readValue(record, 'disbursementAmount', 'DisbursementAmount'));
+    return String(active).toLowerCase() !== 'false' && amount != null && amount > 0;
+  });
+}
+
+function isAssignedChecker(workflowRecord, identityValues) {
+  const assigned = readValue(
+    workflowRecord,
+    'assignedCheckerStaffId',
+    'AssignedCheckerStaffId',
+    'assignedStaffId',
+    'AssignedStaffId',
+  );
+  return assigned != null && identityValues.some((value) => String(value) === String(assigned));
 }
 
 function getMasterKey(record, index) {
@@ -151,6 +238,71 @@ function formatIndianCurrency(paise) {
 function formatOptionalCurrency(value) {
   const paise = amountToPaise(value);
   return paise == null ? '—' : formatIndianCurrency(paise);
+}
+
+function formatOptionalPercent(value) {
+  if (value == null || String(value).trim() === '') return '—';
+  const number = Number(value);
+  return Number.isFinite(number) ? `${number}%` : '—';
+}
+
+function amountsEqual(left, right) {
+  const leftPaise = amountToPaise(left);
+  const rightPaise = amountToPaise(right);
+  return leftPaise != null && rightPaise != null && leftPaise === rightPaise;
+}
+
+function getRequestRecord(value) {
+  const { request } = getRequestParts(value);
+  return request || firstRecord(value);
+}
+
+function getRequestLoanBasicFields(response) {
+  return getRequestLoanBasicSources(response).reduce((values, source) => {
+    const amount = readValue(source, 'disbursementAmount', 'DisbursementAmount', 'furtherDisbursementAmount', 'FurtherDisbursementAmount', 'currentDisbursementAmount', 'CurrentDisbursementAmount');
+    const date = readValue(source, 'disbursementDate', 'DisbursementDate', 'furtherDisbursementDate', 'FurtherDisbursementDate', 'currentDisbursementDate', 'CurrentDisbursementDate');
+    const interestRate = readValue(source, 'proposedInterestRatePercent', 'ProposedInterestRatePercent');
+    const proposedTotal = readValue(source, 'proposedTotalDisbursements', 'ProposedTotalDisbursements');
+    const proposedRemaining = readValue(
+      source,
+      'proposedRemainingDisbursementAmount',
+      'ProposedRemainingDisbursementAmount',
+    );
+    return {
+      ...values,
+      ...(amount != null ? { amount } : {}),
+      ...(date != null ? { date } : {}),
+      ...(interestRate != null ? { interestRate } : {}),
+      ...(proposedTotal != null ? { proposedTotal } : {}),
+      ...(proposedRemaining != null ? { proposedRemaining } : {}),
+    };
+  }, {});
+}
+
+function resolveInstallmentLabel(loanBasic, frequencyOptions) {
+  const frequencyId = readValue(
+    loanBasic,
+    'paymentFrequencyId',
+    'PaymentFrequencyId',
+    'repaymentFrequency',
+    'RepaymentFrequency',
+  );
+  const frequency = (frequencyOptions || []).find((option) => String(option?.value ?? '') === String(frequencyId ?? ''))
+    || {
+      frequencyName: readValue(loanBasic, 'paymentFrequencyName', 'PaymentFrequencyName', 'repaymentFrequencyName', 'RepaymentFrequencyName'),
+      frequencyCode: readValue(loanBasic, 'paymentFrequencyCode', 'PaymentFrequencyCode', 'repaymentFrequencyCode', 'RepaymentFrequencyCode'),
+    };
+  const periodMonths = resolveFrequencyPeriodMonths(frequency);
+  if (periodMonths === 3) return 'Quarterly Installment';
+  if (periodMonths === 6) return 'Half-Yearly Installment';
+  if (periodMonths === 12) return 'Yearly Installment';
+  if (periodMonths === 1) return 'Monthly Installment';
+  const name = readValue(frequency, 'frequencyName', 'FrequencyName', 'label', 'Label', 'name', 'Name');
+  return name ? `${name} Installment` : 'Installment Amount';
+}
+
+function isExplicitFalse(value) {
+  return value === false || ['false', '0', 'no'].includes(String(value).trim().toLowerCase());
 }
 
 function toOptionalId(value) {
@@ -339,7 +491,7 @@ function DynamicSelect({ label, value, options, onChange, error, required = fals
   );
 }
 
-export default function ChequeDetails() {
+export function InitialChequeDetails({ requestMode = false } = {}) {
   const navigate = useNavigate();
   const {
     applicationId,
@@ -353,7 +505,10 @@ export default function ChequeDetails() {
     roleCode,
     refreshWorkflow,
     refreshQueue,
+    refreshCheckerQueue,
+    requestId: furtherDisbursementRequestId,
   } = useOperationsApplication();
+  const location = useLocation();
   const fileInputRef = useRef(null);
   const fileTargetIdRef = useRef(null);
   const loadRequestIdRef = useRef(0);
@@ -374,6 +529,7 @@ export default function ChequeDetails() {
   const [accountTypeOptions, setAccountTypeOptions] = useState([]);
   const [chequeStatusOptions, setChequeStatusOptions] = useState([]);
   const [resolvedApplicationProductDetailsId, setResolvedApplicationProductDetailsId] = useState(null);
+  const [applicationProductDetails, setApplicationProductDetails] = useState(null);
   const [savedLoanBasic, setSavedLoanBasic] = useState(null);
   const [loadState, setLoadState] = useState({ status: 'idle', error: '' });
   const [saving, setSaving] = useState(false);
@@ -382,10 +538,18 @@ export default function ChequeDetails() {
   const [submitModalOpen, setSubmitModalOpen] = useState(false);
   const [submitRemarks, setSubmitRemarks] = useState('');
   const [submitState, setSubmitState] = useState({ status: 'idle', error: '' });
+  const [submitDetailsState, setSubmitDetailsState] = useState({ status: 'idle', data: null, error: '' });
+  const [approvalModalOpen, setApprovalModalOpen] = useState(false);
+  const [approvalRemarks, setApprovalRemarks] = useState('');
+  const [approvalState, setApprovalState] = useState({ status: 'idle', error: '' });
+  const [approvalDetailsState, setApprovalDetailsState] = useState({ status: 'idle', data: null, error: '' });
+  const [returnInProgress, setReturnInProgress] = useState(false);
+  const approvalInFlightRef = useRef(false);
   const isCheckerMode = roleCode === 'CHECKER';
   const [checkerEditMode, setCheckerEditMode] = useState(false);
   const checkerEditAllowed = isCheckerMode && checkerCanEdit;
   const canEditCheque = makerCanEdit || (checkerEditAllowed && checkerEditMode);
+  const submitInFlightRef = useRef(false);
 
   const agentCustomerId = validId(application?.agentCustomerId) || validId(applicationId);
   const directApplicationProductDetailsId = validId(application?.applicationProductDetailsId);
@@ -421,6 +585,22 @@ export default function ChequeDetails() {
   }, []);
 
   const reloadCheques = async (applicationProductDetailsId) => {
+    if (requestMode && furtherDisbursementRequestId) {
+      const response = await operationsFurtherDisbursementService.getRequestCheques(furtherDisbursementRequestId);
+      const { baseline, draft } = getRequestParts(response);
+      const approved = hasData(baseline)
+        ? baseline
+        : await operationsChequeDetailsService.listByCustomer(agentCustomerId, applicationProductDetailsId);
+      const baselineRows = getCollection(baseline || approved, ['cheques', 'Cheques', 'items', 'Items', 'records', 'Records']);
+      const draftRows = getCollection(draft, ['cheques', 'Cheques', 'items', 'Items', 'records', 'Records']);
+      const source = mergeCollections(
+        baselineRows,
+        draftRows,
+        (row) => row?.operationsChequeDetailsId ?? row?.OperationsChequeDetailsId,
+      );
+      setCheques(source.map(mapApiChequeToRow));
+      return;
+    }
     const rows = await operationsChequeDetailsService.listByCustomer(
       agentCustomerId,
       applicationProductDetailsId,
@@ -480,10 +660,10 @@ export default function ChequeDetails() {
       isMounted = false;
     };
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [agentCustomerId, directApplicationProductDetailsId, profileLoading]);
+  }, [agentCustomerId, directApplicationProductDetailsId, furtherDisbursementRequestId, profileLoading, requestMode]);
 
   useEffect(() => {
-    if (roleCode !== 'MAKER' || !agentCustomerId || !resolvedApplicationProductDetailsId) {
+    if (!agentCustomerId || !resolvedApplicationProductDetailsId) {
       setSavedLoanBasic(null);
       return undefined;
     }
@@ -501,7 +681,36 @@ export default function ChequeDetails() {
     return () => {
       active = false;
     };
-  }, [agentCustomerId, resolvedApplicationProductDetailsId, roleCode]);
+  }, [agentCustomerId, resolvedApplicationProductDetailsId]);
+
+  useEffect(() => {
+    if (
+      !agentCustomerId
+      || !resolvedApplicationProductDetailsId
+      || resolveApplicationReference(application)
+    ) {
+      setApplicationProductDetails(null);
+      return undefined;
+    }
+
+    let active = true;
+    backOfficeService
+      .getApplicationProductDetailsByCustomer(agentCustomerId)
+      .then((response) => {
+        const match = listRecords(response).find((record) => (
+          String(readValue(record, 'applicationProductDetailsId', 'ApplicationProductDetailsId') ?? '')
+            === String(resolvedApplicationProductDetailsId)
+        ));
+        if (active) setApplicationProductDetails(match || null);
+      })
+      .catch(() => {
+        if (active) setApplicationProductDetails(null);
+      });
+
+    return () => {
+      active = false;
+    };
+  }, [agentCustomerId, application, resolvedApplicationProductDetailsId]);
 
   const updateFormField = (field, value) => {
     setForm((current) => ({ ...current, [field]: value }));
@@ -529,6 +738,90 @@ export default function ChequeDetails() {
   }, [previewFile]);
 
   const hasUnsavedChanges = cheques.some((record) => record.isNew || record.dirty || record.document);
+  const workflowStatusCode = String(
+    readValue(workflow, 'workflowStatusCode', 'WorkflowStatusCode') || '',
+  ).trim().toUpperCase();
+  const isReturnedToMaker = workflowStatusCode === 'RETURNED_TO_MAKER'
+    || String(readValue(workflow, 'operationsStatus', 'OperationsStatus') || '').toUpperCase() === 'RETURNED_TO_MAKER';
+  const checkerIdentityValues = [
+    operationsUserId,
+    profile?.staffId,
+    profile?.StaffId,
+    profile?.id,
+    profile?.Id,
+  ].filter((value) => value != null && String(value).trim() !== '');
+  const canApprove = isCheckerMode
+    && checkerCanEdit
+    && workflowStatus === 'ready'
+    && workflowStatusCode === 'CHECKER_IN_PROGRESS'
+    && !hasUnsavedChanges
+    && !saving
+    && !deleting
+    && !uploadingFrontendId
+    && !returnInProgress
+    && approvalState.status !== 'loading';
+
+  const validateApprovalReadiness = async (currentWorkflow) => {
+    const gaps = new Set(workflowReadinessGaps(currentWorkflow));
+    if (
+      String(readValue(currentWorkflow, 'mandateRequired', 'MandateRequired')).toLowerCase() === 'false'
+      && String(readValue(currentWorkflow, 'mandateSkipped', 'MandateSkipped')).toLowerCase() === 'true'
+    ) {
+      gaps.delete('MANDATE');
+    }
+    const results = await Promise.allSettled([
+      operationsLoanBasicDetailsService.getByCustomer(agentCustomerId, resolvedApplicationProductDetailsId),
+      operationsFeesService.getByCustomer(agentCustomerId, resolvedApplicationProductDetailsId),
+      operationsRepaymentScheduleService.getByCustomer(agentCustomerId, resolvedApplicationProductDetailsId),
+      operationsLoanBasicDetailsService.getDisbursementsByCustomer(agentCustomerId),
+      approvalDocumentService.getApplicationDocument(resolvedApplicationProductDetailsId, 'KFS'),
+      mastersLookupService.getScheduleMethods(),
+    ]);
+    const [basicResult, feesResult, scheduleResult, disbursementResult, kfsResult, methodResult] = results;
+    const basic = basicResult.status === 'fulfilled' ? basicResult.value : null;
+    const fees = feesResult.status === 'fulfilled' ? feesResult.value : null;
+    const schedule = scheduleResult.status === 'fulfilled' ? getScheduleRecord(scheduleResult.value) : null;
+    const disbursements = disbursementResult.status === 'fulfilled' ? disbursementResult.value : [];
+    const kfs = kfsResult.status === 'fulfilled' ? kfsResult.value : null;
+    const scheduleMethods = methodResult.status === 'fulfilled' ? methodResult.value : [];
+
+    if (basicResult.status === 'rejected' || !basic) gaps.add('LOAN_BASIC');
+    if (feesResult.status === 'rejected' || !fees) gaps.add('FEES');
+    if (scheduleResult.status === 'rejected' || !schedule || schedule.isActive === false) gaps.add('REPAYMENT_SCHEDULE');
+    if (disbursementResult.status === 'rejected' || !hasActiveFirstDisbursement(disbursements, resolvedApplicationProductDetailsId)) {
+      gaps.add('FIRST_DISBURSEMENT');
+    }
+    if (kfsResult.status === 'rejected' || !kfs) gaps.add('KFS');
+
+    const normalizedFees = fees ? mapFeesResponse(fees) : null;
+    const feesSignature = normalizedFees ? getManualRowsSignature(normalizedFees.lines) : null;
+    const freshness = basic && schedule && methodResult.status === 'fulfilled'
+      ? getScheduleFreshness(
+        agentCustomerId,
+        resolvedApplicationProductDetailsId,
+        buildCanonicalScheduleBasisRecord(
+          { ...basic, ...schedule },
+          scheduleMethods,
+          feesSignature,
+        ),
+      )
+      : { status: 'unverified' };
+    if (freshness.status !== 'fresh') gaps.add('SCHEDULE_FRESHNESS');
+
+    return {
+      ok: gaps.size === 0,
+      gaps: [...gaps],
+      basic,
+      schedule,
+      kfs,
+      freshness,
+      message: gaps.size > 0
+        ? `Approval is blocked. Resolve: ${[...gaps].map((gap) => gap === 'SCHEDULE_FRESHNESS'
+          ? 'SCHEDULE_FRESHNESS (revisit Repayment Schedule and complete Verify)'
+          : gap).join(', ')}.`
+        : '',
+    };
+  };
 
   const clearForm = () => {
     setForm(INITIAL_FORM);
@@ -633,7 +926,7 @@ export default function ChequeDetails() {
 
     if (preview?.chequeId === frontendId) setPreview(null);
 
-    if (target.operationsChequeDetailsId && operationsUserId) {
+    if (!requestMode && target.operationsChequeDetailsId && operationsUserId) {
       setUploadingFrontendId(frontendId);
       try {
         await operationsChequeDetailsService.uploadDocument(
@@ -735,6 +1028,12 @@ export default function ChequeDetails() {
       return;
     }
 
+    if (requestMode) {
+      setCheques((current) => current.filter((record) => record.frontendId !== deleteFrontendId));
+      setDeleteFrontendId(null);
+      return;
+    }
+
     if (!operationsUserId) {
       toast.error('Unable to resolve the logged-in user for delete.');
       return;
@@ -764,6 +1063,37 @@ export default function ChequeDetails() {
     }
     if (!operationsUserId) {
       toast.error('Unable to resolve the logged-in user for save.');
+      return;
+    }
+
+    if (requestMode && furtherDisbursementRequestId) {
+      const invalid = cheques.some((row) => (
+        !String(row.serialNumber || '').trim()
+        || !String(row.accountHolderName || '').trim()
+        || !String(row.accountNumber || '').trim()
+        || toAmountNumber(row.chequeAmount) == null
+        || toAmountNumber(row.chequeAmount) <= 0
+      ));
+      if (invalid) {
+        toast.error('Each cheque needs serial number, account holder, account number, and a positive amount.');
+        return;
+      }
+      setSaving(true);
+      try {
+        await loadFurtherDisbursementEligibility(agentCustomerId, resolvedApplicationProductDetailsId);
+        await operationsFurtherDisbursementService.updateRequestCheques(furtherDisbursementRequestId, {
+          cheques: cheques.map((row) => buildChequePayloadFields(row)),
+        });
+        await loadFurtherDisbursementEligibility(agentCustomerId, resolvedApplicationProductDetailsId);
+        await operationsFurtherDisbursementService.previewRequest(furtherDisbursementRequestId, {});
+        await refreshWorkflow();
+        toast.success('Cheque details saved for this request.');
+        await reloadCheques(resolvedApplicationProductDetailsId);
+      } catch (error) {
+        toast.error(getChequeApiErrorMessage(error, 'Unable to save request cheque details.'));
+      } finally {
+        setSaving(false);
+      }
       return;
     }
 
@@ -839,7 +1169,337 @@ export default function ChequeDetails() {
     }
   };
 
+  const loadFurtherDisbursementSubmissionDetails = async () => {
+    if (!requestMode || !furtherDisbursementRequestId) throw new Error('A valid further disbursement request is required.');
+    if (!operationsUserId) throw new Error('Unable to resolve the logged-in user for submission.');
+    if (!agentCustomerId || !resolvedApplicationProductDetailsId) throw new Error('Application context is incomplete.');
+    if (!makerCanEdit || !canEditCheque) throw new Error('This further disbursement request is read-only under its current workflow status.');
+
+    const [requestResponse, requestLoanBasicResponse, feesResponse, previewResponse, approvedLoanBasic, approvedScheduleResponse, originalWorkflowResponse, frequencyOptions, eligibility] = await Promise.all([
+      operationsFurtherDisbursementService.getRequestById(furtherDisbursementRequestId),
+      operationsFurtherDisbursementService.getRequestLoanBasic(furtherDisbursementRequestId),
+      operationsFurtherDisbursementService.getRequestFees(furtherDisbursementRequestId),
+      operationsFurtherDisbursementService.getRequestPreview(furtherDisbursementRequestId),
+      operationsLoanBasicDetailsService.getByCustomer(agentCustomerId, resolvedApplicationProductDetailsId),
+      operationsRepaymentScheduleService.getByCustomer(agentCustomerId, resolvedApplicationProductDetailsId),
+      operationsWorkflowService.getByCustomer(agentCustomerId),
+      mastersLookupService.getFrequencies(),
+      loadFurtherDisbursementEligibility(agentCustomerId, resolvedApplicationProductDetailsId),
+    ]);
+
+    const requestRecord = getRequestRecord(requestResponse);
+    if (!requestRecord) throw new Error('The current further disbursement request could not be verified.');
+    const returnedRequestId = readValue(
+      requestRecord,
+      'operationsFurtherDisbursementRequestId',
+      'OperationsFurtherDisbursementRequestId',
+      'requestId',
+      'RequestId',
+      'id',
+      'Id',
+    );
+    const returnedCustomerId = readValue(requestRecord, 'agentCustomerId', 'AgentCustomerId', 'customerId', 'CustomerId');
+    const returnedProductId = readValue(requestRecord, 'applicationProductDetailsId', 'ApplicationProductDetailsId');
+    if ((returnedRequestId != null && String(returnedRequestId) !== String(furtherDisbursementRequestId))
+      || returnedCustomerId == null
+      || String(returnedCustomerId) !== String(agentCustomerId)
+      || returnedProductId == null
+      || String(returnedProductId) !== String(resolvedApplicationProductDetailsId)) {
+      throw new Error('The saved request does not match the selected customer, product and request.');
+    }
+
+    const requestStatus = String(readValue(requestRecord, 'requestStatus', 'RequestStatus', 'status', 'Status') || '').trim().toUpperCase();
+    if (!['DRAFT', 'PREVIEWED', 'RETURNED'].includes(requestStatus)) {
+      throw new Error('This further disbursement request is not available for Maker submission.');
+    }
+    const makerPermission = readValue(requestRecord, 'makerCanEditRequest', 'MakerCanEditRequest');
+    if (isExplicitFalse(makerPermission)) throw new Error('Maker editing is locked for this request.');
+
+    const originalWorkflowStatus = extractWorkflowStatus(originalWorkflowResponse);
+    const originalStatus = String(
+      originalWorkflowStatus.workflowStatusCode
+        || originalWorkflowStatus.operationsStatus
+        || originalWorkflowStatus.legacyStatus
+        || '',
+    ).trim().toUpperCase();
+    if (originalStatus !== 'LOAN_ACTIVATED') {
+      throw new Error('The original loan must remain LOAN_ACTIVATED before further disbursement submission.');
+    }
+
+    const validatedPreview = validateFurtherDisbursementPreview(previewResponse, {
+      agentCustomerId,
+      applicationProductDetailsId: resolvedApplicationProductDetailsId,
+      requestId: furtherDisbursementRequestId,
+    });
+    if (!validatedPreview.valid) throw new Error(validatedPreview.error);
+    if (!eligibility) throw new Error('Further Disbursement eligibility is unavailable. Refresh before submitting.');
+    const mappedPreview = mapFurtherDisbursementPreview(validatedPreview.value);
+    if (!Array.isArray(mappedPreview.combinedDetails) || mappedPreview.combinedDetails.length === 0) {
+      throw new Error('The stored request preview has no combined installment details. Return to Repayment Schedule and click Build.');
+    }
+
+    const approvedSchedule = getScheduleRecord(approvedScheduleResponse);
+    const approvedBasis = approvedLoanBasic || approvedSchedule
+      ? buildCanonicalScheduleBasisRecord({ ...(approvedLoanBasic || {}), ...(approvedSchedule || {}) }, [])
+      : null;
+    const previewFreshness = getFurtherDisbursementPreviewFreshness({
+      request: mappedPreview.request,
+      preview: mappedPreview.preview,
+      requestId: furtherDisbursementRequestId,
+      agentCustomerId,
+      applicationProductDetailsId: resolvedApplicationProductDetailsId,
+      approvedBasis,
+    });
+    if (previewFreshness.status !== 'fresh') {
+      throw new Error(`${previewFreshness.message || 'The stored request preview is not current.'} Return to Repayment Schedule and click Build before submitting.`);
+    }
+
+    const hasFeeDraft = feesResponse && typeof feesResponse === 'object'
+      && (Object.prototype.hasOwnProperty.call(feesResponse, 'draft') || Object.prototype.hasOwnProperty.call(feesResponse, 'Draft'));
+    if (!hasFeeDraft) throw new Error('The request fee draft could not be verified.');
+    const feePolicy = readValue(feesResponse, 'feesCollectedOnFirstDisbursementOnly', 'FeesCollectedOnFirstDisbursementOnly');
+    const additionalFeesNotAllowed = readValue(feesResponse, 'additionalFeesNotAllowed', 'AdditionalFeesNotAllowed');
+    if (feePolicy !== true || additionalFeesNotAllowed !== true) {
+      throw new Error('The further disbursement fee policy could not be confirmed.');
+    }
+    const feeDraft = feesResponse.draft ?? feesResponse.Draft;
+    const feeDraftLines = feeDraft == null ? [] : getCollection(feeDraft, ['lines', 'Lines']);
+    if (feeDraft != null && !Array.isArray(feeDraft.lines ?? feeDraft.Lines)) {
+      throw new Error('The request fee draft lines could not be verified.');
+    }
+    if (feeDraftLines.length > 0) throw new Error('Additional fee draft lines must be removed before submission.');
+
+    const loanBasicFields = getRequestLoanBasicFields(requestLoanBasicResponse);
+    const currentAmountValue = readValue(
+      requestRecord,
+      'disbursementAmount',
+      'DisbursementAmount',
+      'furtherDisbursementAmount',
+      'FurtherDisbursementAmount',
+      'currentDisbursementAmount',
+      'CurrentDisbursementAmount',
+    ) ?? loanBasicFields.amount;
+    const currentDateValue = readValue(
+      requestRecord,
+      'disbursementDate',
+      'DisbursementDate',
+      'furtherDisbursementDate',
+      'FurtherDisbursementDate',
+      'currentDisbursementDate',
+      'CurrentDisbursementDate',
+    ) ?? loanBasicFields.date;
+    const currentAmount = toAmountNumber(currentAmountValue);
+    const currentDate = formatDateInput(currentDateValue);
+    const sequence = readValue(requestRecord, 'disbursementSequence', 'DisbursementSequence', 'sequence', 'Sequence');
+    if (currentAmount == null || currentAmount <= 0 || !currentDate || sequence == null || String(sequence).trim() === '') {
+      throw new Error('Save the current disbursement amount, date and sequence before submission.');
+    }
+
+    const sanctionedAmount = readValue(
+      approvedLoanBasic,
+      'loanAmount',
+      'LoanAmount',
+      'sanctionedLoanAmount',
+      'SanctionedLoanAmount',
+    ) ?? readValue(application, 'sanctionedLoanAmount', 'sanctionedAmount');
+    const previouslyDisbursed = readValue(
+      approvedLoanBasic,
+      'totalDisbursements',
+      'TotalDisbursements',
+      'totalDisbursed',
+      'TotalDisbursed',
+    );
+    const approvedRemaining = readValue(
+      approvedLoanBasic,
+      'remainingDisbursementAmount',
+      'RemainingDisbursementAmount',
+    );
+    const proposedTotalValue = readValue(
+      requestRecord,
+      'proposedTotalDisbursements',
+      'ProposedTotalDisbursements',
+    ) ?? loanBasicFields.proposedTotal;
+    const proposedRemainingValue = readValue(
+      requestRecord,
+      'proposedRemainingDisbursementAmount',
+      'ProposedRemainingDisbursementAmount',
+    ) ?? loanBasicFields.proposedRemaining;
+    const proposedTotal = proposedTotalValue ?? (
+      toAmountNumber(previouslyDisbursed) == null ? null : toAmountNumber(previouslyDisbursed) + currentAmount
+    );
+    const proposedRemaining = proposedRemainingValue ?? (
+      toAmountNumber(approvedRemaining) == null ? null : Math.max(0, toAmountNumber(approvedRemaining) - currentAmount)
+    );
+    if (toAmountNumber(sanctionedAmount) == null
+      || toAmountNumber(previouslyDisbursed) == null
+      || toAmountNumber(approvedRemaining) == null
+      || toAmountNumber(proposedTotal) == null
+      || toAmountNumber(proposedRemaining) == null) {
+      throw new Error('The approved Loan Basic disbursement totals are incomplete.');
+    }
+
+    const grossDisbursement = readValue(feesResponse, 'trancheGrossDisbursementAmount', 'TrancheGrossDisbursementAmount');
+    const feeDeduction = readValue(feesResponse, 'trancheFeeDeduction', 'TrancheFeeDeduction');
+    const netDisbursement = readValue(feesResponse, 'trancheNetDisbursementAmount', 'TrancheNetDisbursementAmount');
+    if (grossDisbursement == null || feeDeduction == null || netDisbursement == null
+      || !amountsEqual(grossDisbursement, currentAmount)
+      || !amountsEqual(feeDeduction, 0)
+      || !amountsEqual(netDisbursement, grossDisbursement)) {
+      throw new Error('Current fee deduction must be zero and current net disbursement must equal gross disbursement.');
+    }
+
+    const interestRate = mappedPreview.summary.interestRatePercent ?? loanBasicFields.interestRate;
+    const installmentAmount = mappedPreview.summary.installmentAmount;
+    if (interestRate == null || toAmountNumber(installmentAmount) == null) {
+      throw new Error('The stored request preview summary is incomplete. Return to Repayment Schedule and click Build.');
+    }
+    const requestCustomerName = readValue(requestRecord, 'fullName', 'FullName', 'customerName', 'CustomerName') || application?.fullName;
+    const requestLoanAccount = readValue(requestRecord, 'loanAccountNumber', 'LoanAccountNumber') || application?.loanAccountNumber;
+    if (!String(requestCustomerName || '').trim() || !String(requestLoanAccount || '').trim()) {
+      throw new Error('Customer name and loan account details are required before submission.');
+    }
+    const fingerprint = JSON.stringify([
+      String(furtherDisbursementRequestId),
+      String(requestStatus),
+      String(currentAmount),
+      currentDate,
+      String(sequence),
+      String(proposedTotal),
+      String(proposedRemaining),
+      String(feeDeduction),
+      String(netDisbursement),
+      String(interestRate),
+      String(installmentAmount),
+      String(previewFreshness.sourceScheduleId),
+      String(previewFreshness.sourceScheduleVersion),
+    ]);
+
+    return {
+      requestId: Number(furtherDisbursementRequestId),
+      agentCustomerId: Number(agentCustomerId),
+      applicationProductDetailsId: Number(resolvedApplicationProductDetailsId),
+      disbursementAmount: currentAmount,
+      disbursementDate: currentDate,
+      fingerprint,
+      summary: {
+        customerName: requestCustomerName,
+        loanAccountNumber: requestLoanAccount,
+        sanctionedAmount,
+        sequence,
+        previouslyDisbursed,
+        currentAmount,
+        currentDate,
+        proposedTotal,
+        proposedRemaining,
+        feeDeduction,
+        netDisbursement,
+        interestRate,
+        installmentAmount,
+        installmentLabel: resolveInstallmentLabel(approvedLoanBasic, frequencyOptions),
+      },
+    };
+  };
+
+  const openSubmitConfirmation = async () => {
+    if (!requestMode) {
+      setSubmitState({ status: 'idle', error: '' });
+      setSubmitModalOpen(true);
+      return;
+    }
+    if (submitInFlightRef.current || submitDetailsState.status === 'loading') return;
+    setSubmitState({ status: 'idle', error: '' });
+    setSubmitDetailsState({ status: 'loading', data: null, error: '' });
+    try {
+      const details = await loadFurtherDisbursementSubmissionDetails();
+      setSubmitDetailsState({ status: 'ready', data: details, error: '' });
+      setSubmitModalOpen(true);
+    } catch (error) {
+      const message = getChequeApiErrorMessage(error, 'Unable to load the further disbursement submission details.');
+      setSubmitDetailsState({ status: 'error', data: null, error: message });
+      setSubmitState({ status: 'error', error: message });
+      toast.error(message);
+    }
+  };
+
   const submitToChecker = async () => {
+    if (requestMode && furtherDisbursementRequestId) {
+      if (submitInFlightRef.current) return;
+      submitInFlightRef.current = true;
+      setSubmitState({ status: 'loading', error: '' });
+      try {
+        const refreshedDetails = await loadFurtherDisbursementSubmissionDetails();
+        if (!submitDetailsState.data || submitDetailsState.data.fingerprint !== refreshedDetails.fingerprint) {
+          setSubmitDetailsState({ status: 'ready', data: refreshedDetails, error: '' });
+          throw new Error('Submission values changed. Review the refreshed request details and confirm again.');
+        }
+        const response = await operationsFurtherDisbursementService.submitFurtherDisbursement({
+          operationsFurtherDisbursementRequestId: refreshedDetails.requestId,
+          agentCustomerId: refreshedDetails.agentCustomerId,
+          applicationProductDetailsId: refreshedDetails.applicationProductDetailsId,
+          disbursementAmount: refreshedDetails.disbursementAmount,
+          disbursementDate: refreshedDetails.disbursementDate,
+          remarks: submitRemarks.trim(),
+          exceptionOverride: false,
+          exceptionReason: null,
+          createdBy: operationsUserId,
+        });
+        const responseRecord = getRequestRecord(response);
+        const responseId = readValue(responseRecord, 'operationsFurtherDisbursementRequestId', 'OperationsFurtherDisbursementRequestId', 'requestId', 'RequestId', 'id', 'Id');
+        const responseStatus = String(readValue(responseRecord, 'requestStatus', 'RequestStatus', 'status', 'Status') || '').trim().toUpperCase();
+        if ((responseId != null && String(responseId) !== String(refreshedDetails.requestId)) || (responseStatus && responseStatus !== 'SUBMITTED')) {
+          throw new Error('The submission response did not confirm the selected request.');
+        }
+
+        let refreshedResponse;
+        try {
+          refreshedResponse = await operationsFurtherDisbursementService.getRequestById(refreshedDetails.requestId);
+        } catch {
+          throw new Error('Submission succeeded, but confirmation is unavailable. Refresh status before retrying.');
+        }
+        const refreshedRequest = getRequestRecord(refreshedResponse);
+        if (!refreshedRequest) throw new Error('Submission succeeded, but confirmation is unavailable. Refresh status before retrying.');
+        const refreshedId = readValue(refreshedRequest, 'operationsFurtherDisbursementRequestId', 'OperationsFurtherDisbursementRequestId', 'requestId', 'RequestId', 'id', 'Id');
+        const refreshedCustomer = readValue(refreshedRequest, 'agentCustomerId', 'AgentCustomerId', 'customerId', 'CustomerId');
+        const refreshedProduct = readValue(refreshedRequest, 'applicationProductDetailsId', 'ApplicationProductDetailsId');
+        const refreshedStatus = String(readValue(refreshedRequest, 'requestStatus', 'RequestStatus', 'status', 'Status') || '').trim().toUpperCase();
+        const refreshedMakerPermission = readValue(refreshedRequest, 'makerCanEditRequest', 'MakerCanEditRequest');
+        if ((refreshedId != null && String(refreshedId) !== String(refreshedDetails.requestId))
+          || (refreshedCustomer != null && String(refreshedCustomer) !== String(refreshedDetails.agentCustomerId))
+          || (refreshedProduct != null && String(refreshedProduct) !== String(refreshedDetails.applicationProductDetailsId))
+          || refreshedStatus !== 'SUBMITTED'
+          || ['true', '1', 'yes'].includes(String(refreshedMakerPermission).trim().toLowerCase())) {
+          throw new Error('The authoritative request refresh did not confirm SUBMITTED status and Maker lock.');
+        }
+        const contextRefreshed = await refreshWorkflow();
+        if (!contextRefreshed) throw new Error('Submission succeeded, but confirmation is unavailable. Refresh status before retrying.');
+        const contextStatus = String(readValue(contextRefreshed, 'requestStatus', 'RequestStatus', 'status', 'Status') || '').trim().toUpperCase();
+        if (contextStatus !== 'SUBMITTED' || contextRefreshed.makerCanEditRequest === true) {
+          throw new Error('The refreshed request did not confirm SUBMITTED status and Maker lock.');
+        }
+        const originalWorkflowAfterSubmit = extractWorkflowStatus(await operationsWorkflowService.getByCustomer(refreshedDetails.agentCustomerId));
+        const originalStatusAfterSubmit = String(
+          originalWorkflowAfterSubmit.workflowStatusCode
+            || originalWorkflowAfterSubmit.operationsStatus
+            || originalWorkflowAfterSubmit.legacyStatus
+            || '',
+        ).trim().toUpperCase();
+        if (originalStatusAfterSubmit !== 'LOAN_ACTIVATED') {
+          throw new Error('The original loan workflow changed unexpectedly; submission was not confirmed.');
+        }
+        await refreshQueue({ queueScope: 'submitted', force: true });
+        setSubmitState({ status: 'success', error: '' });
+        setSubmitModalOpen(false);
+        toast.success('Further disbursement request submitted to Checker.');
+        navigate(ROUTES.MAKER_SUBMITTED_TO_CHECKER);
+      } catch (error) {
+        const message = getChequeApiErrorMessage(error, 'Unable to submit the further disbursement request.');
+        setSubmitState({ status: 'error', error: message });
+        toast.error(message);
+      } finally {
+        submitInFlightRef.current = false;
+      }
+      return;
+    }
     if (!makerCanEdit || workflowStatus !== 'ready') {
       toast.error('Workflow state is not verified for Maker submission.');
       return;
@@ -902,12 +1562,437 @@ export default function ChequeDetails() {
     }
   };
 
+  const loadFurtherDisbursementApprovalDetails = async () => {
+    if (!requestMode || !furtherDisbursementRequestId) {
+      throw new Error('A valid further disbursement request is required before approval.');
+    }
+    if (!agentCustomerId || !resolvedApplicationProductDetailsId) {
+      throw new Error('Application context is incomplete.');
+    }
+
+    const [requestResponse, requestLoanBasicResponse, feesResponse, previewResponse, approvedLoanBasic, approvedScheduleResponse, originalWorkflowResponse, frequencyOptions, eligibility] = await Promise.all([
+      operationsFurtherDisbursementService.getRequestById(furtherDisbursementRequestId),
+      operationsFurtherDisbursementService.getRequestLoanBasic(furtherDisbursementRequestId),
+      operationsFurtherDisbursementService.getRequestFees(furtherDisbursementRequestId),
+      operationsFurtherDisbursementService.getRequestPreview(furtherDisbursementRequestId),
+      operationsLoanBasicDetailsService.getByCustomer(agentCustomerId, resolvedApplicationProductDetailsId),
+      operationsRepaymentScheduleService.getByCustomer(agentCustomerId, resolvedApplicationProductDetailsId),
+      operationsWorkflowService.getByCustomer(agentCustomerId),
+      mastersLookupService.getFrequencies(),
+      loadFurtherDisbursementEligibility(agentCustomerId, resolvedApplicationProductDetailsId),
+    ]);
+
+    const requestRecord = getRequestRecord(requestResponse);
+    if (!requestRecord) throw new Error('The current further disbursement request could not be verified.');
+    const returnedRequestId = readValue(
+      requestRecord,
+      'operationsFurtherDisbursementRequestId',
+      'OperationsFurtherDisbursementRequestId',
+      'requestId',
+      'RequestId',
+      'id',
+      'Id',
+    );
+    const returnedCustomerId = readValue(requestRecord, 'agentCustomerId', 'AgentCustomerId', 'customerId', 'CustomerId');
+    const returnedProductId = readValue(requestRecord, 'applicationProductDetailsId', 'ApplicationProductDetailsId');
+    if (returnedRequestId == null
+      || String(returnedRequestId) !== String(furtherDisbursementRequestId)
+      || returnedCustomerId == null
+      || String(returnedCustomerId) !== String(agentCustomerId)
+      || returnedProductId == null
+      || String(returnedProductId) !== String(resolvedApplicationProductDetailsId)) {
+      throw new Error('The request identity does not match the selected customer and product. Refresh before approving.');
+    }
+
+    const requestStatus = String(readValue(requestRecord, 'requestStatus', 'RequestStatus', 'status', 'Status') || '').trim().toUpperCase();
+    if (requestStatus !== 'CHECKER_IN_PROGRESS') {
+      throw new Error('Approval requires the selected request to be CHECKER_IN_PROGRESS. Refresh and retry.');
+    }
+    if (readValue(requestRecord, 'checkerCanEditRequest', 'CheckerCanEditRequest') !== true
+      || !isAssignedChecker(requestRecord, checkerIdentityValues)) {
+      throw new Error('Approval requires the selected request to be assigned to the current Checker. Refresh and retry.');
+    }
+
+    const originalWorkflowStatus = extractWorkflowStatus(originalWorkflowResponse);
+    const originalStatus = String(
+      originalWorkflowStatus.workflowStatusCode
+        || originalWorkflowStatus.operationsStatus
+        || originalWorkflowStatus.legacyStatus
+        || '',
+    ).trim().toUpperCase();
+    if (originalStatus !== 'LOAN_ACTIVATED') {
+      throw new Error('The original loan must remain LOAN_ACTIVATED before further disbursement approval.');
+    }
+    if (!eligibility) throw new Error('Further Disbursement eligibility is unavailable. Refresh before approving.');
+
+    const validatedPreview = validateFurtherDisbursementPreview(previewResponse, {
+      agentCustomerId,
+      applicationProductDetailsId: resolvedApplicationProductDetailsId,
+      requestId: furtherDisbursementRequestId,
+    });
+    if (!validatedPreview.valid) throw new Error(validatedPreview.error);
+    const mappedPreview = mapFurtherDisbursementPreview(validatedPreview.value);
+    const approvedSchedule = getScheduleRecord(approvedScheduleResponse);
+    const approvedBasicRecord = firstRecord(approvedLoanBasic) || approvedLoanBasic;
+    const approvedBasis = approvedBasicRecord || approvedSchedule
+      ? buildCanonicalScheduleBasisRecord({ ...(approvedBasicRecord || {}), ...(approvedSchedule || {}) }, [])
+      : null;
+    const previewFreshness = getFurtherDisbursementPreviewFreshness({
+      request: mappedPreview.request,
+      preview: mappedPreview.preview,
+      requestId: furtherDisbursementRequestId,
+      agentCustomerId,
+      applicationProductDetailsId: resolvedApplicationProductDetailsId,
+      approvedBasis,
+    });
+    if (previewFreshness.status !== 'fresh') {
+      throw new Error(`${previewFreshness.message || 'The stored request preview is not current.'} Return to Repayment Schedule and click Build before approving.`);
+    }
+    if (!Array.isArray(mappedPreview.combinedDetails) || mappedPreview.combinedDetails.length === 0) {
+      throw new Error('The stored request preview has no combined installment details. Return to Repayment Schedule and click Build.');
+    }
+
+    const hasFeeDraft = feesResponse && typeof feesResponse === 'object'
+      && (Object.prototype.hasOwnProperty.call(feesResponse, 'draft') || Object.prototype.hasOwnProperty.call(feesResponse, 'Draft'));
+    if (!hasFeeDraft) throw new Error('The request fee draft could not be verified.');
+    const feePolicy = readValue(feesResponse, 'feesCollectedOnFirstDisbursementOnly', 'FeesCollectedOnFirstDisbursementOnly');
+    const additionalFeesNotAllowed = readValue(feesResponse, 'additionalFeesNotAllowed', 'AdditionalFeesNotAllowed');
+    if (feePolicy !== true || additionalFeesNotAllowed !== true) {
+      throw new Error('The further disbursement fee policy could not be confirmed.');
+    }
+    const feeDraft = feesResponse.draft ?? feesResponse.Draft;
+    const feeDraftLines = feeDraft == null ? [] : getCollection(feeDraft, ['lines', 'Lines']);
+    if (feeDraft != null && !Array.isArray(feeDraft.lines ?? feeDraft.Lines)) {
+      throw new Error('The request fee draft lines could not be verified.');
+    }
+    if (feeDraftLines.length > 0) throw new Error('Additional fee draft lines must be removed before approval.');
+
+    const loanBasicFields = getRequestLoanBasicFields(requestLoanBasicResponse);
+    const currentAmountValue = readValue(
+      requestRecord,
+      'disbursementAmount',
+      'DisbursementAmount',
+      'furtherDisbursementAmount',
+      'FurtherDisbursementAmount',
+      'currentDisbursementAmount',
+      'CurrentDisbursementAmount',
+    ) ?? loanBasicFields.amount;
+    const currentDateValue = readValue(
+      requestRecord,
+      'disbursementDate',
+      'DisbursementDate',
+      'furtherDisbursementDate',
+      'FurtherDisbursementDate',
+      'currentDisbursementDate',
+      'CurrentDisbursementDate',
+    ) ?? loanBasicFields.date;
+    const currentAmount = toAmountNumber(currentAmountValue);
+    const currentDate = formatDateInput(currentDateValue);
+    const sequence = readValue(requestRecord, 'disbursementSequence', 'DisbursementSequence', 'sequence', 'Sequence');
+    if (currentAmount == null || currentAmount <= 0 || !currentDate || sequence == null || String(sequence).trim() === '') {
+      throw new Error('The current disbursement amount, date and sequence are incomplete.');
+    }
+
+    const sanctionedAmount = readValue(
+      approvedBasicRecord,
+      'loanAmount',
+      'LoanAmount',
+      'sanctionedLoanAmount',
+      'SanctionedLoanAmount',
+    ) ?? readValue(application, 'sanctionedLoanAmount', 'sanctionedAmount');
+    const previouslyDisbursed = readValue(
+      approvedBasicRecord,
+      'totalDisbursements',
+      'TotalDisbursements',
+      'totalDisbursed',
+      'TotalDisbursed',
+      'totalDisbursedAmount',
+      'TotalDisbursedAmount',
+    );
+    const approvedRemaining = readValue(
+      approvedBasicRecord,
+      'remainingDisbursementAmount',
+      'RemainingDisbursementAmount',
+    );
+    const proposedTotalValue = readValue(
+      requestRecord,
+      'proposedTotalDisbursements',
+      'ProposedTotalDisbursements',
+    ) ?? loanBasicFields.proposedTotal;
+    const proposedRemainingValue = readValue(
+      requestRecord,
+      'proposedRemainingDisbursementAmount',
+      'ProposedRemainingDisbursementAmount',
+    ) ?? loanBasicFields.proposedRemaining;
+    const proposedTotal = proposedTotalValue ?? (
+      toAmountNumber(previouslyDisbursed) == null ? null : toAmountNumber(previouslyDisbursed) + currentAmount
+    );
+    const proposedRemaining = proposedRemainingValue ?? (
+      toAmountNumber(approvedRemaining) == null ? null : Math.max(0, toAmountNumber(approvedRemaining) - currentAmount)
+    );
+    if (toAmountNumber(sanctionedAmount) == null
+      || toAmountNumber(previouslyDisbursed) == null
+      || toAmountNumber(approvedRemaining) == null
+      || toAmountNumber(proposedTotal) == null
+      || toAmountNumber(proposedRemaining) == null) {
+      throw new Error('The approved Loan Basic disbursement totals are incomplete.');
+    }
+
+    const grossDisbursement = readValue(feesResponse, 'trancheGrossDisbursementAmount', 'TrancheGrossDisbursementAmount');
+    const feeDeduction = readValue(feesResponse, 'trancheFeeDeduction', 'TrancheFeeDeduction', 'currentFeeDeduction', 'CurrentFeeDeduction');
+    const netDisbursement = readValue(feesResponse, 'trancheNetDisbursementAmount', 'TrancheNetDisbursementAmount', 'currentNetDisbursement', 'CurrentNetDisbursement');
+    if (grossDisbursement == null || feeDeduction == null || netDisbursement == null
+      || !amountsEqual(grossDisbursement, currentAmount)
+      || !amountsEqual(feeDeduction, 0)
+      || !amountsEqual(netDisbursement, grossDisbursement)) {
+      throw new Error('Current fee deduction must be zero and current net disbursement must equal gross disbursement.');
+    }
+
+    const installmentAmount = mappedPreview.summary.installmentAmount;
+    if (toAmountNumber(installmentAmount) == null) {
+      throw new Error('The stored request preview installment amount is incomplete. Return to Repayment Schedule and click Build.');
+    }
+    const requestLoanBasicRecord = firstRecord(requestLoanBasicResponse) || requestLoanBasicResponse;
+    const requestCustomerName = readValue(requestRecord, 'fullName', 'FullName', 'customerName', 'CustomerName') || application?.fullName;
+    const applicationNumber = resolveApplicationReference(requestRecord, applicationProductDetails, application);
+    const loanAccountNumber = readValue(requestRecord, 'loanAccountNumber', 'LoanAccountNumber')
+      || readValue(application, 'loanAccountNumber', 'LoanAccountNumber')
+      || readValue(approvedBasicRecord, 'loanAccountNumber', 'LoanAccountNumber');
+    const loanProduct = readValue(
+      requestRecord,
+      'loanProductName',
+      'LoanProductName',
+      'productName',
+      'ProductName',
+    ) || readValue(application, 'loanProductName', 'LoanProductName', 'productName', 'ProductName')
+      || readValue(approvedBasicRecord, 'loanProductName', 'LoanProductName', 'productName', 'ProductName');
+    if (!String(requestCustomerName || '').trim() || !String(loanAccountNumber || '').trim()) {
+      throw new Error('Customer name and loan account details are required before approval.');
+    }
+
+    const fingerprint = JSON.stringify([
+      String(furtherDisbursementRequestId),
+      String(requestStatus),
+      String(currentAmount),
+      currentDate,
+      String(sequence),
+      String(feeDeduction),
+      String(netDisbursement),
+      String(proposedTotal),
+      String(proposedRemaining),
+      String(installmentAmount),
+      String(mappedPreview.summary.sourceScheduleId),
+      String(mappedPreview.summary.sourceScheduleVersion),
+      String(mappedPreview.summary.maturityDate),
+      String(mappedPreview.combinedDetails.length),
+    ]);
+
+    return {
+      requestId: Number(furtherDisbursementRequestId),
+      agentCustomerId: Number(agentCustomerId),
+      applicationProductDetailsId: Number(resolvedApplicationProductDetailsId),
+      fingerprint,
+      summary: {
+        customerName: requestCustomerName,
+        customerId: agentCustomerId,
+        applicationNumber,
+        loanAccountNumber,
+        loanProduct,
+        sequence,
+        currentDate,
+        sanctionedAmount,
+        previouslyDisbursed,
+        currentAmount,
+        feeDeduction,
+        netDisbursement,
+        proposedTotal,
+        proposedRemaining,
+        installmentAmount,
+        installmentLabel: resolveInstallmentLabel({ ...(approvedBasicRecord || {}), ...(requestLoanBasicRecord || {}) }, frequencyOptions),
+      },
+    };
+  };
+
+  const handleOpenApproval = async () => {
+    if (!canApprove) {
+      toast.error('Approval is available only to the assigned Checker after all changes are saved.');
+      return;
+    }
+    setApprovalState({ status: 'idle', error: '' });
+    setApprovalRemarks('');
+    if (!requestMode) {
+      setApprovalModalOpen(true);
+      return;
+    }
+    if (approvalInFlightRef.current || approvalDetailsState.status === 'loading') return;
+    setApprovalDetailsState({ status: 'loading', data: null, error: '' });
+    try {
+      const details = await loadFurtherDisbursementApprovalDetails();
+      setApprovalDetailsState({ status: 'ready', data: details, error: '' });
+      setApprovalModalOpen(true);
+    } catch (error) {
+      const message = getChequeApiErrorMessage(error, 'Unable to load the further disbursement approval details.');
+      setApprovalDetailsState({ status: 'error', data: null, error: message });
+      setApprovalState({ status: 'error', error: message });
+      toast.error(message);
+    }
+  };
+
+  const approveApplication = async () => {
+    if (approvalInFlightRef.current || approvalState.status === 'loading') return;
+    if (approvalRemarks.trim().length < 3) {
+      setApprovalState({ status: 'error', error: 'Approval remarks must contain at least 3 characters.' });
+      return;
+    }
+    if (!canApprove) {
+      setApprovalState({ status: 'error', error: 'Approval is not available for the current workflow state.' });
+      return;
+    }
+
+    approvalInFlightRef.current = true;
+    setApprovalState({ status: 'loading', error: '' });
+    let backendConfirmed = false;
+
+    try {
+      if (requestMode && furtherDisbursementRequestId) {
+        const refreshedDetails = await loadFurtherDisbursementApprovalDetails();
+        if (!approvalDetailsState.data || approvalDetailsState.data.fingerprint !== refreshedDetails.fingerprint) {
+          setApprovalDetailsState({ status: 'ready', data: refreshedDetails, error: '' });
+          throw new Error('Approval values or the stored preview changed. Review the refreshed summary and confirm again.');
+        }
+        await operationsFurtherDisbursementService.reviewRequest({
+          operationsFurtherDisbursementRequestId: Number(furtherDisbursementRequestId),
+          approve: true,
+          reviewRemarks: approvalRemarks.trim(),
+          reviewedBy: operationsUserId,
+        });
+        const refreshedResponse = await operationsFurtherDisbursementService.getRequestById(furtherDisbursementRequestId);
+        const refreshedRequest = getRequestRecord(refreshedResponse);
+        const refreshedId = readValue(refreshedRequest, 'operationsFurtherDisbursementRequestId', 'OperationsFurtherDisbursementRequestId', 'requestId', 'RequestId', 'id', 'Id');
+        const refreshedStatus = String(readValue(refreshedRequest, 'requestStatus', 'RequestStatus', 'status', 'Status') || '').trim().toUpperCase();
+        if (refreshedId == null || String(refreshedId) !== String(furtherDisbursementRequestId) || refreshedStatus !== 'APPROVED') {
+          throw new Error('Approval succeeded, but the authoritative request refresh did not confirm APPROVED status. Refresh status before retrying.');
+        }
+        const approvedResultScheduleId = readValue(refreshedRequest, 'resultScheduleId', 'ResultScheduleId');
+        const approvedScheduleAfter = getScheduleRecord(
+          await operationsRepaymentScheduleService.getByCustomer(agentCustomerId, resolvedApplicationProductDetailsId),
+        );
+        if (approvedResultScheduleId == null && !approvedScheduleAfter) {
+          throw new Error('Approval succeeded, but the approved repayment schedule is unavailable. Refresh status before retrying.');
+        }
+        const originalWorkflowAfterApproval = extractWorkflowStatus(
+          await operationsWorkflowService.getByCustomer(agentCustomerId),
+        );
+        const originalStatusAfterApproval = String(
+          originalWorkflowAfterApproval.workflowStatusCode
+            || originalWorkflowAfterApproval.operationsStatus
+            || originalWorkflowAfterApproval.legacyStatus
+            || '',
+        ).trim().toUpperCase();
+        if (originalStatusAfterApproval !== 'LOAN_ACTIVATED') {
+          throw new Error('Approval succeeded, but the original loan workflow changed unexpectedly. Refresh status before retrying.');
+        }
+        const refreshedContext = await refreshWorkflow();
+        const refreshedContextStatus = String(readValue(refreshedContext, 'requestStatus', 'RequestStatus', 'status', 'Status') || '').trim().toUpperCase();
+        if (refreshedContextStatus !== 'APPROVED') {
+          throw new Error('Approval succeeded, but the request context refresh did not confirm APPROVED status. Refresh status before retrying.');
+        }
+        await refreshCheckerQueue({ force: true });
+        setApprovalState({ status: 'success', error: '' });
+        setApprovalModalOpen(false);
+        toast.success('Further disbursement request approved.');
+        navigate(ROUTES.CHECKER_APPROVED_APPLICATIONS);
+        return;
+      }
+      const currentWorkflow = await refreshWorkflow();
+      const currentStatus = extractWorkflowStatus(currentWorkflow || {});
+      if (
+        currentStatus.workflowStatusCode !== 'CHECKER_IN_PROGRESS'
+        || currentStatus.operationsStatus !== 'CHECKER_IN_PROGRESS'
+        || !isAssignedChecker(currentWorkflow, checkerIdentityValues)
+      ) {
+        throw new Error('Approval requires an assigned Checker application in CHECKER_IN_PROGRESS. Refresh and retry.');
+      }
+
+      const readiness = await validateApprovalReadiness(currentWorkflow);
+      if (!readiness.ok) throw new Error(readiness.message);
+      if (readiness.basic) setSavedLoanBasic(readiness.basic);
+
+      const response = await operationsWorkflowService.approve({
+        agentCustomerId,
+        applicationProductDetailsId: resolvedApplicationProductDetailsId,
+        remarks: approvalRemarks.trim(),
+        activateLoan: true,
+      });
+      const responseWorkflow = extractWorkflowStatus(response || {});
+      if (
+        responseWorkflow.workflowStatusCode !== 'LOAN_ACTIVATED'
+        || responseWorkflow.operationsStatus !== 'LOAN_ACTIVATED'
+      ) {
+        throw new Error('The backend did not confirm LOAN_ACTIVATED. Refresh the workflow before retrying.');
+      }
+      backendConfirmed = true;
+
+      const refreshedWorkflow = await refreshWorkflow();
+      const confirmedWorkflow = extractWorkflowStatus(refreshedWorkflow || {});
+      if (
+        confirmedWorkflow.workflowStatusCode !== 'LOAN_ACTIVATED'
+        || confirmedWorkflow.operationsStatus !== 'LOAN_ACTIVATED'
+      ) {
+        throw new Error('Approval was accepted, but the refreshed workflow did not confirm LOAN_ACTIVATED.');
+      }
+
+      let queueRefreshError = null;
+      try {
+        await refreshCheckerQueue({ force: true });
+      } catch (error) {
+        queueRefreshError = error;
+      }
+
+      setApprovalState({ status: 'success', error: '' });
+      setApprovalModalOpen(false);
+      toast.success('Application approved and loan activated successfully.');
+      const fundReleaseNote = readValue(
+        response,
+        'fundReleaseNote',
+        'FundReleaseNote',
+      ) ?? readValue(response?.workflow || response?.Workflow, 'fundReleaseNote', 'FundReleaseNote');
+      if (fundReleaseNote) toast(String(fundReleaseNote));
+      if (queueRefreshError) toast('Approval confirmed. Approved Applications could not refresh; use Refresh to reload.');
+      navigate(ROUTES.CHECKER_APPROVED_APPLICATIONS);
+    } catch (error) {
+      if (backendConfirmed) {
+        setApprovalState({ status: 'success', error: '' });
+        setApprovalModalOpen(false);
+        toast.success('Application approved and loan activated successfully.');
+        toast('Approval was confirmed, but the latest workflow refresh was incomplete. Refresh Approved Applications.');
+        navigate(ROUTES.CHECKER_APPROVED_APPLICATIONS);
+      } else if (error?.response?.status === 409) {
+        const latest = await refreshWorkflow();
+        const latestStatus = extractWorkflowStatus(latest || {});
+        if (latestStatus.workflowStatusCode === 'LOAN_ACTIVATED' || latestStatus.operationsStatus === 'LOAN_ACTIVATED') {
+          try { await refreshCheckerQueue({ force: true }); } catch { /* the authoritative workflow is already confirmed */ }
+          setApprovalModalOpen(false);
+          toast('This application is already activated.');
+          navigate(ROUTES.CHECKER_APPROVED_APPLICATIONS);
+        } else {
+          setApprovalState({ status: 'error', error: getWorkflowApiErrorMessage(error, 'The application changed state. Refresh before retrying.') });
+        }
+      } else {
+        setApprovalState({ status: 'error', error: getWorkflowApiErrorMessage(error, 'Unable to approve the application.') });
+      }
+    } finally {
+      approvalInFlightRef.current = false;
+      setApprovalState((current) => current.status === 'loading' ? { status: 'idle', error: current.error } : current);
+    }
+  };
+
   const previewRecord = preview ? cheques.find((record) => record.frontendId === preview.chequeId) : null;
   const previewIsPdf = previewFile?.type === 'application/pdf' || previewFile?.name?.toLowerCase().endsWith('.pdf');
   const previewIsImage = previewFile?.type?.startsWith('image/');
   const deleteRecord = cheques.find((record) => record.frontendId === deleteFrontendId);
   const controlsDisabled = loadState.status !== 'ready' || saving || deleting || !canEditCheque || workflowStatus !== 'ready';
-  const isReturnedToMaker = String(workflow?.operationsStatus || '').toUpperCase() === 'RETURNED_TO_MAKER';
+  const requestSubmitSummary = submitDetailsState.data?.summary || {};
 
   return (
     <OperationsLayout title="Cheque Details" subtitle="Operations Maker workflow">
@@ -918,6 +2003,7 @@ export default function ChequeDetails() {
           roleCode={roleCode}
           completedStepIds={cheques.some((record) => record.operationsChequeDetailsId != null) ? ['cheque-details'] : []}
           skippedStepIds={workflow?.mandateRequired === false && workflow?.mandateSkipped === true ? ['mandate-details'] : []}
+          onReturnStateChange={setReturnInProgress}
         />
 
         {loadState.status === 'error' && (
@@ -1235,6 +2321,15 @@ export default function ChequeDetails() {
 
         <footer className="operations-cheque-footer">
           <div className="operations-cheque-footer-actions">
+            {isCheckerMode && (
+              <button
+                type="button"
+                className="operations-cheque-button operations-cheque-button--secondary"
+                onClick={() => navigate(location.search ? `${ROUTES.CHECKER_MANDATE_DETAILS}${location.search}` : buildApplicationRoute(ROUTES.CHECKER_MANDATE_DETAILS, applicationId))}
+              >
+                <ChevronLeft size={15} aria-hidden="true" /> Previous
+              </button>
+            )}
             {checkerEditAllowed && !checkerEditMode && (
               <button
                 type="button"
@@ -1276,15 +2371,23 @@ export default function ChequeDetails() {
             {!isCheckerMode && <button
               type="button"
               className="operations-cheque-button operations-cheque-button--primary"
-              onClick={() => {
-                setSubmitState({ status: 'idle', error: '' });
-                setSubmitModalOpen(true);
-              }}
-              disabled={controlsDisabled || hasUnsavedChanges || submitState.status === 'loading'}
-              title={isReturnedToMaker ? 'Resubmit corrections to Checker' : 'Submit this application to Checker'}
+              onClick={openSubmitConfirmation}
+              disabled={controlsDisabled || hasUnsavedChanges || submitState.status === 'loading' || submitDetailsState.status === 'loading'}
+              title={requestMode ? 'Submit this further disbursement request to Checker' : (isReturnedToMaker ? 'Resubmit corrections to Checker' : 'Submit this application to Checker')}
             >
-              {isReturnedToMaker ? 'Resubmit to Checker' : 'Submit to Checker'}
+              {requestMode ? 'Submit Further Disbursement to Checker' : (isReturnedToMaker ? 'Resubmit to Checker' : 'Submit to Checker')}
             </button>}
+            {isCheckerMode && checkerEditAllowed && (
+              <button
+                type="button"
+                className="operations-cheque-button operations-cheque-button--primary"
+                onClick={handleOpenApproval}
+                disabled={!canApprove}
+                title={hasUnsavedChanges ? 'Save Cheque Details before approval.' : 'Approve and activate this application'}
+              >
+                Approve Application
+              </button>
+            )}
           </div>
         </footer>
 
@@ -1292,25 +2395,46 @@ export default function ChequeDetails() {
           <div className="operations-cheque-modal-overlay" role="presentation">
             <div className="operations-cheque-confirmation operations-cheque-submit-confirmation" role="dialog" aria-modal="true" aria-labelledby="operations-cheque-submit-title">
               <div className="operations-cheque-modal-header">
-                <h2 id="operations-cheque-submit-title">{isReturnedToMaker ? 'Resubmit to Checker' : 'Submit to Checker'}</h2>
+                <h2 id="operations-cheque-submit-title">{requestMode ? 'Submit Further Disbursement to Checker' : (isReturnedToMaker ? 'Resubmit to Checker' : 'Submit to Checker')}</h2>
                 <button type="button" className="operations-cheque-modal-close" onClick={() => setSubmitModalOpen(false)} disabled={submitState.status === 'loading'} aria-label="Close submission confirmation"><X size={18} aria-hidden="true" /></button>
               </div>
               <div className="operations-cheque-submit-summary">
-                <p><strong>Customer:</strong> {application?.fullName || '—'}</p>
-                <p><strong>Loan account:</strong> {application?.loanAccountNumber || '—'}</p>
-                <p><strong>Sanctioned amount:</strong> {formatOptionalCurrency(application?.sanctionedLoanAmount ?? application?.sanctionedAmount)}</p>
-                <p><strong>First disbursement:</strong> {formatOptionalCurrency(readValue(savedLoanBasic, 'firstDisbursementAmount', 'FirstDisbursementAmount'))}</p>
-                {isReturnedToMaker && (
+                {requestMode ? (
                   <>
-                    <p><strong>Previous Checker remarks:</strong> {workflow?.returnRemarks || workflow?.reviewRemarks || '—'}</p>
-                    <p><strong>Correction guidance:</strong> {Array.isArray(workflow?.returnedSteps) ? workflow.returnedSteps.join(', ') : (workflow?.returnedSteps || '—')}</p>
+                    <p><strong>Customer Name:</strong> {requestSubmitSummary.customerName || '—'}</p>
+                    <p><strong>Loan Account Number:</strong> {requestSubmitSummary.loanAccountNumber || '—'}</p>
+                    <p><strong>Sanctioned Amount:</strong> {formatOptionalCurrency(requestSubmitSummary.sanctionedAmount)}</p>
+                    <p><strong>Disbursement Sequence:</strong> {requestSubmitSummary.sequence ?? '—'}</p>
+                    <p><strong>Previously Disbursed Amount:</strong> {formatOptionalCurrency(requestSubmitSummary.previouslyDisbursed)}</p>
+                    <p><strong>Current Disbursement Amount:</strong> {formatOptionalCurrency(requestSubmitSummary.currentAmount)}</p>
+                    <p><strong>Current Disbursement Date:</strong> {requestSubmitSummary.currentDate || '—'}</p>
+                    <p><strong>Proposed Total Disbursed:</strong> {formatOptionalCurrency(requestSubmitSummary.proposedTotal)}</p>
+                    <p><strong>Proposed Remaining Disbursement:</strong> {formatOptionalCurrency(requestSubmitSummary.proposedRemaining)}</p>
+                    <p><strong>Current Fee Deduction:</strong> {formatOptionalCurrency(requestSubmitSummary.feeDeduction)}</p>
+                    <p><strong>Current Net Disbursement:</strong> {formatOptionalCurrency(requestSubmitSummary.netDisbursement)}</p>
+                    <p><strong>Interest Rate:</strong> {formatOptionalPercent(requestSubmitSummary.interestRate)}</p>
+                    <p><strong>{requestSubmitSummary.installmentLabel || 'Installment Amount'}:</strong> {formatOptionalCurrency(requestSubmitSummary.installmentAmount)}</p>
+                    <p className="operations-cheque-submit-lock-note">After backend confirmation, Maker editing for this request will be locked while Checker reviews the further disbursement.</p>
+                  </>
+                ) : (
+                  <>
+                    <p><strong>Customer:</strong> {application?.fullName || '—'}</p>
+                    <p><strong>Loan account:</strong> {application?.loanAccountNumber || '—'}</p>
+                    <p><strong>Sanctioned amount:</strong> {formatOptionalCurrency(application?.sanctionedLoanAmount ?? application?.sanctionedAmount)}</p>
+                    <p><strong>First disbursement:</strong> {formatOptionalCurrency(readValue(savedLoanBasic, 'firstDisbursementAmount', 'FirstDisbursementAmount'))}</p>
+                    {isReturnedToMaker && (
+                      <>
+                        <p><strong>Previous Checker remarks:</strong> {workflow?.returnRemarks || workflow?.reviewRemarks || '—'}</p>
+                        <p><strong>Correction guidance:</strong> {Array.isArray(workflow?.returnedSteps) ? workflow.returnedSteps.join(', ') : (workflow?.returnedSteps || '—')}</p>
+                      </>
+                    )}
+                    <p className="operations-cheque-submit-lock-note">
+                      {isReturnedToMaker
+                        ? 'After backend confirmation, this returned application will be locked while Checker reviews the resubmission.'
+                        : 'After backend confirmation, Maker editing will be locked while Checker reviews this application.'}
+                    </p>
                   </>
                 )}
-                <p className="operations-cheque-submit-lock-note">
-                  {isReturnedToMaker
-                    ? 'After backend confirmation, this returned application will be locked while Checker reviews the resubmission.'
-                    : 'After backend confirmation, Maker editing will be locked while Checker reviews this application.'}
-                </p>
                 <label className="operations-cheque-field">
                   <span className="operations-cheque-label">Submission remarks</span>
                   <textarea className="operations-cheque-control operations-cheque-control--textarea" rows="3" value={submitRemarks} onChange={(event) => setSubmitRemarks(event.target.value)} disabled={submitState.status === 'loading'} />
@@ -1321,6 +2445,80 @@ export default function ChequeDetails() {
                 <button type="button" className="operations-cheque-button operations-cheque-button--secondary" onClick={() => setSubmitModalOpen(false)} disabled={submitState.status === 'loading'}>Cancel</button>
                 <button type="button" className="operations-cheque-button operations-cheque-button--primary" onClick={submitToChecker} disabled={submitState.status === 'loading'}>
                   {submitState.status === 'loading' ? 'Submitting…' : 'Confirm Submission'}
+                </button>
+              </div>
+            </div>
+          </div>
+        )}
+
+        {approvalModalOpen && (
+          <div className="operations-cheque-modal-overlay" role="presentation">
+            <div className="operations-cheque-confirmation operations-cheque-submit-confirmation operations-cheque-approval-confirmation" role="dialog" aria-modal="true" aria-labelledby="operations-cheque-approval-title">
+              <div className="operations-cheque-modal-header">
+                <h2 id="operations-cheque-approval-title">{requestMode ? 'Approve Further Disbursement' : 'Approve Application'}</h2>
+                <button
+                  type="button"
+                  className="operations-cheque-modal-close"
+                  onClick={() => setApprovalModalOpen(false)}
+                  disabled={approvalState.status === 'loading'}
+                  aria-label="Close approval confirmation"
+                >
+                  <X size={18} aria-hidden="true" />
+                </button>
+              </div>
+              <div className="operations-cheque-submit-summary operations-cheque-approval-body">
+                {requestMode ? (
+                  <>
+                    <p><strong>Customer Name:</strong> {approvalDetailsState.data?.summary?.customerName || '—'}</p>
+                    <p><strong>Customer ID:</strong> {approvalDetailsState.data?.summary?.customerId ?? '—'}</p>
+                    <p><strong>Application Number:</strong> {approvalDetailsState.data?.summary?.applicationNumber || '—'}</p>
+                    <p><strong>Loan Account:</strong> {approvalDetailsState.data?.summary?.loanAccountNumber || '—'}</p>
+                    <p><strong>Loan Product:</strong> {approvalDetailsState.data?.summary?.loanProduct || '—'}</p>
+                    <p><strong>Disbursement Sequence:</strong> {approvalDetailsState.data?.summary?.sequence ?? '—'}</p>
+                    <p><strong>Current Disbursement Date:</strong> {approvalDetailsState.data?.summary?.currentDate || '—'}</p>
+                    <p><strong>Sanctioned Loan Amount:</strong> {formatOptionalCurrency(approvalDetailsState.data?.summary?.sanctionedAmount)}</p>
+                    <p><strong>Previously Disbursed Amount:</strong> {formatOptionalCurrency(approvalDetailsState.data?.summary?.previouslyDisbursed)}</p>
+                    <p><strong>Current Disbursement Amount:</strong> {formatOptionalCurrency(approvalDetailsState.data?.summary?.currentAmount)}</p>
+                    <p><strong>Fee Deduction:</strong> {formatOptionalCurrency(approvalDetailsState.data?.summary?.feeDeduction)}</p>
+                    <p><strong>Net Disbursement Amount:</strong> {formatOptionalCurrency(approvalDetailsState.data?.summary?.netDisbursement)}</p>
+                    <p><strong>Proposed Total Disbursed After Approval:</strong> {formatOptionalCurrency(approvalDetailsState.data?.summary?.proposedTotal)}</p>
+                    <p><strong>Proposed Remaining Disbursement After Approval:</strong> {formatOptionalCurrency(approvalDetailsState.data?.summary?.proposedRemaining)}</p>
+                    <p><strong>{approvalDetailsState.data?.summary?.installmentLabel || 'Installment Amount'}:</strong> {formatOptionalCurrency(approvalDetailsState.data?.summary?.installmentAmount)}</p>
+                    <p className="operations-cheque-submit-lock-note">Are you sure you want to approve this Further Disbursement?</p>
+                    <p className="operations-cheque-submit-lock-note">The revised repayment schedule and disbursement records will be updated after approval. The original loan remains LOAN_ACTIVATED. Approval does not confirm bank payout.</p>
+                  </>
+                ) : (
+                  <>
+                    <p><strong>Customer Name:</strong> {application?.fullName || application?.customerName || '—'}</p>
+                    <p><strong>Customer ID:</strong> {application?.customerCode || application?.CustomerCode || '—'}</p>
+                    <p><strong>Application number:</strong> {resolveApplicationReference(application, applicationProductDetails) || '—'}</p>
+                    <p><strong>Loan account:</strong> {application?.loanAccountNumber || '—'}</p>
+                    <p><strong>Loan product:</strong> {application?.loanProductName || application?.productName || '—'}</p>
+                    <p><strong>Sanctioned amount:</strong> {formatOptionalCurrency(readValue(savedLoanBasic, 'loanAmount', 'LoanAmount') ?? readValue(application, 'sanctionedLoanAmount', 'sanctionedAmount'))}</p>
+                    <p><strong>First disbursement:</strong> {formatOptionalCurrency(readValue(savedLoanBasic, 'firstDisbursementAmount', 'FirstDisbursementAmount'))}</p>
+                    <p><strong>Remaining disbursement:</strong> {formatOptionalCurrency(readValue(savedLoanBasic, 'remainingDisbursementAmount', 'RemainingDisbursementAmount'))}</p>
+                    <p><strong>Net loan amount:</strong> {formatOptionalCurrency(readValue(savedLoanBasic, 'netLoanAmount', 'NetLoanAmount'))}</p>
+                    <p className="operations-cheque-submit-lock-note">Are you sure you want to approve this application and activate the loan?</p>
+                    <p className="operations-cheque-submit-lock-note">After approval, the initial loan details will become read-only. Loan activation does not confirm bank payout.</p>
+                  </>
+                )}
+                <label className="operations-cheque-field">
+                  <span className="operations-cheque-label">Approval remarks <strong>*</strong></span>
+                  <textarea
+                    className="operations-cheque-control operations-cheque-control--textarea"
+                    rows="3"
+                    value={approvalRemarks}
+                    onChange={(event) => setApprovalRemarks(event.target.value)}
+                    disabled={approvalState.status === 'loading'}
+                    placeholder="Enter approval remarks"
+                  />
+                </label>
+                {approvalState.error && <p className="operations-cheque-error" role="alert">{approvalState.error}</p>}
+              </div>
+              <div className="operations-cheque-modal-footer">
+                <button type="button" className="operations-cheque-button operations-cheque-button--secondary" onClick={() => setApprovalModalOpen(false)} disabled={approvalState.status === 'loading'}>Cancel</button>
+                <button type="button" className="operations-cheque-button operations-cheque-button--primary" onClick={approveApplication} disabled={approvalState.status === 'loading' || approvalRemarks.trim().length < 3}>
+                  {approvalState.status === 'loading' ? 'Approving…' : 'Confirm Approval'}
                 </button>
               </div>
             </div>
@@ -1494,4 +2692,9 @@ export default function ChequeDetails() {
       </div>
     </OperationsLayout>
   );
+}
+
+export default function ChequeDetails() {
+  const { isFurtherDisbursement } = useOperationsApplication();
+  return <InitialChequeDetails requestMode={isFurtherDisbursement} />;
 }

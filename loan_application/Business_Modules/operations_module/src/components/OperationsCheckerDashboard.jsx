@@ -61,18 +61,18 @@ export default function OperationsCheckerDashboard({ profile, profileLoading, pr
   } = useOperationsApplication();
 
   const hasBackendCounts = dashboardStatus === 'ready' && dashboardCounts;
-  const newCount = hasBackendCounts
+  const newCount = checkerNewApplicationCount ?? (hasBackendCounts
     ? countValue(dashboardCounts, 'submittedToChecker', 0) + countValue(dashboardCounts, 'resubmittedToChecker', 0)
-    : checkerNewApplicationCount ?? checkerNewApplications.length;
-  const pendingCount = hasBackendCounts
+    : checkerNewApplications.length);
+  const pendingCount = checkerPendingApplicationCount ?? (hasBackendCounts
     ? countValue(dashboardCounts, 'checkerInProgress', 0)
-    : checkerPendingApplicationCount ?? checkerPendingApplications.length;
-  const returnedCount = hasBackendCounts
+    : checkerPendingApplications.length);
+  const returnedCount = checkerReturnedApplicationCount ?? (hasBackendCounts
     ? countValue(dashboardCounts, 'returnedToMaker', 0)
-    : checkerReturnedApplicationCount ?? checkerReturnedApplications.length;
-  const approvedCount = hasBackendCounts
+    : checkerReturnedApplications.length);
+  const approvedCount = checkerApprovedApplicationCount ?? (hasBackendCounts
     ? Math.max(countValue(dashboardCounts, 'approved', 0), countValue(dashboardCounts, 'activated', 0))
-    : checkerApprovedApplicationCount ?? checkerApprovedApplications.length;
+    : checkerApprovedApplications.length);
   const loading = checkerQueueStatus === 'idle' || checkerQueueStatus === 'loading';
 
   return (

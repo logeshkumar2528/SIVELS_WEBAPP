@@ -9,6 +9,17 @@
   overflow: visible;
 }
 
+.operations-workflow-otc-alert {
+  margin: 0 0 12px;
+  padding: 10px 14px;
+  color: #8a2d2d;
+  background: #fff3f1;
+  border: 1px solid #e8b8b0;
+  border-radius: 6px;
+  font-size: 13px;
+  line-height: 1.45;
+}
+
 .operations-workflow-step {
   position: relative;
   z-index: 1;

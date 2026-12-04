@@ -8,7 +8,6 @@ import NewApplications from '../pages/Maker/NewApplications/NewApplications';
 import PendingApplications from '../pages/Maker/PendingApplications/PendingApplications';
 import SubmittedToCheckerApplications from '../pages/Maker/SubmittedToCheckerApplications/SubmittedToCheckerApplications';
 import ReturnedApplications from '../pages/Maker/ReturnedApplications/ReturnedApplications';
-import FurtherDisbursement from '../pages/Maker/FurtherDisbursement/FurtherDisbursement';
 import LoanBasicDetails from '../pages/Maker/LoanBasicDetails/LoanBasicDetails';
 import RepaymentSchedule from '../pages/Maker/RepaymentSchedule/RepaymentSchedule';
 import Fees from '../pages/Maker/Fees/Fees';
@@ -99,14 +98,6 @@ export default function AppRoutes() {
           element={
             <OperationsGuard allowedRoles={['MAKER']}>
               <ReturnedApplications />
-            </OperationsGuard>
-          }
-        />
-        <Route
-          path={ROUTES.MAKER_FURTHER_DISBURSEMENT}
-          element={
-            <OperationsGuard allowedRoles={['MAKER']}>
-              <FurtherDisbursement />
             </OperationsGuard>
           }
         />

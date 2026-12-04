@@ -146,6 +146,7 @@ function InstallmentTable({ rows, emptyText }) {
           <tr>
             <th scope="col">EMI No.</th>
             <th scope="col">EMI Date</th>
+            <th scope="col">Days</th>
             <th scope="col" className="operations-further-disbursement-preview-cell--financial">Opening Balance</th>
             <th scope="col" className="operations-further-disbursement-preview-cell--financial">EMI Amount</th>
             <th scope="col" className="operations-further-disbursement-preview-cell--financial">Interest Amount</th>
@@ -158,6 +159,7 @@ function InstallmentTable({ rows, emptyText }) {
             <tr key={`${rowKey(row) || 'installment'}-${index}`}>
               <td>{displayValue(readValue(row, 'emiNo'))}</td>
               <td>{formatDate(readValue(row, 'emiDate'))}</td>
+              <td>{displayValue(readValue(row, 'daysInPeriod'))}</td>
               <td className="operations-further-disbursement-preview-cell--financial">{formatAmount(readValue(row, 'openingBalance'))}</td>
               <td className="operations-further-disbursement-preview-cell--financial">{formatAmount(readValue(row, 'emiAmount'))}</td>
               <td className="operations-further-disbursement-preview-cell--financial">{formatAmount(readValue(row, 'interestAmount'))}</td>
@@ -165,7 +167,7 @@ function InstallmentTable({ rows, emptyText }) {
               <td className="operations-further-disbursement-preview-cell--financial">{formatAmount(readValue(row, 'closingBalance'))}</td>
             </tr>
           )) : (
-            <tr><td colSpan={7} className="operations-further-disbursement-empty">{emptyText}</td></tr>
+            <tr><td colSpan={8} className="operations-further-disbursement-empty">{emptyText}</td></tr>
           )}
         </tbody>
       </table>
