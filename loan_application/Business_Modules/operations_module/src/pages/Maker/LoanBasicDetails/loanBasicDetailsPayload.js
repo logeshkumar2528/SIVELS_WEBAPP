@@ -114,7 +114,9 @@ export function mapLoanBasicDetailsToForm(record) {
     bpiTreatmentId: String(readValue(record, 'bpiTreatmentId', 'BPITreatmentId') ?? ''),
     loanBranchId: String(readValue(record, 'loanBranchId', 'LoanBranchId') ?? ''),
     loanFlagId: String(readValue(record, 'loanFlagId', 'LoanFlagId') ?? ''),
-    interestRateType: String(readValue(record, 'interestTypeId', 'InterestTypeId') ?? ''),
+    operationsInterestRateId: String(
+      readValue(record, 'operationsInterestRateId', 'OperationsInterestRateId') ?? ''
+    ),
     loanStartDate: fromApiDate(readValue(record, 'loanStartDate', 'LoanStartDate')),
     disbursementAmount:
       readValue(record, 'firstDisbursementAmount', 'FirstDisbursementAmount') != null
@@ -238,7 +240,7 @@ export function buildLoanBasicDetailsPayload({
     bpiTreatmentId: toIdOrNull(form.bpiTreatmentId),
     loanBranchId: toIdOrNull(form.loanBranchId),
     loanFlagId: toIdOrNull(form.loanFlagId),
-    interestTypeId: toIdOrNull(form.interestRateType),
+    operationsInterestRateId: toIdOrNull(form.operationsInterestRateId),
     loanStartDate: toApiDateTime(form.loanStartDate),
     firstDisbursementAmount: toNumberOrNull(form.disbursementAmount),
     totalDisbursements: toNumberOrNull(form.totalDisbursements),
@@ -313,7 +315,7 @@ export function validateLoanBasicDetailsForm(form, {
     ['disbursementAmount', 'First Disbursement Amount'],
     ['repaymentMode', 'Payment Method'],
     ['loanFlagId', 'Loan Flag'],
-    ['interestRateType', 'Interest Rate Type'],
+    ['operationsInterestRateId', 'Interest Rate Type'],
     ['bpiTreatmentId', 'BPI Treatment'],
     ['scheduleMethodId', 'Schedule Method'],
     ['interestFrequency', 'Interest Frequency'],

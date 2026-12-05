@@ -222,6 +222,18 @@ export const mastersLookupService = {
     );
   },
 
+  async getOperationsInterestRates() {
+    const response = await axiosInstance.get('/OperationsInterestRateMaster', {
+      params: { activeOnly: true },
+    });
+    return toOptions(
+      unwrapList(response.data),
+      (row) => row.operationsInterestRateId ?? row.OperationsInterestRateId ?? row.id,
+      (row) =>
+        row.interestRateName ?? row.InterestRateName ?? row.interestRateCode ?? row.InterestRateCode
+    );
+  },
+
   async getChequeTypes() {
     const response = await axiosInstance.get('/ChequeTypeMaster');
     return toOptions(

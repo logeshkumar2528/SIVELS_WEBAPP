@@ -68,7 +68,7 @@ const INITIAL_FORM = {
   loanAmount: '',
   remainingDisbursementAmount: '',
   installmentCount: '',
-  interestRateType: '',
+  operationsInterestRateId: '',
   allowBpi: false,
   baseRate: '',
   scheduleMethodId: '',
@@ -422,7 +422,7 @@ const SECTIONS = [
     title: 'Payment Details',
     fields: [
       { name: 'installmentCount', label: 'Number of Installments', type: 'number', required: true, readOnly: true },
-      { name: 'interestRateType', label: 'Interest Rate Type', type: 'select', required: true, optionsKey: 'interestTypes' },
+      { name: 'operationsInterestRateId', label: 'Interest Rate Type', type: 'select', required: true, optionsKey: 'operationsInterestRates' },
       { name: 'bpiTreatmentId', label: 'BPI Treatment', type: 'select', required: true, optionsKey: 'bpiTreatments' },
       { name: 'allowBpi', label: 'Allow BPI', type: 'checkbox' },
       { name: 'interestRate', label: 'Actual Interest Rate (%)', type: 'number', required: true },
@@ -682,7 +682,7 @@ export function InitialLoanBasicDetails({ requestMode = false } = {}) {
     scheduleMethods: [],
     bpiTreatments: [],
     loanBranches: [],
-    interestTypes: [],
+    operationsInterestRates: [],
     emiDays: [],
   });
   const [masterLoadState, setMasterLoadState] = useState({ status: 'loading', failed: [] });
@@ -783,7 +783,7 @@ export function InitialLoanBasicDetails({ requestMode = false } = {}) {
         scheduleMethods,
         bpiTreatments,
         loanBranches,
-        interestTypes,
+        operationsInterestRates,
         emiDays,
       ] = await Promise.all([
         loadMaster('divisions', () => mastersLookupService.getDivisions()),
@@ -795,7 +795,7 @@ export function InitialLoanBasicDetails({ requestMode = false } = {}) {
         loadMaster('schedule methods', () => mastersLookupService.getScheduleMethods()),
         loadMaster('BPI treatments', () => mastersLookupService.getBPITreatments()),
         loadMaster('loan branches', () => mastersLookupService.getLoanBranches()),
-        loadMaster('interest types', () => mastersLookupService.getInterestTypes()),
+        loadMaster('ops interest rates', () => mastersLookupService.getOperationsInterestRates()),
         loadMaster('EMI days', () => mastersLookupService.getEmiDays()),
       ]);
 
@@ -810,7 +810,7 @@ export function InitialLoanBasicDetails({ requestMode = false } = {}) {
         scheduleMethods,
         bpiTreatments,
         loanBranches,
-        interestTypes,
+        operationsInterestRates,
         emiDays,
       });
       setMasterLoadState({ status: failed.length ? 'error' : 'ready', failed });
@@ -1427,7 +1427,7 @@ export function InitialLoanBasicDetails({ requestMode = false } = {}) {
       scheduleMethods: masterOptions.scheduleMethods,
       bpiTreatments: masterOptions.bpiTreatments,
       loanBranches: masterOptions.loanBranches,
-      interestTypes: masterOptions.interestTypes,
+      operationsInterestRates: masterOptions.operationsInterestRates,
       emiDays: masterOptions.emiDays,
     }),
     [masterOptions]

@@ -29,6 +29,7 @@ import { ChequeType } from './pages/masters/ChequeType/ChequeType';
 import { ChequeStatus } from './pages/masters/ChequeStatus/ChequeStatus';
 import { AccountType } from './pages/masters/AccountType/AccountType';
 import { EmiDay } from './pages/masters/EmiDay/EmiDay';
+import { OperationsInterestRate } from './pages/masters/OperationsInterestRate/OperationsInterestRate';
 import { Country } from './pages/masters/Country/Country';
 import { District } from './pages/masters/District/District';
 import { EmploymentTypeDocumentMapping } from './pages/masters/EmploymentTypeDocumentMapping/EmploymentTypeDocumentMapping';
@@ -210,6 +211,7 @@ function App() {
                 <Route path="currency" element={<Currency />} />
                 <Route path="day-basis" element={<DayBasis />} />
                 <Route path="emi-day" element={<EmiDay />} />
+                <Route path="operations-interest-rate" element={<OperationsInterestRate />} />
                 <Route path="schedule-method" element={<ScheduleMethod />} />
                 <Route path="bpi-treatment" element={<BPITreatment />} />
                 <Route path="loan-branch" element={<LoanBranch />} />
