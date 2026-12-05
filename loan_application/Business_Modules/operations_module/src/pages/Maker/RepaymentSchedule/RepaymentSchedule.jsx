@@ -1075,7 +1075,6 @@ export function InitialRepaymentSchedule({ requestMode = false } = {}) {
   const canRevise = savedState.status === 'ready'
     && savedState.schedule?.isActive === true
     && !isPartialSim
-    && paymentFrequencyPeriodMonths === 1
     && !Boolean(loanBasicPrerequisiteError)
     && !requestMode;
   const postApprovalKfs = useMemo(() => {
@@ -1714,8 +1713,6 @@ export function InitialRepaymentSchedule({ requestMode = false } = {}) {
                 title={!canRevise
                   ? (isPartialSim
                     ? 'Interest Rate Revision is unavailable for partial SIM. Update saved Loan Basic and use the permitted regeneration flow.'
-                    : paymentFrequencyPeriodMonths !== 1
-                      ? 'Interest Rate Revision is protected for non-monthly payment frequencies until backend support is confirmed.'
                     : freshnessState.status !== 'fresh'
                       ? 'Verify the active schedule before revising the interest rate.'
                       : 'A persisted active repayment schedule is required.')
