@@ -80,10 +80,15 @@ export const operationsLoanBasicDetailsService = {
     }
   },
 
-  async getPenaltyByCustomer(agentCustomerId) {
+  async getPenaltyByCustomer(agentCustomerId, applicationProductDetailsId = null) {
     try {
       const response = await axiosInstance.get(
-        `/OperationsOverduePenaltyDetails/by-customer/${encodeURIComponent(agentCustomerId)}`
+        `/OperationsOverduePenaltyDetails/by-customer/${encodeURIComponent(agentCustomerId)}`,
+        {
+          params: applicationProductDetailsId
+            ? { applicationProductDetailsId }
+            : undefined,
+        }
       );
       return firstRecord(response.data);
     } catch (error) {
