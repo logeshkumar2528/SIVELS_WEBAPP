@@ -263,6 +263,42 @@ export const mastersLookupService = {
         row.chequeStatusName ?? row.ChequeStatusName ?? row.chequeStatusCode ?? row.ChequeStatusCode
     );
   },
+
+  async getChargeTypes() {
+    const response = await axiosInstance.get('/ChargeTypeMaster', {
+      params: { activeOnly: true },
+    });
+    return unwrapList(response.data)
+      .filter(isActive)
+      .map((row) => {
+        const value = row.chargeTypeId ?? row.ChargeTypeId ?? row.id;
+        const name = row.chargeTypeName ?? row.ChargeTypeName;
+        const code = row.chargeTypeCode ?? row.ChargeTypeCode ?? '';
+        if (value == null || value === '' || !(name || code)) return null;
+        return {
+          value: String(value),
+          label: String(name || code),
+          code: String(code),
+          chargeTypeCode: String(code),
+        };
+      })
+      .filter(Boolean);
+  },
+
+  async getChargeCalculatedOnOptions() {
+    const response = await axiosInstance.get('/ChargeCalculatedOnMaster', {
+      params: { activeOnly: true },
+    });
+    return toOptions(
+      unwrapList(response.data),
+      (row) => row.chargeCalculatedOnId ?? row.ChargeCalculatedOnId ?? row.id,
+      (row) =>
+        row.chargeCalculatedOnName
+        ?? row.ChargeCalculatedOnName
+        ?? row.chargeCalculatedOnCode
+        ?? row.ChargeCalculatedOnCode
+    );
+  },
 };
 
 export default mastersLookupService;

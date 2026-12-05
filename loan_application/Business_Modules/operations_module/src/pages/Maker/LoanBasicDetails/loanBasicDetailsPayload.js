@@ -202,12 +202,14 @@ export function mapPenaltyToForm(record) {
       readValue(record, 'graceDays', 'GraceDays') != null
         ? String(readValue(record, 'graceDays', 'GraceDays'))
         : '',
-    chargeCalculatedOn: String(readValue(record, 'chargeCalculatedOn', 'ChargeCalculatedOn') ?? ''),
+    chargeCalculatedOn: String(
+      readValue(record, 'chargeCalculatedOnId', 'ChargeCalculatedOnId') ?? ''
+    ),
     penaltyRate:
-      chargeAmount != null
-        ? String(chargeAmount)
-        : chargePercentage != null
-          ? String(chargePercentage)
+      chargePercentage != null
+        ? String(chargePercentage)
+        : chargeAmount != null
+          ? String(chargeAmount)
           : '',
     allowWaivers: Boolean(readValue(record, 'allowWaivers', 'AllowWaivers')),
     maximumWaiverPercentage:
@@ -262,15 +264,36 @@ export function buildLoanBasicDetailsPayload({
   return payload;
 }
 
+function resolveChargeTypeCode(chargeTypeId, chargeTypes = []) {
+  const selected = chargeTypes.find((option) => String(option?.value) === String(chargeTypeId));
+  return String(selected?.code ?? selected?.chargeTypeCode ?? '').trim().toUpperCase();
+}
+
+export function isPercentageChargeTypeCode(code) {
+  const normalized = String(code || '').trim().toUpperCase();
+  return normalized.startsWith('PERCENTAGE_');
+}
+
+export function isFixedChargeTypeCode(code) {
+  const normalized = String(code || '').trim().toUpperCase();
+  return normalized.startsWith('FIXED_');
+}
+
 export function buildPenaltyPayload({
   form,
   agentCustomerId,
   applicationProductDetailsId,
   createdBy,
   existingId = null,
+  chargeTypes = [],
 }) {
   const apply = Boolean(form.penaltyApplicable);
   const allowWaivers = Boolean(form.allowWaivers);
+  const rate = apply ? toNumberOrNull(form.penaltyRate) : null;
+  const chargeTypeCode = apply ? resolveChargeTypeCode(form.penaltyType, chargeTypes) : '';
+  const percentageType = apply && isPercentageChargeTypeCode(chargeTypeCode);
+  const fixedType = apply && isFixedChargeTypeCode(chargeTypeCode);
+
   const payload = {
     agentCustomerId: toIdOrNull(agentCustomerId),
     applicationProductDetailsId: toIdOrNull(applicationProductDetailsId),
@@ -278,18 +301,19 @@ export function buildPenaltyPayload({
     includeGraceDaysInPenaltyCalculation: apply
       ? Boolean(form.includeGraceDaysInPenaltyCalculation)
       : false,
-    chargeTypeId: null,
-    graceDays: apply ? toNumberOrNull(form.gracePeriodDays) : null,
-    chargeCalculatedOn: apply
-      ? (String(form.chargeCalculatedOn || '').trim() || null)
-      : null,
-    chargeAmount: apply ? toNumberOrNull(form.penaltyRate) : null,
-    chargePercentage: null,
     allowWaivers: apply ? allowWaivers : false,
-    maxWaiverPercentage: apply && allowWaivers
-      ? toNumberOrNull(form.maximumWaiverPercentage)
-      : null,
   };
+
+  if (apply) {
+    payload.chargeTypeId = toIdOrNull(form.penaltyType);
+    payload.chargeCalculatedOnId = toIdOrNull(form.chargeCalculatedOn);
+    payload.graceDays = toNumberOrNull(form.gracePeriodDays);
+    payload.chargeAmount = fixedType ? rate : null;
+    payload.chargePercentage = percentageType ? rate : null;
+    payload.maxWaiverPercentage = allowWaivers
+      ? toNumberOrNull(form.maximumWaiverPercentage)
+      : null;
+  }
 
   if (existingId) {
     payload.operationsOverduePenaltyDetailsId = existingId;
@@ -305,6 +329,7 @@ export function validateLoanBasicDetailsForm(form, {
   approvedTenureMonths = null,
   frequencies = [],
   emiDays = [],
+  chargeTypes = [],
 } = {}) {
   const required = [
     ['division', 'Division'],
@@ -387,14 +412,45 @@ export function validateLoanBasicDetailsForm(form, {
   }
 
   if (form.penaltyApplicable) {
-    if (form.gracePeriodDays === '' || form.gracePeriodDays == null) {
-      return 'Grace Days is required when overdue penalty is applied.';
+    if (!toIdOrNull(form.penaltyType)) {
+      return 'Charge Type is required when overdue penalty is applied.';
     }
-    if (!String(form.chargeCalculatedOn || '').trim()) {
+    if (!toIdOrNull(form.chargeCalculatedOn)) {
       return 'Charge Calculated On is required when overdue penalty is applied.';
     }
-    if (form.penaltyRate === '' || form.penaltyRate == null) {
+    const graceDays = toNumberOrNull(form.gracePeriodDays);
+    if (form.gracePeriodDays === '' || form.gracePeriodDays == null || graceDays === null) {
+      return 'Grace Days is required when overdue penalty is applied.';
+    }
+    if (graceDays < 0) {
+      return 'Grace Days must be 0 or greater.';
+    }
+
+    const chargeTypeCode = resolveChargeTypeCode(form.penaltyType, chargeTypes);
+    const percentageType = isPercentageChargeTypeCode(chargeTypeCode);
+    const fixedType = isFixedChargeTypeCode(chargeTypeCode);
+    if (!percentageType && !fixedType) {
+      return 'Selected Charge Type is not recognized as a percentage or fixed amount type.';
+    }
+
+    const rate = toNumberOrNull(form.penaltyRate);
+    if (form.penaltyRate === '' || form.penaltyRate == null || rate === null) {
       return 'Charge Amount / % is required when overdue penalty is applied.';
+    }
+    if (rate <= 0) {
+      return percentageType
+        ? 'Charge Percentage must be greater than 0.'
+        : 'Charge Amount must be greater than 0.';
+    }
+
+    if (form.allowWaivers) {
+      const maxWaiver = toNumberOrNull(form.maximumWaiverPercentage);
+      if (form.maximumWaiverPercentage === '' || form.maximumWaiverPercentage == null || maxWaiver === null) {
+        return 'Max Waiver % is required when waivers are allowed.';
+      }
+      if (maxWaiver < 0 || maxWaiver > 100) {
+        return 'Max Waiver % must be between 0 and 100.';
+      }
     }
   }
 

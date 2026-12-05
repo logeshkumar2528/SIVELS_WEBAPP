@@ -95,6 +95,7 @@ const INITIAL_FORM = {
 };
 
 const EMPTY_OPTIONS = [];
+
 const FORMATTED_AMOUNT_FIELDS = new Set([
   'loanAmount',
   'disbursementAmount',
@@ -458,9 +459,10 @@ const SECTIONS = [
     fields: [
       { name: 'penaltyApplicable', label: 'Apply Overdue Penalty', type: 'checkbox' },
       { name: 'includeGraceDaysInPenaltyCalculation', label: 'Include Grace Days in Penalty Calculation', type: 'checkbox' },
-      { name: 'gracePeriodDays', label: 'Grace Days', type: 'number' },
-      { name: 'chargeCalculatedOn', label: 'Charge Calculated On', type: 'text' },
-      { name: 'penaltyRate', label: 'Charge Amount / %', type: 'number' },
+      { name: 'penaltyType', label: 'Charge Type', type: 'select', required: true, optionsKey: 'chargeTypes' },
+      { name: 'gracePeriodDays', label: 'Grace Days', type: 'number', required: true },
+      { name: 'chargeCalculatedOn', label: 'Charge Calculated On', type: 'select', required: true, optionsKey: 'chargeCalculatedOnOptions' },
+      { name: 'penaltyRate', label: 'Charge Amount / %', type: 'number', required: true },
       { name: 'allowWaivers', label: 'Allow Waivers', type: 'checkbox' },
       { name: 'maximumWaiverPercentage', label: 'Max Waiver %', type: 'number' },
     ],
@@ -684,6 +686,8 @@ export function InitialLoanBasicDetails({ requestMode = false } = {}) {
     loanBranches: [],
     operationsInterestRates: [],
     emiDays: [],
+    chargeTypes: [],
+    chargeCalculatedOnOptions: [],
   });
   const [masterLoadState, setMasterLoadState] = useState({ status: 'loading', failed: [] });
   const [masterReloadKey, setMasterReloadKey] = useState(0);
@@ -785,6 +789,8 @@ export function InitialLoanBasicDetails({ requestMode = false } = {}) {
         loanBranches,
         operationsInterestRates,
         emiDays,
+        chargeTypes,
+        chargeCalculatedOnOptions,
       ] = await Promise.all([
         loadMaster('divisions', () => mastersLookupService.getDivisions()),
         loadMaster('payment methods', () => mastersLookupService.getPaymentMethods()),
@@ -797,6 +803,8 @@ export function InitialLoanBasicDetails({ requestMode = false } = {}) {
         loadMaster('loan branches', () => mastersLookupService.getLoanBranches()),
         loadMaster('ops interest rates', () => mastersLookupService.getOperationsInterestRates()),
         loadMaster('EMI days', () => mastersLookupService.getEmiDays()),
+        loadMaster('charge types', () => mastersLookupService.getChargeTypes()),
+        loadMaster('charge calculated on', () => mastersLookupService.getChargeCalculatedOnOptions()),
       ]);
 
       if (!isMounted) return;
@@ -812,6 +820,8 @@ export function InitialLoanBasicDetails({ requestMode = false } = {}) {
         loanBranches,
         operationsInterestRates,
         emiDays,
+        chargeTypes,
+        chargeCalculatedOnOptions,
       });
       setMasterLoadState({ status: failed.length ? 'error' : 'ready', failed });
     };
@@ -948,7 +958,7 @@ export function InitialLoanBasicDetails({ requestMode = false } = {}) {
         backOfficeService.getApplicationProductDetailsByCustomer(agentCustomerId),
         approvalDocumentService.getLatestCreditDecision(agentCustomerId),
         approvalDocumentService.getLoanIdentifierByCustomer(agentCustomerId),
-        operationsLoanBasicDetailsService.getPenaltyByCustomer(agentCustomerId),
+        operationsLoanBasicDetailsService.getPenaltyByCustomer(agentCustomerId, applicationProductDetailsId),
         requestMode && furtherDisbursementRequestId
           ? operationsFurtherDisbursementService.getRequestLoanBasic(furtherDisbursementRequestId)
           : Promise.resolve(null),
@@ -1429,6 +1439,8 @@ export function InitialLoanBasicDetails({ requestMode = false } = {}) {
       loanBranches: masterOptions.loanBranches,
       operationsInterestRates: masterOptions.operationsInterestRates,
       emiDays: masterOptions.emiDays,
+      chargeTypes: masterOptions.chargeTypes,
+      chargeCalculatedOnOptions: masterOptions.chargeCalculatedOnOptions,
     }),
     [masterOptions]
   );
@@ -1642,6 +1654,7 @@ export function InitialLoanBasicDetails({ requestMode = false } = {}) {
       approvedTenureMonths,
       frequencies: masterOptions.frequencies,
       emiDays: masterOptions.emiDays,
+      chargeTypes: masterOptions.chargeTypes,
     });
     if (validationError) {
       setSaveState({ saving: false, error: validationError, success: '' });
@@ -1822,6 +1835,7 @@ export function InitialLoanBasicDetails({ requestMode = false } = {}) {
         applicationProductDetailsId,
         createdBy,
         existingId: savedPenaltyId,
+        chargeTypes: masterOptions.chargeTypes,
       });
       const penaltyResult = savedPenaltyId
         ? await operationsLoanBasicDetailsService.updatePenalty(savedPenaltyId, penaltyPayload)
@@ -1959,6 +1973,7 @@ export function InitialLoanBasicDetails({ requestMode = false } = {}) {
                 className={[
                   'operations-loan-section',
                   section.id === 'payment-details' ? 'operations-loan-section--payment-details' : '',
+                  section.id === 'overdue-penalty-details' ? 'operations-loan-section--overdue-penalty' : '',
                 ]
                   .join(' ')
                   .trim()}
