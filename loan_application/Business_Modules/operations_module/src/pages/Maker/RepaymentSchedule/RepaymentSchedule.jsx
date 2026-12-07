@@ -38,6 +38,10 @@ import {
   buildOperationsKfsData,
   resolveMakerStaffId,
 } from './operationsKfsAdapter';
+import {
+  buildInitialKfsVerificationFingerprint,
+  matchesInitialKfsVerification,
+} from './operationsKfsVerification';
 import KfsReport from '../../../../../../Core/src/features/approval-documents/components/KfsReport/KfsReport';
 import { getManualRowsSignature, mapFeesResponse } from '../Fees/feesPayload';
 import './RepaymentSchedule.css';
@@ -306,6 +310,12 @@ function isInitialMakerProcessingScope(application, profile, storedUser, makerSt
   return assignedMakerStaffId != null && sameIdentifier(assignedMakerStaffId, makerStaffId);
 }
 
+function isActivatedLoan(application) {
+  return String(readValue(application, 'operationsStatus', 'OperationsStatus') || '')
+    .trim()
+    .toUpperCase() === 'LOAN_ACTIVATED';
+}
+
 function formatAmount(value) {
   if (value === null || value === undefined || String(value).trim() === '') return '—';
   const formatted = formatIndianAmount(value, true, 6);
@@ -506,6 +516,7 @@ export function InitialRepaymentSchedule({ requestMode = false } = {}) {
     error: '',
   });
   const [scheduleVerifiedForKfs, setScheduleVerifiedForKfs] = useState(false);
+  const scheduleVerificationRef = useRef({ fingerprint: null });
   const [kfsModalOpen, setKfsModalOpen] = useState(false);
   const [kfsViewerOpen, setKfsViewerOpen] = useState(false);
   const [reloadKey, setReloadKey] = useState(0);
@@ -519,6 +530,32 @@ export function InitialRepaymentSchedule({ requestMode = false } = {}) {
   const operationsUserId = resolveOperationsUserId(profile);
   const storedUser = getStoredUser(['MAKER', 'CHECKER']) || {};
   const makerStaffId = resolveMakerStaffId(profile, storedUser);
+  const boundaryHistoryEnabled = !requestMode && isActivatedLoan(application);
+
+  const clearScheduleVerification = () => {
+    scheduleVerificationRef.current = { fingerprint: null };
+    setScheduleVerifiedForKfs(false);
+  };
+
+  const rememberScheduleVerification = ({
+    schedule,
+    loanBasic,
+    feesSignature,
+    verificationAgentCustomerId,
+    verificationProductId,
+  }) => {
+    scheduleVerificationRef.current = {
+      fingerprint: buildInitialKfsVerificationFingerprint({
+        agentCustomerId: verificationAgentCustomerId,
+        applicationProductDetailsId: verificationProductId,
+        schedule,
+        loanBasic,
+        scheduleMethods: scheduleMethodState.options,
+        feesSignature,
+      }),
+    };
+    setScheduleVerifiedForKfs(true);
+  };
 
   const loadApprovedKfsVerification = useCallback(async ({ requireRefresh = false, document = null } = {}) => {
     const productId = ids.applicationProductDetailsId || contextProductId;
@@ -610,7 +647,7 @@ export function InitialRepaymentSchedule({ requestMode = false } = {}) {
 
     const loadSavedSchedule = async () => {
       setSavedState({ status: 'loading', schedule: null, details: [], error: '' });
-      setBoundaryState({ status: requestMode ? 'idle' : 'loading', items: [], error: '' });
+      setBoundaryState({ status: boundaryHistoryEnabled ? 'loading' : 'idle', items: [], error: '' });
       setRequestPreviewState({ status: requestMode ? 'loading' : 'idle', value: null, error: '' });
       setLoanBasicState({ status: 'loading', record: null, error: '' });
       setScheduleMethodState({ status: 'loading', options: [], error: '' });
@@ -619,7 +656,7 @@ export function InitialRepaymentSchedule({ requestMode = false } = {}) {
       setVerifyState({ status: 'idle', message: '' });
       setBuildState({ status: 'idle', message: '' });
       setFreshnessState({ status: 'unverified', message: '' });
-      setScheduleVerifiedForKfs(false);
+      clearScheduleVerification();
       setKfsState({
         status: 'idle',
         decision: null,
@@ -736,7 +773,9 @@ export function InitialRepaymentSchedule({ requestMode = false } = {}) {
           operationsLoanBasicDetailsService.getByCustomer(agentCustomerId, productId),
           mastersLookupService.getScheduleMethods(),
           mastersLookupService.getFrequencies(),
-          operationsFurtherDisbursementService.getBoundaries(agentCustomerId, productId),
+          boundaryHistoryEnabled
+            ? operationsFurtherDisbursementService.getBoundaries(agentCustomerId, productId)
+            : Promise.resolve([]),
         ]);
         if (!active || requestId !== requestSequenceRef.current) return;
 
@@ -764,7 +803,7 @@ export function InitialRepaymentSchedule({ requestMode = false } = {}) {
 
         if (response == null) {
           setSavedState({ status: 'empty', schedule: null, details: [], error: '' });
-          setBoundaryState({ status: 'empty', items: [], error: '' });
+          setBoundaryState({ status: boundaryHistoryEnabled ? 'empty' : 'idle', items: [], error: '' });
           return;
         }
 
@@ -773,7 +812,9 @@ export function InitialRepaymentSchedule({ requestMode = false } = {}) {
         if (!active || requestId !== requestSequenceRef.current) return;
         setSavedState({ status: 'ready', schedule: validated.value.schedule, details: validated.value.details, error: '' });
 
-        if (boundaryResult.status === 'rejected') {
+        if (!boundaryHistoryEnabled) {
+          setBoundaryState({ status: 'idle', items: [], error: '' });
+        } else if (boundaryResult.status === 'rejected') {
           setBoundaryState({
             status: 'error',
             items: [],
@@ -793,7 +834,7 @@ export function InitialRepaymentSchedule({ requestMode = false } = {}) {
             setBoundaryState({ status: 'empty', items: [], error: '' });
           }
         }
-        setScheduleVerifiedForKfs(false);
+         clearScheduleVerification();
         setKfsState((current) => ({ ...current, kfsFreshnessInvalidated: true }));
         const basicRecord = basicResult.status === 'fulfilled' ? basicResult.value : null;
         const freshness = getScheduleFreshness(
@@ -824,7 +865,7 @@ export function InitialRepaymentSchedule({ requestMode = false } = {}) {
 
     loadSavedSchedule();
     return () => { active = false; };
-  }, [agentCustomerId, application, contextProductId, furtherDisbursementRequestId, operationsUserId, profileError, profileLoading, reloadKey, requestMode]);
+  }, [agentCustomerId, application, boundaryHistoryEnabled, contextProductId, furtherDisbursementRequestId, operationsUserId, profileError, profileLoading, reloadKey, requestMode]);
 
   useEffect(() => {
     if (requestMode) {
@@ -850,14 +891,12 @@ export function InitialRepaymentSchedule({ requestMode = false } = {}) {
     setKfsState((current) => ({ ...current, status: 'loading', error: '' }));
 
     const loadKfsDependencies = async () => {
-      const isActivatedLoan = String(readValue(application, 'operationsStatus', 'OperationsStatus') || '')
-        .trim()
-        .toUpperCase() === 'LOAN_ACTIVATED';
+      const activatedLoan = isActivatedLoan(application);
       const [decisionResult, feesResult, documentResult, refreshStatusResult] = await Promise.allSettled([
         approvalDocumentService.getLatestCreditDecision(agentCustomerId),
         operationsFeesService.getByCustomer(agentCustomerId, productId),
         approvalDocumentService.getApplicationDocument(productId, 'KFS'),
-        isActivatedLoan
+        activatedLoan
           ? operationsFurtherDisbursementService.getKfsRefreshStatus(agentCustomerId, productId)
           : Promise.resolve(null),
       ]);
@@ -887,7 +926,7 @@ export function InitialRepaymentSchedule({ requestMode = false } = {}) {
       );
       let approvedRequest = null;
       let approvedKfsFreshness = null;
-      if (isActivatedLoan && refreshStatus && refreshRequestId != null) {
+      if (activatedLoan && refreshStatus && refreshRequestId != null) {
         try {
           approvedRequest = await operationsFurtherDisbursementService.getRequestById(refreshRequestId);
           approvedKfsFreshness = getApprovedKfsScheduleFreshness({
@@ -899,12 +938,13 @@ export function InitialRepaymentSchedule({ requestMode = false } = {}) {
           errors.push(getRepaymentScheduleApiErrorMessage(error, 'Unable to verify the approved Further Disbursement request.'));
         }
       }
+      if (!active || requestId !== kfsRequestSequenceRef.current) return;
       const approvedRequestStatus = String(readValue(approvedRequest, 'requestStatus', 'RequestStatus', 'status', 'Status') || '')
         .trim()
         .toUpperCase();
       const approvedRequestVerified = approvedRequestStatus === 'APPROVED';
       const approvedScheduleVerified = Boolean(approvedRequestVerified && approvedKfsFreshness?.scheduleMatches);
-      const postApprovalKfs = Boolean(isActivatedLoan && refreshStatus && refreshRequestId != null);
+      const postApprovalKfs = Boolean(activatedLoan && refreshStatus && refreshRequestId != null);
 
       setKfsState((current) => ({
         ...current,
@@ -928,7 +968,18 @@ export function InitialRepaymentSchedule({ requestMode = false } = {}) {
         message: approvedKfsFreshness?.message || '',
         error: errors.join(' '),
       });
-      setScheduleVerifiedForKfs(approvedScheduleVerified);
+      const initialVerificationStillValid = !postApprovalKfs && matchesInitialKfsVerification(
+        scheduleVerificationRef.current,
+        {
+          agentCustomerId,
+          applicationProductDetailsId: productId,
+          schedule: savedState.schedule,
+          loanBasic: loanBasicState.record,
+          scheduleMethods: scheduleMethodState.options,
+          feesSignature,
+        },
+      );
+      setScheduleVerifiedForKfs(postApprovalKfs ? approvedScheduleVerified : initialVerificationStillValid);
 
       if (postApprovalKfs && approvedScheduleVerified) {
         setFreshnessState({
@@ -960,12 +1011,12 @@ export function InitialRepaymentSchedule({ requestMode = false } = {}) {
     return () => {
       active = false;
     };
-  }, [agentCustomerId, application, contextProductId, ids.applicationProductDetailsId, makerStaffId, requestMode, savedState.schedule, savedState.status]);
+  }, [agentCustomerId, application, contextProductId, ids.applicationProductDetailsId, loanBasicState.record, makerStaffId, requestMode, savedState.schedule, savedState.status, scheduleMethodState.options]);
 
   useEffect(() => {
     if (savedState.status !== 'ready') return;
     if (freshnessState.status !== 'fresh') {
-      setScheduleVerifiedForKfs(false);
+      clearScheduleVerification();
       setKfsState((current) => ({ ...current, kfsFreshnessInvalidated: true }));
     }
   }, [freshnessState.status, savedState.status]);
@@ -1299,7 +1350,7 @@ export function InitialRepaymentSchedule({ requestMode = false } = {}) {
         message: 'Interest rate revision completed successfully.',
         rateChange: normalizedRevision.rateChange,
       });
-      setScheduleVerifiedForKfs(false);
+      clearScheduleVerification();
       setKfsState((current) => ({ ...current, kfsFreshnessInvalidated: true }));
       setRevisionModalOpen(false);
       toast.success('Interest rate revision completed successfully.');
@@ -1380,7 +1431,7 @@ export function InitialRepaymentSchedule({ requestMode = false } = {}) {
     const requestId = requestSequenceRef.current;
     scheduleActionRef.current = 'verify';
     setVerifyState({ status: 'loading', message: '' });
-    setScheduleVerifiedForKfs(false);
+    clearScheduleVerification();
     try {
       const currentLoanBasic = await refreshSavedLoanBasicForAction();
       const basicError = getLoanBasicPrerequisiteError(currentLoanBasic);
@@ -1392,7 +1443,7 @@ export function InitialRepaymentSchedule({ requestMode = false } = {}) {
       if (requestId !== requestSequenceRef.current) return;
       if (savedResponse == null) {
         setSavedState({ status: 'empty', schedule: null, details: [], error: '' });
-        setScheduleVerifiedForKfs(false);
+        clearScheduleVerification();
         setVerifyState({ status: 'ready', message: 'No saved repayment schedule. Click Build to generate.' });
         return;
       }
@@ -1404,7 +1455,7 @@ export function InitialRepaymentSchedule({ requestMode = false } = {}) {
       const verification = await compareScheduleWithPreview(saved.value, requestId);
       if (!verification) return;
       if (!verification.matches) {
-        setScheduleVerifiedForKfs(false);
+        clearScheduleVerification();
         setKfsState((current) => ({ ...current, kfsFreshnessInvalidated: true }));
         setFreshnessState({ status: 'stale', message: 'Backend Preview differs from the saved schedule.' });
       } else {
@@ -1415,7 +1466,13 @@ export function InitialRepaymentSchedule({ requestMode = false } = {}) {
         );
         markScheduleGenerated(requestPayload.agentCustomerId, requestPayload.applicationProductDetailsId, currentBasis);
         setFreshnessState({ status: 'fresh', message: 'Backend Preview matches the saved schedule.' });
-        setScheduleVerifiedForKfs(true);
+        rememberScheduleVerification({
+          schedule: saved.value.schedule,
+          loanBasic: currentLoanBasic,
+          feesSignature: kfsState.feesSignature,
+          verificationAgentCustomerId: requestPayload.agentCustomerId,
+          verificationProductId: requestPayload.applicationProductDetailsId,
+        });
       }
       setVerifyState({
         status: 'ready',
@@ -1477,7 +1534,7 @@ export function InitialRepaymentSchedule({ requestMode = false } = {}) {
     let generated = false;
     let verificationStarted = false;
     scheduleActionRef.current = 'build';
-    setScheduleVerifiedForKfs(false);
+    clearScheduleVerification();
     setKfsState((current) => ({ ...current, kfsFreshnessInvalidated: true }));
     setBuildState({ status: 'loading', message: '' });
     setVerifyState({ status: 'idle', message: '' });
@@ -1530,7 +1587,7 @@ export function InitialRepaymentSchedule({ requestMode = false } = {}) {
       const verification = await compareScheduleWithPreview(refreshed.value, requestId);
       if (!verification) return;
       if (!verification.matches) {
-        setScheduleVerifiedForKfs(false);
+        clearScheduleVerification();
         setKfsState((current) => ({ ...current, kfsFreshnessInvalidated: true }));
         setFreshnessState({ status: 'stale', message: 'Backend Preview differs from the generated schedule.' });
         setBuildState({
@@ -1539,7 +1596,13 @@ export function InitialRepaymentSchedule({ requestMode = false } = {}) {
         });
         return;
       }
-      setScheduleVerifiedForKfs(true);
+      rememberScheduleVerification({
+        schedule: refreshed.value.schedule,
+        loanBasic: currentLoanBasic,
+        feesSignature: kfsState.feesSignature,
+        verificationAgentCustomerId: requestPayload.agentCustomerId,
+        verificationProductId: requestPayload.applicationProductDetailsId,
+      });
       setKfsState((current) => ({ ...current, kfsFreshnessInvalidated: true }));
       setBuildState({ status: 'ready', message: 'Repayment schedule generated and verified successfully.' });
     } catch (error) {
@@ -1557,7 +1620,7 @@ export function InitialRepaymentSchedule({ requestMode = false } = {}) {
 
   const schedule = savedState.schedule;
   const details = savedState.details;
-  const showDisbursementAccordion = !requestMode
+  const showDisbursementAccordion = boundaryHistoryEnabled
     && savedState.status === 'ready'
     && boundaryState.status === 'ready'
     && boundaryState.items.length > 0;
@@ -1800,7 +1863,7 @@ export function InitialRepaymentSchedule({ requestMode = false } = {}) {
           </div>
         </section>}
 
-        {!requestMode && boundaryState.status === 'error' && boundaryState.error && (
+        {boundaryHistoryEnabled && boundaryState.status === 'error' && boundaryState.error && (
           <div className="operations-repayment-status operations-repayment-status--warning" role="status">
             <TriangleAlert size={17} aria-hidden="true" />
             <span>{boundaryState.error} Showing the active continuous schedule.</span>

@@ -1,5 +1,5 @@
-import { useEffect, useMemo, useRef, useState } from 'react';
-import { Eye, Search } from 'lucide-react';
+import { Fragment, useEffect, useMemo, useRef, useState } from 'react';
+import { ChevronDown, ChevronUp, Eye, Search } from 'lucide-react';
 import { useNavigate } from 'react-router-dom';
 import { resolveApiUrl } from '../../../../../../Core/src/api/apiConfig';
 import useAuthedObjectUrl from '../../../../../../Core/src/auth/useAuthedObjectUrl';
@@ -14,6 +14,7 @@ import { getWorkflowStatusName } from '../../../components/operationsDashboardUt
 import { buildApplicationRoute, buildOperationsRoute, ROUTES } from '../../../config/routeConfig';
 import operationsWorkflowService, { getWorkflowApiErrorMessage } from '../../../services/operationsWorkflowService';
 import operationsFurtherDisbursementService from '../../../services/operationsFurtherDisbursementService';
+import operationsLoanBasicDetailsService from '../../../services/operationsLoanBasicDetailsService';
 import '../../Maker/NewApplications/NewApplications.css';
 
 const PAGE_SIZE = 10;
@@ -139,6 +140,292 @@ function applicationKey(application) {
     : `INITIAL_LOAN:${application?.agentCustomerId || ''}:${application?.applicationProductDetailsId || ''}`;
 }
 
+function isFurtherDisbursement(application) {
+  return application?.furtherDisbursementRequestId !== null
+    && application?.furtherDisbursementRequestId !== undefined
+    && String(application.furtherDisbursementRequestId).trim() !== '';
+}
+
+function isApprovedRecordViewable(application) {
+  if (!application?.agentCustomerId || !application?.applicationProductDetailsId) return false;
+  if (isFurtherDisbursement(application)) {
+    return String(application.requestStatus || '').trim().toUpperCase() === 'APPROVED';
+  }
+  return ['CHECKER_APPROVED', 'LOAN_ACTIVATED'].includes(
+    String(application.workflowStatusCode || '').trim().toUpperCase(),
+  );
+}
+
+function approvedRecordIdentity(application) {
+  return {
+    customerId: String(readValue(application, 'agentCustomerId', 'AgentCustomerId') ?? '').trim(),
+    productId: String(readValue(application, 'applicationProductDetailsId', 'ApplicationProductDetailsId') ?? '').trim(),
+    loanAccountNumber: String(readValue(application, 'loanAccountNumber', 'LoanAccountNumber') ?? '').trim(),
+  };
+}
+
+function createApprovedGroup(key, identity = {}) {
+  return {
+    key,
+    customerId: identity.customerId || '',
+    productId: identity.productId || '',
+    loanAccountNumber: identity.loanAccountNumber || '',
+    parent: null,
+    children: [],
+  };
+}
+
+function buildApprovedGroups(applications) {
+  const groups = [];
+  const groupsByIdentity = new Map();
+
+  (applications || []).forEach((application, index) => {
+    const identity = approvedRecordIdentity(application);
+    const hasIdentity = Boolean(identity.customerId && identity.productId);
+    let group = null;
+
+    if (hasIdentity) {
+      const baseKey = `LOAN:${identity.customerId}:${identity.productId}`;
+      group = groupsByIdentity.get(baseKey) || null;
+
+      if (
+        group
+        && group.loanAccountNumber
+        && identity.loanAccountNumber
+        && group.loanAccountNumber !== identity.loanAccountNumber
+      ) {
+        const conflictKey = `${baseKey}:ACCOUNT:${identity.loanAccountNumber}`;
+        group = groupsByIdentity.get(conflictKey) || null;
+        if (!group) {
+          group = createApprovedGroup(conflictKey, identity);
+          groupsByIdentity.set(conflictKey, group);
+          groups.push(group);
+        }
+      } else if (!group) {
+        group = createApprovedGroup(baseKey, identity);
+        groupsByIdentity.set(baseKey, group);
+        groups.push(group);
+      }
+
+      if (!group.loanAccountNumber && identity.loanAccountNumber) {
+        group.loanAccountNumber = identity.loanAccountNumber;
+      }
+    } else {
+      group = createApprovedGroup(`STANDALONE:${applicationKey(application)}:${index}`, identity);
+      groups.push(group);
+    }
+
+    if (isFurtherDisbursement(application)) {
+      group.children.push(application);
+    } else if (!group.parent) {
+      group.parent = application;
+      if (!group.loanAccountNumber) group.loanAccountNumber = identity.loanAccountNumber;
+    } else {
+      const duplicateParentGroup = createApprovedGroup(
+        `STANDALONE:${applicationKey(application)}:${index}:duplicate`,
+        identity,
+      );
+      duplicateParentGroup.parent = application;
+      duplicateParentGroup.loanAccountNumber = identity.loanAccountNumber;
+      groups.push(duplicateParentGroup);
+    }
+  });
+
+  return groups;
+}
+
+function getDisbursementSequenceNumber(application) {
+  const value = readValue(application, 'disbursementSequence', 'DisbursementSequence', 'sequence', 'Sequence');
+  const number = Number(value);
+  return Number.isInteger(number) && number > 0 ? number : null;
+}
+
+function sortDisbursementChildren(children) {
+  return (children || [])
+    .map((application, index) => ({ application, index, sequence: getDisbursementSequenceNumber(application) }))
+    .sort((left, right) => (
+      (left.sequence === null ? Number.MAX_SAFE_INTEGER : left.sequence)
+      - (right.sequence === null ? Number.MAX_SAFE_INTEGER : right.sequence)
+      || left.index - right.index
+    ))
+    .map(({ application }) => application);
+}
+
+function getDisbursementAmount(application) {
+  return readValue(
+    application,
+    'firstDisbursementAmount',
+    'FirstDisbursementAmount',
+    'currentDisbursementAmount',
+    'CurrentDisbursementAmount',
+    'disbursementAmount',
+    'DisbursementAmount',
+    'amount',
+    'Amount',
+  );
+}
+
+function getDisbursementDate(application) {
+  return readValue(
+    application,
+    'disbursementDate',
+    'DisbursementDate',
+    'currentDisbursementDate',
+    'CurrentDisbursementDate',
+    'furtherDisbursementDate',
+    'FurtherDisbursementDate',
+  );
+}
+
+function displayValue(value) {
+  return value === null || value === undefined || String(value).trim() === '' ? '—' : String(value);
+}
+
+function approvedIdentityKey(application) {
+  const identity = approvedRecordIdentity(application);
+  return identity.customerId && identity.productId
+    ? `${identity.customerId}:${identity.productId}`
+    : null;
+}
+
+function matchesApprovedIdentity(record, customerId, productId) {
+  return sameIdentifier(
+    readValue(record, 'agentCustomerId', 'AgentCustomerId', 'customerId', 'CustomerId'),
+    customerId,
+  ) && sameIdentifier(
+    readValue(record, 'applicationProductDetailsId', 'ApplicationProductDetailsId'),
+    productId,
+  );
+}
+
+function getFirstDisbursementLedgerRecord(records, customerId, productId) {
+  return (Array.isArray(records) ? records : []).find((record) => {
+    if (!matchesApprovedIdentity(record, customerId, productId)) return false;
+    if (String(readValue(record, 'isActive', 'IsActive') ?? 'true').toLowerCase() === 'false') return false;
+    const sequence = getDisbursementSequenceNumber(record);
+    const type = String(readValue(record, 'remarks', 'Remarks', 'disbursementType', 'DisbursementType') || '')
+      .trim()
+      .toUpperCase();
+    return sequence === 1 || type === 'FIRST_DISBURSEMENT';
+  }) || null;
+}
+
+function formatIndianCurrency(value) {
+  if (value === null || value === undefined || String(value).trim() === '') return '—';
+  const numericValue = Number(String(value).replace(/,/g, '').trim());
+  if (!Number.isFinite(numericValue)) return '—';
+  return new Intl.NumberFormat('en-IN', {
+    style: 'currency',
+    currency: 'INR',
+    minimumFractionDigits: 2,
+    maximumFractionDigits: 2,
+  }).format(numericValue);
+}
+
+function formatDateDayMonthYear(value) {
+  if (value === null || value === undefined || String(value).trim() === '') return '—';
+  const rawValue = String(value).trim();
+  const isoDate = rawValue.match(/^(\d{4})-(\d{2})-(\d{2})/);
+  if (isoDate) return `${isoDate[3]}-${isoDate[2]}-${isoDate[1]}`;
+  const slashDate = rawValue.match(/^(\d{2})[\/-](\d{2})[\/-](\d{4})/);
+  if (slashDate) return `${slashDate[1]}-${slashDate[2]}-${slashDate[3]}`;
+
+  const parsedDate = new Date(value);
+  if (Number.isNaN(parsedDate.getTime())) return '—';
+  return [
+    String(parsedDate.getUTCDate()).padStart(2, '0'),
+    String(parsedDate.getUTCMonth() + 1).padStart(2, '0'),
+    parsedDate.getUTCFullYear(),
+  ].join('-');
+}
+
+function getDisbursementSequenceLabel(application, original = false) {
+  if (original) return 'First Disbursement';
+  const sequence = getDisbursementSequenceNumber(application);
+  if (sequence === null) return '—';
+  const words = [
+    '',
+    'First',
+    'Second',
+    'Third',
+    'Fourth',
+    'Fifth',
+    'Sixth',
+    'Seventh',
+    'Eighth',
+    'Ninth',
+    'Tenth',
+    'Eleventh',
+    'Twelfth',
+    'Thirteenth',
+    'Fourteenth',
+    'Fifteenth',
+    'Sixteenth',
+    'Seventeenth',
+    'Eighteenth',
+    'Nineteenth',
+    'Twentieth',
+  ];
+  if (words[sequence]) return `${words[sequence]} Disbursement`;
+  const suffix = sequence % 100 >= 11 && sequence % 100 <= 13
+    ? 'th'
+    : ({ 1: 'st', 2: 'nd', 3: 'rd' }[sequence % 10] || 'th');
+  return `${sequence}${suffix} Disbursement`;
+}
+
+function getGroupLatestStatusTime(group) {
+  const timestamps = [group.parent, ...group.children]
+    .filter(Boolean)
+    .map(getStatusChangedTime)
+    .filter((timestamp) => timestamp !== null);
+  return timestamps.length ? Math.max(...timestamps) : null;
+}
+
+function sortApprovedGroups(groups) {
+  return groups
+    .map((group, index) => ({ group, index, timestamp: getGroupLatestStatusTime(group) }))
+    .sort((left, right) => {
+      if (left.timestamp === null && right.timestamp === null) return left.index - right.index;
+      if (left.timestamp === null) return 1;
+      if (right.timestamp === null) return -1;
+      return right.timestamp - left.timestamp || left.index - right.index;
+    })
+    .map(({ group }) => group);
+}
+
+function approvedGroupMatchesSearch(group, searchTerm) {
+  if (!searchTerm) return true;
+  const records = [group.parent, ...group.children].filter(Boolean);
+  return records.some((application) => [
+    application.fullName,
+    application.customerCode,
+    application.agentCustomerId,
+    application.loanAccountNumber,
+    application.applicationProductDetailsId,
+    application.loanProductName,
+    application.appId,
+    application.furtherDisbursementRequestId,
+    application.disbursementSequence,
+    application.currentDisbursementAmount,
+    application.disbursementAmount,
+    application.requestStatus,
+    application.disbursementDate,
+    application.currentDisbursementDate,
+  ].some((value) => getSearchValue(value).includes(searchTerm)));
+}
+
+function getHistoryRows(group) {
+  const originalRows = group.parent
+    ? [{ key: `INITIAL:${applicationKey(group.parent)}`, application: group.parent, original: true }]
+    : [];
+  const childRows = sortDisbursementChildren(group.children).map((application) => ({
+    key: `REQUEST:${String(application.furtherDisbursementRequestId)}`,
+    application,
+    original: false,
+  }));
+  return [...originalRows, ...childRows];
+}
+
 function ProfileImage({ application }) {
   const [hasError, setHasError] = useState(false);
   const imagePath = String(application?.profileImagePath || '').trim();
@@ -205,6 +492,10 @@ export default function CheckerApplications({ queueKey = 'new', title = 'New App
   const mountedRef = useRef(true);
   const [searchTerm, setSearchTerm] = useState('');
   const [currentPage, setCurrentPage] = useState(1);
+  const [expandedGroups, setExpandedGroups] = useState(() => new Set());
+  const firstDisbursementCacheRef = useRef(new Map());
+  const firstDisbursementRequestsRef = useRef(new Map());
+  const [firstDisbursementStates, setFirstDisbursementStates] = useState(() => new Map());
   const [document, setDocument] = useState(null);
   const [actionKey, setActionKey] = useState(null);
   const [actionError, setActionError] = useState('');
@@ -229,7 +520,17 @@ export default function CheckerApplications({ queueKey = 'new', title = 'New App
     };
   }, []);
 
+  const isApprovedQueue = queueKey === 'approved';
+  const approvedGroups = useMemo(() => (
+    isApprovedQueue ? sortApprovedGroups(buildApprovedGroups(applications)) : []
+  ), [applications, isApprovedQueue]);
+  const filteredApprovedGroups = useMemo(() => {
+    if (!isApprovedQueue) return [];
+    const term = getSearchValue(searchTerm);
+    return approvedGroups.filter((group) => approvedGroupMatchesSearch(group, term));
+  }, [approvedGroups, isApprovedQueue, searchTerm]);
   const filteredApplications = useMemo(() => {
+    if (isApprovedQueue) return [];
     const orderedApplications = sortByLatestStatusChange(applications);
     const term = getSearchValue(searchTerm);
     if (!term) return orderedApplications;
@@ -243,15 +544,106 @@ export default function CheckerApplications({ queueKey = 'new', title = 'New App
       application.loanProductName,
       application.appId,
     ].some((value) => getSearchValue(value).includes(term)));
-  }, [applications, searchTerm]);
+  }, [applications, isApprovedQueue, searchTerm]);
 
-  const totalPages = Math.max(1, Math.ceil(filteredApplications.length / PAGE_SIZE));
-  const pageRows = filteredApplications.slice((currentPage - 1) * PAGE_SIZE, currentPage * PAGE_SIZE);
+  const filteredItemCount = isApprovedQueue ? filteredApprovedGroups.length : filteredApplications.length;
+  const totalPages = Math.max(1, Math.ceil(filteredItemCount / PAGE_SIZE));
+  const pageRows = (isApprovedQueue ? filteredApprovedGroups : filteredApplications)
+    .slice((currentPage - 1) * PAGE_SIZE, currentPage * PAGE_SIZE);
 
-  useEffect(() => setCurrentPage(1), [searchTerm, queueKey]);
+  useEffect(() => {
+    setCurrentPage(1);
+    setExpandedGroups(new Set());
+  }, [searchTerm, queueKey]);
+  useEffect(() => {
+    if (!isApprovedQueue) return;
+    const validKeys = new Set(approvedGroups.map((group) => group.key));
+    setExpandedGroups((current) => {
+      const next = new Set([...current].filter((key) => validKeys.has(key)));
+      return next.size === current.size ? current : next;
+    });
+  }, [approvedGroups, isApprovedQueue]);
   useEffect(() => {
     if (currentPage > totalPages) setCurrentPage(totalPages);
   }, [currentPage, totalPages]);
+
+  const loadFirstDisbursement = (group) => {
+    const parent = group?.parent;
+    const identity = approvedRecordIdentity(parent);
+    const cacheKey = approvedIdentityKey(parent);
+    if (!cacheKey || !identity.customerId || !identity.productId) {
+      return;
+    }
+
+    const cached = firstDisbursementCacheRef.current.get(cacheKey);
+    if (cached) {
+      setFirstDisbursementStates((current) => new Map(current).set(cacheKey, cached));
+      return;
+    }
+    if (firstDisbursementRequestsRef.current.has(cacheKey)) return;
+
+    const loadingState = { status: 'loading', amount: null, date: null, error: '' };
+    setFirstDisbursementStates((current) => new Map(current).set(cacheKey, loadingState));
+
+    const request = Promise.allSettled([
+      operationsLoanBasicDetailsService.getByCustomer(identity.customerId, identity.productId),
+      operationsLoanBasicDetailsService.getDisbursementsByCustomer(identity.customerId),
+    ]).then(([basicResult, ledgerResult]) => {
+      const basic = basicResult.status === 'fulfilled' ? basicResult.value : null;
+      const ledgerRows = ledgerResult.status === 'fulfilled' ? ledgerResult.value : [];
+      const basicMatches = Boolean(basic) && matchesApprovedIdentity(basic, identity.customerId, identity.productId);
+      const ledgerRecord = getFirstDisbursementLedgerRecord(
+        ledgerRows,
+        identity.customerId,
+        identity.productId,
+      );
+      const amount = basicMatches
+        ? readValue(basic, 'firstDisbursementAmount', 'FirstDisbursementAmount')
+        : null;
+      const date = ledgerRecord
+        ? readValue(ledgerRecord, 'disbursementDate', 'DisbursementDate')
+        : basicMatches
+          ? readValue(basic, 'firstDisbursementDate', 'FirstDisbursementDate', 'disbursementDate', 'DisbursementDate')
+          : null;
+      const hasSuccessfulResponse = basicResult.status === 'fulfilled' || ledgerResult.status === 'fulfilled';
+      const nextState = {
+        status: hasSuccessfulResponse ? 'ready' : 'error',
+        amount,
+        date,
+        error: hasSuccessfulResponse ? '' : 'First disbursement data is unavailable.',
+      };
+
+      if (hasSuccessfulResponse) firstDisbursementCacheRef.current.set(cacheKey, nextState);
+      if (mountedRef.current) {
+        setFirstDisbursementStates((current) => new Map(current).set(cacheKey, nextState));
+      }
+    }).catch(() => {
+      const nextState = {
+        status: 'error',
+        amount: null,
+        date: null,
+        error: 'First disbursement data is unavailable.',
+      };
+      if (mountedRef.current) {
+        setFirstDisbursementStates((current) => new Map(current).set(cacheKey, nextState));
+      }
+    }).finally(() => {
+      firstDisbursementRequestsRef.current.delete(cacheKey);
+    });
+
+    firstDisbursementRequestsRef.current.set(cacheKey, request);
+  };
+
+  const handleToggleApprovedGroup = (group) => {
+    const willExpand = !expandedGroups.has(group.key);
+    setExpandedGroups((current) => {
+      const next = new Set(current);
+      if (next.has(group.key)) next.delete(group.key);
+      else next.add(group.key);
+      return next;
+    });
+    if (willExpand) loadFirstDisbursement(group);
+  };
 
   const confirmWorkflowState = async (application) => {
     const response = await operationsWorkflowService.getByCustomer(application.agentCustomerId);
@@ -415,7 +807,9 @@ export default function CheckerApplications({ queueKey = 'new', title = 'New App
               />
             </label>
             <span className="operations-new-applications-count">
-              Showing {filteredApplications.length} of {applications.length}
+              {isApprovedQueue
+                ? `Showing ${filteredApprovedGroups.length} of ${approvedGroups.length} loan accounts · ${applications.length} approved records`
+                : `Showing ${filteredApplications.length} of ${applications.length}`}
             </span>
           </div>
 
@@ -431,7 +825,7 @@ export default function CheckerApplications({ queueKey = 'new', title = 'New App
           ) : (
             <>
               <div className="operations-new-applications-table-wrap">
-                <table className="operations-new-applications-table">
+                <table className={`operations-new-applications-table${isApprovedQueue ? ' operations-new-applications-table--approved' : ''}`}>
                   <thead>
                     <tr>
                       <th scope="col">S.NO</th>
@@ -443,11 +837,140 @@ export default function CheckerApplications({ queueKey = 'new', title = 'New App
                       <th scope="col">Sanction Letter</th>
                       <th scope="col">All Documents</th>
                       <th scope="col">Verification Documents</th>
+                      {isApprovedQueue && <th scope="col">Disbursements</th>}
                       <th scope="col">{actionLabel}</th>
                     </tr>
                   </thead>
                   <tbody>
                     {pageRows.map((application, rowIndex) => {
+                      if (isApprovedQueue) {
+                        const group = application;
+                        const parent = group.parent;
+                        const rowApplication = parent || group.children[0];
+                        const historyRows = getHistoryRows(group);
+                        const isExpanded = expandedGroups.has(group.key);
+                        const firstDisbursementKey = approvedIdentityKey(parent);
+                        const firstDisbursement = firstDisbursementKey
+                          ? firstDisbursementStates.get(firstDisbursementKey)
+                          : null;
+                        const parentActionRecord = parent;
+                        const canViewParent = isApprovedRecordViewable(parentActionRecord);
+                        const parentActionTitle = canViewParent
+                          ? 'View approved application details'
+                          : parent
+                            ? 'Approved application identifiers or status are unavailable.'
+                            : 'Original loan record is unavailable; expand the history to view a request.';
+
+                        return (
+                          <Fragment key={group.key}>
+                            <tr>
+                              <td className="operations-new-applications-index">
+                                {(currentPage - 1) * PAGE_SIZE + rowIndex + 1}
+                              </td>
+                              <td>{rowApplication?.loanAccountNumber || group.loanAccountNumber || '—'}</td>
+                              <td>
+                                <div className="operations-new-applications-customer">
+                                  <ProfileImage application={rowApplication} />
+                                  <span className="operations-new-applications-customer-copy">
+                                    <strong>{rowApplication?.fullName || rowApplication?.agentCustomerId || '—'}</strong>
+                                    <small>{rowApplication?.customerCode || '—'}</small>
+                                  </span>
+                                </div>
+                              </td>
+                              <td>
+                                <div className="operations-new-applications-status">
+                                  <span className="operations-new-applications-status-chip">
+                                    {parent ? getStatusLabel(parent) : '—'}
+                                  </span>
+                                </div>
+                              </td>
+                              <td><DocumentAction label="View" onClick={() => openDocument(rowApplication, 'form')} /></td>
+                              <td><DocumentAction label="View" onClick={() => openDocument(rowApplication, 'recommendation')} /></td>
+                              <td><DocumentAction label="View" onClick={() => openDocument(rowApplication, 'sanction')} /></td>
+                              <td><DocumentAction label="View" onClick={() => openReadOnlyDocuments(rowApplication, 'all')} /></td>
+                              <td><DocumentAction label="View" onClick={() => openReadOnlyDocuments(rowApplication, 'verification')} /></td>
+                              <td className="operations-new-applications-disbursements-cell">
+                                <button
+                                  type="button"
+                                  className="operations-new-applications-expand-button"
+                                  onClick={() => handleToggleApprovedGroup(group)}
+                                  aria-expanded={isExpanded}
+                                  aria-label={`${isExpanded ? 'Collapse' : 'Expand'} disbursement history`}
+                                  title={`${isExpanded ? 'Collapse' : 'Expand'} disbursement history`}
+                                >
+                                  <span className="operations-new-applications-disbursement-count">{historyRows.length}</span>
+                                  {isExpanded
+                                    ? <ChevronUp size={16} strokeWidth={2.5} aria-hidden="true" />
+                                    : <ChevronDown size={16} strokeWidth={2.5} aria-hidden="true" />}
+                                </button>
+                              </td>
+                              <td>
+                                <button
+                                  type="button"
+                                  className="operations-new-applications-verify-button"
+                                  onClick={() => parentActionRecord && handleViewApprovedApplication(parentActionRecord)}
+                                  disabled={Boolean(actionKey) || !canViewParent}
+                                  title={parentActionTitle}
+                                >
+                                  {actionLabel}
+                                </button>
+                              </td>
+                            </tr>
+                            {isExpanded && (
+                              <tr className="operations-new-applications-history-row">
+                                <td colSpan={11}>
+                                  <div className="operations-new-applications-history">
+                                    <table className="operations-new-applications-disbursement-table">
+                                      <thead>
+                                        <tr>
+                                          <th scope="col">Disbursement Sequence</th>
+                                          <th scope="col">Disbursement Amount</th>
+                                          <th scope="col">Disbursement Date</th>
+                                          <th scope="col">Status</th>
+                                          <th scope="col">View Details</th>
+                                        </tr>
+                                      </thead>
+                                      <tbody>
+                                        {historyRows.map(({ key, application: historyApplication, original }) => {
+                                          const historyCanView = isApprovedRecordViewable(historyApplication);
+                                          return (
+                                            <tr key={key}>
+                                              <td>{getDisbursementSequenceLabel(historyApplication, original)}</td>
+                                              <td>{original
+                                                ? firstDisbursement?.status === 'loading'
+                                                  ? 'Loading…'
+                                                  : formatIndianCurrency(firstDisbursement?.amount)
+                                                : formatIndianCurrency(getDisbursementAmount(historyApplication))}</td>
+                                              <td>{original
+                                                ? firstDisbursement?.status === 'loading'
+                                                  ? 'Loading…'
+                                                  : formatDateDayMonthYear(firstDisbursement?.date)
+                                                : formatDateDayMonthYear(getDisbursementDate(historyApplication))}</td>
+                                              <td>{getStatusLabel(historyApplication)}</td>
+                                              <td>
+                                                <button
+                                                  type="button"
+                                                  className="operations-new-applications-verify-button"
+                                                  onClick={() => handleViewApprovedApplication(historyApplication)}
+                                                  disabled={Boolean(actionKey) || !historyCanView}
+                                                  title={historyCanView ? 'View approved application details' : 'Approved request identifiers or status are unavailable.'}
+                                                >
+                                                  View Details
+                                                </button>
+                                              </td>
+                                            </tr>
+                                          );
+                                        })}
+                                      </tbody>
+                                    </table>
+                                  </div>
+                                </td>
+                              </tr>
+                            )}
+                          </Fragment>
+                        );
+                      }
+
                       const returnRemarks = application.returnRemarks || application.workflow?.returnRemarks;
                       const isFurtherDisbursement = Boolean(application?.furtherDisbursementRequestId);
                       const statusCode = isFurtherDisbursement
@@ -521,7 +1044,7 @@ export default function CheckerApplications({ queueKey = 'new', title = 'New App
                     })}
                     {pageRows.length === 0 && (
                       <tr>
-                        <td colSpan={10} className="operations-new-applications-empty">
+                        <td colSpan={isApprovedQueue ? 11 : 10} className="operations-new-applications-empty">
                           {applications.length === 0 ? `No ${title.toLowerCase()} are available.` : 'No applications match your search.'}
                         </td>
                       </tr>
@@ -530,7 +1053,7 @@ export default function CheckerApplications({ queueKey = 'new', title = 'New App
                 </table>
               </div>
 
-              {filteredApplications.length > 0 && (
+              {filteredItemCount > 0 && (
                 <div className="operations-new-applications-pagination" aria-label="Applications pagination">
                   <button type="button" onClick={() => setCurrentPage((page) => page - 1)} disabled={currentPage === 1}>Previous</button>
                   <span>Page {currentPage} of {totalPages}</span>

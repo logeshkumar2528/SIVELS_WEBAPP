@@ -1,10 +1,8 @@
 import {
   ChevronLeft,
-  ChevronRight,
   Eye,
   Plus,
   Save,
-  Search,
   Trash2,
   Upload,
   X,
@@ -516,11 +514,6 @@ export function InitialChequeDetails({ requestMode = false } = {}) {
   const [form, setForm] = useState(INITIAL_FORM);
   const [cheques, setCheques] = useState([]);
   const [validationErrors, setValidationErrors] = useState({});
-  const [isBranchModalOpen, setIsBranchModalOpen] = useState(false);
-  const [branchSearchTerm, setBranchSearchTerm] = useState('');
-  const [temporaryBranch, setTemporaryBranch] = useState(null);
-  const [branchCurrentPage, setBranchCurrentPage] = useState(1);
-  const [branchPageSize, setBranchPageSize] = useState(5);
   const [fileTargetId, setFileTargetId] = useState(null);
   const [preview, setPreview] = useState(null);
   const [previewUrl, setPreviewUrl] = useState('');
@@ -554,7 +547,6 @@ export function InitialChequeDetails({ requestMode = false } = {}) {
   const agentCustomerId = validId(application?.agentCustomerId) || validId(applicationId);
   const directApplicationProductDetailsId = validId(application?.applicationProductDetailsId);
   const operationsUserId = validId(profile?.operationsUserId) || getCreatedByUserId();
-  const branchRecords = useMemo(() => [], []);
 
   useEffect(() => {
     let isMounted = true;
@@ -717,15 +709,6 @@ export function InitialChequeDetails({ requestMode = false } = {}) {
     setValidationErrors((current) => (current[field] ? { ...current, [field]: '' } : current));
   };
 
-  const filteredBranches = useMemo(() => {
-    const query = branchSearchTerm.trim().toLowerCase();
-    if (!query) return branchRecords;
-    return branchRecords.filter((record) => JSON.stringify(record).toLowerCase().includes(query));
-  }, [branchSearchTerm, branchRecords]);
-  const branchTotalPages = Math.max(1, Math.ceil(filteredBranches.length / branchPageSize));
-  const branchPageStart = (Math.min(branchCurrentPage, branchTotalPages) - 1) * branchPageSize;
-  const visibleBranches = filteredBranches.slice(branchPageStart, branchPageStart + branchPageSize);
-
   const previewFile = preview?.file || null;
   useEffect(() => {
     if (!previewFile) {
@@ -873,32 +856,6 @@ export function InitialChequeDetails({ requestMode = false } = {}) {
         ? { ...record, [field]: value, dirty: true }
         : record
     )));
-  };
-
-  const openBranchModal = () => {
-    setTemporaryBranch(form.branch || null);
-    setBranchSearchTerm('');
-    setBranchCurrentPage(1);
-    setIsBranchModalOpen(true);
-  };
-
-  const closeBranchModal = () => {
-    setIsBranchModalOpen(false);
-    setTemporaryBranch(null);
-    setBranchSearchTerm('');
-    setBranchCurrentPage(1);
-  };
-
-  const clearBranchModal = () => {
-    setTemporaryBranch(null);
-    setBranchSearchTerm('');
-    setBranchCurrentPage(1);
-  };
-
-  const confirmBranchSelection = () => {
-    if (temporaryBranch == null) return;
-    updateFormField('branch', branchToString(temporaryBranch) || temporaryBranch);
-    closeBranchModal();
   };
 
   const beginFileSelection = (frontendId) => {
@@ -1754,6 +1711,9 @@ export function InitialChequeDetails({ requestMode = false } = {}) {
     }
     const requestLoanBasicRecord = firstRecord(requestLoanBasicResponse) || requestLoanBasicResponse;
     const requestCustomerName = readValue(requestRecord, 'fullName', 'FullName', 'customerName', 'CustomerName') || application?.fullName;
+    const customerCode =
+      readValue(application, 'customerCode', 'CustomerCode')
+      || readValue(requestRecord, 'customerCode', 'CustomerCode');
     const applicationNumber = resolveApplicationReference(requestRecord, applicationProductDetails, application);
     const loanAccountNumber = readValue(requestRecord, 'loanAccountNumber', 'LoanAccountNumber')
       || readValue(application, 'loanAccountNumber', 'LoanAccountNumber')
@@ -1795,6 +1755,7 @@ export function InitialChequeDetails({ requestMode = false } = {}) {
       summary: {
         customerName: requestCustomerName,
         customerId: agentCustomerId,
+        customerCode,
         applicationNumber,
         loanAccountNumber,
         loanProduct,
@@ -2035,29 +1996,17 @@ export function InitialChequeDetails({ requestMode = false } = {}) {
                 disabled={controlsDisabled}
               />
             </label>
-            <div className="operations-cheque-field">
+            <label className="operations-cheque-field">
               <span className="operations-cheque-label">Branch</span>
-              <div className="operations-cheque-selection-control">
-                <input
-                  className="operations-cheque-control"
-                  type="text"
-                  value={branchToString(form.branch)}
-                  onChange={(event) => updateFormField('branch', event.target.value)}
-                  placeholder="Enter branch"
-                  disabled={controlsDisabled}
-                />
-                <button
-                  type="button"
-                  className="operations-cheque-icon-button"
-                  onClick={openBranchModal}
-                  aria-label="Search Branch"
-                  title="Search Branch"
-                  disabled={controlsDisabled}
-                >
-                  <Search size={16} aria-hidden="true" />
-                </button>
-              </div>
-            </div>
+              <input
+                className="operations-cheque-control"
+                type="text"
+                value={branchToString(form.branch)}
+                onChange={(event) => updateFormField('branch', event.target.value)}
+                placeholder="Enter branch"
+                disabled={controlsDisabled}
+              />
+            </label>
             <label className="operations-cheque-field">
               <span className="operations-cheque-label">City</span>
               <input
@@ -2393,39 +2342,39 @@ export function InitialChequeDetails({ requestMode = false } = {}) {
 
         {submitModalOpen && (
           <div className="operations-cheque-modal-overlay" role="presentation">
-            <div className="operations-cheque-confirmation operations-cheque-submit-confirmation" role="dialog" aria-modal="true" aria-labelledby="operations-cheque-submit-title">
+            <div className="operations-cheque-confirmation operations-cheque-submit-confirmation operations-cheque-submission-confirmation" role="dialog" aria-modal="true" aria-labelledby="operations-cheque-submit-title">
               <div className="operations-cheque-modal-header">
                 <h2 id="operations-cheque-submit-title">{requestMode ? 'Submit Further Disbursement to Checker' : (isReturnedToMaker ? 'Resubmit to Checker' : 'Submit to Checker')}</h2>
                 <button type="button" className="operations-cheque-modal-close" onClick={() => setSubmitModalOpen(false)} disabled={submitState.status === 'loading'} aria-label="Close submission confirmation"><X size={18} aria-hidden="true" /></button>
               </div>
-              <div className="operations-cheque-submit-summary">
+              <div className="operations-cheque-submit-summary operations-cheque-submission-summary">
                 {requestMode ? (
                   <>
-                    <p><strong>Customer Name:</strong> {requestSubmitSummary.customerName || '—'}</p>
-                    <p><strong>Loan Account Number:</strong> {requestSubmitSummary.loanAccountNumber || '—'}</p>
-                    <p><strong>Sanctioned Amount:</strong> {formatOptionalCurrency(requestSubmitSummary.sanctionedAmount)}</p>
-                    <p><strong>Disbursement Sequence:</strong> {requestSubmitSummary.sequence ?? '—'}</p>
-                    <p><strong>Previously Disbursed Amount:</strong> {formatOptionalCurrency(requestSubmitSummary.previouslyDisbursed)}</p>
-                    <p><strong>Current Disbursement Amount:</strong> {formatOptionalCurrency(requestSubmitSummary.currentAmount)}</p>
-                    <p><strong>Current Disbursement Date:</strong> {requestSubmitSummary.currentDate || '—'}</p>
-                    <p><strong>Proposed Total Disbursed:</strong> {formatOptionalCurrency(requestSubmitSummary.proposedTotal)}</p>
-                    <p><strong>Proposed Remaining Disbursement:</strong> {formatOptionalCurrency(requestSubmitSummary.proposedRemaining)}</p>
-                    <p><strong>Current Fee Deduction:</strong> {formatOptionalCurrency(requestSubmitSummary.feeDeduction)}</p>
-                    <p><strong>Current Net Disbursement:</strong> {formatOptionalCurrency(requestSubmitSummary.netDisbursement)}</p>
-                    <p><strong>Interest Rate:</strong> {formatOptionalPercent(requestSubmitSummary.interestRate)}</p>
-                    <p><strong>{requestSubmitSummary.installmentLabel || 'Installment Amount'}:</strong> {formatOptionalCurrency(requestSubmitSummary.installmentAmount)}</p>
+                    <div className="operations-cheque-submit-detail"><span className="operations-cheque-submit-label">Customer Name</span><span className="operations-cheque-submit-value">{requestSubmitSummary.customerName || '—'}</span></div>
+                    <div className="operations-cheque-submit-detail"><span className="operations-cheque-submit-label">Loan Account Number</span><span className="operations-cheque-submit-value operations-cheque-submit-value--account">{requestSubmitSummary.loanAccountNumber || '—'}</span></div>
+                    <div className="operations-cheque-submit-detail"><span className="operations-cheque-submit-label">Sanctioned Amount</span><span className="operations-cheque-submit-value">{formatOptionalCurrency(requestSubmitSummary.sanctionedAmount)}</span></div>
+                    <div className="operations-cheque-submit-detail"><span className="operations-cheque-submit-label">Disbursement Sequence</span><span className="operations-cheque-submit-value">{requestSubmitSummary.sequence ?? '—'}</span></div>
+                    <div className="operations-cheque-submit-detail"><span className="operations-cheque-submit-label">Previously Disbursed Amount</span><span className="operations-cheque-submit-value">{formatOptionalCurrency(requestSubmitSummary.previouslyDisbursed)}</span></div>
+                    <div className="operations-cheque-submit-detail"><span className="operations-cheque-submit-label">Current Disbursement Amount</span><span className="operations-cheque-submit-value">{formatOptionalCurrency(requestSubmitSummary.currentAmount)}</span></div>
+                    <div className="operations-cheque-submit-detail"><span className="operations-cheque-submit-label">Current Disbursement Date</span><span className="operations-cheque-submit-value">{requestSubmitSummary.currentDate || '—'}</span></div>
+                    <div className="operations-cheque-submit-detail"><span className="operations-cheque-submit-label">Proposed Total Disbursed</span><span className="operations-cheque-submit-value">{formatOptionalCurrency(requestSubmitSummary.proposedTotal)}</span></div>
+                    <div className="operations-cheque-submit-detail"><span className="operations-cheque-submit-label">Proposed Remaining Disbursement</span><span className="operations-cheque-submit-value">{formatOptionalCurrency(requestSubmitSummary.proposedRemaining)}</span></div>
+                    <div className="operations-cheque-submit-detail"><span className="operations-cheque-submit-label">Current Fee Deduction</span><span className="operations-cheque-submit-value">{formatOptionalCurrency(requestSubmitSummary.feeDeduction)}</span></div>
+                    <div className="operations-cheque-submit-detail"><span className="operations-cheque-submit-label">Current Net Disbursement</span><span className="operations-cheque-submit-value">{formatOptionalCurrency(requestSubmitSummary.netDisbursement)}</span></div>
+                    <div className="operations-cheque-submit-detail"><span className="operations-cheque-submit-label">Interest Rate</span><span className="operations-cheque-submit-value">{formatOptionalPercent(requestSubmitSummary.interestRate)}</span></div>
+                    <div className="operations-cheque-submit-detail"><span className="operations-cheque-submit-label">{requestSubmitSummary.installmentLabel || 'Installment Amount'}</span><span className="operations-cheque-submit-value">{formatOptionalCurrency(requestSubmitSummary.installmentAmount)}</span></div>
                     <p className="operations-cheque-submit-lock-note">After backend confirmation, Maker editing for this request will be locked while Checker reviews the further disbursement.</p>
                   </>
                 ) : (
                   <>
-                    <p><strong>Customer:</strong> {application?.fullName || '—'}</p>
-                    <p><strong>Loan account:</strong> {application?.loanAccountNumber || '—'}</p>
-                    <p><strong>Sanctioned amount:</strong> {formatOptionalCurrency(application?.sanctionedLoanAmount ?? application?.sanctionedAmount)}</p>
-                    <p><strong>First disbursement:</strong> {formatOptionalCurrency(readValue(savedLoanBasic, 'firstDisbursementAmount', 'FirstDisbursementAmount'))}</p>
+                    <div className="operations-cheque-submit-detail"><span className="operations-cheque-submit-label">Customer</span><span className="operations-cheque-submit-value">{application?.fullName || '—'}</span></div>
+                    <div className="operations-cheque-submit-detail"><span className="operations-cheque-submit-label">Loan account</span><span className="operations-cheque-submit-value operations-cheque-submit-value--account">{application?.loanAccountNumber || '—'}</span></div>
+                    <div className="operations-cheque-submit-detail"><span className="operations-cheque-submit-label">Sanctioned amount</span><span className="operations-cheque-submit-value">{formatOptionalCurrency(application?.sanctionedLoanAmount ?? application?.sanctionedAmount)}</span></div>
+                    <div className="operations-cheque-submit-detail"><span className="operations-cheque-submit-label">First disbursement</span><span className="operations-cheque-submit-value">{formatOptionalCurrency(readValue(savedLoanBasic, 'firstDisbursementAmount', 'FirstDisbursementAmount'))}</span></div>
                     {isReturnedToMaker && (
                       <>
-                        <p><strong>Previous Checker remarks:</strong> {workflow?.returnRemarks || workflow?.reviewRemarks || '—'}</p>
-                        <p><strong>Correction guidance:</strong> {Array.isArray(workflow?.returnedSteps) ? workflow.returnedSteps.join(', ') : (workflow?.returnedSteps || '—')}</p>
+                        <div className="operations-cheque-submit-detail"><span className="operations-cheque-submit-label">Previous Checker remarks</span><span className="operations-cheque-submit-value">{workflow?.returnRemarks || workflow?.reviewRemarks || '—'}</span></div>
+                        <div className="operations-cheque-submit-detail"><span className="operations-cheque-submit-label">Correction guidance</span><span className="operations-cheque-submit-value">{Array.isArray(workflow?.returnedSteps) ? workflow.returnedSteps.join(', ') : (workflow?.returnedSteps || '—')}</span></div>
                       </>
                     )}
                     <p className="operations-cheque-submit-lock-note">
@@ -2453,7 +2402,7 @@ export function InitialChequeDetails({ requestMode = false } = {}) {
 
         {approvalModalOpen && (
           <div className="operations-cheque-modal-overlay" role="presentation">
-            <div className="operations-cheque-confirmation operations-cheque-submit-confirmation operations-cheque-approval-confirmation" role="dialog" aria-modal="true" aria-labelledby="operations-cheque-approval-title">
+            <div className={`operations-cheque-confirmation operations-cheque-submit-confirmation operations-cheque-approval-confirmation${requestMode ? ' operations-cheque-submission-confirmation' : ''}`} role="dialog" aria-modal="true" aria-labelledby="operations-cheque-approval-title">
               <div className="operations-cheque-modal-header">
                 <h2 id="operations-cheque-approval-title">{requestMode ? 'Approve Further Disbursement' : 'Approve Application'}</h2>
                 <button
@@ -2466,24 +2415,26 @@ export function InitialChequeDetails({ requestMode = false } = {}) {
                   <X size={18} aria-hidden="true" />
                 </button>
               </div>
-              <div className="operations-cheque-submit-summary operations-cheque-approval-body">
+              <div className={`operations-cheque-submit-summary operations-cheque-approval-body${requestMode ? ' operations-cheque-submission-summary' : ''}`}>
                 {requestMode ? (
                   <>
-                    <p><strong>Customer Name:</strong> {approvalDetailsState.data?.summary?.customerName || '—'}</p>
-                    <p><strong>Customer ID:</strong> {approvalDetailsState.data?.summary?.customerId ?? '—'}</p>
-                    <p><strong>Application Number:</strong> {approvalDetailsState.data?.summary?.applicationNumber || '—'}</p>
-                    <p><strong>Loan Account:</strong> {approvalDetailsState.data?.summary?.loanAccountNumber || '—'}</p>
-                    <p><strong>Loan Product:</strong> {approvalDetailsState.data?.summary?.loanProduct || '—'}</p>
-                    <p><strong>Disbursement Sequence:</strong> {approvalDetailsState.data?.summary?.sequence ?? '—'}</p>
-                    <p><strong>Current Disbursement Date:</strong> {approvalDetailsState.data?.summary?.currentDate || '—'}</p>
-                    <p><strong>Sanctioned Loan Amount:</strong> {formatOptionalCurrency(approvalDetailsState.data?.summary?.sanctionedAmount)}</p>
-                    <p><strong>Previously Disbursed Amount:</strong> {formatOptionalCurrency(approvalDetailsState.data?.summary?.previouslyDisbursed)}</p>
-                    <p><strong>Current Disbursement Amount:</strong> {formatOptionalCurrency(approvalDetailsState.data?.summary?.currentAmount)}</p>
-                    <p><strong>Fee Deduction:</strong> {formatOptionalCurrency(approvalDetailsState.data?.summary?.feeDeduction)}</p>
-                    <p><strong>Net Disbursement Amount:</strong> {formatOptionalCurrency(approvalDetailsState.data?.summary?.netDisbursement)}</p>
-                    <p><strong>Proposed Total Disbursed After Approval:</strong> {formatOptionalCurrency(approvalDetailsState.data?.summary?.proposedTotal)}</p>
-                    <p><strong>Proposed Remaining Disbursement After Approval:</strong> {formatOptionalCurrency(approvalDetailsState.data?.summary?.proposedRemaining)}</p>
-                    <p><strong>{approvalDetailsState.data?.summary?.installmentLabel || 'Installment Amount'}:</strong> {formatOptionalCurrency(approvalDetailsState.data?.summary?.installmentAmount)}</p>
+                    <div className="operations-cheque-submit-detail"><span className="operations-cheque-submit-label">Customer Name</span><span className="operations-cheque-submit-value">{approvalDetailsState.data?.summary?.customerName || '—'}</span></div>
+                    <div className="operations-cheque-submit-detail"><span className="operations-cheque-submit-label">Customer Code</span><span className="operations-cheque-submit-value">{approvalDetailsState.data?.summary?.customerCode || '—'}</span></div>
+                    {approvalDetailsState.data?.summary?.applicationNumber && (
+                      <div className="operations-cheque-submit-detail"><span className="operations-cheque-submit-label">Application Number</span><span className="operations-cheque-submit-value">{approvalDetailsState.data.summary.applicationNumber}</span></div>
+                    )}
+                    <div className="operations-cheque-submit-detail"><span className="operations-cheque-submit-label">Loan Account</span><span className="operations-cheque-submit-value operations-cheque-submit-value--account">{approvalDetailsState.data?.summary?.loanAccountNumber || '—'}</span></div>
+                    <div className="operations-cheque-submit-detail"><span className="operations-cheque-submit-label">Loan Product</span><span className="operations-cheque-submit-value">{approvalDetailsState.data?.summary?.loanProduct || '—'}</span></div>
+                    <div className="operations-cheque-submit-detail"><span className="operations-cheque-submit-label">Disbursement Sequence</span><span className="operations-cheque-submit-value">{approvalDetailsState.data?.summary?.sequence ?? '—'}</span></div>
+                    <div className="operations-cheque-submit-detail"><span className="operations-cheque-submit-label">Current Disbursement Date</span><span className="operations-cheque-submit-value">{approvalDetailsState.data?.summary?.currentDate || '—'}</span></div>
+                    <div className="operations-cheque-submit-detail"><span className="operations-cheque-submit-label">Sanctioned Loan Amount</span><span className="operations-cheque-submit-value">{formatOptionalCurrency(approvalDetailsState.data?.summary?.sanctionedAmount)}</span></div>
+                    <div className="operations-cheque-submit-detail"><span className="operations-cheque-submit-label">Previously Disbursed Amount</span><span className="operations-cheque-submit-value">{formatOptionalCurrency(approvalDetailsState.data?.summary?.previouslyDisbursed)}</span></div>
+                    <div className="operations-cheque-submit-detail"><span className="operations-cheque-submit-label">Current Disbursement Amount</span><span className="operations-cheque-submit-value">{formatOptionalCurrency(approvalDetailsState.data?.summary?.currentAmount)}</span></div>
+                    <div className="operations-cheque-submit-detail"><span className="operations-cheque-submit-label">Fee Deduction</span><span className="operations-cheque-submit-value">{formatOptionalCurrency(approvalDetailsState.data?.summary?.feeDeduction)}</span></div>
+                    <div className="operations-cheque-submit-detail"><span className="operations-cheque-submit-label">Net Disbursement Amount</span><span className="operations-cheque-submit-value">{formatOptionalCurrency(approvalDetailsState.data?.summary?.netDisbursement)}</span></div>
+                    <div className="operations-cheque-submit-detail"><span className="operations-cheque-submit-label">Proposed Total Disbursed After Approval</span><span className="operations-cheque-submit-value">{formatOptionalCurrency(approvalDetailsState.data?.summary?.proposedTotal)}</span></div>
+                    <div className="operations-cheque-submit-detail"><span className="operations-cheque-submit-label">Proposed Remaining Disbursement After Approval</span><span className="operations-cheque-submit-value">{formatOptionalCurrency(approvalDetailsState.data?.summary?.proposedRemaining)}</span></div>
+                    <div className="operations-cheque-submit-detail"><span className="operations-cheque-submit-label">{approvalDetailsState.data?.summary?.installmentLabel || 'Installment Amount'}</span><span className="operations-cheque-submit-value">{formatOptionalCurrency(approvalDetailsState.data?.summary?.installmentAmount)}</span></div>
                     <p className="operations-cheque-submit-lock-note">Are you sure you want to approve this Further Disbursement?</p>
                     <p className="operations-cheque-submit-lock-note">The revised repayment schedule and disbursement records will be updated after approval. The original loan remains LOAN_ACTIVATED. Approval does not confirm bank payout.</p>
                   </>
@@ -2520,123 +2471,6 @@ export function InitialChequeDetails({ requestMode = false } = {}) {
                 <button type="button" className="operations-cheque-button operations-cheque-button--primary" onClick={approveApplication} disabled={approvalState.status === 'loading' || approvalRemarks.trim().length < 3}>
                   {approvalState.status === 'loading' ? 'Approving…' : 'Confirm Approval'}
                 </button>
-              </div>
-            </div>
-          </div>
-        )}
-
-        {isBranchModalOpen && (
-          <div className="operations-cheque-modal-overlay" role="presentation">
-            <div className="operations-cheque-modal" role="dialog" aria-modal="true" aria-labelledby="operations-cheque-branch-modal-title">
-              <div className="operations-cheque-modal-header">
-                <h2 id="operations-cheque-branch-modal-title">Select Branch</h2>
-                <button type="button" className="operations-cheque-modal-close" onClick={closeBranchModal} aria-label="Close branch selection">
-                  <X size={18} aria-hidden="true" />
-                </button>
-              </div>
-              <div className="operations-cheque-modal-body">
-                <div className="operations-cheque-modal-search">
-                  <Search size={16} aria-hidden="true" />
-                  <input
-                    type="search"
-                    value={branchSearchTerm}
-                    onChange={(event) => {
-                      setBranchSearchTerm(event.target.value);
-                      setBranchCurrentPage(1);
-                    }}
-                    placeholder="Search branch"
-                    aria-label="Search branch"
-                  />
-                  {branchSearchTerm && (
-                    <button
-                      type="button"
-                      onClick={() => {
-                        setBranchSearchTerm('');
-                        setBranchCurrentPage(1);
-                      }}
-                      aria-label="Clear branch search"
-                    >
-                      <X size={15} aria-hidden="true" />
-                    </button>
-                  )}
-                </div>
-                <div className="operations-cheque-modal-table-wrap">
-                  <table className="operations-cheque-modal-table">
-                    <thead>
-                      <tr>
-                        <th scope="col">Select</th>
-                        <th scope="col">#</th>
-                        <th scope="col">Branch</th>
-                      </tr>
-                    </thead>
-                    <tbody>
-                      {visibleBranches.length === 0 ? (
-                        <tr>
-                          <td colSpan={3} className="operations-cheque-modal-empty-state">
-                            No branch master records available. Enter branch manually in the form.
-                          </td>
-                        </tr>
-                      ) : visibleBranches.map((record, index) => {
-                        const recordKey = getMasterKey(record, branchPageStart + index);
-                        const isSelected = temporaryBranch != null
-                          && getMasterKey(temporaryBranch, branchPageStart + index) === recordKey;
-                        return (
-                          <tr className={isSelected ? 'is-selected' : ''} key={recordKey}>
-                            <td>
-                              <input
-                                type="radio"
-                                name="cheque-branch-selection"
-                                checked={isSelected}
-                                onChange={() => setTemporaryBranch(record)}
-                                aria-label={`Select ${getMasterLabel(record)}`}
-                              />
-                            </td>
-                            <td>{branchPageStart + index + 1}</td>
-                            <td>{getMasterLabel(record)}</td>
-                          </tr>
-                        );
-                      })}
-                    </tbody>
-                  </table>
-                </div>
-                <div className="operations-cheque-modal-pagination">
-                  <span>
-                    {filteredBranches.length === 0
-                      ? 'Showing 0 entries.'
-                      : `Showing ${branchPageStart + 1} to ${Math.min(branchPageStart + branchPageSize, filteredBranches.length)} of ${filteredBranches.length} entries.`}
-                  </span>
-                  <div className="operations-cheque-pagination-controls">
-                    <label>
-                      <span>Rows</span>
-                      <select
-                        value={branchPageSize}
-                        onChange={(event) => {
-                          setBranchPageSize(Number(event.target.value));
-                          setBranchCurrentPage(1);
-                        }}
-                        aria-label="Branch rows per page"
-                      >
-                        <option value="5">5</option>
-                        <option value="10">10</option>
-                        <option value="25">25</option>
-                      </select>
-                    </label>
-                    <button type="button" onClick={() => setBranchCurrentPage((current) => Math.max(1, current - 1))} disabled={branchCurrentPage <= 1} aria-label="Previous branch page">
-                      <ChevronLeft size={15} aria-hidden="true" />
-                    </button>
-                    <span>Page {Math.min(branchCurrentPage, branchTotalPages)} of {branchTotalPages}</span>
-                    <button type="button" onClick={() => setBranchCurrentPage((current) => Math.min(branchTotalPages, current + 1))} disabled={branchCurrentPage >= branchTotalPages} aria-label="Next branch page">
-                      <ChevronRight size={15} aria-hidden="true" />
-                    </button>
-                  </div>
-                </div>
-              </div>
-              <div className="operations-cheque-modal-footer">
-                <button type="button" className="operations-cheque-button operations-cheque-button--secondary" onClick={clearBranchModal}>Clear</button>
-                <div>
-                  <button type="button" className="operations-cheque-button operations-cheque-button--secondary" onClick={closeBranchModal}>Close</button>
-                  <button type="button" className="operations-cheque-button operations-cheque-button--primary" onClick={confirmBranchSelection} disabled={temporaryBranch == null}>OK</button>
-                </div>
               </div>
             </div>
           </div>

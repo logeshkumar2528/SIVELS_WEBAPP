@@ -15,6 +15,56 @@
 .operations-cheque-submit-summary .operations-cheque-field,
 .operations-cheque-submit-summary .operations-cheque-error { grid-column: 1 / -1; }
 
+.operations-cheque-submission-confirmation {
+  box-sizing: border-box;
+  width: min(700px, calc(100vw - 32px));
+  max-height: calc(100vh - 40px);
+}
+
+.operations-cheque-submission-summary {
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 16px 24px;
+  padding: 24px;
+}
+
+.operations-cheque-submit-detail {
+  min-width: 0;
+}
+
+.operations-cheque-submit-label {
+  display: block;
+  margin-bottom: 5px;
+  color: #6c8175;
+  font-size: 11px;
+  font-weight: 700;
+  line-height: 1.25;
+}
+
+.operations-cheque-submit-value {
+  display: block;
+  min-width: 0;
+  color: #234b35;
+  font-size: 13px;
+  line-height: 1.35;
+  overflow-wrap: anywhere;
+}
+
+.operations-cheque-submit-value--account {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.operations-cheque-submission-summary .operations-cheque-submit-lock-note,
+.operations-cheque-submission-summary .operations-cheque-field,
+.operations-cheque-submission-summary .operations-cheque-error {
+  grid-column: 1 / -1;
+}
+
+.operations-cheque-submission-summary .operations-cheque-control--textarea {
+  min-height: 80px;
+}
+
 .operations-cheque-summary-grid {
   display: grid;
   grid-template-columns: repeat(2, minmax(0, 1fr));
@@ -147,7 +197,6 @@
 }
 
 .operations-cheque-control,
-.operations-cheque-selection-control,
 .operations-cheque-row-control,
 .operations-cheque-save-submit-select {
   box-sizing: border-box;
@@ -170,7 +219,6 @@
 }
 
 .operations-cheque-control:focus,
-.operations-cheque-selection-control:focus-within,
 .operations-cheque-row-control:focus {
   border-color: #0d6b46;
   box-shadow: 0 0 0 2px rgba(13, 107, 70, .12);
@@ -179,34 +227,6 @@
 .operations-cheque-control[readonly] {
   background: #f4f7f5;
   color: #6c7d74;
-}
-
-.operations-cheque-selection-control {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  overflow: hidden;
-  padding-left: 9px;
-}
-
-.operations-cheque-selection-control > span {
-  overflow: hidden;
-  color: #8a9990;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
-
-.operations-cheque-selection-control > span.has-value {
-  color: #223e30;
-}
-
-.operations-cheque-selection-control > .operations-cheque-control {
-  flex: 1;
-  min-width: 0;
-  border: 0;
-  box-shadow: none;
-  background: transparent;
-  padding-left: 0;
 }
 
 .operations-cheque-error {
@@ -220,7 +240,6 @@
   border-color: #b44635;
 }
 
-.operations-cheque-icon-button,
 .operations-cheque-modal-close {
   display: inline-grid;
   flex: 0 0 auto;
@@ -229,15 +248,6 @@
   background: transparent;
   color: #0d6b46;
   cursor: pointer;
-}
-
-.operations-cheque-icon-button {
-  width: 33px;
-  height: 33px;
-}
-
-.operations-cheque-icon-button:hover:not(:disabled) {
-  background: #e9f4ed;
 }
 
 .operations-cheque-generation-actions {
@@ -515,6 +525,11 @@
   border-top: 1px solid #d9e6dd;
 }
 
+.operations-cheque-submission-confirmation .operations-cheque-modal-footer {
+  margin-top: auto;
+  padding: 16px 24px 24px;
+}
+
 .operations-cheque-approval-confirmation {
   display: flex;
   flex-direction: column;
@@ -559,125 +574,6 @@
 .operations-cheque-modal-body {
   overflow: auto;
   padding: 14px;
-}
-
-.operations-cheque-modal-search {
-  display: flex;
-  align-items: center;
-  gap: 7px;
-  min-height: 34px;
-  margin-bottom: 12px;
-  padding: 0 9px;
-  border: 1px solid #cddbd2;
-  border-radius: 5px;
-  color: #769084;
-}
-
-.operations-cheque-modal-search input {
-  width: 100%;
-  min-width: 0;
-  border: 0;
-  outline: 0;
-  color: #244434;
-  font: inherit;
-  font-size: 12px;
-}
-
-.operations-cheque-modal-search button {
-  display: grid;
-  place-items: center;
-  padding: 0;
-  border: 0;
-  background: transparent;
-  color: #547865;
-  cursor: pointer;
-}
-
-.operations-cheque-modal-table-wrap {
-  max-height: 330px;
-  overflow: auto;
-  border: 1px solid #d8e5dc;
-}
-
-.operations-cheque-modal-table {
-  width: 100%;
-  border-collapse: collapse;
-  font-size: 12px;
-}
-
-.operations-cheque-modal-table th {
-  position: sticky;
-  top: 0;
-  z-index: 1;
-  padding: 9px 10px;
-  background: #0d6b46;
-  color: #fff;
-  text-align: left;
-}
-
-.operations-cheque-modal-table td {
-  padding: 9px 10px;
-  border-top: 1px solid #e2ece5;
-  color: #315340;
-}
-
-.operations-cheque-modal-table tbody tr:nth-child(even) {
-  background: #f7fbf8;
-}
-
-.operations-cheque-modal-table tbody tr.is-selected {
-  background: #e2f1e7;
-}
-
-.operations-cheque-modal-empty-state {
-  padding: 28px 10px !important;
-  color: #7b8d82 !important;
-  text-align: center;
-}
-
-.operations-cheque-modal-pagination {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 12px;
-  padding-top: 12px;
-  color: #6d8174;
-  font-size: 11px;
-}
-
-.operations-cheque-pagination-controls {
-  display: flex;
-  align-items: center;
-  gap: 7px;
-}
-
-.operations-cheque-pagination-controls label {
-  display: flex;
-  align-items: center;
-  gap: 5px;
-}
-
-.operations-cheque-pagination-controls select,
-.operations-cheque-pagination-controls button {
-  min-height: 28px;
-  border: 1px solid #cddbd2;
-  border-radius: 4px;
-  background: #fff;
-  color: #315340;
-  font: inherit;
-  font-size: 11px;
-}
-
-.operations-cheque-pagination-controls button {
-  display: grid;
-  min-width: 28px;
-  place-items: center;
-  cursor: pointer;
-}
-
-.operations-cheque-pagination-controls button:disabled {
-  cursor: not-allowed;
-  opacity: .45;
 }
 
 .operations-cheque-modal-footer {
@@ -726,6 +622,10 @@
 
 .operations-cheque-confirmation { width: min(430px, 100%); }
 
+.operations-cheque-submission-confirmation {
+  width: min(700px, calc(100vw - 32px));
+}
+
 .operations-cheque-confirmation > p {
   margin: 0;
   padding: 18px 15px;
@@ -752,6 +652,7 @@
   }
 
   .operations-cheque-submit-summary { grid-template-columns: 1fr; padding: 14px; }
+  .operations-cheque-submission-summary { grid-template-columns: 1fr; padding: 24px; }
   .operations-cheque-submit-confirmation .operations-cheque-modal-header,
   .operations-cheque-submit-confirmation .operations-cheque-modal-footer { padding-right: 14px; padding-left: 14px; }
 
@@ -773,14 +674,6 @@
     padding: 10px;
   }
 
-  .operations-cheque-modal-pagination {
-    align-items: flex-start;
-    flex-direction: column;
-  }
-
-  .operations-cheque-pagination-controls {
-    flex-wrap: wrap;
-  }
 }
 
 @media (max-width: 680px) {

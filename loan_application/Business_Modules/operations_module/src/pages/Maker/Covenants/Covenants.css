@@ -329,6 +329,20 @@
   padding-top: 8px;
 }
 
+.operations-covenants-navigation-footer {
+  flex: 0 0 auto;
+  padding: 12px 14px 14px;
+  border-top: 1px solid #d5e3d8;
+}
+
+.operations-covenants-navigation-actions {
+  display: flex;
+  align-items: center;
+  justify-content: flex-end;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
 .operations-covenants-button {
   display: inline-flex;
   align-items: center;
@@ -775,6 +789,7 @@
   }
 
   .operations-covenants-form-actions,
+  .operations-covenants-navigation-actions,
   .operations-covenants-modal-pagination,
   .operations-covenants-modal-footer {
     align-items: stretch;
@@ -782,6 +797,7 @@
   }
 
   .operations-covenants-form-actions .operations-covenants-button,
+  .operations-covenants-navigation-actions .operations-covenants-button,
   .operations-covenants-modal-footer .operations-covenants-button {
     width: 100%;
   }

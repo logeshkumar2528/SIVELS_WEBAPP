@@ -1,4 +1,5 @@
 import {
+  ArrowRight,
   Check,
   ChevronLeft,
   Download,
@@ -289,9 +290,6 @@ export function InitialCovenants({ requestMode = false } = {}) {
   const location = useLocation();
   const { applicationId, application, makerCanEdit, checkerCanEdit, roleCode, workflowStatus, requestId: furtherDisbursementRequestId, refreshWorkflow } = useOperationsApplication();
   const workflowRoute = (route) => getOperationsWorkflowRoute(route, roleCode);
-  const buildContextRoute = (route) => location.search
-    ? `${workflowRoute(route)}${location.search}`
-    : buildApplicationRoute(workflowRoute(route), applicationId);
   const isCheckerMode = roleCode === 'CHECKER';
   const [checkerEditMode, setCheckerEditMode] = useState(false);
   const checkerEditAllowed = isCheckerMode && checkerCanEdit;
@@ -463,6 +461,32 @@ export function InitialCovenants({ requestMode = false } = {}) {
     || form.otc
     || form.waiverFile
     || form.pddFile
+  );
+
+  const buildNavigationRoute = (route) => {
+    const resolvedRoute = workflowRoute(route);
+    if (requestMode) {
+      const params = new URLSearchParams(location.search);
+      if (applicationId != null) params.set('applicationId', String(applicationId));
+      if (applicationProductDetailsId != null) {
+        params.set('applicationProductDetailsId', String(applicationProductDetailsId));
+      }
+      params.set('mode', 'FURTHER_DISBURSEMENT');
+      if (furtherDisbursementRequestId != null) {
+        params.set('requestId', String(furtherDisbursementRequestId));
+      }
+      return `${resolvedRoute}?${params.toString()}`;
+    }
+    return location.search
+      ? `${resolvedRoute}${location.search}`
+      : buildApplicationRoute(resolvedRoute, applicationId);
+  };
+
+  const confirmNavigation = () => (
+    !formIsDirty
+    || typeof window === 'undefined'
+    || typeof window.confirm !== 'function'
+    || window.confirm('You have unsaved covenant changes. Leave this page?')
   );
 
   const persistCurrentForm = async () => {
@@ -705,6 +729,9 @@ export function InitialCovenants({ requestMode = false } = {}) {
           applicationId={applicationId}
           roleCode={roleCode}
           completedStepIds={covenantRecords.length > 0 ? ['covenants'] : []}
+            onNavigate={(route) => {
+              if (confirmNavigation()) navigate(buildNavigationRoute(route));
+            }}
         />
 
         {toast && (
@@ -944,10 +971,6 @@ export function InitialCovenants({ requestMode = false } = {}) {
                     Cancel Changes
                   </button>
                 )}
-                <button type="button" className="operations-covenants-button operations-covenants-button--secondary" onClick={() => navigate(buildContextRoute(ROUTES.MAKER_REPAYMENT_SCHEDULE))}>
-                  <ChevronLeft size={15} aria-hidden="true" />
-                  Back
-                </button>
                 <button
                   type="button"
                   className="operations-covenants-button operations-covenants-button--primary"
@@ -959,6 +982,28 @@ export function InitialCovenants({ requestMode = false } = {}) {
               </div>
               </fieldset>
             </form>
+            <footer className="operations-covenants-navigation-footer">
+              <div className="operations-covenants-navigation-actions">
+                <button
+                  type="button"
+                  className="operations-covenants-button operations-covenants-button--secondary"
+                  onClick={() => confirmNavigation() && navigate(buildNavigationRoute(ROUTES.MAKER_REPAYMENT_SCHEDULE))}
+                  disabled={saving || loading}
+                >
+                  <ChevronLeft size={15} aria-hidden="true" />
+                  Back
+                </button>
+                <button
+                  type="button"
+                  className="operations-covenants-button operations-covenants-button--primary"
+                  onClick={() => confirmNavigation() && navigate(buildNavigationRoute(ROUTES.MAKER_MANDATE_DETAILS))}
+                  disabled={saving || loading}
+                >
+                  Continue
+                  <ArrowRight size={15} aria-hidden="true" />
+                </button>
+              </div>
+            </footer>
           </section>
 
           <section className="operations-covenants-panel operations-covenants-list-panel" aria-labelledby="operations-covenants-list-title">
