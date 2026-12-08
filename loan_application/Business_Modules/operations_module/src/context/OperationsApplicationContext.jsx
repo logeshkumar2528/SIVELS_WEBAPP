@@ -7,7 +7,10 @@ import operationsApplicationService from '../services/operationsApplicationServi
 import operationsWorkflowService, { getWorkflowApiErrorMessage } from '../services/operationsWorkflowService';
 import operationsFurtherDisbursementService, { FURTHER_DISBURSEMENT_REQUEST_STATUSES } from '../services/operationsFurtherDisbursementService';
 import { evaluateFurtherDisbursementEligibility } from '../components/FurtherDisbursement/furtherDisbursementEligibility';
-import { extractWorkflowStatus } from '../../../../Core/src/utils/applicationWorkflowStatus';
+import {
+  extractWorkflowStatus,
+  getOperationsStatusLabel,
+} from '../../../../Core/src/utils/applicationWorkflowStatus';
 import { ROUTES } from '../config/routeConfig';
 
 const OperationsApplicationContext = createContext(null);
@@ -77,6 +80,7 @@ function normalizeQueueApplication(record) {
   const requestType = isFurtherDisbursement
     ? 'FURTHER_DISBURSEMENT'
     : (readValue(source, 'requestType', 'RequestType') || 'INITIAL_LOAN');
+  const operationsStatus = String(readValue(source, 'operationsStatus', 'OperationsStatus') || '');
 
   return {
     ...source,
@@ -96,14 +100,15 @@ function normalizeQueueApplication(record) {
     customerCode: String(readValue(source, 'customerCode', 'CustomerCode') || '').trim(),
     loanAccountNumber: String(readValue(source, 'loanAccountNumber', 'LoanAccountNumber') || ''),
     loanProductName: String(readValue(source, 'loanProductName', 'LoanProductName') || ''),
-    operationsStatus: String(readValue(source, 'operationsStatus', 'OperationsStatus') || ''),
+    operationsStatus,
     statusChangedAt: readValue(source, 'statusChangedAt', 'StatusChangedAt'),
     profileImagePath: String(readValue(source, 'profileImagePath', 'ProfileImagePath') || ''),
     workflowStatus,
     // The original loan workflow and the FD request workflow are separate state machines.
     workflowStatusCode: workflowStatus.workflowStatusCode,
     workflowStatusName: workflowStatus.workflowStatusName
-      || String(readValue(source, 'operationsStatus', 'OperationsStatus') || ''),
+      || getOperationsStatusLabel(operationsStatus)
+      || operationsStatus,
   };
 }
 
@@ -382,6 +387,24 @@ async function getAllQueuePages(status, pageSize = 20) {
   return {
     ...firstPage,
     items: [firstPage, ...remainingPages].flatMap((page) => page.items || []),
+  };
+}
+
+async function getAllFinalOperationsQueuePages(pageSize = 20) {
+  const results = await Promise.allSettled([
+    getAllQueuePages('LOAN_ACTIVATED', pageSize),
+    getAllQueuePages('LOAN_DISBURSEMENT', pageSize),
+  ]);
+  const failedResult = results.find((result) => result.status === 'rejected');
+  if (failedResult) {
+    const error = new Error('Unable to load all Loan Disbursement applications. Refresh and retry.');
+    error.cause = failedResult.reason;
+    throw error;
+  }
+
+  return {
+    ...results[0].value,
+    items: results.flatMap((result) => result.value?.items || []),
   };
 }
 
@@ -719,7 +742,7 @@ export function OperationsApplicationProvider({ children }) {
       // Activated loans remain in the existing Maker Submitted Applications
       // navigation so the Maker can open Loan Basic Details and start an
       // eligibility-gated further disbursement request there.
-      addQueueRequest('activated', () => getAllQueuePages('LOAN_ACTIVATED'));
+      addQueueRequest('activated', () => getAllFinalOperationsQueuePages());
       addQueueRequest('fdSubmitted', () => getAllFurtherDisbursementRequestPages(FURTHER_DISBURSEMENT_REQUEST_STATUSES.SUBMITTED));
       addQueueRequest('fdInProgress', () => getAllFurtherDisbursementRequestPages(FURTHER_DISBURSEMENT_REQUEST_STATUSES.CHECKER_IN_PROGRESS));
     }
@@ -877,7 +900,7 @@ export function OperationsApplicationProvider({ children }) {
       getAllQueuePages('CHECKER_IN_PROGRESS', pageSize),
       getAllQueuePages('RETURNED_TO_MAKER', pageSize),
       getAllQueuePages('CHECKER_APPROVED', pageSize),
-      getAllQueuePages('LOAN_ACTIVATED', pageSize),
+      getAllFinalOperationsQueuePages(pageSize),
       getAllFurtherDisbursementRequestPages(FURTHER_DISBURSEMENT_REQUEST_STATUSES.SUBMITTED, pageSize),
       getAllFurtherDisbursementRequestPages(FURTHER_DISBURSEMENT_REQUEST_STATUSES.CHECKER_IN_PROGRESS, pageSize),
       getAllFurtherDisbursementRequestPages(FURTHER_DISBURSEMENT_REQUEST_STATUSES.RETURNED, pageSize),

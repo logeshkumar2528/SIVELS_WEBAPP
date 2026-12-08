@@ -4,6 +4,7 @@ import { useLocation, useNavigate } from 'react-router-dom';
 import toast from 'react-hot-toast';
 import backOfficeService from '../../../../../back_office/src/back-office/api/backOfficeService';
 import { getStoredUser } from '../../../../../../Core/src/auth/session';
+import { isFinalOperationsStatus } from '../../../../../../Core/src/utils/applicationWorkflowStatus';
 import { usePermissions } from '../../../../../../Core/src/auth/permissions';
 import { formatIndianAmount } from '../../../../../../Core/src/utils/amountHelper';
 import approvalDocumentService from '../../../../../../Core/src/features/approval-documents/services/approvalDocumentService';
@@ -36,6 +37,7 @@ import {
   markScheduleGenerated,
   getPersistedScheduleRevisionState,
 } from '../../../services/operationsScheduleFreshness';
+import { getKfsScheduleBindingState } from '../../../services/operationsInitialSubmissionValidation';
 import {
   buildRepaymentScheduleExportModel,
   generateRepaymentSchedulePdf,
@@ -47,7 +49,9 @@ import {
 } from './operationsKfsAdapter';
 import {
   buildInitialKfsVerificationFingerprint,
+  clearInitialKfsVerification,
   matchesInitialKfsVerification,
+  persistInitialKfsVerification,
 } from './operationsKfsVerification';
 import KfsReport from '../../../../../../Core/src/features/approval-documents/components/KfsReport/KfsReport';
 import { getManualRowsSignature, mapFeesResponse } from '../Fees/feesPayload';
@@ -336,9 +340,7 @@ function isInitialMakerProcessingScope(application, profile, storedUser, makerSt
 }
 
 function isActivatedLoan(application) {
-  return String(readValue(application, 'operationsStatus', 'OperationsStatus') || '')
-    .trim()
-    .toUpperCase() === 'LOAN_ACTIVATED';
+  return isFinalOperationsStatus(readValue(application, 'operationsStatus', 'OperationsStatus'));
 }
 
 function formatAmount(value) {
@@ -538,8 +540,14 @@ export function InitialRepaymentSchedule({ requestMode = false } = {}) {
   const makerStaffId = resolveMakerStaffId(profile, storedUser);
   const boundaryHistoryEnabled = requestMode || isActivatedLoan(application);
 
-  const clearScheduleVerification = () => {
+  const clearScheduleVerification = ({ clearPersisted = true } = {}) => {
     scheduleVerificationRef.current = { fingerprint: null };
+    if (clearPersisted) {
+      clearInitialKfsVerification(
+        requestPayload.agentCustomerId,
+        requestPayload.applicationProductDetailsId,
+      );
+    }
     setScheduleVerifiedForKfs(false);
   };
 
@@ -550,16 +558,16 @@ export function InitialRepaymentSchedule({ requestMode = false } = {}) {
     verificationAgentCustomerId,
     verificationProductId,
   }) => {
-    scheduleVerificationRef.current = {
-      fingerprint: buildInitialKfsVerificationFingerprint({
+    const fingerprint = buildInitialKfsVerificationFingerprint({
         agentCustomerId: verificationAgentCustomerId,
         applicationProductDetailsId: verificationProductId,
         schedule,
         loanBasic,
         scheduleMethods: scheduleMethodState.options,
         feesSignature,
-      }),
-    };
+      });
+    scheduleVerificationRef.current = { fingerprint };
+    persistInitialKfsVerification(verificationAgentCustomerId, verificationProductId, fingerprint);
     setScheduleVerifiedForKfs(true);
   };
 
@@ -607,8 +615,8 @@ export function InitialRepaymentSchedule({ requestMode = false } = {}) {
     const originalLoanStatus = String(readValue(application, 'operationsStatus', 'OperationsStatus') || '')
       .trim()
       .toUpperCase();
-    if (originalLoanStatus !== 'LOAN_ACTIVATED') {
-      throw new Error('The original loan is not in LOAN_ACTIVATED status.');
+    if (!isFinalOperationsStatus(originalLoanStatus)) {
+      throw new Error('The original loan is not in the final Operations stage.');
     }
 
     if (requireRefresh && readValue(refreshStatus, 'kfsRequiresRefresh', 'KfsRequiresRefresh') !== true) {
@@ -665,7 +673,7 @@ export function InitialRepaymentSchedule({ requestMode = false } = {}) {
       setVerifyState({ status: 'idle', message: '' });
       setBuildState({ status: 'idle', message: '' });
       setFreshnessState({ status: 'unverified', message: '' });
-      clearScheduleVerification();
+      clearScheduleVerification({ clearPersisted: false });
       setKfsState({
         status: 'idle',
         decision: null,
@@ -1007,6 +1015,9 @@ export function InitialRepaymentSchedule({ requestMode = false } = {}) {
       const approvedRequestVerified = approvedRequestStatus === 'APPROVED';
       const approvedScheduleVerified = Boolean(approvedRequestVerified && approvedKfsFreshness?.scheduleMatches);
       const postApprovalKfs = Boolean(activatedLoan && refreshStatus && refreshRequestId != null);
+      const initialKfsBinding = !postApprovalKfs && document
+        ? getKfsScheduleBindingState(document, savedState.schedule)
+        : null;
 
       setKfsState((current) => ({
         ...current,
@@ -1018,7 +1029,7 @@ export function InitialRepaymentSchedule({ requestMode = false } = {}) {
         kfsFreshnessInvalidated: postApprovalKfs
           ? readValue(refreshStatus, 'kfsRequiresRefresh', 'KfsRequiresRefresh') === true
             || !approvedKfsFreshness?.scheduleMatches
-          : false,
+          : Boolean(document && initialKfsBinding?.status !== 'fresh'),
         error: errors.join(' '),
       }));
 
@@ -1329,9 +1340,15 @@ export function InitialRepaymentSchedule({ requestMode = false } = {}) {
 
   const handleKfsPersisted = async (document) => {
     if (!postApprovalKfs.enabled) {
+      const productId = ids.applicationProductDetailsId || contextProductId;
+      const refreshedDocument = await approvalDocumentService.getApplicationDocument(productId, 'KFS');
+      const binding = getKfsScheduleBindingState(refreshedDocument || document, savedState.schedule);
+      if (binding.status !== 'fresh') {
+        throw new Error('KFS upload completed, but confirmation that the document is bound to the active schedule is unavailable. Refresh KFS status before retrying.');
+      }
       setKfsState((current) => ({
         ...current,
-        existingDocument: document || current.existingDocument || { documentType: 'KFS' },
+        existingDocument: refreshedDocument || document || current.existingDocument || { documentType: 'KFS' },
         kfsFreshnessInvalidated: false,
       }));
       setKfsModalOpen(false);

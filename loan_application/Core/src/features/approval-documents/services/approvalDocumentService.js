@@ -223,13 +223,14 @@ export const approvalDocumentService = {
       ? String(uploadedBy).trim()
       : '';
     if (!uploaderId || uploaderId === '0') missing.push('uploadedBy');
-    const hasScheduleBinding = operationsRepaymentScheduleId != null
-      || scheduleVersion != null
-      || operationsFurtherDisbursementRequestId != null;
+    const hasScheduleBinding = operationsRepaymentScheduleId != null || scheduleVersion != null;
+    const hasFurtherDisbursementBinding = operationsFurtherDisbursementRequestId != null;
     if (hasScheduleBinding) {
       if (operationsRepaymentScheduleId == null) missing.push('operationsRepaymentScheduleId');
       if (scheduleVersion == null) missing.push('scheduleVersion');
-      if (operationsFurtherDisbursementRequestId == null) missing.push('operationsFurtherDisbursementRequestId');
+    }
+    if (hasFurtherDisbursementBinding && !hasScheduleBinding) {
+      missing.push('operationsRepaymentScheduleId', 'scheduleVersion');
     }
     if (missing.length) {
       throw new Error(`Application document upload details are incomplete: ${missing.join(', ')}.`);
@@ -245,6 +246,8 @@ export const approvalDocumentService = {
     if (hasScheduleBinding) {
       formData.append('operationsRepaymentScheduleId', String(operationsRepaymentScheduleId));
       formData.append('scheduleVersion', String(scheduleVersion));
+    }
+    if (hasFurtherDisbursementBinding) {
       formData.append('operationsFurtherDisbursementRequestId', String(operationsFurtherDisbursementRequestId));
     }
 

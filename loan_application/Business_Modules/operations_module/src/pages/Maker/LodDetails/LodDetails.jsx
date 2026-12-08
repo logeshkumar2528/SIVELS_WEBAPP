@@ -1,4 +1,4 @@
-import { ArrowLeft, Eye, FileDown, Minus, PencilLine, Plus, Save, Share2, Trash2, X } from 'lucide-react';
+import { ArrowLeft, Eye, FileDown, Plus, Save, Share2, Trash2, X } from 'lucide-react';
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { buildOperationsRoute, getOperationsWorkflowRoute, ROUTES } from '../../../config/routeConfig';
@@ -32,27 +32,11 @@ function toDateInputValue(value) {
   ].join('-');
 }
 
-function todayDateInput() {
-  const now = new Date();
-  return [
-    now.getFullYear(),
-    String(now.getMonth() + 1).padStart(2, '0'),
-    String(now.getDate()).padStart(2, '0'),
-  ].join('-');
-}
-
-function formatDateTime(value) {
-  if (!value) return '';
-  const parsed = new Date(value);
-  if (Number.isNaN(parsed.getTime())) return String(value);
-  return parsed.toLocaleString();
-}
-
 function createDraftPoint(seed = {}) {
   return {
     localKey: `draft-${Date.now()}-${Math.random().toString(36).slice(2, 8)}`,
     operationsLodDetailsId: null,
-    lodDate: seed.lodDate || todayDateInput(),
+    lodDate: seed.lodDate || '',
     description: seed.description || '',
     createdAt: null,
     dirty: true,
@@ -67,7 +51,7 @@ function mapApiPoint(record) {
   return {
     localKey: `saved-${id}`,
     operationsLodDetailsId: id == null ? null : Number(id),
-    lodDate: toDateInputValue(record.lodDate ?? record.LodDate) || todayDateInput(),
+    lodDate: toDateInputValue(record.lodDate ?? record.LodDate),
     description: String(record.description ?? record.Description ?? ''),
     createdAt: record.createdAt ?? record.CreatedAt ?? null,
     dirty: false,
@@ -78,10 +62,37 @@ function mapApiPoint(record) {
 
 function validatePoint(point) {
   if (!point.lodDate) return 'LOD Date is required.';
+  if (!String(point.description || '').trim()) return 'Document description is required.';
   if (String(point.description || '').length > DESCRIPTION_MAX) {
     return `Description must be ${DESCRIPTION_MAX} characters or less.`;
   }
   return '';
+}
+
+function clonePoint(point) {
+  return {
+    ...point,
+    description: String(point.description || ''),
+    error: '',
+  };
+}
+
+function samePointValues(left, right) {
+  return toDateInputValue(left?.lodDate) === toDateInputValue(right?.lodDate)
+    && String(left?.description || '').trim() === String(right?.description || '').trim();
+}
+
+function readPointId(record) {
+  const id = record?.operationsLodDetailsId ?? record?.OperationsLodDetailsId;
+  const numeric = Number(id);
+  return Number.isFinite(numeric) && numeric > 0 ? numeric : null;
+}
+
+function formatDateDisplay(value) {
+  const dateValue = toDateInputValue(value);
+  if (!dateValue) return '—';
+  const [year, month, day] = dateValue.split('-');
+  return `${day}-${month}-${year}`;
 }
 
 export function InitialLodDetails() {
@@ -119,10 +130,16 @@ export function InitialLodDetails() {
   const [loadState, setLoadState] = useState({ status: 'loading', error: '' });
   const [toast, setToast] = useState(null);
   const [saving, setSaving] = useState(false);
+  const [saveRecoveryRequired, setSaveRecoveryRequired] = useState(false);
+  const [isEditMode, setIsEditMode] = useState(false);
+  const [draftPoints, setDraftPoints] = useState([]);
+  const [stagedDeleteIds, setStagedDeleteIds] = useState(() => new Set());
   const [deleteTarget, setDeleteTarget] = useState(null);
-  const [deleting, setDeleting] = useState(false);
+  const [discardConfirmOpen, setDiscardConfirmOpen] = useState(false);
+  const [pendingNavigation, setPendingNavigation] = useState(false);
   const [lodDocument, setLodDocument] = useState(null);
-  const [lodDocumentStatus, setLodDocumentStatus] = useState('idle');
+  const [lodDocumentStale, setLodDocumentStale] = useState(false);
+  const [lodDocumentFreshnessUnknown, setLodDocumentFreshnessUnknown] = useState(false);
 
   const workflowRoute = (route) => getOperationsWorkflowRoute(route, roleCode);
   const loanBasicRoute = buildOperationsRoute(workflowRoute(ROUTES.MAKER_LOAN_BASIC_DETAILS), {
@@ -140,11 +157,11 @@ export function InitialLodDetails() {
     return () => window.clearTimeout(timer);
   }, [toast]);
 
-  const loadPoints = useCallback(async () => {
+  const loadPoints = useCallback(async ({ preserveOnError = false } = {}) => {
     if (!agentCustomerId) {
       setLoadState({ status: 'error', error: 'Customer context is missing.' });
-      setPoints([]);
-      return;
+      if (!preserveOnError) setPoints([]);
+      return null;
     }
     setLoadState({ status: 'loading', error: '' });
     try {
@@ -152,12 +169,16 @@ export function InitialLodDetails() {
       const mapped = rows.map(mapApiPoint).filter(Boolean);
       setPoints(mapped);
       setLoadState({ status: 'ready', error: '' });
+      return mapped;
     } catch (error) {
-      setPoints([]);
-      setLoadState({
-        status: 'error',
-        error: getLodApiErrorMessage(error, 'Unable to load LOD details.'),
-      });
+      if (!preserveOnError) setPoints([]);
+      setLoadState(preserveOnError
+        ? { status: 'ready', error: '' }
+        : {
+          status: 'error',
+          error: getLodApiErrorMessage(error, 'Unable to load LOD details.'),
+        });
+      return null;
     }
   }, [agentCustomerId]);
 
@@ -168,21 +189,22 @@ export function InitialLodDetails() {
   const loadLodDocument = useCallback(async () => {
     if (!applicationProductDetailsId) {
       setLodDocument(null);
-      setLodDocumentStatus('idle');
+      setLodDocumentStale(false);
+      setLodDocumentFreshnessUnknown(false);
       return;
     }
-    setLodDocumentStatus('loading');
     try {
       const document = await operationsApplicationService.getExistingApplicationDocument(
         applicationProductDetailsId,
         OPERATIONS_DOCUMENT_TYPES.LOD
       );
       setLodDocument(document);
-      setLodDocumentStatus('ready');
+      setLodDocumentStale(false);
+      setLodDocumentFreshnessUnknown(Boolean(document));
     } catch (error) {
       console.error('Failed to load LOD PDF document:', error);
       setLodDocument(null);
-      setLodDocumentStatus('error');
+      setLodDocumentFreshnessUnknown(false);
     }
   }, [applicationProductDetailsId]);
 
@@ -192,33 +214,104 @@ export function InitialLodDetails() {
 
   const handleLodDocumentSaved = useCallback(async () => {
     await loadLodDocument();
-    showToast('success', 'LOD PDF saved successfully.');
-  }, [loadLodDocument, showToast]);
+  }, [loadLodDocument]);
 
-  const updatePoint = (localKey, patch) => {
-    setPoints((current) => current.map((point) => (
-      point.localKey === localKey
-        ? { ...point, ...patch, dirty: true, error: '' }
-        : point
-    )));
-  };
-
-  const handleStartEditPoint = (localKey) => {
-    setPoints((current) => current.map((point) => (
-      point.localKey === localKey
-        ? { ...point, editing: true }
-        : point
-    )));
+  const startEditMode = () => {
+    if (!canEdit || saving || loadState.status !== 'ready') return;
+    setSaveRecoveryRequired(false);
+    setDraftPoints(points.map(clonePoint));
+    setStagedDeleteIds(new Set());
+    setDeleteTarget(null);
+    setToast(null);
+    setIsEditMode(true);
   };
 
   const handleAddPoint = () => {
-    setPoints((current) => [...current, createDraftPoint()]);
+    if (!canEdit || !isEditMode || saving) return;
+    setDraftPoints((current) => [...current, createDraftPoint()]);
   };
 
-  const handleSaveAll = async () => {
-    if (!canEdit || saving) return;
-    if (!points.length) {
-      showToast('error', 'Add at least one LOD point before saving.');
+  const startWithNewDocument = () => {
+    if (!canEdit || saving || loadState.status !== 'ready') return;
+    setSaveRecoveryRequired(false);
+    setDraftPoints([...points.map(clonePoint), createDraftPoint()]);
+    setStagedDeleteIds(new Set());
+    setDeleteTarget(null);
+    setToast(null);
+    setIsEditMode(true);
+  };
+
+  const updateDraftPoint = (localKey, patch) => {
+    setDraftPoints((current) => current.map((point) => (
+      point.localKey === localKey
+        ? { ...point, ...patch, error: '' }
+        : point
+    )));
+  };
+
+  const hasDraftChanges = useMemo(() => {
+    if (!isEditMode) return false;
+    if (stagedDeleteIds.size || draftPoints.length !== points.length) return true;
+    const savedById = new Map(points.map((point) => [readPointId(point), point]));
+    return draftPoints.some((point) => {
+      const id = readPointId(point);
+      return !id || !savedById.has(id) || !samePointValues(point, savedById.get(id));
+    });
+  }, [draftPoints, isEditMode, points, stagedDeleteIds]);
+
+  const requestDeletePoint = (point) => {
+    if (!canEdit || !isEditMode || saving) return;
+    if (readPointId(point)) {
+      setDeleteTarget(point);
+      return;
+    }
+    setDraftPoints((current) => current.filter((row) => row.localKey !== point.localKey));
+  };
+
+  const handleConfirmDelete = () => {
+    if (!deleteTarget || saving) return;
+    const id = readPointId(deleteTarget);
+    if (id) setStagedDeleteIds((current) => new Set([...current, id]));
+    setDraftPoints((current) => current.filter((row) => row.localKey !== deleteTarget.localKey));
+    setDeleteTarget(null);
+  };
+
+  const discardDraftChanges = () => {
+    const shouldNavigate = pendingNavigation;
+    setDraftPoints([]);
+    setStagedDeleteIds(new Set());
+    setDeleteTarget(null);
+    setDiscardConfirmOpen(false);
+    setPendingNavigation(false);
+    setIsEditMode(false);
+    setSaveRecoveryRequired(false);
+    setToast(null);
+    if (shouldNavigate) navigate(loanBasicRoute);
+  };
+
+  const handleCancelEdit = () => {
+    if (saving) return;
+    if (hasDraftChanges) {
+      setDiscardConfirmOpen(true);
+      return;
+    }
+    discardDraftChanges();
+  };
+
+  const handleBackToLoanBasic = () => {
+    if (saving) return;
+    if (isEditMode && hasDraftChanges) {
+      setPendingNavigation(true);
+      setDiscardConfirmOpen(true);
+      return;
+    }
+    navigate(loanBasicRoute);
+  };
+
+  const handleSaveChanges = async () => {
+    if (!canEdit || saving || !isEditMode) return;
+    if (saveRecoveryRequired) {
+      showToast('error', 'Reload the saved LOD records before retrying these changes.');
       return;
     }
     if (!agentCustomerId) {
@@ -231,92 +324,148 @@ export function InitialLodDetails() {
       return;
     }
 
-    const validated = points.map((point) => ({
-      ...point,
-      error: validatePoint(point),
-    }));
-    const hasError = validated.some((point) => point.error);
-    if (hasError) {
-      setPoints(validated);
-      showToast('error', 'Fix the highlighted LOD points before saving.');
+    const validationErrors = draftPoints.map(validatePoint);
+    if (validationErrors.some(Boolean)) {
+      setDraftPoints((current) => current.map((point, index) => ({
+        ...point,
+        error: validationErrors[index] || '',
+      })));
+      showToast('error', 'Fix the highlighted documents before saving.');
       return;
     }
 
-    const toPersist = validated.filter((point) => !point.operationsLodDetailsId || point.dirty);
-    if (!toPersist.length) {
+    const savedById = new Map(points.map((point) => [readPointId(point), point]));
+    const draftById = new Map(draftPoints.filter((point) => readPointId(point)).map((point) => [readPointId(point), point]));
+    const additions = draftPoints.filter((point) => !readPointId(point));
+    const updates = draftPoints.filter((point) => {
+      const id = readPointId(point);
+      return id && savedById.has(id) && !samePointValues(point, savedById.get(id));
+    });
+    const deletions = points.filter((point) => {
+      const id = readPointId(point);
+      return id && (stagedDeleteIds.has(id) || !draftById.has(id));
+    });
+
+    if (!additions.length && !updates.length && !deletions.length) {
+      discardDraftChanges();
       showToast('success', 'No changes to save.');
       return;
     }
 
     setSaving(true);
+    const failures = [];
+    let persistedChangeSucceeded = false;
     try {
-      for (const point of toPersist) {
-        const lodDate = point.lodDate || todayDateInput();
-        const description = String(point.description || '').trim();
-        if (point.operationsLodDetailsId) {
-          await operationsLodDetailsService.update(point.operationsLodDetailsId, {
-            operationsLodDetailsId: point.operationsLodDetailsId,
-            lodDate,
-            description,
-            modifiedBy: userId,
-          });
-        } else {
+      for (const point of additions) {
+        try {
           await operationsLodDetailsService.create({
             agentCustomerId: Number(agentCustomerId),
-            lodDate,
-            description,
+            lodDate: point.lodDate,
+            description: String(point.description || '').trim(),
             createdBy: userId,
           });
+          persistedChangeSucceeded = true;
+        } catch (error) {
+          failures.push({ action: 'add', point, message: getLodApiErrorMessage(error, 'Add failed.') });
         }
       }
-      showToast('success', 'LOD points saved.');
-      await loadPoints();
-    } catch (error) {
-      showToast('error', getLodApiErrorMessage(error, 'Unable to save LOD points.'));
+
+      for (const point of updates) {
+        const id = readPointId(point);
+        try {
+          await operationsLodDetailsService.update(id, {
+            operationsLodDetailsId: id,
+            lodDate: point.lodDate,
+            description: String(point.description || '').trim(),
+            modifiedBy: userId,
+          });
+          persistedChangeSucceeded = true;
+        } catch (error) {
+          failures.push({ action: 'update', point, message: getLodApiErrorMessage(error, 'Update failed.') });
+        }
+      }
+
+      for (const point of deletions) {
+        const id = readPointId(point);
+        try {
+          await operationsLodDetailsService.delete(id);
+          persistedChangeSucceeded = true;
+        } catch (error) {
+          failures.push({ action: 'delete', point, message: getLodApiErrorMessage(error, 'Delete failed.') });
+        }
+      }
+
+      const refreshedPoints = await loadPoints({ preserveOnError: true });
+      if (Array.isArray(refreshedPoints)) {
+        if (failures.length) {
+          const nextDraft = refreshedPoints.map(clonePoint);
+          const failedUpdates = failures.filter((failure) => failure.action === 'update');
+          const failedDeletes = failures.filter((failure) => failure.action === 'delete');
+          const failedAdds = failures.filter((failure) => failure.action === 'add');
+          setStagedDeleteIds(new Set(failedDeletes.map(({ point }) => readPointId(point)).filter(Boolean)));
+
+          failedUpdates.forEach(({ point }) => {
+            const id = readPointId(point);
+            const index = nextDraft.findIndex((row) => readPointId(row) === id);
+            if (index >= 0) nextDraft[index] = { ...clonePoint(point), error: 'Update failed. Retry Save Changes.' };
+            else nextDraft.push({ ...clonePoint(point), error: 'Update failed. Retry Save Changes.' });
+          });
+          failedDeletes.forEach(({ point }) => {
+            const id = readPointId(point);
+            const index = nextDraft.findIndex((row) => readPointId(row) === id);
+            if (index >= 0) nextDraft[index] = { ...nextDraft[index], error: 'Delete failed. Retry Save Changes.' };
+            else nextDraft.push({ ...clonePoint(point), error: 'Delete failed. Retry Save Changes.' });
+          });
+          failedAdds.forEach(({ point }) => {
+            const alreadyPersisted = refreshedPoints.some((row) => samePointValues(row, point));
+            if (!alreadyPersisted) nextDraft.push({ ...clonePoint(point), error: 'Add failed. Retry Save Changes.' });
+          });
+          setDraftPoints(nextDraft);
+          setIsEditMode(true);
+          if (lodDocument && persistedChangeSucceeded) setLodDocumentStale(true);
+          if (lodDocument && persistedChangeSucceeded) setLodDocumentFreshnessUnknown(false);
+          const summary = failures.map((failure) => `${failure.action} “${String(failure.point.description || '').trim() || 'document'}”: ${failure.message}`).join(' ');
+          showToast('error', `Some changes were not saved. ${summary}`);
+        } else {
+          setDraftPoints([]);
+          setStagedDeleteIds(new Set());
+          setIsEditMode(false);
+          setSaveRecoveryRequired(false);
+          setDeleteTarget(null);
+          if (lodDocument && persistedChangeSucceeded) setLodDocumentStale(true);
+          if (lodDocument && persistedChangeSucceeded) setLodDocumentFreshnessUnknown(false);
+          showToast('success', 'LOD changes saved successfully.');
+        }
+      } else {
+        setIsEditMode(true);
+        setSaveRecoveryRequired(true);
+        setDraftPoints((current) => current.map((point) => ({
+          ...point,
+          error: point.error || 'Reload required before retrying these changes.',
+        })));
+        if (lodDocument && persistedChangeSucceeded) setLodDocumentStale(true);
+        if (lodDocument && persistedChangeSucceeded) setLodDocumentFreshnessUnknown(false);
+        showToast('error', 'Changes were submitted, but the saved records could not be reloaded. Review and retry carefully.');
+      }
     } finally {
       setSaving(false);
     }
   };
 
-  const handleConfirmDelete = async () => {
-    if (!deleteTarget || deleting) return;
-    setDeleting(true);
-    try {
-      if (deleteTarget.operationsLodDetailsId) {
-        await operationsLodDetailsService.delete(deleteTarget.operationsLodDetailsId);
-        showToast('success', 'LOD point deleted.');
-        await loadPoints();
-      } else {
-        setPoints((current) => current.filter((row) => row.localKey !== deleteTarget.localKey));
-        showToast('success', 'Draft LOD point removed.');
-      }
-      setDeleteTarget(null);
-    } catch (error) {
-      showToast('error', getLodApiErrorMessage(error, 'Unable to delete LOD point.'));
-    } finally {
-      setDeleting(false);
-    }
-  };
-
-  const hasPendingChanges = useMemo(
-    () => points.some((point) => !point.operationsLodDetailsId || point.dirty),
-    [points]
-  );
-
-  const savedPoints = useMemo(
-    () => points.filter((point) => point.operationsLodDetailsId && !point.dirty),
-    [points]
-  );
-
+  const visiblePoints = isEditMode
+    ? draftPoints.filter((point) => !stagedDeleteIds.has(readPointId(point)))
+    : points;
+  const isLoadedWithoutDocuments = !isEditMode && loadState.status === 'ready' && points.length === 0;
+  const hasLoadedDocuments = !isEditMode && loadState.status === 'ready' && points.length > 0;
   const emptyMessage = useMemo(() => {
     if (loadState.status === 'loading') return 'Loading LOD points…';
     if (loadState.status === 'error') return loadState.error;
-    if (!points.length) return 'No LOD points yet. Click Add LOD Point to create one.';
+    if (!visiblePoints.length) return 'No documents added yet. Click Add Document to get started.';
     return '';
-  }, [loadState, points.length]);
+  }, [loadState, visiblePoints.length]);
 
   return (
-    <OperationsLayout title="LOD Details" subtitle="Operations LOD manual entry">
+    <OperationsLayout title="List of Documents (LOD)" subtitle="Operations LOD manual entry">
       <div className="operations-lod-page">
         <OperationsWorkflowSteps
           activeStepId="loan-basic-details"
@@ -324,251 +473,239 @@ export function InitialLodDetails() {
           roleCode={roleCode}
         />
 
-        <div className="operations-lod-header">
-          <h1>LOD Details</h1>
-          <div className="operations-lod-header-actions">
-            <button
-              type="button"
-              className="operations-lod-button operations-lod-button--secondary"
-              onClick={() => navigate(loanBasicRoute)}
-            >
-              <ArrowLeft size={15} aria-hidden="true" />
-              Back to Loan Basic
-            </button>
-            {canEdit && (
-              <button
-                type="button"
-                className="operations-lod-button operations-lod-button--secondary"
-                onClick={handleAddPoint}
-                disabled={loadState.status === 'loading' || saving}
-              >
-                <Plus size={15} aria-hidden="true" />
-                Add LOD Point
-              </button>
-            )}
-            <LodPdf
-              points={savedPoints}
-              customerName={customerName}
-              agentCustomerId={agentCustomerId}
-              applicationProductDetailsId={applicationProductDetailsId}
-              customerCode={customerCode}
-              existingDocument={lodDocument}
-              onDocumentSaved={handleLodDocumentSaved}
-              showPreview={false}
-              generateButton={({
-                onGenerate,
-                onView,
-                onShare,
-                isExporting,
-                exportAction,
-                disabled,
-                canGenerate,
-                hasStoredPdf,
-              }) => {
-                const guardPoints = () => {
-                  if (hasPendingChanges) {
-                    showToast('error', 'Save LOD points before generating the PDF.');
-                    return false;
-                  }
-                  if (!savedPoints.length) {
-                    showToast('error', 'Save at least one LOD point before generating the PDF.');
-                    return false;
-                  }
-                  return true;
-                };
-                const guardGenerate = () => {
-                  if (!guardPoints()) return false;
-                  if (!applicationProductDetailsId) {
-                    showToast('error', 'Application product is required to save the LOD PDF.');
-                    return false;
-                  }
-                  if (!customerCode) {
-                    showToast('error', 'Customer code is required to save the LOD PDF.');
-                    return false;
-                  }
-                  return true;
-                };
-                return (
-                  <>
-                    <button
-                      type="button"
-                      className="operations-lod-button operations-lod-button--secondary"
-                      onClick={() => {
-                        if (!hasStoredPdf && !guardPoints()) return;
-                        onView();
-                      }}
-                      disabled={disabled || saving || loadState.status === 'loading'}
-                      title={hasStoredPdf ? 'View saved LOD PDF' : 'Preview LOD PDF from saved points'}
-                    >
-                      <Eye size={15} aria-hidden="true" />
-                      {isExporting && exportAction !== 'save' ? 'Opening…' : 'View LOD'}
-                    </button>
+        <section className="operations-lod-panel" aria-labelledby="operations-lod-points-title">
+          <div className="operations-lod-panel-heading">
+            <h2 id="operations-lod-points-title">Documents Received</h2>
+            <div className="operations-lod-panel-actions">
+              {isEditMode ? (
+                <button
+                  type="button"
+                  className="operations-lod-button operations-lod-button--secondary"
+                  onClick={handleAddPoint}
+                  disabled={saving}
+                >
+                  <Plus size={15} aria-hidden="true" />
+                  Add Document
+                </button>
+              ) : (
+                <>
+                  {isLoadedWithoutDocuments && canEdit && (
                     <button
                       type="button"
                       className="operations-lod-button operations-lod-button--primary"
-                      onClick={() => {
-                        if (!guardGenerate()) return;
-                        onGenerate();
-                      }}
-                      disabled={
-                        disabled
-                        || saving
-                        || loadState.status === 'loading'
-                        || !canGenerate
-                      }
-                      title={hasStoredPdf ? 'Regenerate and replace saved LOD PDF' : 'Generate and save LOD PDF'}
+                      onClick={startWithNewDocument}
+                      disabled={saving}
                     >
-                      <FileDown size={15} aria-hidden="true" />
-                      {isExporting && exportAction === 'save'
-                        ? 'Saving…'
-                        : hasStoredPdf
-                          ? 'Replace LOD'
-                          : 'Generate LOD'}
+                      <Plus size={15} aria-hidden="true" />
+                      Add Document
                     </button>
-                    <button
-                      type="button"
-                      className="operations-lod-button operations-lod-button--secondary"
-                      onClick={() => {
-                        if (!hasStoredPdf && !guardPoints()) return;
-                        onShare();
-                      }}
-                      disabled={
-                        disabled
-                        || saving
-                        || loadState.status === 'loading'
-                        || (!hasStoredPdf && !savedPoints.length)
-                      }
-                      title="Share the LOD PDF"
-                    >
-                      <Share2 size={15} aria-hidden="true" />
-                      {isExporting ? 'Sharing…' : 'Share LOD'}
-                    </button>
-                  </>
-                );
-              }}
-            />
+                  )}
+                  <LodPdf
+                  points={points}
+                  customerName={customerName}
+                  agentCustomerId={agentCustomerId}
+                  applicationProductDetailsId={applicationProductDetailsId}
+                  customerCode={customerCode}
+                  loanAccountNumber={application?.loanAccountNumber || application?.LoanAccountNumber}
+                  loanProduct={application?.loanProductName || application?.LoanProductName}
+                  existingDocument={lodDocument}
+                  documentStale={lodDocumentStale}
+                  documentFreshnessUnknown={lodDocumentFreshnessUnknown}
+                  canEdit={canEdit}
+                  onDocumentSaved={handleLodDocumentSaved}
+                  generateButton={(pdfActions) => {
+                    const {
+                      onGenerate,
+                      onView,
+                      onShare,
+                      isExporting,
+                      exportAction,
+                      disabled,
+                      canGenerate,
+                      hasStoredPdf,
+                      documentStale,
+                      documentFreshnessUnknown,
+                    } = pdfActions;
+                    return (
+                      <>
+                        {canEdit && hasLoadedDocuments && (
+                          <button
+                            type="button"
+                            className="operations-lod-button operations-lod-button--secondary"
+                            onClick={startEditMode}
+                            disabled={disabled || saving || loadState.status === 'loading'}
+                          >
+                            Edit
+                          </button>
+                        )}
+                        {hasStoredPdf && (
+                          <button
+                            type="button"
+                            className="operations-lod-button operations-lod-button--secondary"
+                            onClick={onView}
+                            disabled={disabled || saving || loadState.status === 'loading'}
+                            title="View saved LOD PDF"
+                          >
+                            <Eye size={15} aria-hidden="true" />
+                            {isExporting && exportAction !== 'save' ? 'Opening…' : 'View LOD'}
+                          </button>
+                        )}
+                        {canEdit && hasLoadedDocuments && (!hasStoredPdf || documentStale || documentFreshnessUnknown) && canGenerate && (
+                          <button
+                            type="button"
+                            className="operations-lod-button operations-lod-button--primary"
+                            onClick={onGenerate}
+                            disabled={disabled || saving || loadState.status === 'loading'}
+                            title={hasStoredPdf ? 'Replace the saved LOD PDF after freshness review' : 'Generate and save LOD PDF'}
+                          >
+                            <FileDown size={15} aria-hidden="true" />
+                            {isExporting && exportAction === 'save'
+                              ? 'Saving…'
+                              : hasStoredPdf
+                                ? 'Replace LOD'
+                                : 'Generate LOD'}
+                          </button>
+                        )}
+                        {hasStoredPdf && !documentStale && !documentFreshnessUnknown && (
+                          <button
+                            type="button"
+                            className="operations-lod-button operations-lod-button--secondary"
+                            onClick={onShare}
+                            disabled={disabled || saving || loadState.status === 'loading'}
+                            title="Share the saved LOD PDF"
+                          >
+                            <Share2 size={15} aria-hidden="true" />
+                            {isExporting ? 'Sharing…' : 'Share LOD'}
+                          </button>
+                        )}
+                        {(documentStale || documentFreshnessUnknown) && hasStoredPdf && (
+                          <span className="operations-lod-stale-note" role="status">
+                            {documentStale
+                              ? 'Saved PDF may be outdated'
+                              : 'Saved PDF freshness could not be verified'}
+                          </span>
+                        )}
+                      </>
+                    );
+                  }}
+                  />
+                </>
+              )}
+            </div>
           </div>
-        </div>
 
-        {lodDocumentStatus === 'ready' && lodDocument && (
-          <div className="operations-lod-toast is-success" role="status">
-            Saved LOD PDF is available. Use View LOD to open it, or Replace LOD to upload a new version.
-          </div>
-        )}
-
-        {toast && (
-          <div
-            className={['operations-lod-toast', toast.type === 'error' ? 'is-error' : 'is-success'].join(' ')}
-            role="status"
-          >
-            {toast.message}
-          </div>
-        )}
-
-        <section className="operations-lod-panel" aria-labelledby="operations-lod-points-title">
-          <div className="operations-lod-panel-heading">
-            <h2 id="operations-lod-points-title">LOD Points</h2>
-          </div>
+          {toast && (
+            <div
+              className={['operations-lod-toast', toast.type === 'error' ? 'is-error' : 'is-success'].join(' ')}
+              role="status"
+            >
+              {toast.message}
+            </div>
+          )}
 
           <div className="operations-lod-condition-group">
             {emptyMessage ? (
               <div className="operations-lod-state" role="status">{emptyMessage}</div>
             ) : (
-              <div className="operations-lod-list">
-                {points.map((point, index) => {
-                  const isRowEditable = canEdit && (point.editing || !point.operationsLodDetailsId);
-                  return (
-                  <div className="operations-lod-row" key={point.localKey}>
-                    <span className="operations-lod-number" aria-hidden="true">{index + 1}</span>
-
-                    <label className="operations-lod-field operations-lod-field--date">
-                      <span className="operations-lod-field-label">
-                        LOD Date <span className="operations-lod-required">*</span>
-                      </span>
-                      <input
-                        type="date"
-                        className={['operations-lod-control', point.error && !point.lodDate ? 'is-error' : ''].join(' ').trim()}
-                        value={point.lodDate || todayDateInput()}
-                        disabled={!isRowEditable || saving}
-                        onChange={(event) => updatePoint(point.localKey, { lodDate: event.target.value })}
-                      />
-                    </label>
-
-                    <label className="operations-lod-field operations-lod-field--description">
-                      <span className="operations-lod-field-label">
-                        Description
-                        <span style={{ fontWeight: 500, marginLeft: 6 }}>
-                          ({String(point.description || '').length}/{DESCRIPTION_MAX})
-                        </span>
-                      </span>
-                      <textarea
-                        className={[
-                          'operations-lod-control',
-                          'operations-lod-control--textarea',
-                          point.error && String(point.description || '').length > DESCRIPTION_MAX ? 'is-error' : '',
-                        ].join(' ').trim()}
-                        rows={3}
-                        maxLength={DESCRIPTION_MAX}
-                        placeholder={`Enter LOD point ${index + 1}`}
-                        value={point.description}
-                        disabled={!isRowEditable || saving}
-                        onChange={(event) => updatePoint(point.localKey, { description: event.target.value })}
-                      />
-                      {point.error && <span className="operations-lod-field-error">{point.error}</span>}
-                      {point.createdAt && (
-                        <span className="operations-lod-meta">Created: {formatDateTime(point.createdAt)}</span>
-                      )}
-                    </label>
-
-                    {canEdit && (
-                      <div className="operations-lod-row-actions">
-                        {point.operationsLodDetailsId && !point.editing && (
-                          <button
-                            type="button"
-                            className="operations-lod-icon-btn"
-                            title="Edit LOD point"
-                            aria-label="Edit LOD point"
-                            disabled={saving || deleting}
-                            onClick={() => handleStartEditPoint(point.localKey)}
-                          >
-                            <PencilLine size={15} aria-hidden="true" />
-                          </button>
+              <div className="operations-lod-table-wrap">
+                <table className={['operations-lod-table', isEditMode ? 'operations-lod-table--edit' : ''].join(' ').trim()}>
+                  <thead>
+                    <tr>
+                      <th scope="col" className="operations-lod-table__sno">S.No</th>
+                      <th scope="col" className="operations-lod-table__date">Collected Date</th>
+                      <th scope="col">Document Description</th>
+                      {isEditMode && <th scope="col" className="operations-lod-table__action">Action</th>}
+                    </tr>
+                  </thead>
+                  <tbody>
+                    {visiblePoints.map((point, index) => (
+                      <tr key={point.localKey}>
+                        <td className="operations-lod-table__sno">{index + 1}</td>
+                        <td className="operations-lod-table__date">
+                          {isEditMode ? (
+                            <input
+                              type="date"
+                              className={['operations-lod-table-control', point.error && !point.lodDate ? 'is-error' : ''].join(' ').trim()}
+                              value={point.lodDate || ''}
+                              disabled={saving}
+                              onChange={(event) => updateDraftPoint(point.localKey, { lodDate: event.target.value })}
+                              aria-label={`Collected date for document ${index + 1}`}
+                            />
+                          ) : formatDateDisplay(point.lodDate)}
+                        </td>
+                        <td className="operations-lod-table__description">
+                          {isEditMode ? (
+                            <>
+                              <textarea
+                                className={['operations-lod-table-control', 'operations-lod-table-control--textarea', point.error && (!String(point.description || '').trim() || String(point.description || '').length > DESCRIPTION_MAX) ? 'is-error' : ''].join(' ').trim()}
+                                rows={2}
+                                maxLength={DESCRIPTION_MAX}
+                                value={point.description}
+                                disabled={saving}
+                                onChange={(event) => updateDraftPoint(point.localKey, { description: event.target.value })}
+                                aria-label={`Document description for row ${index + 1}`}
+                              />
+                              {point.error && <span className="operations-lod-field-error" role="alert">{point.error}</span>}
+                            </>
+                          ) : String(point.description || '').trim() || '—'}
+                        </td>
+                        {isEditMode && (
+                          <td className="operations-lod-table__action">
+                            <div className="operations-lod-row-actions">
+                              <button
+                                type="button"
+                                className="operations-lod-icon-btn operations-lod-icon-btn--danger"
+                                title="Remove document from changes"
+                                aria-label={`Remove document ${index + 1}`}
+                                disabled={saving}
+                                onClick={() => requestDeletePoint(point)}
+                              >
+                                <Trash2 size={15} aria-hidden="true" />
+                              </button>
+                            </div>
+                          </td>
                         )}
-                        <button
-                          type="button"
-                          className="operations-lod-icon-btn operations-lod-icon-btn--danger"
-                          title={point.operationsLodDetailsId ? 'Delete LOD point' : 'Remove draft'}
-                          aria-label={point.operationsLodDetailsId ? 'Delete LOD point' : 'Remove draft'}
-                          disabled={saving || deleting}
-                          onClick={() => setDeleteTarget(point)}
-                        >
-                          {point.operationsLodDetailsId
-                            ? <Trash2 size={15} aria-hidden="true" />
-                            : <Minus size={15} aria-hidden="true" />}
-                        </button>
-                      </div>
-                    )}
-                  </div>
-                  );
-                })}
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
               </div>
             )}
           </div>
+
+          {isEditMode && (
+            <div className="operations-lod-card-footer">
+              <button
+                type="button"
+                className="operations-lod-button operations-lod-button--secondary"
+                onClick={handleCancelEdit}
+                disabled={saving}
+              >
+                Cancel
+              </button>
+              <button
+                type="button"
+                className="operations-lod-button operations-lod-button--primary"
+                onClick={handleSaveChanges}
+                disabled={saving || saveRecoveryRequired}
+                title={saveRecoveryRequired ? 'Reload the saved LOD records before retrying' : 'Save all LOD changes'}
+              >
+                <Save size={15} aria-hidden="true" />
+                {saving ? 'Saving Changes…' : 'Save Changes'}
+              </button>
+            </div>
+          )}
         </section>
 
-        {canEdit && (
-          <div className="operations-lod-footer">
-            <button
-              type="button"
-              className="operations-lod-button operations-lod-button--primary"
-              onClick={handleSaveAll}
-              disabled={loadState.status === 'loading' || saving || !points.length || !hasPendingChanges}
-            >
-              <Save size={15} aria-hidden="true" />
-              {saving ? 'Saving…' : 'Save'}
-            </button>
-          </div>
-        )}
+        <button
+          type="button"
+          className="operations-lod-button operations-lod-button--secondary operations-lod-back-button"
+          onClick={handleBackToLoanBasic}
+          disabled={saving}
+        >
+          <ArrowLeft size={15} aria-hidden="true" />
+          Back to Loan Basic
+        </button>
 
         {deleteTarget && (
           <div className="operations-lod-modal-overlay" role="presentation">
@@ -580,22 +717,20 @@ export function InitialLodDetails() {
             >
               <div className="operations-lod-confirmation-header">
                 <h2 id="operations-lod-delete-title">
-                  {deleteTarget.operationsLodDetailsId ? 'Delete LOD Point?' : 'Remove Draft Point?'}
+                  Delete Document?
                 </h2>
                 <button
                   type="button"
                   className="operations-lod-icon-btn"
                   onClick={() => setDeleteTarget(null)}
-                  disabled={deleting}
+                  disabled={saving}
                   aria-label="Close"
                 >
                   <X size={15} aria-hidden="true" />
                 </button>
               </div>
               <p>
-                {deleteTarget.operationsLodDetailsId
-                  ? 'This permanently deletes the LOD point from the server. This cannot be undone.'
-                  : 'This removes the unsaved draft point from the list.'}
+                This document will be removed from the draft and deleted only when Save Changes is clicked.
               </p>
               {deleteTarget.description && (
                 <p><strong>{deleteTarget.description}</strong></p>
@@ -605,7 +740,7 @@ export function InitialLodDetails() {
                   type="button"
                   className="operations-lod-button operations-lod-button--secondary"
                   onClick={() => setDeleteTarget(null)}
-                  disabled={deleting}
+                  disabled={saving}
                 >
                   Cancel
                 </button>
@@ -613,13 +748,52 @@ export function InitialLodDetails() {
                   type="button"
                   className="operations-lod-button operations-lod-button--danger"
                   onClick={handleConfirmDelete}
-                  disabled={deleting}
+                  disabled={saving}
                 >
-                  {deleting
-                    ? 'Deleting…'
-                    : deleteTarget.operationsLodDetailsId
-                      ? 'Delete'
-                      : 'Remove'}
+                  Remove from Changes
+                </button>
+              </div>
+            </div>
+          </div>
+        )}
+
+        {discardConfirmOpen && (
+          <div className="operations-lod-modal-overlay" role="presentation">
+            <div
+              className="operations-lod-confirmation"
+              role="dialog"
+              aria-modal="true"
+              aria-labelledby="operations-lod-discard-title"
+            >
+              <div className="operations-lod-confirmation-header">
+                <h2 id="operations-lod-discard-title">Discard unsaved changes?</h2>
+                <button
+                  type="button"
+                  className="operations-lod-icon-btn"
+                  onClick={() => { setDiscardConfirmOpen(false); setPendingNavigation(false); }}
+                  disabled={saving}
+                  aria-label="Close"
+                >
+                  <X size={15} aria-hidden="true" />
+                </button>
+              </div>
+              <p>Unsaved additions, edits and staged deletions will be discarded. No mutation request will be sent.</p>
+              <div className="operations-lod-confirmation-actions">
+                <button
+                  type="button"
+                  className="operations-lod-button operations-lod-button--secondary"
+                  onClick={() => { setDiscardConfirmOpen(false); setPendingNavigation(false); }}
+                  disabled={saving}
+                >
+                  Keep Editing
+                </button>
+                <button
+                  type="button"
+                  className="operations-lod-button operations-lod-button--danger"
+                  onClick={discardDraftChanges}
+                  disabled={saving}
+                >
+                  Discard Changes
                 </button>
               </div>
             </div>

@@ -6,6 +6,10 @@ import { resolveApiUrl } from '../../../../../../Core/src/api/apiConfig';
 import OperationsDocumentViewer from '../../../components/OperationsDocumentViewer';
 import OperationsReadOnlyDocumentViewer from '../../../components/OperationsReadOnlyDocumentViewer';
 import { getWorkflowStatusName } from '../../../components/operationsDashboardUtils';
+import {
+  getOperationsStatusLabel,
+  isFinalOperationsStatus,
+} from '../../../../../../Core/src/utils/applicationWorkflowStatus';
 import { useOperationsApplication } from '../../../context/OperationsApplicationContext';
 import { buildOperationsRoute, ROUTES } from '../../../config/routeConfig';
 import { getWorkflowApiErrorMessage } from '../../../services/operationsWorkflowService';
@@ -17,7 +21,6 @@ const STATUS_LABELS = Object.freeze({
   SUBMITTED_TO_CHECKER: 'Submitted to Checker',
   CHECKER_IN_PROGRESS: 'Checker Verification In Progress',
   RESUBMITTED_TO_CHECKER: 'Resubmitted to Checker',
-  LOAN_ACTIVATED: 'Loan Activated',
 });
 
 function displayValue(value) {
@@ -27,12 +30,15 @@ function displayValue(value) {
 function statusLabel(application) {
   const code = application?.furtherDisbursementRequestId
     ? String(application?.requestStatus || '').trim().toUpperCase()
-    : String(application?.workflowStatusCode || '').trim().toUpperCase();
+    : String(application?.operationsStatus || application?.workflowStatusCode || '').trim().toUpperCase();
   if (application?.furtherDisbursementRequestId) {
     return {
       SUBMITTED: 'Further Disbursement Submitted to Checker',
       CHECKER_IN_PROGRESS: 'Further Disbursement Verification In Progress',
     }[code] || 'Further Disbursement';
+  }
+  if (isFinalOperationsStatus(application?.operationsStatus || code)) {
+    return getOperationsStatusLabel(application?.operationsStatus || code);
   }
   return STATUS_LABELS[code] || getWorkflowStatusName(application) || displayValue(application?.operationsStatus);
 }
@@ -84,8 +90,9 @@ export default function SubmittedToCheckerApplications() {
     return applications.filter((application) => {
       const code = application?.furtherDisbursementRequestId
         ? String(application?.requestStatus || '').trim().toUpperCase()
-        : String(application?.workflowStatusCode || application?.operationsStatus || '').trim().toUpperCase();
-      if (statusFilter !== 'ALL' && code !== statusFilter) return false;
+        : String(application?.operationsStatus || application?.workflowStatusCode || '').trim().toUpperCase();
+      if (statusFilter === 'FINAL_OPERATIONS' && !isFinalOperationsStatus(code)) return false;
+      if (statusFilter !== 'ALL' && statusFilter !== 'FINAL_OPERATIONS' && code !== statusFilter) return false;
       if (!term) return true;
       return [
       application.fullName,
@@ -136,7 +143,7 @@ export default function SubmittedToCheckerApplications() {
                 <option value="SUBMITTED">Further Disbursement Submitted to Checker</option>
                 <option value="CHECKER_IN_PROGRESS">Checker Verification In Progress</option>
                 <option value="RESUBMITTED_TO_CHECKER">Resubmitted to Checker</option>
-                <option value="LOAN_ACTIVATED">Loan Activated</option>
+                <option value="FINAL_OPERATIONS">Loan Disbursement</option>
               </select>
             </label>
             <span className="operations-new-applications-count">Showing {filteredApplications.length} of {applications.length}</span>
