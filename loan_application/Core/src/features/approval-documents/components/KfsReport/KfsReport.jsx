@@ -26,7 +26,7 @@ import {
   fmtINR,
   usePrintAndPdf,
 } from '../../utils/documentExportHelper';
-import { amountInWords, calcApr, calcEmi, calcKfsTotals, EMI_DUE_DAY, GST_RATE } from '../../utils/kfsCalc';
+import { amountInWords, calcApr, calcKfsTotals, calcRateShockImpact, EMI_DUE_DAY, GST_RATE } from '../../utils/kfsCalc';
 import './KfsReport.css';
 
 const LENDER_NAME = 'Sivels Holdings (P) Ltd';
@@ -34,7 +34,6 @@ const LENDER_SHORT = 'Sivels';
 const LENDER_ADDRESS_LINES = ['New No. 86, Old No. 1091,', 'Periyar EVR High Road,', 'Chennai - 600007.'];
 const DOC_LABEL = 'Key Facts Statement';
 const RATE_SHOCK = 0.25;
-const MAX_TENOR_EXTENSION_MONTHS = 12;
 const RESET_PERIODICITY_MONTHS = 3;
 const SCHEDULE_FIRST_PAGE_ROWS = 14;
 const SCHEDULE_ROWS_PER_PAGE = 44;
@@ -400,8 +399,18 @@ export default function KfsReport({
   const apr = isOperationsMode ? null : (totals.emi ? calcApr(netDisbursed, totals.emi, tenure) : null);
 
   const spread = !isOperationsMode && baseRate != null && finalRate != null ? finalRate - baseRate : null;
-  const shockedEmi = isOperationsMode ? null : calcEmi(principal, (finalRate || 0) + RATE_SHOCK, tenure);
-  const extendedTenure = !isOperationsMode && tenure ? tenure + MAX_TENOR_EXTENSION_MONTHS : null;
+  // Shock impact must use the disclosed loan amount (sanctioned), not a partial schedule tranche.
+  const shockPrincipal =
+    sanctionedAmount != null && sanctionedAmount > 0 ? sanctionedAmount : principal;
+  const rateShockImpact = calcRateShockImpact({
+    principal: shockPrincipal,
+    annualRate: finalRate ?? rate,
+    months: tenure,
+    emi: totals.emi,
+    rateShock: RATE_SHOCK,
+  });
+  const shockedEmiChange = rateShockImpact.emiChange;
+  const shockedEpiCountChange = rateShockImpact.epiCountChange;
 
   /* ── Parties ─────────────────────────────────────────────────────── */
 
@@ -732,8 +741,8 @@ export default function KfsReport({
                 <td>{nil(fmtPct(finalRate))}</td>
                 <td>{RESET_PERIODICITY_MONTHS}</td>
                 <td>{RESET_PERIODICITY_MONTHS}</td>
-                <td>{nil(fmtRupee(shockedEmi))}</td>
-                <td>{nil(extendedTenure)}</td>
+                <td>{nil(fmtRupee(shockedEmiChange))}</td>
+                <td>{nil(shockedEpiCountChange)}</td>
               </tr>
             </tbody>
           </table>

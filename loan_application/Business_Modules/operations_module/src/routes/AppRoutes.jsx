@@ -9,6 +9,7 @@ import PendingApplications from '../pages/Maker/PendingApplications/PendingAppli
 import SubmittedToCheckerApplications from '../pages/Maker/SubmittedToCheckerApplications/SubmittedToCheckerApplications';
 import ReturnedApplications from '../pages/Maker/ReturnedApplications/ReturnedApplications';
 import LoanBasicDetails from '../pages/Maker/LoanBasicDetails/LoanBasicDetails';
+import LodDetails from '../pages/Maker/LodDetails/LodDetails';
 import RepaymentSchedule from '../pages/Maker/RepaymentSchedule/RepaymentSchedule';
 import Fees from '../pages/Maker/Fees/Fees';
 import Covenants from '../pages/Maker/Covenants/Covenants';
@@ -112,6 +113,16 @@ export default function AppRoutes() {
           }
         />
         <Route
+          path={ROUTES.MAKER_LOD_DETAILS}
+          element={
+            <OperationsGuard allowedRoles={['MAKER']}>
+              <OperationsApplicationGate title="LOD Details">
+                <LodDetails />
+              </OperationsApplicationGate>
+            </OperationsGuard>
+          }
+        />
+        <Route
           path={ROUTES.MAKER_FEES}
           element={
             <OperationsGuard allowedRoles={['MAKER']}>
@@ -207,6 +218,16 @@ export default function AppRoutes() {
             <OperationsGuard allowedRoles={['CHECKER']}>
               <OperationsApplicationGate title="Loan Basic Details">
                 <LoanBasicDetails />
+              </OperationsApplicationGate>
+            </OperationsGuard>
+          }
+        />
+        <Route
+          path={ROUTES.CHECKER_LOD_DETAILS}
+          element={
+            <OperationsGuard allowedRoles={['CHECKER']}>
+              <OperationsApplicationGate title="LOD Details">
+                <LodDetails />
               </OperationsApplicationGate>
             </OperationsGuard>
           }

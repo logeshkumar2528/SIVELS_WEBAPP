@@ -15,6 +15,7 @@ export const OPERATIONS_DOCUMENT_TYPES = Object.freeze({
   RECOMMENDATION_SHEET: 'RECOMMENDATION_SHEET',
   SANCTION_LETTER: 'SANCTION_LETTER',
   KFS: 'KFS',
+  LOD: 'LOD',
 });
 
 function unwrapList(response) {

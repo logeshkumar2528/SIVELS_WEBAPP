@@ -2095,7 +2095,6 @@ export function InitialRepaymentSchedule({ requestMode = false } = {}) {
                 <SummaryField label="Maturity Date" value={requestPreviewSummary.maturityDate} type="date" />
                 <SummaryField label="Current Disbursement Date" value={requestPreviewSummary.disbursementDate} type="date" />
                 <SummaryField label="Source Schedule ID" value={requestPreviewSummary.sourceScheduleId} type="number" />
-                <SummaryField label="Source Schedule Version" value={requestPreviewSummary.sourceScheduleVersion} type="number" />
                 <SummaryField label="Loan Start Date" value={readValue(savedLoanBasic, 'loanStartDate', 'LoanStartDate')} type="date" />
               </>
             ) : SUMMARY_FIELDS.map(([label, field, type]) => (
@@ -2172,7 +2171,6 @@ export function InitialRepaymentSchedule({ requestMode = false } = {}) {
                     <th>Frozen EMIs</th>
                     <th>Revised EMI</th>
                     <th>Revised Tenure</th>
-                    <th>Schedule Version</th>
                     <th>Created Date</th>
                   </tr>
                 </thead>
@@ -2187,7 +2185,6 @@ export function InitialRepaymentSchedule({ requestMode = false } = {}) {
                       <td>{formatNumber(readValue(item, 'frozenEmiCount', 'FrozenEmiCount'))}</td>
                       <td>{formatAmount(readValue(item, 'resultMonthlyEmi', 'ResultMonthlyEmi'))}</td>
                       <td>{formatNumber(readValue(item, 'resultTenureMonths', 'ResultTenureMonths'))}</td>
-                      <td>{formatNumber(readValue(item, 'resultScheduleVersion', 'ResultScheduleVersion'))}</td>
                       <td>{formatScheduleDate(readValue(item, 'createdAt', 'CreatedAt'))}</td>
                     </tr>
                   ))}
@@ -2243,7 +2240,7 @@ export function InitialRepaymentSchedule({ requestMode = false } = {}) {
               <header className="operations-repayment-kfs-modal__header">
                 <div>
                   <h2 id="operations-repayment-revision-title">Revise Interest Rate</h2>
-                  <p>Backend recalculates the remaining repayment schedule and creates a new schedule version.</p>
+                  <p>Backend recalculates the remaining repayment schedule.</p>
                 </div>
                 <button type="button" onClick={() => setRevisionModalOpen(false)} disabled={revisionState.status === 'loading'}>Close</button>
               </header>

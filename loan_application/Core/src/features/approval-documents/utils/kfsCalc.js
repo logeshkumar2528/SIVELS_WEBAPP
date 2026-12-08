@@ -14,6 +14,69 @@ export function calcEmi(principal, annualRate, months) {
   return (principal * r * factor) / (factor - 1);
 }
 
+/**
+ * Tenure (months) needed to amortize `principal` at `annualRate` with a fixed EMI.
+ * Returns null when the EMI cannot clear interest (never amortizes).
+ */
+export function calcTenureMonths(principal, annualRate, emi) {
+  if (!(principal > 0) || !(emi > 0)) return null;
+  const r = (annualRate || 0) / 12 / 100;
+  if (r === 0) return Math.ceil(principal / emi);
+  if (emi <= principal * r) return null;
+  const n = Math.log(emi / (emi - principal * r)) / Math.log(1 + r);
+  if (!Number.isFinite(n) || n <= 0) return null;
+  return Math.ceil(n);
+}
+
+/** Principal that produces `emi` at `annualRate` over `months`. */
+export function calcPrincipalFromEmi(emi, annualRate, months) {
+  if (!(emi > 0) || !(months > 0) || annualRate == null || annualRate < 0) return null;
+  const r = (annualRate || 0) / 12 / 100;
+  if (r === 0) return emi * months;
+  const factor = (1 + r) ** months;
+  const principal = (emi * (factor - 1)) / (r * factor);
+  return Number.isFinite(principal) && principal > 0 ? principal : null;
+}
+
+/**
+ * Impact of a +rateShock (default 25 bps) change in R:
+ * - emiChange: EMI increase if tenure is held constant
+ * - epiCountChange: extra EPIs if EMI is held constant (normal KFS course)
+ *
+ * Prefers the disclosed EPI to back-solve principal so impact matches the KFS
+ * instalment row even when schedule/sanction amounts disagree.
+ */
+export function calcRateShockImpact({
+  principal,
+  annualRate,
+  months,
+  emi = null,
+  rateShock = 0.25,
+}) {
+  if (!(months > 0) || annualRate == null || annualRate < 0) {
+    return { emiChange: null, epiCountChange: null };
+  }
+
+  const fromEmi = emi != null && emi > 0 ? calcPrincipalFromEmi(emi, annualRate, months) : null;
+  const effectivePrincipal = fromEmi != null && fromEmi > 0
+    ? fromEmi
+    : (principal > 0 ? principal : null);
+  if (!(effectivePrincipal > 0)) return { emiChange: null, epiCountChange: null };
+
+  const baseEmi = emi != null && emi > 0 ? emi : calcEmi(effectivePrincipal, annualRate, months);
+  if (!(baseEmi > 0)) return { emiChange: null, epiCountChange: null };
+
+  const shockedRate = annualRate + rateShock;
+  const shockedEmi = calcEmi(effectivePrincipal, shockedRate, months);
+  if (shockedEmi == null) return { emiChange: null, epiCountChange: null };
+
+  const emiChange = Math.round(shockedEmi) - Math.round(baseEmi);
+  const shockedTenure = calcTenureMonths(effectivePrincipal, shockedRate, baseEmi);
+  const epiCountChange = shockedTenure == null ? null : Math.max(0, shockedTenure - months);
+
+  return { emiChange, epiCountChange };
+}
+
 /** First EMI falls on the due day of the month after `startDate`. */
 export function firstDueDate(startDate, dueDay = EMI_DUE_DAY) {
   const base = startDate ? new Date(startDate) : new Date();

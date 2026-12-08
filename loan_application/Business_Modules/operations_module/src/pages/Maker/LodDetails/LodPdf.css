@@ -1,0 +1,201 @@
+.operations-lod-pdf-report {
+  --lod-primary: #0f7a4c;
+  --lod-border: #94a3b8;
+  --lod-label: #334155;
+  --lod-muted: #64748b;
+  --lod-text: #0f172a;
+  display: inline-flex;
+  align-items: center;
+}
+
+.operations-lod-pdf-actions {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.operations-lod-pdf-report > .operations-lod-toast {
+  position: fixed;
+  top: 88px;
+  right: 24px;
+  z-index: 45;
+  max-width: 360px;
+}
+
+.operations-lod-pdf-report .cam-page.lod-page {
+  padding: 26px 34px 34px;
+  font-family: Arial, Helvetica, sans-serif;
+  font-size: 11px;
+  line-height: 1.45;
+  color: var(--lod-text);
+  border: none;
+  border-radius: 0;
+}
+
+.operations-lod-pdf-report .cam-page.lod-page::after {
+  display: none;
+}
+
+.lod-page-header {
+  display: flex;
+  justify-content: flex-end;
+  margin-bottom: 12px;
+}
+
+.lod-header-logo {
+  height: 40px;
+  width: auto;
+}
+
+.lod-page-body {
+  flex: 1;
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+}
+
+.lod-doc-title {
+  margin: 0;
+  padding: 10px 0;
+  border-top: 1px solid var(--lod-primary);
+  border-bottom: 1px solid var(--lod-primary);
+  text-align: center;
+  font-size: 13px;
+  font-weight: 700;
+  letter-spacing: 0.06em;
+  color: var(--lod-label);
+  text-transform: uppercase;
+}
+
+.lod-meta-table {
+  width: 100%;
+  border-collapse: collapse;
+  table-layout: fixed;
+}
+
+.lod-meta-table th,
+.lod-meta-table td {
+  border: 1px solid var(--lod-border);
+  padding: 6px 8px;
+  text-align: left;
+  vertical-align: middle;
+}
+
+.lod-meta-table th {
+  width: 28%;
+  background: #f8fafc;
+  font-weight: 600;
+  color: var(--lod-muted);
+}
+
+.lod-meta-table td {
+  color: var(--lod-label);
+}
+
+.lod-section-title {
+  margin: 0;
+  font-size: 12px;
+  font-weight: 700;
+  color: var(--lod-primary);
+}
+
+.lod-points-table {
+  width: 100%;
+  border-collapse: collapse;
+  table-layout: fixed;
+}
+
+.lod-points-table th,
+.lod-points-table td {
+  border: 1px solid var(--lod-border);
+  padding: 6px 8px;
+  text-align: left;
+  vertical-align: top;
+  word-wrap: break-word;
+}
+
+.lod-points-table th {
+  background: #f8fafc;
+  font-weight: 700;
+  color: var(--lod-muted);
+}
+
+.lod-points-table td {
+  color: var(--lod-text);
+}
+
+.lod-points-col-sno {
+  width: 56px;
+  text-align: center;
+}
+
+.lod-points-col-date {
+  width: 120px;
+}
+
+.lod-points-col-description {
+  white-space: pre-wrap;
+}
+
+.lod-empty-note {
+  color: var(--lod-muted);
+  font-style: italic;
+}
+
+.lod-pdf-preview-wrap {
+  margin-top: 8px;
+}
+
+.lod-pdf-preview-wrap .cam-print-root {
+  max-height: 520px;
+  overflow: auto;
+}
+
+/* Keep layout measurable for html2canvas, but off the visible page. */
+.lod-pdf-offscreen {
+  position: fixed;
+  left: -10000px;
+  top: 0;
+  width: 860px;
+  pointer-events: none;
+  opacity: 0;
+}
+
+.operations-lod-pdf-viewer {
+  width: min(920px, 100%);
+  max-height: min(90vh, 960px);
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  background: #fff;
+  border-radius: 12px;
+  border: 1px solid #dce8e0;
+  padding: 14px;
+}
+
+.operations-lod-pdf-viewer-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.operations-lod-pdf-viewer-header h2 {
+  margin: 0;
+  font-size: 1.05rem;
+  color: #1f3d2f;
+}
+
+.operations-lod-pdf-frame {
+  width: 100%;
+  height: min(70vh, 720px);
+  border: 1px solid #dce8e0;
+  border-radius: 8px;
+  background: #f8fafc;
+}
+
+.operations-lod-pdf-viewer-actions {
+  display: flex;
+  justify-content: flex-end;
+  gap: 8px;
+}

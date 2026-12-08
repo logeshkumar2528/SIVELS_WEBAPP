@@ -320,7 +320,6 @@ export default function RecommendationSheet({
         backOfficeService.getNegativeFIDeviationMasters(),
         backOfficeService.getApplicationNegativeFIDecisions(appProdId),
         custId ? backOfficeService.getLatestCreditDecision(custId) : Promise.resolve(null),
-        backOfficeService.getCreditManagers(),
         backOfficeService.getFinalAssessment(appProdId),
       ]);
       if (!isMounted) return;
@@ -331,7 +330,7 @@ export default function RecommendationSheet({
         deviationMasters, deviationDecisions,
         cirDeviationMasters, cirDeviationDecisions,
         negativeFiMasters, negativeFiDecisions,
-        creditDecision, creditManagers, finalAssessmentRes,
+        creditDecision, finalAssessmentRes,
       ] = results.map(settledValue);
 
       const finalAssessment = finalAssessmentRes?.value !== undefined ? finalAssessmentRes.value : finalAssessmentRes;
@@ -366,7 +365,6 @@ export default function RecommendationSheet({
         negativeFiMasters: toList(negativeFiMasters),
         negativeFiDecisions: toList(negativeFiDecisions),
         creditDecision: firstRecord(creditDecision),
-        creditManagers: toList(creditManagers),
         finalMethod,
       });
       setLoading(false);
@@ -421,16 +419,10 @@ export default function RecommendationSheet({
     distanceFromBranch != null ? `${distanceFromBranch} Kms from Branch` : null,
   ].filter((v) => !isBlank(v)).join(' - ');
 
-  const sourcingBy =
-    pick(raw, ['rmName', 'RmName']) ??
-    pick(productRecord, ['rmName', 'RmName']) ??
-    pick(data.rm, ['fullName', 'FullName']) ??
-    pick(verificationData, ['rmName']);
-  const agentName = pick(raw, ['agentName', 'AgentName']) ?? pick(verificationData, ['agentName']);
   const channelName =
     nameById(data.sourcingChannels, 'sourcingChannelId', 'sourcingChannelName', productRecord.sourcingChannelId) ??
     pick(productWrapper, ['sourcingChannelName', 'SourcingChannelName']);
-  const sourcingChannel = [channelName, agentName].filter((v) => !isBlank(v)).join(' - ');
+  const sourcingChannel = channelName;
 
   /* ── PD sheet ────────────────────────────────────────────────────── */
 
@@ -839,21 +831,46 @@ export default function RecommendationSheet({
 
   /* ── Sign-off ────────────────────────────────────────────────────── */
 
-  const creditManagerName = (() => {
-    const id = pick(creditDecision, ['creditManagerId', 'CreditManagerId']);
-    if (id == null) return null;
-    const manager = (data.creditManagers || []).find(
-      (m) => String(m.creditManagerId ?? m.CreditManagerId ?? m.id ?? m.Id) === String(id)
-    );
-    return pick(manager, ['fullName', 'FullName', 'name', 'Name']);
-  })();
-  const withRole = (name, role) => (isBlank(name) ? role : `${name} – ${role}`);
-  const signOffGroups = [
-    ['Proposed by', [withRole(sourcingBy, 'Relationship Manager'), withRole(pdDoneBy, 'PD Officer')]],
-    ['Recommended by', [withRole(creditManagerName, 'Credit Manager'), 'Credit Head']],
-    ['Risk Reviewed by', ['Head Risk', 'Chief Risk Officer']],
-    ['Approved by (Any 2 of above)', ['Chief Business Officer', 'Chief Operating Officer', 'Managing Director & CEO']],
-  ];
+  const backOfficeReviewRows = useMemo(() => {
+    const operators = data.backOfficeUsers || [];
+    const grouped = new Map();
+
+    (data.stepVerifications || []).forEach((verification) => {
+      const remarks = pick(verification, ['remarks', 'Remarks']);
+      if (isBlank(remarks)) return;
+
+      const operatorId = pick(verification, [
+        'verifiedByBackOfficeId',
+        'VerifiedByBackOfficeId',
+        'backOfficeId',
+        'BackOfficeId',
+      ]);
+      const operator = operators.find(
+        (item) => String(item.backOfficeId ?? item.BackOfficeId ?? item.id ?? item.Id) === String(operatorId)
+      );
+      const name = pick(operator, ['fullName', 'FullName', 'name', 'Name']) || 'Back Office';
+      const department = pick(operator, [
+        'department',
+        'Department',
+        'departmentName',
+        'DepartmentName',
+      ]) || 'Back Office';
+      const key = `${operatorId ?? name}|${department}`;
+      const existing = grouped.get(key);
+
+      if (existing) {
+        existing.remarks.push(String(remarks));
+      } else {
+        grouped.set(key, { name, department, remarks: [String(remarks)] });
+      }
+    });
+
+    return Array.from(grouped.values()).map(({ name, department, remarks }) => [
+      name,
+      department,
+      remarks.join('\n'),
+    ]);
+  }, [data.backOfficeUsers, data.stepVerifications]);
 
   const recommendationText = `On the basis of overall Credit Appraisal & detailed analysis, case recommendation under ${product || 'the proposed product'} for amount of ${nil(fmtLacs(loanAmount))}, total exposure of ${nil(fmtCrores(totalExposure))}.`;
   const coApplicantNames = coApplicants.map((co) => co.name).filter((v) => !isBlank(v)).join(', ');
@@ -918,10 +935,7 @@ export default function RecommendationSheet({
                 <th>Case Location</th><td>{nil(location)}</td>
                 <th>Branch &amp; distance from branch</th><td>{nil(branchAndDistance)}</td>
               </tr>
-              <tr>
-                <th>Sourcing done by</th><td>{nil(sourcingBy)}</td>
-                <th>Sourcing Channel</th><td>{nil(sourcingChannel)}</td>
-              </tr>
+              <tr><th>Sourcing Channel</th><td colSpan={3}>{nil(sourcingChannel)}</td></tr>
               <tr>
                 <th>Applicant</th>
                 <td colSpan={3}>
@@ -1131,25 +1145,30 @@ export default function RecommendationSheet({
           </div>
         </SheetPage>
 
-        {/* Page 6: Sign-off */}
+        {/* Page 6: Back Office review remarks */}
         <SheetPage>
-          <table className="rs-table rs-signoff">
+          <table className="rs-table rs-signoff rs-backoffice-review">
             <colgroup>
-              <col className="rs-col-signoff" />
+              <col className="rs-col-review-name" />
+              <col className="rs-col-review-department" />
               <col />
             </colgroup>
             <tbody>
-              {signOffGroups.map(([group, people]) => (
-                <React.Fragment key={group}>
-                  <tr><td colSpan={2} className="rs-signoff-group">{group}</td></tr>
-                  {people.map((person) => (
-                    <tr key={`${group}-${person}`}>
-                      <td>{person}</td>
-                      <td />
-                    </tr>
-                  ))}
-                </React.Fragment>
-              ))}
+              <tr><td colSpan={3} className="rs-signoff-group">Back Office Review</td></tr>
+              <tr className="rs-review-headings">
+                <th>Name</th>
+                <th>Department</th>
+                <th>Remarks</th>
+              </tr>
+              {backOfficeReviewRows.length > 0 ? backOfficeReviewRows.map(([name, department, remarks]) => (
+                <tr key={`${name}-${department}`}>
+                  <td>{name}</td>
+                  <td>{department}</td>
+                  <td className="rs-review-remarks">{remarks}</td>
+                </tr>
+              )) : (
+                <tr><td colSpan={3} className="rs-nil-row">{NIL}</td></tr>
+              )}
             </tbody>
           </table>
         </SheetPage>

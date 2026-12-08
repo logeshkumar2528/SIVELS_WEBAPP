@@ -37,6 +37,14 @@
   gap: 16px;
 }
 
+.operations-loan-section-heading-actions {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex: 0 0 auto;
+  flex-wrap: wrap;
+}
+
 .operations-loan-further-disbursement-button {
   flex: 0 0 auto;
 }
