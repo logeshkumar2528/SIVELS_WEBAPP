@@ -99,6 +99,7 @@ export function LodPdf({
   const viewerUrlRef = useRef(null);
   const [viewerUrl, setViewerUrl] = useState(null);
   const [viewBusy, setViewBusy] = useState(false);
+  const [shareBusy, setShareBusy] = useState(false);
   const [viewError, setViewError] = useState('');
   const fileStem = customerCode || agentCustomerId || 'Customer';
   const fileName = `LOD_${fileStem}.pdf`;
@@ -171,6 +172,62 @@ export function LodPdf({
 
   const handleLocalDownload = async () => withMetricsFix(handleDownloadPdf);
 
+  const handleShare = async () => {
+    if (shareBusy || isExporting) return;
+    setShareBusy(true);
+    setViewError('');
+    try {
+      const documentId = readDocumentId(existingDocument);
+      let blob;
+
+      if (documentId) {
+        const response = await operationsApplicationService.downloadExistingApplicationDocument(documentId);
+        blob = response?.data instanceof Blob
+          ? response.data
+          : new Blob([response?.data], { type: 'application/pdf' });
+      } else {
+        const pdf = await withMetricsFix(() => buildPdfFromRoot(reportRef.current));
+        if (!pdf) {
+          setViewError('Unable to build LOD PDF for sharing.');
+          return;
+        }
+        blob = pdf.output('blob');
+      }
+
+      const pdfFile = new File([blob], fileName, { type: 'application/pdf' });
+      const canShareFiles =
+        typeof navigator !== 'undefined' &&
+        typeof navigator.share === 'function' &&
+        typeof navigator.canShare === 'function' &&
+        navigator.canShare({ files: [pdfFile] });
+
+      if (canShareFiles) {
+        await navigator.share({
+          title: 'List of Documents (LOD)',
+          text: customerName ? `LOD for ${customerName}` : 'List of Documents (LOD)',
+          files: [pdfFile],
+        });
+      } else {
+        const fallbackUrl = URL.createObjectURL(blob);
+        const link = document.createElement('a');
+        link.href = fallbackUrl;
+        link.download = fileName;
+        document.body.appendChild(link);
+        link.click();
+        link.remove();
+        URL.revokeObjectURL(fallbackUrl);
+        setViewError('File sharing is not supported in this browser. The LOD PDF was downloaded instead.');
+      }
+    } catch (error) {
+      if (error?.name !== 'AbortError') {
+        console.error('[LOD] Failed to share PDF:', error);
+        setViewError(getLodApiErrorMessage(error, 'Failed to share LOD PDF.'));
+      }
+    } finally {
+      setShareBusy(false);
+    }
+  };
+
   const handleView = async () => {
     if (viewBusy || isExporting) return;
     setViewBusy(true);
@@ -204,7 +261,7 @@ export function LodPdf({
     }
   };
 
-  const busy = isExporting || viewBusy;
+  const busy = isExporting || viewBusy || shareBusy;
   const statusError = viewError || exportError;
   const statusSuccess = exportSuccess;
   const hasStoredPdf = Boolean(readDocumentId(existingDocument));
@@ -217,6 +274,7 @@ export function LodPdf({
             onGenerate: handleGenerateAndSave,
             onDownload: handleLocalDownload,
             onView: handleView,
+            onShare: handleShare,
             isExporting: busy,
             exportAction,
             exportError: statusError,

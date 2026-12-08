@@ -1,4 +1,4 @@
-import { ArrowLeft, Eye, FileDown, Minus, PencilLine, Plus, Save, Trash2, X } from 'lucide-react';
+import { ArrowLeft, Eye, FileDown, Minus, PencilLine, Plus, Save, Share2, Trash2, X } from 'lucide-react';
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { buildOperationsRoute, getOperationsWorkflowRoute, ROUTES } from '../../../config/routeConfig';
@@ -358,6 +358,7 @@ export function InitialLodDetails() {
               generateButton={({
                 onGenerate,
                 onView,
+                onShare,
                 isExporting,
                 exportAction,
                 disabled,
@@ -423,6 +424,24 @@ export function InitialLodDetails() {
                         : hasStoredPdf
                           ? 'Replace LOD'
                           : 'Generate LOD'}
+                    </button>
+                    <button
+                      type="button"
+                      className="operations-lod-button operations-lod-button--secondary"
+                      onClick={() => {
+                        if (!hasStoredPdf && !guardPoints()) return;
+                        onShare();
+                      }}
+                      disabled={
+                        disabled
+                        || saving
+                        || loadState.status === 'loading'
+                        || (!hasStoredPdf && !savedPoints.length)
+                      }
+                      title="Share the LOD PDF"
+                    >
+                      <Share2 size={15} aria-hidden="true" />
+                      {isExporting ? 'Sharing…' : 'Share LOD'}
                     </button>
                   </>
                 );

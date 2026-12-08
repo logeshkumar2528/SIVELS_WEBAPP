@@ -258,6 +258,29 @@
   font-weight: 700;
 }
 
+.rs-backoffice-review .rs-col-review-name {
+  width: 28%;
+}
+
+.rs-backoffice-review .rs-col-review-department {
+  width: 24%;
+}
+
+.rs-backoffice-review .rs-review-headings th {
+  background: #f8fafc;
+  font-weight: 700;
+}
+
+.rs-backoffice-review td {
+  height: auto;
+  min-height: 42px;
+  vertical-align: top;
+}
+
+.rs-backoffice-review .rs-review-remarks {
+  white-space: pre-wrap;
+}
+
 /* ── Text ──────────────────────────────────────────────── */
 
 .rs-sub-heading {
