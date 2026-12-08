@@ -366,7 +366,6 @@ const REQUEST_FIELDS = [
   { name: 'availableDisbursementAmount', label: 'Available Remaining Amount', type: 'number', readOnly: true },
   { name: 'furtherDisbursementAmount', label: 'Further Disbursement Amount', type: 'number', required: true },
   { name: 'furtherDisbursementDate', label: 'Further Disbursement Date', type: 'date', required: true },
-  { name: 'proposedInterestRate', label: 'Proposed Interest Rate (%)', type: 'number', required: true },
   { name: 'proposedBaseRate', label: 'Proposed Base Rate (%)', type: 'number', required: true },
   { name: 'proposedMargin', label: 'Proposed Margin (%)', type: 'number', readOnly: true },
   { name: 'proposedTotalDisbursements', label: 'Proposed Total Disbursements', type: 'number', readOnly: true },
@@ -1622,7 +1621,7 @@ export function InitialLoanBasicDetails({ requestMode = false } = {}) {
         await operationsFurtherDisbursementService.updateRequestLoanBasic(furtherDisbursementRequestId, {
           disbursementAmount: requestedAmount,
           disbursementDate: form.furtherDisbursementDate,
-          proposedInterestRatePercent: finiteNumber(form.proposedInterestRate),
+          proposedInterestRatePercent: null,
           proposedBaseRate: finiteNumber(form.proposedBaseRate),
           proposedMargin: finiteNumber(form.proposedMargin),
           remarks: form.remarks || '',
