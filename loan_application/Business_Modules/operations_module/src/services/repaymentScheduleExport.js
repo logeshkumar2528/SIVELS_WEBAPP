@@ -5,7 +5,6 @@ import { aggregateScheduleTotals, buildContinuousScheduleRows, formatDisbursemen
 const PAGE = Object.freeze({
   width: 297,
   margin: 12,
-  contentWidth: 273,
 });
 
 const MAX_PAGE_HEIGHT_MM = 5000;
@@ -156,15 +155,36 @@ function centeredBaseline(top, height, fontSize) {
   return top + ((height - heightMm) / 2) + heightMm * 0.78;
 }
 
-function columns() {
+function columns(geometry) {
   const result = [];
-  let x = PAGE.margin;
+  let x = geometry.margin;
   COLUMN_WIDTHS.forEach((fraction) => {
-    const width = PAGE.contentWidth * fraction;
+    const width = geometry.contentWidth * fraction;
     result.push({ x, width, right: x + width });
     x += width;
   });
   return result;
+}
+
+function pageGeometry(pdf, expectedHeight) {
+  const pageWidth = Number(pdf.internal.pageSize.getWidth());
+  const pageHeight = Number(pdf.internal.pageSize.getHeight());
+  const contentWidth = pageWidth - (PAGE.margin * 2);
+  const rightBoundary = pageWidth - PAGE.margin;
+  const tolerance = 0.01;
+  if (!Number.isFinite(pageWidth) || !Number.isFinite(pageHeight)
+    || Math.abs(pageWidth - PAGE.width) > tolerance
+    || (expectedHeight != null && Math.abs(pageHeight - expectedHeight) > tolerance)
+    || contentWidth <= 0) {
+    throw new Error('PDF page dimensions are invalid for the repayment schedule layout.');
+  }
+  return {
+    width: pageWidth,
+    height: pageHeight,
+    margin: PAGE.margin,
+    contentWidth,
+    rightBoundary,
+  };
 }
 
 async function loadLogoImage() {
@@ -184,17 +204,17 @@ async function loadLogoImage() {
   return image.naturalWidth && image.naturalHeight ? image : null;
 }
 
-function drawHeader(pdf, data, logo) {
-  const logoY = PAGE.margin;
+function drawHeader(pdf, data, logo, geometry) {
+  const logoY = geometry.margin;
   const logoWidth = logo ? METRICS.logoHeight * (logo.naturalWidth / logo.naturalHeight) : 0;
-  if (logo) pdf.addImage(logo, 'JPEG', PAGE.margin, logoY, logoWidth, METRICS.logoHeight);
-  const headingX = PAGE.margin + (logo ? logoWidth + 5 : 0);
+  if (logo) pdf.addImage(logo, 'JPEG', geometry.margin, logoY, logoWidth, METRICS.logoHeight);
+  const headingX = geometry.margin + (logo ? logoWidth + 5 : 0);
   setTextColor(pdf, COLORS.darkGreen);
   drawNativeText(pdf, 'SIVELS Finance', headingX, logoY + 7.2, { fontSize: 20, fontStyle: 'bold', color: COLORS.darkGreen });
   drawNativeText(pdf, `Loan Repayment Schedule${data.isPreview ? ' - DRAFT' : ''}`, headingX, logoY + 13.3, { fontSize: 15, fontStyle: 'normal', color: COLORS.mutedGreen });
   setDrawColor(pdf, COLORS.darkGreen);
   pdf.setLineWidth(0.55);
-  pdf.line(PAGE.margin, logoY + METRICS.logoHeight + 2, PAGE.width - PAGE.margin, logoY + METRICS.logoHeight + 2);
+  pdf.line(geometry.margin, logoY + METRICS.logoHeight + 2, geometry.rightBoundary, logoY + METRICS.logoHeight + 2);
   return logoY + METRICS.logoHeight + 2 + METRICS.headerGap;
 }
 
@@ -211,8 +231,8 @@ function drawCard(pdf, x, y, width, label, value) {
   drawFittedText(pdf, value, x + METRICS.cardPadding, valueBaseline, width - (METRICS.cardPadding * 2), { fontSize: valueFontSize, fontStyle: 'normal', color: COLORS.darkText, minimumFontSize: 8 });
 }
 
-function drawSummary(pdf, data, top) {
-  const cardWidth = (PAGE.contentWidth - (METRICS.cardGap * 2)) / 3;
+function drawSummary(pdf, data, top, geometry) {
+  const cardWidth = (geometry.contentWidth - (METRICS.cardGap * 2)) / 3;
   const fields = [
     ['Customer Name', readText(data.customerName)],
     ['Loan Account Number', readText(data.loanAccountNumber)],
@@ -227,34 +247,35 @@ function drawSummary(pdf, data, top) {
   fields.forEach(([label, value], index) => {
     const row = Math.floor(index / 3);
     const column = index % 3;
-    drawCard(pdf, PAGE.margin + column * (cardWidth + METRICS.cardGap), top + row * (METRICS.cardHeight + METRICS.cardGap), cardWidth, label, value);
+    drawCard(pdf, geometry.margin + column * (cardWidth + METRICS.cardGap), top + row * (METRICS.cardHeight + METRICS.cardGap), cardWidth, label, value);
   });
   return top + (METRICS.cardHeight * 3) + (METRICS.cardGap * 2);
 }
 
-function drawSectionHeading(pdf, data, top) {
-  drawNativeText(pdf, 'Repayment Schedule', PAGE.margin, top + 4.8, { fontSize: 11, fontStyle: 'bold', color: COLORS.darkGreen });
+function drawSectionHeading(pdf, data, top, geometry) {
+  drawNativeText(pdf, 'Repayment Schedule', geometry.margin, top + 4.8, { fontSize: 11, fontStyle: 'bold', color: COLORS.darkGreen });
   const status = readText(data.disbursementStatus);
   const statusWidth = measureNativeText(pdf, status, 8.5, 'bold') + 6;
   setFillColor(pdf, COLORS.markerFill);
   setDrawColor(pdf, COLORS.border);
-  pdf.roundedRect(PAGE.width - PAGE.margin - statusWidth, top, statusWidth, 6, 1, 1, 'FD');
-  drawNativeText(pdf, status, PAGE.width - PAGE.margin - 3, top + 4.1, { fontSize: 8.5, fontStyle: 'bold', color: COLORS.greenText, align: 'right' });
+  const statusX = Math.max(geometry.margin, geometry.rightBoundary - statusWidth);
+  pdf.roundedRect(statusX, top, statusWidth, 6, 1, 1, 'FD');
+  drawNativeText(pdf, status, geometry.rightBoundary - 3, top + 4.1, { fontSize: 8.5, fontStyle: 'bold', color: COLORS.greenText, align: 'right' });
   setDrawColor(pdf, COLORS.border);
   pdf.setLineWidth(0.25);
-  pdf.line(PAGE.margin, top + METRICS.sectionHeight, PAGE.width - PAGE.margin, top + METRICS.sectionHeight);
+  pdf.line(geometry.margin, top + METRICS.sectionHeight, geometry.rightBoundary, top + METRICS.sectionHeight);
   return top + METRICS.sectionHeight;
 }
 
-function drawAmountNote(pdf, top) {
-  drawNativeText(pdf, 'All amounts in INR', PAGE.margin, top + 4.1, { fontSize: 8.5, color: COLORS.mutedGreen });
+function drawAmountNote(pdf, top, geometry) {
+  drawNativeText(pdf, 'All amounts in INR', geometry.margin, top + 4.1, { fontSize: 8.5, color: COLORS.mutedGreen });
   return top + METRICS.amountNoteHeight;
 }
 
-function drawTableHeader(pdf, top, coordinateMap) {
+function drawTableHeader(pdf, top, coordinateMap, geometry) {
   const headers = ['EMI No', 'EMI Date', 'Opening Balance', 'EMI Amount', 'Interest', 'Principal', 'Closing Balance', 'Payment Status'];
   setFillColor(pdf, COLORS.headerFill);
-  pdf.rect(PAGE.margin, top, PAGE.contentWidth, METRICS.tableHeaderHeight, 'F');
+  pdf.rect(geometry.margin, top, geometry.contentWidth, METRICS.tableHeaderHeight, 'F');
   headers.forEach((header, index) => {
     const column = coordinateMap[index];
     const centered = index === 0 || index === 1 || index === 7;
@@ -262,7 +283,7 @@ function drawTableHeader(pdf, top, coordinateMap) {
   });
   setDrawColor(pdf, COLORS.border);
   pdf.setLineWidth(0.3);
-  pdf.line(PAGE.margin, top + METRICS.tableHeaderHeight, PAGE.width - PAGE.margin, top + METRICS.tableHeaderHeight);
+  pdf.line(geometry.margin, top + METRICS.tableHeaderHeight, geometry.rightBoundary, top + METRICS.tableHeaderHeight);
 }
 
 function installmentValues(detail) {
@@ -278,7 +299,7 @@ function installmentValues(detail) {
   ];
 }
 
-function drawInstallmentRow(pdf, row, top, coordinateMap) {
+function drawInstallmentRow(pdf, row, top, coordinateMap, geometry) {
   const values = installmentValues(row.detail);
   values.forEach((value, index) => {
     const column = coordinateMap[index];
@@ -287,49 +308,73 @@ function drawInstallmentRow(pdf, row, top, coordinateMap) {
   });
   setDrawColor(pdf, COLORS.separator);
   pdf.setLineWidth(0.18);
-  pdf.line(PAGE.margin, top + METRICS.installmentHeight, PAGE.width - PAGE.margin, top + METRICS.installmentHeight);
+  pdf.line(geometry.margin, top + METRICS.installmentHeight, geometry.rightBoundary, top + METRICS.installmentHeight);
 }
 
-function drawMarkerRow(pdf, row, top) {
+function markerText(row) {
   const ordinal = formatDisbursementOrdinal(row.sequence);
   const title = `${ordinal ? `${ordinal} ` : ''}Disbursement - +${formatFinancialNumber(row.amount)}${row.proposed ? ' (Proposed)' : ''}`;
-  const markerText = `${title} | ${formatScheduleDate(row.date)} | Outstanding: ${formatFinancialNumber(row.outstandingPrincipalBefore)} to ${formatFinancialNumber(row.outstandingPrincipalAfter)}`;
-  setFillColor(pdf, COLORS.markerFill);
-  pdf.rect(PAGE.margin, top, PAGE.contentWidth, METRICS.markerHeight, 'F');
-  drawNativeText(pdf, markerText, PAGE.margin + 3, centeredBaseline(top, METRICS.markerHeight, 9.5), { fontSize: 9.5, fontStyle: 'normal', color: COLORS.greenText });
-  setDrawColor(pdf, COLORS.border);
-  pdf.setLineWidth(0.2);
-  pdf.line(PAGE.margin, top + METRICS.markerHeight, PAGE.width - PAGE.margin, top + METRICS.markerHeight);
+  return `${title} | ${formatScheduleDate(row.date)} | Outstanding: ${formatFinancialNumber(row.outstandingPrincipalBefore)} to ${formatFinancialNumber(row.outstandingPrincipalAfter)}`;
 }
 
-function drawTotalsRow(pdf, top, data, coordinateMap) {
+function markerLines(pdf, row, geometry) {
+  const source = sanitizedNativeText(markerText(row));
+  const maxWidth = Math.max(20, geometry.contentWidth - 6);
+  if (typeof pdf.splitTextToSize !== 'function') return [source];
+  return pdf.splitTextToSize(source, maxWidth);
+}
+
+function markerHeight(pdf, row, geometry) {
+  const lines = markerLines(pdf, row, geometry);
+  const lineHeight = 4.2;
+  return Math.max(METRICS.markerHeight, (lines.length * lineHeight) + 5);
+}
+
+function drawMarkerRow(pdf, row, top, geometry, height) {
+  const lines = markerLines(pdf, row, geometry);
+  setFillColor(pdf, COLORS.markerFill);
+  pdf.rect(geometry.margin, top, geometry.contentWidth, height, 'F');
+  const lineHeight = 4.2;
+  const totalTextHeight = lines.length * lineHeight;
+  const firstBaseline = top + ((height - totalTextHeight) / 2) + (fontSizeMm(9.5) * 0.78);
+  lines.forEach((line, index) => {
+    drawNativeText(pdf, line, geometry.margin + 3, firstBaseline + (index * lineHeight), { fontSize: 9.5, fontStyle: 'normal', color: COLORS.greenText });
+  });
+  setDrawColor(pdf, COLORS.border);
+  pdf.setLineWidth(0.2);
+  pdf.line(geometry.margin, top + height, geometry.rightBoundary, top + height);
+}
+
+function drawTotalsRow(pdf, top, data, coordinateMap, geometry) {
   setFillColor(pdf, COLORS.totalsFill);
-  pdf.rect(PAGE.margin, top, PAGE.contentWidth, METRICS.totalsHeight, 'F');
+  pdf.rect(geometry.margin, top, geometry.contentWidth, METRICS.totalsHeight, 'F');
   const baseline = centeredBaseline(top, METRICS.totalsHeight, 10);
-  drawNativeText(pdf, 'Totals', PAGE.margin + 2.5, baseline, { fontSize: 10, fontStyle: 'bold', color: COLORS.darkGreen });
+  drawNativeText(pdf, 'Totals', geometry.margin + 2.5, baseline, { fontSize: 10, fontStyle: 'bold', color: COLORS.darkGreen });
   [data.totalEmi, data.totalInterest, data.totalPrincipal].forEach((value, offset) => {
     const column = coordinateMap[offset + 3];
     drawNativeText(pdf, formatFinancialNumber(value), column.right - 2.5, baseline, { fontSize: 10, fontStyle: 'bold', color: COLORS.darkGreen, align: 'right' });
   });
   setDrawColor(pdf, COLORS.border);
   pdf.setLineWidth(0.35);
-  pdf.line(PAGE.margin, top, PAGE.width - PAGE.margin, top);
+  pdf.line(geometry.margin, top, geometry.rightBoundary, top);
 }
 
-function drawTableOuterBorder(pdf, top, bottom) {
+function drawTableOuterBorder(pdf, top, bottom, geometry) {
   setDrawColor(pdf, COLORS.border);
   pdf.setLineWidth(0.3);
-  pdf.line(PAGE.margin, top, PAGE.width - PAGE.margin, top);
-  pdf.line(PAGE.margin, bottom, PAGE.width - PAGE.margin, bottom);
-  pdf.line(PAGE.margin, top, PAGE.margin, bottom);
-  pdf.line(PAGE.width - PAGE.margin, top, PAGE.width - PAGE.margin, bottom);
+  pdf.line(geometry.margin, top, geometry.rightBoundary, top);
+  pdf.line(geometry.margin, bottom, geometry.rightBoundary, bottom);
+  pdf.line(geometry.margin, top, geometry.margin, bottom);
+  pdf.line(geometry.rightBoundary, top, geometry.rightBoundary, bottom);
 }
 
-function rowHeight(row) {
-  return row.kind === 'marker' ? METRICS.markerHeight : METRICS.installmentHeight;
+function rowHeight(row, markerHeights = new Map()) {
+  return row.kind === 'marker'
+    ? (markerHeights.get(row.key) || METRICS.markerHeight)
+    : METRICS.installmentHeight;
 }
 
-function buildContinuousLayout(rows) {
+function buildContinuousLayout(rows, markerHeights = new Map()) {
   const headerBottom = PAGE.margin + METRICS.logoHeight + 2;
   const summaryTop = headerBottom + METRICS.headerGap;
   const summaryHeight = (METRICS.cardHeight * 3) + (METRICS.cardGap * 2);
@@ -338,7 +383,7 @@ function buildContinuousLayout(rows) {
   const amountNoteBottom = sectionBottom + METRICS.amountNoteHeight;
   const tableTop = amountNoteBottom;
   const rowTop = tableTop + METRICS.tableHeaderHeight;
-  const rowsHeight = rows.reduce((total, row) => total + rowHeight(row), 0);
+  const rowsHeight = rows.reduce((total, row) => total + rowHeight(row, markerHeights), 0);
   const totalsTop = rowTop + rowsHeight;
   const totalsBottom = totalsTop + METRICS.totalsHeight;
   const footerTop = totalsBottom + METRICS.footerGap;
@@ -355,22 +400,23 @@ function buildContinuousLayout(rows) {
   };
 }
 
-function drawContinuousPage(pdf, data, rows, layout, logo) {
-  drawHeader(pdf, data, logo);
-  drawSummary(pdf, data, layout.summaryTop);
-  const sectionBottom = drawSectionHeading(pdf, data, layout.sectionTop);
-  drawAmountNote(pdf, sectionBottom);
-  const coordinateMap = columns();
-  drawTableHeader(pdf, layout.tableTop, coordinateMap);
+function drawContinuousPage(pdf, data, rows, layout, logo, geometry, markerHeights) {
+  drawHeader(pdf, data, logo, geometry);
+  drawSummary(pdf, data, layout.summaryTop, geometry);
+  const sectionBottom = drawSectionHeading(pdf, data, layout.sectionTop, geometry);
+  drawAmountNote(pdf, sectionBottom, geometry);
+  const coordinateMap = columns(geometry);
+  drawTableHeader(pdf, layout.tableTop, coordinateMap, geometry);
   let rowTop = layout.rowTop;
   rows.forEach((row) => {
-    if (row.kind === 'marker') drawMarkerRow(pdf, row, rowTop);
-    else drawInstallmentRow(pdf, row, rowTop, coordinateMap);
-    rowTop += rowHeight(row);
+    const height = rowHeight(row, markerHeights);
+    if (row.kind === 'marker') drawMarkerRow(pdf, row, rowTop, geometry, height);
+    else drawInstallmentRow(pdf, row, rowTop, coordinateMap, geometry);
+    rowTop += height;
   });
-  drawTotalsRow(pdf, rowTop, data, coordinateMap);
-  drawTableOuterBorder(pdf, layout.tableTop, rowTop + METRICS.totalsHeight);
-  drawNativeText(pdf, 'This is a system-generated loan repayment schedule.', PAGE.width - PAGE.margin, layout.footerBaseline, { fontSize: 8, color: COLORS.footer, align: 'right' });
+  drawTotalsRow(pdf, rowTop, data, coordinateMap, geometry);
+  drawTableOuterBorder(pdf, layout.tableTop, rowTop + METRICS.totalsHeight, geometry);
+  drawNativeText(pdf, 'This is a system-generated loan repayment schedule.', geometry.rightBoundary, layout.footerBaseline, { fontSize: 8, color: COLORS.footer, align: 'right' });
 }
 
 export function buildRepaymentScheduleExportModel({
@@ -410,16 +456,48 @@ export function buildRepaymentScheduleExportModel({
 
 export async function generateRepaymentSchedulePdf(model) {
   if (!model?.complete) throw new Error(model?.validationError || 'The selected repayment schedule is incomplete and cannot be exported.');
-  const layout = buildContinuousLayout(model.rows);
+  const baseLayout = buildContinuousLayout(model.rows);
+  if (baseLayout.pageHeight > MAX_PAGE_HEIGHT_MM) {
+    throw new Error('This repayment schedule is too large for a supported continuous PDF page.');
+  }
+
+  const createPdf = (pageHeight) => {
+    const orientation = pageHeight < PAGE.width ? 'landscape' : 'portrait';
+    const pdf = new jsPDF({
+      orientation,
+      unit: 'mm',
+      format: [PAGE.width, pageHeight],
+      compress: true,
+    });
+    return { pdf, geometry: pageGeometry(pdf, pageHeight) };
+  };
+
+  const measurement = createPdf(baseLayout.pageHeight);
+  const markerHeights = new Map(
+    model.rows
+      .filter((row) => row.kind === 'marker')
+      .map((row) => [row.key, markerHeight(measurement.pdf, row, measurement.geometry)])
+  );
+  const layout = buildContinuousLayout(model.rows, markerHeights);
   if (layout.pageHeight > MAX_PAGE_HEIGHT_MM) {
     throw new Error('This repayment schedule is too large for a supported continuous PDF page.');
   }
+
+  const rendered = createPdf(layout.pageHeight);
+  const renderedMarkerHeights = new Map(
+    model.rows
+      .filter((row) => row.kind === 'marker')
+      .map((row) => [row.key, markerHeight(rendered.pdf, row, rendered.geometry)])
+  );
+  const renderedLayout = buildContinuousLayout(model.rows, renderedMarkerHeights);
+  if (renderedLayout.pageHeight !== layout.pageHeight) {
+    throw new Error('PDF page dimensions changed while measuring disbursement markers.');
+  }
+
   const logo = await loadLogoImage();
-  // Portrait orientation preserves the explicit [297mm, dynamicHeight] format;
-  // jsPDF would otherwise swap the dimensions for a long custom page.
-  const pdf = new jsPDF({ orientation: 'portrait', unit: 'mm', format: [PAGE.width, layout.pageHeight], compress: true });
+  const pdf = rendered.pdf;
   pdf.setProperties({ title: 'Loan Repayment Schedule', subject: 'SIVELS Finance repayment schedule', author: 'SIVELS Finance' });
-  drawContinuousPage(pdf, model.data, model.rows, layout, logo);
+  drawContinuousPage(pdf, model.data, model.rows, renderedLayout, logo, rendered.geometry, renderedMarkerHeights);
   return pdf;
 }
 
