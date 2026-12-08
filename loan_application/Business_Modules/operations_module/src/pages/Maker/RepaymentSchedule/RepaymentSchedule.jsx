@@ -1,4 +1,4 @@
-import { ArrowLeft, ArrowRight, CheckCircle2, Eye, FileCheck, RefreshCw, TriangleAlert } from 'lucide-react';
+import { ArrowLeft, ArrowRight, CheckCircle2, Download, Eye, FileCheck, RefreshCw, Share2, TriangleAlert } from 'lucide-react';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { useLocation, useNavigate } from 'react-router-dom';
 import toast from 'react-hot-toast';
@@ -19,9 +19,10 @@ import operationsRepaymentScheduleService, {
   getRepaymentScheduleApiErrorMessage,
 } from '../../../services/operationsRepaymentScheduleService';
 import operationsFurtherDisbursementService from '../../../services/operationsFurtherDisbursementService';
-import DisbursementScheduleAccordion, {
+import {
   validateDisbursementBoundaryHistory,
 } from '../../../components/FurtherDisbursement/DisbursementScheduleAccordion';
+import ContinuousRepaymentSchedule, { aggregateScheduleTotals } from '../../../components/RepaymentSchedule/ContinuousRepaymentSchedule';
 import { loadFurtherDisbursementEligibility } from '../../../components/FurtherDisbursement/furtherDisbursementEligibility';
 import {
   mapFurtherDisbursementPreview,
@@ -33,7 +34,13 @@ import {
   getFurtherDisbursementPreviewFreshness,
   getScheduleFreshness,
   markScheduleGenerated,
+  getPersistedScheduleRevisionState,
 } from '../../../services/operationsScheduleFreshness';
+import {
+  buildRepaymentScheduleExportModel,
+  generateRepaymentSchedulePdf,
+  repaymentScheduleFileName,
+} from '../../../services/repaymentScheduleExport';
 import {
   buildOperationsKfsData,
   resolveMakerStaffId,
@@ -240,6 +247,24 @@ function validNumber(value, minimum = 0) {
   return Number.isFinite(number) && number >= minimum;
 }
 
+function filterHistoricalPreviewBoundaries(boundaries, request) {
+  if (!Array.isArray(boundaries)) return [];
+  const proposedSequence = Number(readValue(
+    request,
+    'sequence',
+    'Sequence',
+    'disbursementSequence',
+    'DisbursementSequence',
+    'disbursementNumber',
+    'DisbursementNumber',
+  ));
+  if (!Number.isInteger(proposedSequence) || proposedSequence <= 0) return boundaries;
+  return boundaries.filter((boundary) => {
+    const sequence = Number(readValue(boundary, 'sequence', 'Sequence', 'disbursementSequence', 'DisbursementSequence'));
+    return !Number.isInteger(sequence) || sequence < proposedSequence;
+  });
+}
+
 function getLoanBasicPrerequisiteError(record) {
   if (!record) return 'Saved Loan Basic Details are required before verifying or building a repayment schedule.';
   const scheduleMethodId = readValue(record, 'scheduleMethodId', 'ScheduleMethodId');
@@ -377,28 +402,6 @@ function formatScheduleDate(value) {
   return `${String(date.getDate()).padStart(2, '0')}-${months[date.getMonth()]}-${String(date.getFullYear()).slice(-2)}`;
 }
 
-function decimalToScaled(value, scale = 6) {
-  if (value === null || value === undefined || String(value).trim() === '') return 0n;
-  const text = String(value).trim();
-  const negative = text.startsWith('-');
-  const unsigned = negative ? text.slice(1) : text;
-  const [whole = '0', fraction = ''] = unsigned.split('.');
-  const fractionText = fraction.replace(/\D/g, '').slice(0, scale).padEnd(scale, '0');
-  const scaled = (BigInt(whole.replace(/\D/g, '') || '0') * (10n ** BigInt(scale))) + BigInt(fractionText || '0');
-  return negative ? -scaled : scaled;
-}
-
-function sumBackendAmounts(rows, field) {
-  const scale = 6;
-  const total = rows.reduce((sum, row) => sum + decimalToScaled(readValue(row, field, field[0].toUpperCase() + field.slice(1)), scale), 0n);
-  const negative = total < 0n;
-  const absolute = negative ? -total : total;
-  const factor = 10n ** BigInt(scale);
-  const whole = absolute / factor;
-  const fraction = String(absolute % factor).padStart(scale, '0').replace(/0+$/, '');
-  return `${negative ? '-' : ''}${whole.toString()}${fraction ? `.${fraction}` : ''}`;
-}
-
 function normalizeComparableValue(value, type) {
   if (type === 'date') {
     if (value === null || value === undefined || String(value).trim() === '') return null;
@@ -478,7 +481,7 @@ export function InitialRepaymentSchedule({ requestMode = false } = {}) {
   const [checkerEditMode, setCheckerEditMode] = useState(false);
   const checkerEditAllowed = isCheckerMode && checkerCanEdit;
   const [ids, setIds] = useState({ agentCustomerId: null, applicationProductDetailsId: null, operationsUserId: null });
-  const [savedState, setSavedState] = useState({ status: 'idle', schedule: null, details: [], error: '' });
+  const [savedState, setSavedState] = useState({ status: 'idle', schedule: null, details: [], rateChange: null, error: '' });
   const [boundaryState, setBoundaryState] = useState({ status: 'idle', items: [], error: '' });
   const [requestPreviewState, setRequestPreviewState] = useState({ status: 'idle', value: null, error: '' });
   const [loanBasicState, setLoanBasicState] = useState({ status: 'idle', record: null, error: '' });
@@ -519,8 +522,11 @@ export function InitialRepaymentSchedule({ requestMode = false } = {}) {
   const scheduleVerificationRef = useRef({ fingerprint: null });
   const [kfsModalOpen, setKfsModalOpen] = useState(false);
   const [kfsViewerOpen, setKfsViewerOpen] = useState(false);
+  const [exportState, setExportState] = useState({ status: 'idle', error: '', action: '' });
+  const exportInFlightRef = useRef(false);
   const [reloadKey, setReloadKey] = useState(0);
   const requestSequenceRef = useRef(0);
+  const historySequenceRef = useRef(0);
   const kfsRequestSequenceRef = useRef(0);
   const revisionSubmittingRef = useRef(false);
   const scheduleActionRef = useRef(null);
@@ -530,7 +536,7 @@ export function InitialRepaymentSchedule({ requestMode = false } = {}) {
   const operationsUserId = resolveOperationsUserId(profile);
   const storedUser = getStoredUser(['MAKER', 'CHECKER']) || {};
   const makerStaffId = resolveMakerStaffId(profile, storedUser);
-  const boundaryHistoryEnabled = !requestMode && isActivatedLoan(application);
+  const boundaryHistoryEnabled = requestMode || isActivatedLoan(application);
 
   const clearScheduleVerification = () => {
     scheduleVerificationRef.current = { fingerprint: null };
@@ -618,6 +624,7 @@ export function InitialRepaymentSchedule({ requestMode = false } = {}) {
   }, [agentCustomerId, application, contextProductId, ids.applicationProductDetailsId]);
 
   const loadHistory = useCallback(async (customerId, productId) => {
+    const historyRequestId = ++historySequenceRef.current;
     if (!customerId || !productId) {
       setHistoryState({ status: 'idle', items: [], error: '' });
       return;
@@ -626,8 +633,10 @@ export function InitialRepaymentSchedule({ requestMode = false } = {}) {
     setHistoryState({ status: 'loading', items: [], error: '' });
     try {
       const items = await operationsRepaymentScheduleService.getInterestRateChangesByCustomer(customerId, productId);
+      if (historyRequestId !== historySequenceRef.current) return;
       setHistoryState({ status: items.length ? 'ready' : 'empty', items, error: '' });
     } catch (error) {
+      if (historyRequestId !== historySequenceRef.current) return;
       setHistoryState({
         status: 'error',
         items: [],
@@ -646,7 +655,7 @@ export function InitialRepaymentSchedule({ requestMode = false } = {}) {
     }
 
     const loadSavedSchedule = async () => {
-      setSavedState({ status: 'loading', schedule: null, details: [], error: '' });
+      setSavedState({ status: 'loading', schedule: null, details: [], rateChange: null, error: '' });
       setBoundaryState({ status: boundaryHistoryEnabled ? 'loading' : 'idle', items: [], error: '' });
       setRequestPreviewState({ status: requestMode ? 'loading' : 'idle', value: null, error: '' });
       setLoanBasicState({ status: 'loading', record: null, error: '' });
@@ -695,12 +704,15 @@ export function InitialRepaymentSchedule({ requestMode = false } = {}) {
         setIds({ agentCustomerId, applicationProductDetailsId: productId, operationsUserId });
 
         if (requestMode && furtherDisbursementRequestId) {
-          const [previewResult, approvedScheduleResult, approvedLoanBasicResult, methodResult, frequencyResult] = await Promise.allSettled([
+          const [previewResult, approvedScheduleResult, approvedLoanBasicResult, methodResult, frequencyResult, boundaryResult] = await Promise.allSettled([
             operationsFurtherDisbursementService.getRequestPreview(furtherDisbursementRequestId),
             operationsRepaymentScheduleService.getByCustomer(agentCustomerId, productId),
             operationsLoanBasicDetailsService.getByCustomer(agentCustomerId, productId),
             mastersLookupService.getScheduleMethods(),
             mastersLookupService.getFrequencies(),
+            boundaryHistoryEnabled
+              ? operationsFurtherDisbursementService.getBoundaries(agentCustomerId, productId)
+              : Promise.resolve([]),
           ]);
           if (!active || requestId !== requestSequenceRef.current) return;
           const methodOptions = methodResult.status === 'fulfilled' ? methodResult.value || [] : [];
@@ -728,7 +740,7 @@ export function InitialRepaymentSchedule({ requestMode = false } = {}) {
             if (validatedApproved.valid) approvedValue = validatedApproved.value;
           }
           if (approvedValue) {
-            setSavedState({ status: 'ready', schedule: approvedValue.schedule, details: approvedValue.details, error: '' });
+            setSavedState({ status: 'ready', schedule: approvedValue.schedule, details: approvedValue.details, rateChange: approvedValue.rateChange, error: '' });
           } else {
             setSavedState({
               status: 'error',
@@ -749,6 +761,38 @@ export function InitialRepaymentSchedule({ requestMode = false } = {}) {
           if (validatedPreview.valid) {
             const mappedPreview = mapFurtherDisbursementPreview(validatedPreview.value);
             setRequestPreviewState({ status: 'ready', value: mappedPreview, error: '' });
+            if (!boundaryHistoryEnabled) {
+              setBoundaryState({ status: 'idle', items: [], error: '' });
+            } else if (boundaryResult.status === 'rejected') {
+              setBoundaryState({
+                status: 'error',
+                items: [],
+                error: getRepaymentScheduleApiErrorMessage(boundaryResult.reason, 'Approved disbursement history is unavailable for this preview.'),
+              });
+            } else if (!approvedValue) {
+              setBoundaryState({
+                status: 'error',
+                items: [],
+                error: 'Approved disbursement history could not be validated because the baseline schedule is unavailable.',
+              });
+            } else {
+              const boundaryValidation = validateDisbursementBoundaryHistory(
+                boundaryResult.value,
+                { schedule: approvedValue.schedule, details: approvedValue.details },
+                { agentCustomerId, applicationProductDetailsId: productId },
+              );
+              if (boundaryValidation.valid) {
+                setBoundaryState({
+                  status: 'ready',
+                  items: filterHistoricalPreviewBoundaries(boundaryResult.value, mappedPreview.request),
+                  error: '',
+                });
+              } else if (Array.isArray(boundaryResult.value) && boundaryResult.value.length) {
+                setBoundaryState({ status: 'error', items: [], error: boundaryValidation.error });
+              } else {
+                setBoundaryState({ status: 'empty', items: [], error: '' });
+              }
+            }
             const approvedBasis = approvedValue
               ? buildCanonicalScheduleBasisRecord({ ...approvedLoanBasic, ...approvedValue.schedule }, methodOptions)
               : null;
@@ -762,6 +806,24 @@ export function InitialRepaymentSchedule({ requestMode = false } = {}) {
             });
             setFreshnessState({ status: previewFreshness.status, message: previewFreshness.message });
           } else {
+            if (boundaryHistoryEnabled && boundaryResult.status === 'rejected') {
+              setBoundaryState({ status: 'error', items: [], error: getRepaymentScheduleApiErrorMessage(boundaryResult.reason, 'Approved disbursement history is unavailable for this preview.') });
+            } else if (boundaryHistoryEnabled && !approvedValue) {
+              setBoundaryState({ status: 'error', items: [], error: 'Approved disbursement history could not be validated because the baseline schedule is unavailable.' });
+            } else if (boundaryHistoryEnabled && approvedValue) {
+              const boundaryValidation = validateDisbursementBoundaryHistory(
+                boundaryResult.value,
+                { schedule: approvedValue.schedule, details: approvedValue.details },
+                { agentCustomerId, applicationProductDetailsId: productId },
+              );
+              if (boundaryValidation.valid) {
+                setBoundaryState({ status: 'ready', items: boundaryResult.value, error: '' });
+              } else if (Array.isArray(boundaryResult.value) && boundaryResult.value.length) {
+                setBoundaryState({ status: 'error', items: [], error: boundaryValidation.error });
+              } else {
+                setBoundaryState({ status: 'empty', items: [], error: '' });
+              }
+            }
             setRequestPreviewState({ status: 'error', value: null, error: validatedPreview.error });
             setFreshnessState({ status: 'unverified', message: 'No valid request preview is available. Build the request preview before continuing.' });
           }
@@ -802,7 +864,7 @@ export function InitialRepaymentSchedule({ requestMode = false } = {}) {
         const response = responseResult.value;
 
         if (response == null) {
-          setSavedState({ status: 'empty', schedule: null, details: [], error: '' });
+          setSavedState({ status: 'empty', schedule: null, details: [], rateChange: null, error: '' });
           setBoundaryState({ status: boundaryHistoryEnabled ? 'empty' : 'idle', items: [], error: '' });
           return;
         }
@@ -810,7 +872,7 @@ export function InitialRepaymentSchedule({ requestMode = false } = {}) {
         const validated = await validateScheduleResponseWithDetails(response, agentCustomerId, productId);
         if (!validated.valid) throw new Error(validated.error);
         if (!active || requestId !== requestSequenceRef.current) return;
-        setSavedState({ status: 'ready', schedule: validated.value.schedule, details: validated.value.details, error: '' });
+        setSavedState({ status: 'ready', schedule: validated.value.schedule, details: validated.value.details, rateChange: validated.value.rateChange, error: '' });
 
         if (!boundaryHistoryEnabled) {
           setBoundaryState({ status: 'idle', items: [], error: '' });
@@ -994,16 +1056,26 @@ export function InitialRepaymentSchedule({ requestMode = false } = {}) {
           message: approvedKfsFreshness?.message || 'The approved active schedule could not be verified.',
         });
       } else {
-        const freshness = getScheduleFreshness(
-          agentCustomerId,
-          productId,
-          buildCanonicalScheduleBasisRecord(
-            { ...loanBasicState.record, ...savedState.schedule },
-            scheduleMethodState.options,
-            feesSignature,
-          ),
-        );
-        setFreshnessState({ status: freshness.status, message: '' });
+        const persistedRevision = getPersistedScheduleRevisionState({
+          schedule: savedState.schedule,
+          rateChange: savedState.rateChange,
+          history: historyState.items,
+          historyStatus: historyState.status,
+        });
+        if (persistedRevision.status === 'revised') {
+          setFreshnessState({ status: 'fresh', message: 'The persisted revised schedule is authoritative and will not be rebuilt from the original loan basis.' });
+        } else {
+          const freshness = getScheduleFreshness(
+            agentCustomerId,
+            productId,
+            buildCanonicalScheduleBasisRecord(
+              { ...loanBasicState.record, ...savedState.schedule },
+              scheduleMethodState.options,
+              feesSignature,
+            ),
+          );
+          setFreshnessState({ status: freshness.status, message: '' });
+        }
       }
     };
 
@@ -1011,7 +1083,7 @@ export function InitialRepaymentSchedule({ requestMode = false } = {}) {
     return () => {
       active = false;
     };
-  }, [agentCustomerId, application, contextProductId, ids.applicationProductDetailsId, loanBasicState.record, makerStaffId, requestMode, savedState.schedule, savedState.status, scheduleMethodState.options]);
+  }, [agentCustomerId, application, contextProductId, historyState.items, historyState.status, ids.applicationProductDetailsId, loanBasicState.record, makerStaffId, requestMode, savedState.rateChange, savedState.schedule, savedState.status, scheduleMethodState.options]);
 
   useEffect(() => {
     if (savedState.status !== 'ready') return;
@@ -1054,6 +1126,12 @@ export function InitialRepaymentSchedule({ requestMode = false } = {}) {
   const regenerationSafety = savedState.status === 'ready'
     ? getRegenerationSafety(savedState.details, initialMakerProcessingScope)
     : { status: 'clear', message: '' };
+  const revisionDetection = useMemo(() => getPersistedScheduleRevisionState({
+    schedule: savedState.schedule,
+    rateChange: savedState.rateChange,
+    history: historyState.items,
+    historyStatus: requestMode ? 'ready' : historyState.status,
+  }), [historyState.items, historyState.status, requestMode, savedState.rateChange, savedState.schedule]);
 
   const requestPayload = useMemo(() => ({
     agentCustomerId: ids.agentCustomerId == null ? null : Number(ids.agentCustomerId),
@@ -1062,13 +1140,7 @@ export function InitialRepaymentSchedule({ requestMode = false } = {}) {
     remarks: '',
   }), [ids]);
 
-  const totals = useMemo(() => ({
-    principal: sumBackendAmounts(savedState.details, 'principalAmount'),
-    emi: sumBackendAmounts(savedState.details, 'emiAmount'),
-    finalClosingBalance: savedState.details.length
-      ? readValue(savedState.details[savedState.details.length - 1], 'closingBalance', 'ClosingBalance')
-      : null,
-  }), [savedState.details]);
+  const totals = useMemo(() => aggregateScheduleTotals(savedState.details), [savedState.details]);
   const busy = savedState.status === 'loading' || verifyState.status === 'loading' || buildState.status === 'loading';
   const canModifySchedule = makerCanEdit || (checkerEditAllowed && checkerEditMode);
   const workflowLocked = workflowStatus !== 'ready' || !canModifySchedule;
@@ -1081,6 +1153,24 @@ export function InitialRepaymentSchedule({ requestMode = false } = {}) {
     || !requestPayload.applicationProductDetailsId
     || !requestPayload.createdBy
     || workflowLocked;
+  const approvedFurtherDisbursement = !requestMode
+    && boundaryHistoryEnabled
+    && (boundaryState.items.length > 0 || boundaryState.status === 'loading' || boundaryState.status === 'error');
+  const buildProtectionReason = requestMode
+    ? ''
+    : revisionDetection.status === 'revised'
+      ? 'This revised schedule is already generated and saved. Verify the existing authoritative schedule; Build is disabled to protect its frozen installments.'
+      : revisionDetection.status === 'unknown'
+        ? revisionDetection.reason || 'Schedule revision state is not verified. Refresh the schedule and revision history before building.'
+        : approvedFurtherDisbursement
+          ? 'An approved Further Disbursement schedule is authoritative. Normal Generate is disabled so it cannot overwrite the combined schedule.'
+          : '';
+  const combinedProtectionMessage = !requestMode
+    && regenerationSafety.status === 'blocked'
+    && approvedFurtherDisbursement
+    ? 'Approved repayment schedule. Paid installments and disbursement history are protected. Schedule regeneration is disabled.'
+    : '';
+  const buildDisabled = Boolean(buildProtectionReason) || actionsDisabled || buildState.status === 'loading';
   const canVerifySchedule = workflowStatus === 'ready'
     && (canModifySchedule || (isCheckerMode && checkerCanEdit));
   const verifyDisabled = requestMode || busy
@@ -1111,14 +1201,7 @@ export function InitialRepaymentSchedule({ requestMode = false } = {}) {
   const requestPreview = requestPreviewState.value;
   const requestPreviewRows = requestPreview?.combinedDetails || [];
   const requestPreviewSummary = requestPreview?.summary || {};
-  const requestPreviewTotals = useMemo(() => ({
-    interest: sumBackendAmounts(requestPreviewRows, 'interestAmount'),
-    principal: sumBackendAmounts(requestPreviewRows, 'principalAmount'),
-    emi: sumBackendAmounts(requestPreviewRows, 'emiAmount'),
-    finalClosingBalance: requestPreviewRows.length
-      ? readValue(requestPreviewRows[requestPreviewRows.length - 1], 'closingBalance', 'ClosingBalance')
-      : null,
-  }), [requestPreviewRows]);
+  const requestPreviewTotals = useMemo(() => aggregateScheduleTotals(requestPreviewRows), [requestPreviewRows]);
   const requestInstallmentLabel = previewInstallmentLabel(paymentFrequencyPeriodMonths);
   const savedInstallmentLabel = requestInstallmentLabel;
   const requestPreviewReady = requestMode && requestPreviewState.status === 'ready' && Boolean(requestPreview);
@@ -1319,6 +1402,7 @@ export function InitialRepaymentSchedule({ requestMode = false } = {}) {
     }
 
     revisionSubmittingRef.current = true;
+    const revisionRequestId = requestSequenceRef.current;
     setRevisionState({ status: 'loading', message: '', rateChange: null });
     setRefreshState({ scheduleError: '', loanBasicError: '' });
     try {
@@ -1337,12 +1421,14 @@ export function InitialRepaymentSchedule({ requestMode = false } = {}) {
         requestPayload.applicationProductDetailsId
       );
       if (!revised.valid) throw new Error(revised.error);
+      if (revisionRequestId !== requestSequenceRef.current) return;
 
       const normalizedRevision = unwrapScheduleResponse(response);
       setSavedState({
         status: 'ready',
         schedule: revised.value.schedule,
         details: revised.value.details,
+        rateChange: revised.value.rateChange,
         error: '',
       });
       setRevisionState({
@@ -1366,6 +1452,8 @@ export function InitialRepaymentSchedule({ requestMode = false } = {}) {
         ),
       ]);
 
+      if (revisionRequestId !== requestSequenceRef.current) return;
+
       if (scheduleResult.status === 'fulfilled' && scheduleResult.value != null) {
         const refreshed = await validateScheduleResponseWithDetails(
           scheduleResult.value,
@@ -1373,7 +1461,7 @@ export function InitialRepaymentSchedule({ requestMode = false } = {}) {
           requestPayload.applicationProductDetailsId
         );
         if (refreshed.valid) {
-          setSavedState({ status: 'ready', schedule: refreshed.value.schedule, details: refreshed.value.details, error: '' });
+          setSavedState({ status: 'ready', schedule: refreshed.value.schedule, details: refreshed.value.details, rateChange: refreshed.value.rateChange, error: '' });
         } else {
           setRefreshState((current) => ({ ...current, scheduleError: refreshed.error }));
         }
@@ -1384,7 +1472,9 @@ export function InitialRepaymentSchedule({ requestMode = false } = {}) {
         }));
       }
 
-      if (loanBasicResult.status === 'rejected' || loanBasicResult.value == null) {
+      if (loanBasicResult.status === 'fulfilled' && loanBasicResult.value != null) {
+        setLoanBasicState({ status: 'ready', record: loanBasicResult.value, error: '' });
+      } else {
         setRefreshState((current) => ({
           ...current,
           loanBasicError: 'Revision succeeded, but Loan Basic data could not be refreshed.',
@@ -1442,7 +1532,7 @@ export function InitialRepaymentSchedule({ requestMode = false } = {}) {
       );
       if (requestId !== requestSequenceRef.current) return;
       if (savedResponse == null) {
-        setSavedState({ status: 'empty', schedule: null, details: [], error: '' });
+        setSavedState({ status: 'empty', schedule: null, details: [], rateChange: null, error: '' });
         clearScheduleVerification();
         setVerifyState({ status: 'ready', message: 'No saved repayment schedule. Click Build to generate.' });
         return;
@@ -1450,7 +1540,43 @@ export function InitialRepaymentSchedule({ requestMode = false } = {}) {
 
       const saved = await validateScheduleResponseWithDetails(savedResponse, requestPayload.agentCustomerId, requestPayload.applicationProductDetailsId);
       if (!saved.valid) throw new Error(saved.error);
-      setSavedState({ status: 'ready', schedule: saved.value.schedule, details: saved.value.details, error: '' });
+      setSavedState({ status: 'ready', schedule: saved.value.schedule, details: saved.value.details, rateChange: saved.value.rateChange, error: '' });
+
+      if (revisionDetection.status === 'revised') {
+        const refreshedRevision = getPersistedScheduleRevisionState({
+          schedule: saved.value.schedule,
+          rateChange: saved.value.rateChange,
+          history: historyState.items,
+          historyStatus: historyState.status,
+        });
+        if (refreshedRevision.status !== 'revised') {
+          throw new Error('The refreshed schedule is not verifiably linked to the persisted interest-rate revision. Verification remains blocked.');
+        }
+        const scheduleId = readValue(saved.value.schedule, 'operationsRepaymentScheduleId', 'OperationsRepaymentScheduleId', 'repaymentScheduleId', 'RepaymentScheduleId', 'id', 'Id');
+        const scheduleVersion = readValue(saved.value.schedule, 'scheduleVersion', 'ScheduleVersion', 'version', 'Version');
+        if (scheduleId == null || scheduleVersion == null) {
+          throw new Error('The revised schedule identity or version is unavailable. Build is blocked until the saved schedule can be verified.');
+        }
+        markScheduleGenerated(
+          requestPayload.agentCustomerId,
+          requestPayload.applicationProductDetailsId,
+          buildCanonicalScheduleBasisRecord(
+            { ...currentLoanBasic, ...saved.value.schedule },
+            scheduleMethodState.options,
+            kfsState.feesSignature,
+          ),
+        );
+        setFreshnessState({ status: 'fresh', message: `Persisted revised schedule V${scheduleVersion} is authoritative; no original-tenure preview was used.` });
+        rememberScheduleVerification({
+          schedule: saved.value.schedule,
+          loanBasic: currentLoanBasic,
+          feesSignature: kfsState.feesSignature,
+          verificationAgentCustomerId: requestPayload.agentCustomerId,
+          verificationProductId: requestPayload.applicationProductDetailsId,
+        });
+        setVerifyState({ status: 'ready', message: 'Persisted revised repayment schedule is verified from the active backend schedule.' });
+        return;
+      }
 
       const verification = await compareScheduleWithPreview(saved.value, requestId);
       if (!verification) return;
@@ -1529,6 +1655,10 @@ export function InitialRepaymentSchedule({ requestMode = false } = {}) {
       }
       return;
     }
+    if (buildProtectionReason) {
+      setBuildState({ status: 'error', message: buildProtectionReason });
+      return;
+    }
     if (actionsDisabled || buildState.status === 'loading' || scheduleActionRef.current) return;
     const requestId = requestSequenceRef.current;
     let generated = false;
@@ -1572,7 +1702,7 @@ export function InitialRepaymentSchedule({ requestMode = false } = {}) {
       );
       if (!refreshed.valid) throw new Error(`Repayment schedule was generated successfully, but refresh failed: ${refreshed.error}`);
 
-      setSavedState({ status: 'ready', schedule: refreshed.value.schedule, details: refreshed.value.details, error: '' });
+      setSavedState({ status: 'ready', schedule: refreshed.value.schedule, details: refreshed.value.details, rateChange: refreshed.value.rateChange, error: '' });
       markScheduleGenerated(
         requestPayload.agentCustomerId,
         requestPayload.applicationProductDetailsId,
@@ -1620,10 +1750,105 @@ export function InitialRepaymentSchedule({ requestMode = false } = {}) {
 
   const schedule = savedState.schedule;
   const details = savedState.details;
-  const showDisbursementAccordion = boundaryHistoryEnabled
-    && savedState.status === 'ready'
-    && boundaryState.status === 'ready'
-    && boundaryState.items.length > 0;
+  const previewMarkers = useMemo(() => {
+    if (!showRequestPreview) return [];
+    const request = requestPreview?.request || {};
+    const preview = requestPreview?.preview || {};
+    const appliedFromEmiNo = readValue(preview, 'appliedFromEmiNo', 'AppliedFromEmiNo')
+      ?? readValue(request, 'appliedFromEmiNo', 'AppliedFromEmiNo');
+    const amount = readValue(request, 'disbursementAmount', 'DisbursementAmount', 'requestedAmount', 'RequestedAmount');
+    const date = readValue(request, 'disbursementDate', 'DisbursementDate')
+      ?? readValue(preview, 'disbursementDate', 'DisbursementDate');
+    if (appliedFromEmiNo == null || amount == null || date == null) return [];
+    const requestStatus = String(readValue(request, 'requestStatus', 'RequestStatus', 'status', 'Status') || '')
+      .trim()
+      .toUpperCase();
+    return [{
+      proposed: requestStatus !== 'APPROVED',
+      sequence: readValue(request, 'sequence', 'Sequence', 'disbursementSequence', 'DisbursementSequence') || 'Proposed',
+      disbursementType: readValue(request, 'disbursementType', 'DisbursementType') || 'FURTHER',
+      appliedFromEmiNo,
+      disbursementAmount: amount,
+      disbursementDate: date,
+      outstandingPrincipalBefore: readValue(preview, 'outstandingPrincipalBefore', 'OutstandingPrincipalBefore'),
+      outstandingPrincipalAfter: readValue(preview, 'outstandingPrincipalAfter', 'OutstandingPrincipalAfter'),
+      maturityDate: readValue(preview, 'maturityDate', 'MaturityDate'),
+      furtherDisbursementRequestId,
+    }];
+  }, [furtherDisbursementRequestId, requestPreview, showRequestPreview]);
+  const displayedDetails = showRequestPreview ? requestPreviewRows : details;
+  const displayedBoundaries = boundaryState.items;
+  const exportModel = useMemo(() => buildRepaymentScheduleExportModel({
+    details: displayedDetails,
+    boundaries: displayedBoundaries,
+    previewMarkers,
+    customerName: readValue(application, 'fullName', 'FullName', 'customerName', 'CustomerName', 'name', 'Name'),
+    customerCode: readValue(application, 'customerCode', 'CustomerCode', 'agentCustomerCode', 'AgentCustomerCode') || agentCustomerId,
+    loanAccountNumber: readValue(application, 'loanAccountNumber', 'LoanAccountNumber', 'accountNumber', 'AccountNumber'),
+    loanProduct: readValue(application, 'loanProductName', 'LoanProductName', 'productName', 'ProductName'),
+    totals: showRequestPreview ? requestPreviewTotals : totals,
+    scheduleVersion: readValue(schedule, 'activeScheduleVersion', 'ActiveScheduleVersion', 'scheduleVersion', 'ScheduleVersion', 'version', 'Version')
+      ?? requestPreviewSummary.sourceScheduleVersion,
+    sanctionedLoanAmount: readValue(savedLoanBasic, 'loanAmount', 'LoanAmount')
+      ?? readValue(application, 'sanctionedLoanAmount', 'SanctionedLoanAmount', 'sanctionedAmount', 'SanctionedAmount'),
+    totalDisbursedAmount: readValue(savedLoanBasic, 'totalDisbursements', 'TotalDisbursements')
+      ?? readValue(schedule, 'totalDisbursed', 'TotalDisbursed', 'totalDisbursedAmount', 'TotalDisbursedAmount'),
+    remainingDisbursementAmount: readValue(savedLoanBasic, 'remainingDisbursementAmount', 'RemainingDisbursementAmount')
+      ?? readValue(schedule, 'remainingDisbursementAmount', 'RemainingDisbursementAmount'),
+    interestRate: showRequestPreview ? requestPreviewSummary.interestRatePercent : formatPercentValue(scheduleRatePercent(schedule)),
+    paymentFrequency: paymentFrequencyLabel,
+    totalInstallments: displayedDetails.length,
+    firstEmiDate: showRequestPreview
+      ? readValue(requestPreviewSummary, 'firstEmiDate', 'FirstEmiDate') ?? readValue(schedule, 'firstEmiDate', 'FirstEmiDate')
+      : readValue(schedule, 'firstEmiDate', 'FirstEmiDate'),
+    maturityDate: showRequestPreview ? requestPreviewSummary.maturityDate : readValue(schedule, 'maturityDate', 'MaturityDate'),
+    isPreview: showRequestPreview,
+    generatedAt: new Date().toLocaleString('en-IN'),
+  }), [agentCustomerId, application, displayedBoundaries, displayedDetails, paymentFrequencyLabel, previewMarkers, requestPreviewSummary, requestPreviewTotals, savedLoanBasic, schedule, showRequestPreview, totals]);
+  const exportDisabled = !exportModel.complete || busy || exportState.status === 'loading';
+  const exportValidationMessage = exportModel.validationError || '';
+
+  const handleExport = useCallback(async (action) => {
+    if (exportDisabled || exportInFlightRef.current) return;
+    exportInFlightRef.current = true;
+    setExportState({ status: 'loading', error: '', action });
+    try {
+      const pdf = await generateRepaymentSchedulePdf(exportModel);
+      const fileName = repaymentScheduleFileName(exportModel.data.customerCode, exportModel.data.scheduleVersion);
+      if (action === 'share') {
+        const blob = pdf.output('blob');
+        const file = new File([blob], fileName, { type: 'application/pdf' });
+        const canShareFile = typeof navigator !== 'undefined'
+          && typeof navigator.share === 'function'
+          && typeof navigator.canShare === 'function'
+          && navigator.canShare({ files: [file] });
+        if (canShareFile) {
+          try {
+            await navigator.share({ title: 'Repayment Schedule', text: 'SIVELS Finance repayment schedule', files: [file] });
+            setExportState({ status: 'ready', error: '', action: '' });
+            return;
+          } catch (error) {
+            if (error?.name === 'AbortError') {
+              setExportState({ status: 'idle', error: '', action: '' });
+              return;
+            }
+            throw error;
+          }
+        }
+        pdf.save(fileName);
+        toast('Native PDF sharing is unavailable; the PDF was downloaded instead.');
+      } else {
+        pdf.save(fileName);
+      }
+      setExportState({ status: 'ready', error: '', action: '' });
+    } catch (error) {
+      const message = error?.message || 'Unable to generate the repayment schedule PDF.';
+      setExportState({ status: 'error', error: message, action: '' });
+      toast.error(message);
+    } finally {
+      exportInFlightRef.current = false;
+    }
+  }, [exportDisabled, exportModel]);
 
   return (
     <OperationsLayout title="Repayment Schedule" subtitle="Operations Maker workflow">
@@ -1691,10 +1916,22 @@ export function InitialRepaymentSchedule({ requestMode = false } = {}) {
             <span>SIM has reached full disbursement. Verify and regenerate the schedule to switch from interest-only to Principal + Interest on the full Loan Amount.</span>
           </div>
         )}
-        {!requestMode && savedState.status === 'ready' && regenerationSafety.status !== 'clear' && (
+        {!requestMode && savedState.status === 'ready' && regenerationSafety.status !== 'clear' && !combinedProtectionMessage && (
           <div className={['operations-repayment-status', regenerationSafety.status === 'blocked' ? 'operations-repayment-status--error' : 'operations-repayment-status--warning'].join(' ').trim()} role="alert">
             <TriangleAlert size={17} aria-hidden="true" />
             <span>{regenerationSafety.message} Build is guarded until safe regeneration eligibility is established.</span>
+          </div>
+        )}
+        {!requestMode && buildProtectionReason && !combinedProtectionMessage && (
+          <div className="operations-repayment-status operations-repayment-status--warning" role="status">
+            <TriangleAlert size={17} aria-hidden="true" />
+            <span>{buildProtectionReason}</span>
+          </div>
+        )}
+        {combinedProtectionMessage && (
+          <div className="operations-repayment-status" role="status">
+            <CheckCircle2 size={17} aria-hidden="true" />
+            <span>{combinedProtectionMessage}</span>
           </div>
         )}
         {requestMode && requestPreviewReady && freshnessState.status !== 'fresh' && (
@@ -1765,7 +2002,7 @@ export function InitialRepaymentSchedule({ requestMode = false } = {}) {
               <button type="button" className="operations-repayment-button operations-repayment-button--secondary" onClick={handleVerify} disabled={verifyDisabled || verifyState.status === 'loading'}>
                 {verifyState.status === 'loading' ? 'Verifying…' : 'Verify'}
               </button>
-              <button type="button" className="operations-repayment-button operations-repayment-button--primary" onClick={handleBuild} disabled={actionsDisabled || buildState.status === 'loading' || (!requestMode && regenerationSafety.status !== 'clear')}>
+              <button type="button" className="operations-repayment-button operations-repayment-button--primary" onClick={handleBuild} disabled={requestMode ? (actionsDisabled || buildState.status === 'loading') : buildDisabled || regenerationSafety.status !== 'clear'} title={buildProtectionReason || undefined}>
                 {buildState.status === 'loading' ? 'Building…' : 'Build'}
               </button>
               <button
@@ -1801,8 +2038,28 @@ export function InitialRepaymentSchedule({ requestMode = false } = {}) {
               >
                 <Eye size={15} aria-hidden="true" /> View KFS
               </button>
+              <button
+                type="button"
+                className="operations-repayment-button operations-repayment-button--secondary"
+                onClick={() => handleExport('share')}
+                disabled={exportDisabled}
+                title={!exportModel.complete ? (exportValidationMessage || 'A complete schedule is required before sharing.') : 'Share the repayment schedule PDF'}
+              >
+                <Share2 size={15} aria-hidden="true" /> {exportState.status === 'loading' && exportState.action === 'share' ? 'Preparing PDF…' : 'Share'}
+              </button>
+              <button
+                type="button"
+                className="operations-repayment-button operations-repayment-button--secondary"
+                onClick={() => handleExport('download')}
+                disabled={exportDisabled}
+                title={!exportModel.complete ? (exportValidationMessage || 'A complete schedule is required before downloading.') : 'Download the repayment schedule PDF'}
+              >
+                <Download size={15} aria-hidden="true" /> {exportState.status === 'loading' && exportState.action === 'download' ? 'Downloading…' : 'Download'}
+              </button>
             </div>
           </div>
+          {exportValidationMessage && <p className="operations-repayment-kfs-status operations-repayment-kfs-status--error" role="alert">{exportValidationMessage}</p>}
+          {exportState.error && <p className="operations-repayment-kfs-status operations-repayment-kfs-status--error" role="alert">{exportState.error}</p>}
           {isPartialSim && (
             <p className="operations-repayment-revision-helper" role="note">
               Interest Rate Revision is unavailable for partial SIM.
@@ -1869,95 +2126,21 @@ export function InitialRepaymentSchedule({ requestMode = false } = {}) {
             <span>{boundaryState.error} Showing the active continuous schedule.</span>
           </div>
         )}
-
-        {showDisbursementAccordion ? (
-          <DisbursementScheduleAccordion
-            boundaries={boundaryState.items}
-            fallbackSchedule={{ schedule, details }}
-            loading={boundaryState.status === 'loading'}
-          />
-        ) : (
-        <section className="operations-repayment-panel" aria-labelledby="operations-repayment-table-title">
-          <div className="operations-repayment-panel-heading">
-            <div>
-              <h2 id="operations-repayment-table-title">{showRequestPreview ? 'Amortization Schedule Preview' : 'Amortization Schedule'}</h2>
-            </div>
+        {boundaryHistoryEnabled && boundaryState.status === 'empty' && (
+          <div className="operations-repayment-status operations-repayment-status--warning" role="status">
+            <TriangleAlert size={17} aria-hidden="true" />
+            <span>Disbursement boundary history is unavailable for this schedule. Showing the authoritative continuous schedule without fabricated markers.</span>
           </div>
-          <div className="operations-repayment-table-wrap">
-            <table className="operations-repayment-table">
-              {showRequestPreview ? (
-                <>
-                  <thead>
-                    <tr><th>EMI No.</th><th>EMI Date</th><th>Days</th><th>Opening Balance</th><th>EMI Amount</th><th>Interest Amount</th><th>Principal Amount</th><th>Closing Balance</th><th>Status</th></tr>
-                  </thead>
-                  <tbody>
-                    {requestPreviewRows.length === 0 ? (
-                      <tr><td colSpan={9} className="operations-repayment-empty-cell">No combined preview rows available.</td></tr>
-                    ) : requestPreviewRows.map((detail, index) => (
-                      <tr key={`${readValue(detail, 'operationsRepaymentScheduleDetailId', 'OperationsRepaymentScheduleDetailId', 'id', 'Id') ?? 'detail'}-${readValue(detail, 'emiNo', 'EmiNo') ?? 'emi'}-${readValue(detail, 'emiDate', 'EmiDate') ?? 'date'}-${index}`}>
-                        <td>{formatNumber(readValue(detail, 'emiNo', 'EmiNo'))}</td>
-                        <td>{formatScheduleDate(readValue(detail, 'emiDate', 'EmiDate'))}</td>
-                        <td>{formatNumber(readValue(detail, 'daysInPeriod', 'DaysInPeriod'))}</td>
-                        <td>{formatAmount(readValue(detail, 'openingBalance', 'OpeningBalance'))}</td>
-                        <td>{formatAmount(readValue(detail, 'emiAmount', 'EmiAmount'))}</td>
-                        <td>{formatAmount(readValue(detail, 'interestAmount', 'InterestAmount'))}</td>
-                        <td>{formatAmount(readValue(detail, 'principalAmount', 'PrincipalAmount'))}</td>
-                        <td>{formatAmount(readValue(detail, 'closingBalance', 'ClosingBalance'))}</td>
-                        <td>{previewRowStatus(detail)}</td>
-                      </tr>
-                    ))}
-                  </tbody>
-                  {requestPreviewRows.length > 0 && (
-                    <tfoot>
-                      <tr>
-                        <th colSpan={4}>Full combined schedule total</th>
-                        <th>{formatAmount(requestPreviewTotals.emi)}</th>
-                        <th>{formatAmount(requestPreviewTotals.interest)}</th>
-                        <th>{formatAmount(requestPreviewTotals.principal)}</th>
-                        <th>{formatAmount(requestPreviewTotals.finalClosingBalance)}</th>
-                        <th>—</th>
-                      </tr>
-                    </tfoot>
-                  )}
-                </>
-              ) : (
-                <>
-                  <thead>
-                    <tr><th>EMI No.</th><th>EMI Date</th><th>Days</th><th>Opening Balance</th><th>EMI Amount</th><th>Interest Amount</th><th>Principal Amount</th><th>Closing Balance</th></tr>
-                  </thead>
-                  <tbody>
-                    {details.length === 0 ? (
-                      <tr><td colSpan={8} className="operations-repayment-empty-cell">No repayment schedule rows available.</td></tr>
-                    ) : details.map((detail, index) => (
-                      <tr key={`${readValue(detail, 'emiNo', 'EmiNo') ?? 'row'}-${index}`}>
-                        <td>{formatNumber(readValue(detail, 'emiNo', 'EmiNo'))}</td>
-                        <td>{formatScheduleDate(readValue(detail, 'emiDate', 'EmiDate'))}</td>
-                        <td>{formatNumber(readValue(detail, 'daysInPeriod', 'DaysInPeriod'))}</td>
-                        <td>{formatAmount(readValue(detail, 'openingBalance', 'OpeningBalance'))}</td>
-                        <td>{formatAmount(readValue(detail, 'emiAmount', 'EmiAmount'))}</td>
-                        <td>{formatAmount(readValue(detail, 'interestAmount', 'InterestAmount'))}</td>
-                        <td>{formatAmount(readValue(detail, 'principalAmount', 'PrincipalAmount'))}</td>
-                        <td>{formatAmount(readValue(detail, 'closingBalance', 'ClosingBalance'))}</td>
-                      </tr>
-                    ))}
-                  </tbody>
-                  {details.length > 0 && (
-                    <tfoot>
-                      <tr>
-                        <th colSpan={4}>Total</th>
-                        <th>{formatAmount(totals.emi)}</th>
-                        <th>{formatAmount(readValue(schedule, 'totalInterestInclBpi', 'TotalInterestInclBpi'))}</th>
-                        <th>{formatAmount(totals.principal)}</th>
-                        <th>{formatAmount(totals.finalClosingBalance)}</th>
-                      </tr>
-                    </tfoot>
-                  )}
-                </>
-              )}
-            </table>
-          </div>
-        </section>
         )}
+
+        <ContinuousRepaymentSchedule
+          details={displayedDetails}
+          boundaries={displayedBoundaries}
+          previewMarkers={previewMarkers}
+          loading={boundaryState.status === 'loading' || savedState.status === 'loading'}
+          isPreview={showRequestPreview}
+          totals={showRequestPreview ? requestPreviewTotals : totals}
+        />
 
         <section className="operations-repayment-panel" aria-labelledby="operations-repayment-history-title">
           <div className="operations-repayment-panel-heading">

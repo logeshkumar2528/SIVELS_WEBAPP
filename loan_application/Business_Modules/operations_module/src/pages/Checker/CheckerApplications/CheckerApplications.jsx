@@ -1,5 +1,5 @@
-import { Fragment, useEffect, useMemo, useRef, useState } from 'react';
-import { ChevronDown, ChevronUp, Eye, Search } from 'lucide-react';
+import { useEffect, useMemo, useRef, useState } from 'react';
+import { Eye, Search } from 'lucide-react';
 import { useNavigate } from 'react-router-dom';
 import { resolveApiUrl } from '../../../../../../Core/src/api/apiConfig';
 import useAuthedObjectUrl from '../../../../../../Core/src/auth/useAuthedObjectUrl';
@@ -14,7 +14,6 @@ import { getWorkflowStatusName } from '../../../components/operationsDashboardUt
 import { buildApplicationRoute, buildOperationsRoute, ROUTES } from '../../../config/routeConfig';
 import operationsWorkflowService, { getWorkflowApiErrorMessage } from '../../../services/operationsWorkflowService';
 import operationsFurtherDisbursementService from '../../../services/operationsFurtherDisbursementService';
-import operationsLoanBasicDetailsService from '../../../services/operationsLoanBasicDetailsService';
 import '../../Maker/NewApplications/NewApplications.css';
 
 const PAGE_SIZE = 10;
@@ -251,126 +250,8 @@ function sortDisbursementChildren(children) {
     .map(({ application }) => application);
 }
 
-function getDisbursementAmount(application) {
-  return readValue(
-    application,
-    'firstDisbursementAmount',
-    'FirstDisbursementAmount',
-    'currentDisbursementAmount',
-    'CurrentDisbursementAmount',
-    'disbursementAmount',
-    'DisbursementAmount',
-    'amount',
-    'Amount',
-  );
-}
-
-function getDisbursementDate(application) {
-  return readValue(
-    application,
-    'disbursementDate',
-    'DisbursementDate',
-    'currentDisbursementDate',
-    'CurrentDisbursementDate',
-    'furtherDisbursementDate',
-    'FurtherDisbursementDate',
-  );
-}
-
 function displayValue(value) {
   return value === null || value === undefined || String(value).trim() === '' ? '—' : String(value);
-}
-
-function approvedIdentityKey(application) {
-  const identity = approvedRecordIdentity(application);
-  return identity.customerId && identity.productId
-    ? `${identity.customerId}:${identity.productId}`
-    : null;
-}
-
-function matchesApprovedIdentity(record, customerId, productId) {
-  return sameIdentifier(
-    readValue(record, 'agentCustomerId', 'AgentCustomerId', 'customerId', 'CustomerId'),
-    customerId,
-  ) && sameIdentifier(
-    readValue(record, 'applicationProductDetailsId', 'ApplicationProductDetailsId'),
-    productId,
-  );
-}
-
-function getFirstDisbursementLedgerRecord(records, customerId, productId) {
-  return (Array.isArray(records) ? records : []).find((record) => {
-    if (!matchesApprovedIdentity(record, customerId, productId)) return false;
-    if (String(readValue(record, 'isActive', 'IsActive') ?? 'true').toLowerCase() === 'false') return false;
-    const sequence = getDisbursementSequenceNumber(record);
-    const type = String(readValue(record, 'remarks', 'Remarks', 'disbursementType', 'DisbursementType') || '')
-      .trim()
-      .toUpperCase();
-    return sequence === 1 || type === 'FIRST_DISBURSEMENT';
-  }) || null;
-}
-
-function formatIndianCurrency(value) {
-  if (value === null || value === undefined || String(value).trim() === '') return '—';
-  const numericValue = Number(String(value).replace(/,/g, '').trim());
-  if (!Number.isFinite(numericValue)) return '—';
-  return new Intl.NumberFormat('en-IN', {
-    style: 'currency',
-    currency: 'INR',
-    minimumFractionDigits: 2,
-    maximumFractionDigits: 2,
-  }).format(numericValue);
-}
-
-function formatDateDayMonthYear(value) {
-  if (value === null || value === undefined || String(value).trim() === '') return '—';
-  const rawValue = String(value).trim();
-  const isoDate = rawValue.match(/^(\d{4})-(\d{2})-(\d{2})/);
-  if (isoDate) return `${isoDate[3]}-${isoDate[2]}-${isoDate[1]}`;
-  const slashDate = rawValue.match(/^(\d{2})[\/-](\d{2})[\/-](\d{4})/);
-  if (slashDate) return `${slashDate[1]}-${slashDate[2]}-${slashDate[3]}`;
-
-  const parsedDate = new Date(value);
-  if (Number.isNaN(parsedDate.getTime())) return '—';
-  return [
-    String(parsedDate.getUTCDate()).padStart(2, '0'),
-    String(parsedDate.getUTCMonth() + 1).padStart(2, '0'),
-    parsedDate.getUTCFullYear(),
-  ].join('-');
-}
-
-function getDisbursementSequenceLabel(application, original = false) {
-  if (original) return 'First Disbursement';
-  const sequence = getDisbursementSequenceNumber(application);
-  if (sequence === null) return '—';
-  const words = [
-    '',
-    'First',
-    'Second',
-    'Third',
-    'Fourth',
-    'Fifth',
-    'Sixth',
-    'Seventh',
-    'Eighth',
-    'Ninth',
-    'Tenth',
-    'Eleventh',
-    'Twelfth',
-    'Thirteenth',
-    'Fourteenth',
-    'Fifteenth',
-    'Sixteenth',
-    'Seventeenth',
-    'Eighteenth',
-    'Nineteenth',
-    'Twentieth',
-  ];
-  if (words[sequence]) return `${words[sequence]} Disbursement`;
-  const suffix = sequence % 100 >= 11 && sequence % 100 <= 13
-    ? 'th'
-    : ({ 1: 'st', 2: 'nd', 3: 'rd' }[sequence % 10] || 'th');
-  return `${sequence}${suffix} Disbursement`;
 }
 
 function getGroupLatestStatusTime(group) {
@@ -492,10 +373,6 @@ export default function CheckerApplications({ queueKey = 'new', title = 'New App
   const mountedRef = useRef(true);
   const [searchTerm, setSearchTerm] = useState('');
   const [currentPage, setCurrentPage] = useState(1);
-  const [expandedGroups, setExpandedGroups] = useState(() => new Set());
-  const firstDisbursementCacheRef = useRef(new Map());
-  const firstDisbursementRequestsRef = useRef(new Map());
-  const [firstDisbursementStates, setFirstDisbursementStates] = useState(() => new Map());
   const [document, setDocument] = useState(null);
   const [actionKey, setActionKey] = useState(null);
   const [actionError, setActionError] = useState('');
@@ -553,97 +430,10 @@ export default function CheckerApplications({ queueKey = 'new', title = 'New App
 
   useEffect(() => {
     setCurrentPage(1);
-    setExpandedGroups(new Set());
   }, [searchTerm, queueKey]);
-  useEffect(() => {
-    if (!isApprovedQueue) return;
-    const validKeys = new Set(approvedGroups.map((group) => group.key));
-    setExpandedGroups((current) => {
-      const next = new Set([...current].filter((key) => validKeys.has(key)));
-      return next.size === current.size ? current : next;
-    });
-  }, [approvedGroups, isApprovedQueue]);
   useEffect(() => {
     if (currentPage > totalPages) setCurrentPage(totalPages);
   }, [currentPage, totalPages]);
-
-  const loadFirstDisbursement = (group) => {
-    const parent = group?.parent;
-    const identity = approvedRecordIdentity(parent);
-    const cacheKey = approvedIdentityKey(parent);
-    if (!cacheKey || !identity.customerId || !identity.productId) {
-      return;
-    }
-
-    const cached = firstDisbursementCacheRef.current.get(cacheKey);
-    if (cached) {
-      setFirstDisbursementStates((current) => new Map(current).set(cacheKey, cached));
-      return;
-    }
-    if (firstDisbursementRequestsRef.current.has(cacheKey)) return;
-
-    const loadingState = { status: 'loading', amount: null, date: null, error: '' };
-    setFirstDisbursementStates((current) => new Map(current).set(cacheKey, loadingState));
-
-    const request = Promise.allSettled([
-      operationsLoanBasicDetailsService.getByCustomer(identity.customerId, identity.productId),
-      operationsLoanBasicDetailsService.getDisbursementsByCustomer(identity.customerId),
-    ]).then(([basicResult, ledgerResult]) => {
-      const basic = basicResult.status === 'fulfilled' ? basicResult.value : null;
-      const ledgerRows = ledgerResult.status === 'fulfilled' ? ledgerResult.value : [];
-      const basicMatches = Boolean(basic) && matchesApprovedIdentity(basic, identity.customerId, identity.productId);
-      const ledgerRecord = getFirstDisbursementLedgerRecord(
-        ledgerRows,
-        identity.customerId,
-        identity.productId,
-      );
-      const amount = basicMatches
-        ? readValue(basic, 'firstDisbursementAmount', 'FirstDisbursementAmount')
-        : null;
-      const date = ledgerRecord
-        ? readValue(ledgerRecord, 'disbursementDate', 'DisbursementDate')
-        : basicMatches
-          ? readValue(basic, 'firstDisbursementDate', 'FirstDisbursementDate', 'disbursementDate', 'DisbursementDate')
-          : null;
-      const hasSuccessfulResponse = basicResult.status === 'fulfilled' || ledgerResult.status === 'fulfilled';
-      const nextState = {
-        status: hasSuccessfulResponse ? 'ready' : 'error',
-        amount,
-        date,
-        error: hasSuccessfulResponse ? '' : 'First disbursement data is unavailable.',
-      };
-
-      if (hasSuccessfulResponse) firstDisbursementCacheRef.current.set(cacheKey, nextState);
-      if (mountedRef.current) {
-        setFirstDisbursementStates((current) => new Map(current).set(cacheKey, nextState));
-      }
-    }).catch(() => {
-      const nextState = {
-        status: 'error',
-        amount: null,
-        date: null,
-        error: 'First disbursement data is unavailable.',
-      };
-      if (mountedRef.current) {
-        setFirstDisbursementStates((current) => new Map(current).set(cacheKey, nextState));
-      }
-    }).finally(() => {
-      firstDisbursementRequestsRef.current.delete(cacheKey);
-    });
-
-    firstDisbursementRequestsRef.current.set(cacheKey, request);
-  };
-
-  const handleToggleApprovedGroup = (group) => {
-    const willExpand = !expandedGroups.has(group.key);
-    setExpandedGroups((current) => {
-      const next = new Set(current);
-      if (next.has(group.key)) next.delete(group.key);
-      else next.add(group.key);
-      return next;
-    });
-    if (willExpand) loadFirstDisbursement(group);
-  };
 
   const confirmWorkflowState = async (application) => {
     const response = await operationsWorkflowService.getByCustomer(application.agentCustomerId);
@@ -848,126 +638,56 @@ export default function CheckerApplications({ queueKey = 'new', title = 'New App
                         const parent = group.parent;
                         const rowApplication = parent || group.children[0];
                         const historyRows = getHistoryRows(group);
-                        const isExpanded = expandedGroups.has(group.key);
-                        const firstDisbursementKey = approvedIdentityKey(parent);
-                        const firstDisbursement = firstDisbursementKey
-                          ? firstDisbursementStates.get(firstDisbursementKey)
-                          : null;
                         const parentActionRecord = parent;
                         const canViewParent = isApprovedRecordViewable(parentActionRecord);
                         const parentActionTitle = canViewParent
                           ? 'View approved application details'
                           : parent
                             ? 'Approved application identifiers or status are unavailable.'
-                            : 'Original loan record is unavailable; expand the history to view a request.';
+                            : 'Original loan record is unavailable.';
 
                         return (
-                          <Fragment key={group.key}>
-                            <tr>
-                              <td className="operations-new-applications-index">
-                                {(currentPage - 1) * PAGE_SIZE + rowIndex + 1}
-                              </td>
-                              <td>{rowApplication?.loanAccountNumber || group.loanAccountNumber || '—'}</td>
-                              <td>
-                                <div className="operations-new-applications-customer">
-                                  <ProfileImage application={rowApplication} />
-                                  <span className="operations-new-applications-customer-copy">
-                                    <strong>{rowApplication?.fullName || rowApplication?.agentCustomerId || '—'}</strong>
-                                    <small>{rowApplication?.customerCode || '—'}</small>
-                                  </span>
-                                </div>
-                              </td>
-                              <td>
-                                <div className="operations-new-applications-status">
-                                  <span className="operations-new-applications-status-chip">
-                                    {parent ? getStatusLabel(parent) : '—'}
-                                  </span>
-                                </div>
-                              </td>
-                              <td><DocumentAction label="View" onClick={() => openDocument(rowApplication, 'form')} /></td>
-                              <td><DocumentAction label="View" onClick={() => openDocument(rowApplication, 'recommendation')} /></td>
-                              <td><DocumentAction label="View" onClick={() => openDocument(rowApplication, 'sanction')} /></td>
-                              <td><DocumentAction label="View" onClick={() => openReadOnlyDocuments(rowApplication, 'all')} /></td>
-                              <td><DocumentAction label="View" onClick={() => openReadOnlyDocuments(rowApplication, 'verification')} /></td>
-                              <td className="operations-new-applications-disbursements-cell">
-                                <button
-                                  type="button"
-                                  className="operations-new-applications-expand-button"
-                                  onClick={() => handleToggleApprovedGroup(group)}
-                                  aria-expanded={isExpanded}
-                                  aria-label={`${isExpanded ? 'Collapse' : 'Expand'} disbursement history`}
-                                  title={`${isExpanded ? 'Collapse' : 'Expand'} disbursement history`}
-                                >
-                                  <span className="operations-new-applications-disbursement-count">{historyRows.length}</span>
-                                  {isExpanded
-                                    ? <ChevronUp size={16} strokeWidth={2.5} aria-hidden="true" />
-                                    : <ChevronDown size={16} strokeWidth={2.5} aria-hidden="true" />}
-                                </button>
-                              </td>
-                              <td>
-                                <button
-                                  type="button"
-                                  className="operations-new-applications-verify-button"
-                                  onClick={() => parentActionRecord && handleViewApprovedApplication(parentActionRecord)}
-                                  disabled={Boolean(actionKey) || !canViewParent}
-                                  title={parentActionTitle}
-                                >
-                                  {actionLabel}
-                                </button>
-                              </td>
-                            </tr>
-                            {isExpanded && (
-                              <tr className="operations-new-applications-history-row">
-                                <td colSpan={11}>
-                                  <div className="operations-new-applications-history">
-                                    <table className="operations-new-applications-disbursement-table">
-                                      <thead>
-                                        <tr>
-                                          <th scope="col">Disbursement Sequence</th>
-                                          <th scope="col">Disbursement Amount</th>
-                                          <th scope="col">Disbursement Date</th>
-                                          <th scope="col">Status</th>
-                                          <th scope="col">View Details</th>
-                                        </tr>
-                                      </thead>
-                                      <tbody>
-                                        {historyRows.map(({ key, application: historyApplication, original }) => {
-                                          const historyCanView = isApprovedRecordViewable(historyApplication);
-                                          return (
-                                            <tr key={key}>
-                                              <td>{getDisbursementSequenceLabel(historyApplication, original)}</td>
-                                              <td>{original
-                                                ? firstDisbursement?.status === 'loading'
-                                                  ? 'Loading…'
-                                                  : formatIndianCurrency(firstDisbursement?.amount)
-                                                : formatIndianCurrency(getDisbursementAmount(historyApplication))}</td>
-                                              <td>{original
-                                                ? firstDisbursement?.status === 'loading'
-                                                  ? 'Loading…'
-                                                  : formatDateDayMonthYear(firstDisbursement?.date)
-                                                : formatDateDayMonthYear(getDisbursementDate(historyApplication))}</td>
-                                              <td>{getStatusLabel(historyApplication)}</td>
-                                              <td>
-                                                <button
-                                                  type="button"
-                                                  className="operations-new-applications-verify-button"
-                                                  onClick={() => handleViewApprovedApplication(historyApplication)}
-                                                  disabled={Boolean(actionKey) || !historyCanView}
-                                                  title={historyCanView ? 'View approved application details' : 'Approved request identifiers or status are unavailable.'}
-                                                >
-                                                  View Details
-                                                </button>
-                                              </td>
-                                            </tr>
-                                          );
-                                        })}
-                                      </tbody>
-                                    </table>
-                                  </div>
-                                </td>
-                              </tr>
-                            )}
-                          </Fragment>
+                          <tr key={group.key}>
+                            <td className="operations-new-applications-index">
+                              {(currentPage - 1) * PAGE_SIZE + rowIndex + 1}
+                            </td>
+                            <td>{rowApplication?.loanAccountNumber || group.loanAccountNumber || '—'}</td>
+                            <td>
+                              <div className="operations-new-applications-customer">
+                                <ProfileImage application={rowApplication} />
+                                <span className="operations-new-applications-customer-copy">
+                                  <strong>{rowApplication?.fullName || rowApplication?.agentCustomerId || '—'}</strong>
+                                  <small>{rowApplication?.customerCode || '—'}</small>
+                                </span>
+                              </div>
+                            </td>
+                            <td>
+                              <div className="operations-new-applications-status">
+                                <span className="operations-new-applications-status-chip">
+                                  {parent ? getStatusLabel(parent) : '—'}
+                                </span>
+                              </div>
+                            </td>
+                            <td><DocumentAction label="View" onClick={() => openDocument(rowApplication, 'form')} /></td>
+                            <td><DocumentAction label="View" onClick={() => openDocument(rowApplication, 'recommendation')} /></td>
+                            <td><DocumentAction label="View" onClick={() => openDocument(rowApplication, 'sanction')} /></td>
+                            <td><DocumentAction label="View" onClick={() => openReadOnlyDocuments(rowApplication, 'all')} /></td>
+                            <td><DocumentAction label="View" onClick={() => openReadOnlyDocuments(rowApplication, 'verification')} /></td>
+                            <td className="operations-new-applications-disbursements-cell">
+                              <span className="operations-new-applications-disbursement-count">{historyRows.length}</span>
+                            </td>
+                            <td>
+                              <button
+                                type="button"
+                                className="operations-new-applications-verify-button"
+                                onClick={() => parentActionRecord && handleViewApprovedApplication(parentActionRecord)}
+                                disabled={Boolean(actionKey) || !canViewParent}
+                                title={parentActionTitle}
+                              >
+                                {actionLabel}
+                              </button>
+                            </td>
+                          </tr>
                         );
                       }
 

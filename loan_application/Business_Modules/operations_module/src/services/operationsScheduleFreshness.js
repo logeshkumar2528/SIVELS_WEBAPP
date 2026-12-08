@@ -222,6 +222,84 @@ function scheduleIdentity(schedule) {
   };
 }
 
+function hasRevisionFields(record) {
+  if (!record || typeof record !== 'object') return false;
+  return [
+    'oldInterestRatePercent', 'OldInterestRatePercent',
+    'newInterestRatePercent', 'NewInterestRatePercent',
+    'adjustmentType', 'AdjustmentType',
+    'effectiveFromDate', 'EffectiveFromDate',
+    'resultScheduleVersion', 'ResultScheduleVersion',
+  ].some((field) => record[field] !== undefined && record[field] !== null && String(record[field]).trim() !== '');
+}
+
+function identityFromRevision(record) {
+  return {
+    id: numberOrNull(readIdentity(
+      record,
+      'resultScheduleId', 'ResultScheduleId',
+      'activeScheduleId', 'ActiveScheduleId',
+      'scheduleId', 'ScheduleId',
+      'operationsRepaymentScheduleId', 'OperationsRepaymentScheduleId',
+    )),
+    version: numberOrNull(readIdentity(
+      record,
+      'resultScheduleVersion', 'ResultScheduleVersion',
+      'activeScheduleVersion', 'ActiveScheduleVersion',
+      'scheduleVersion', 'ScheduleVersion',
+    )),
+  };
+}
+
+function revisionBelongsToSchedule(revision, active) {
+  const identity = identityFromRevision(revision);
+  if (identity.id != null && identity.version != null) {
+    return identity.id === active.id && identity.version === active.version;
+  }
+  // A backend rateChange attached to the active schedule is authoritative
+  // when it carries the active version, even if older APIs omit the ID.
+  return identity.id == null && identity.version != null && identity.version === active.version;
+}
+
+/**
+ * Determines revision protection from backend schedule metadata and the
+ * scoped history response. Temporary React state and browser storage are not
+ * used as the source of truth.
+ */
+export function getPersistedScheduleRevisionState({ schedule, rateChange, history = [], historyStatus = 'ready' } = {}) {
+  if (!schedule || typeof schedule !== 'object') return { status: 'normal', reason: 'No persisted schedule is available.' };
+  const active = scheduleIdentity(schedule);
+  if (active.id == null || active.version == null) {
+    return { status: 'unknown', reason: 'The active schedule identity is unavailable for revision protection.' };
+  }
+
+  const directRevision = rateChange
+    || readValue(schedule, 'rateChange', 'RateChange', 'interestRateRevision', 'InterestRateRevision');
+  if (directRevision && typeof directRevision === 'object' && hasRevisionFields(directRevision)) {
+    return revisionBelongsToSchedule(directRevision, active)
+      ? { status: 'revised', source: 'active-schedule-rate-change', revision: directRevision }
+      : { status: 'unknown', reason: 'The schedule contains revision metadata that cannot be tied to the active schedule.' };
+  }
+
+  if (historyStatus === 'loading' || historyStatus === 'idle') {
+    return { status: 'unknown', reason: 'Interest rate revision history is still being verified.' };
+  }
+  if (historyStatus === 'error') {
+    return { status: 'unknown', reason: 'Interest rate revision history could not be verified.' };
+  }
+
+  const entries = Array.isArray(history) ? history.filter(hasRevisionFields) : [];
+  const matching = entries.find((entry) => revisionBelongsToSchedule(entry, active));
+  if (matching) return { status: 'revised', source: 'interest-rate-history', revision: matching };
+  if (entries.some((entry) => {
+    const identity = identityFromRevision(entry);
+    return identity.id == null || identity.version == null;
+  })) {
+    return { status: 'unknown', reason: 'Interest rate history contains an entry without verifiable schedule lineage.' };
+  }
+  return { status: 'normal' };
+}
+
 /**
  * Verifies an already-approved schedule without using the initial-loan
  * preview/generate endpoints. KFS document freshness is deliberately kept
