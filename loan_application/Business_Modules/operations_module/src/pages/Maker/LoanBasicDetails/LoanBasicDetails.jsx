@@ -4,6 +4,7 @@ import { useLocation, useNavigate } from 'react-router-dom';
 import backOfficeService from '../../../../../back_office/src/back-office/api/backOfficeService';
 import approvalDocumentService from '../../../../../../Core/src/features/approval-documents/services/approvalDocumentService';
 import { LOGIN_PATH } from '../../../../../../Core/src/auth/authEvents';
+import { isFinalOperationsStatus } from '../../../../../../Core/src/utils/applicationWorkflowStatus';
 import { buildApplicationRoute, buildOperationsRoute, getOperationsWorkflowRoute, ROUTES } from '../../../config/routeConfig';
 import { useOperationsApplication } from '../../../context/OperationsApplicationContext';
 import {
@@ -302,12 +303,16 @@ function firstDisbursementCorrectionBlockReason(records, applicationProductDetai
   const normalizedWorkflowStatusCode = String(workflowStatusCode || '').trim().toUpperCase();
   const terminalStatuses = new Set([
     'CHECKER_APPROVED',
-    'LOAN_ACTIVATED',
     'APPROVED',
     'ACTIVATED',
   ]);
 
-  if (terminalStatuses.has(normalizedOperationsStatus) || terminalStatuses.has(normalizedWorkflowStatusCode)) {
+  if (
+    isFinalOperationsStatus(normalizedOperationsStatus)
+    || isFinalOperationsStatus(normalizedWorkflowStatusCode)
+    || terminalStatuses.has(normalizedOperationsStatus)
+    || terminalStatuses.has(normalizedWorkflowStatusCode)
+  ) {
     return 'First Disbursement Amount cannot be corrected after approval or loan activation.';
   }
   if (!Array.isArray(records)) {
@@ -648,7 +653,7 @@ export function InitialLoanBasicDetails({ requestMode = false } = {}) {
     const value = readValue(record, 'isLoanActivated', 'IsLoanActivated');
     return value === true || value === 1 || ['true', '1', 'yes'].includes(String(value || '').trim().toLowerCase());
   });
-  const activatedLoan = activatedFlag || loanStatus === 'LOAN_ACTIVATED';
+  const activatedLoan = activatedFlag || isFinalOperationsStatus(loanStatus);
   const workflowRoute = (route) => getOperationsWorkflowRoute(route, roleCode);
   const buildContextRoute = (route) => location.search
     ? `${workflowRoute(route)}${location.search}`

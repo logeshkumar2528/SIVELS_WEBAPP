@@ -12,7 +12,10 @@ import toast from 'react-hot-toast';
 import { useLocation, useNavigate } from 'react-router-dom';
 import backOfficeService from '../../../../../back_office/src/back-office/api/backOfficeService';
 import approvalDocumentService from '../../../../../../Core/src/features/approval-documents/services/approvalDocumentService';
-import { extractWorkflowStatus } from '../../../../../../Core/src/utils/applicationWorkflowStatus';
+import {
+  extractWorkflowStatus,
+  isFinalOperationsStatus,
+} from '../../../../../../Core/src/utils/applicationWorkflowStatus';
 import { buildApplicationRoute, ROUTES } from '../../../config/routeConfig';
 import { useOperationsApplication } from '../../../context/OperationsApplicationContext';
 import OperationsWorkflowSteps from '../../../components/OperationsWorkflowSteps';
@@ -33,6 +36,10 @@ import operationsChequeDetailsService, {
 } from '../../../services/operationsChequeDetailsService';
 import operationsWorkflowService, { getWorkflowApiErrorMessage } from '../../../services/operationsWorkflowService';
 import operationsFurtherDisbursementService from '../../../services/operationsFurtherDisbursementService';
+import {
+  getSubmissionValidationError,
+  validateInitialSubmissionReadiness,
+} from '../../../services/operationsInitialSubmissionValidation';
 import { loadFurtherDisbursementEligibility } from '../../../components/FurtherDisbursement/furtherDisbursementEligibility';
 import {
   getCollection,
@@ -532,6 +539,7 @@ export function InitialChequeDetails({ requestMode = false } = {}) {
   const [submitRemarks, setSubmitRemarks] = useState('');
   const [submitState, setSubmitState] = useState({ status: 'idle', error: '' });
   const [submitDetailsState, setSubmitDetailsState] = useState({ status: 'idle', data: null, error: '' });
+  const [submissionValidationError, setSubmissionValidationError] = useState(null);
   const [approvalModalOpen, setApprovalModalOpen] = useState(false);
   const [approvalRemarks, setApprovalRemarks] = useState('');
   const [approvalState, setApprovalState] = useState({ status: 'idle', error: '' });
@@ -543,6 +551,7 @@ export function InitialChequeDetails({ requestMode = false } = {}) {
   const checkerEditAllowed = isCheckerMode && checkerCanEdit;
   const canEditCheque = makerCanEdit || (checkerEditAllowed && checkerEditMode);
   const submitInFlightRef = useRef(false);
+  const submitValidationInFlightRef = useRef(false);
 
   const agentCustomerId = validId(application?.agentCustomerId) || validId(applicationId);
   const directApplicationProductDetailsId = validId(application?.applicationProductDetailsId);
@@ -1174,13 +1183,13 @@ export function InitialChequeDetails({ requestMode = false } = {}) {
 
     const originalWorkflowStatus = extractWorkflowStatus(originalWorkflowResponse);
     const originalStatus = String(
-      originalWorkflowStatus.workflowStatusCode
-        || originalWorkflowStatus.operationsStatus
+      originalWorkflowStatus.operationsStatus
+        || originalWorkflowStatus.workflowStatusCode
         || originalWorkflowStatus.legacyStatus
         || '',
     ).trim().toUpperCase();
-    if (originalStatus !== 'LOAN_ACTIVATED') {
-      throw new Error('The original loan must remain LOAN_ACTIVATED before further disbursement submission.');
+    if (!isFinalOperationsStatus(originalStatus)) {
+      throw new Error('The original loan must remain in the final Operations stage before further disbursement submission.');
     }
 
     const validatedPreview = validateFurtherDisbursementPreview(previewResponse, {
@@ -1359,6 +1368,40 @@ export function InitialChequeDetails({ requestMode = false } = {}) {
 
   const openSubmitConfirmation = async () => {
     if (!requestMode) {
+      if (isFinalOperationsStatus(
+        readValue(application, 'operationsStatus', 'OperationsStatus')
+          || readValue(workflow, 'operationsStatus', 'OperationsStatus'),
+      )) {
+        setSubmitState({ status: 'idle', error: '' });
+        setSubmissionValidationError(null);
+        setSubmitModalOpen(true);
+        return;
+      }
+      if (submitValidationInFlightRef.current || submitInFlightRef.current) return;
+      submitValidationInFlightRef.current = true;
+      setSubmitState({ status: 'loading', error: '' });
+      setSubmissionValidationError(null);
+      try {
+        const validation = await validateInitialSubmissionReadiness({
+          agentCustomerId,
+          applicationProductDetailsId: resolvedApplicationProductDetailsId,
+        });
+        if (!validation.ok) {
+          setSubmitModalOpen(false);
+          setSubmissionValidationError({ title: validation.title, message: validation.message });
+          return;
+        }
+      } catch {
+        setSubmitModalOpen(false);
+        setSubmissionValidationError({
+          title: 'Unable to Validate Application',
+          message: 'The latest application details could not be verified. Please try again.',
+        });
+        return;
+      } finally {
+        submitValidationInFlightRef.current = false;
+        setSubmitState((current) => current.status === 'loading' ? { status: 'idle', error: '' } : current);
+      }
       setSubmitState({ status: 'idle', error: '' });
       setSubmitModalOpen(true);
       return;
@@ -1435,12 +1478,12 @@ export function InitialChequeDetails({ requestMode = false } = {}) {
         }
         const originalWorkflowAfterSubmit = extractWorkflowStatus(await operationsWorkflowService.getByCustomer(refreshedDetails.agentCustomerId));
         const originalStatusAfterSubmit = String(
-          originalWorkflowAfterSubmit.workflowStatusCode
-            || originalWorkflowAfterSubmit.operationsStatus
+          originalWorkflowAfterSubmit.operationsStatus
+            || originalWorkflowAfterSubmit.workflowStatusCode
             || originalWorkflowAfterSubmit.legacyStatus
             || '',
         ).trim().toUpperCase();
-        if (originalStatusAfterSubmit !== 'LOAN_ACTIVATED') {
+        if (!isFinalOperationsStatus(originalStatusAfterSubmit)) {
           throw new Error('The original loan workflow changed unexpectedly; submission was not confirmed.');
         }
         await refreshQueue({ queueScope: 'submitted', force: true });
@@ -1482,8 +1525,25 @@ export function InitialChequeDetails({ requestMode = false } = {}) {
     }
     if (submitState.status === 'loading') return;
 
+    if (submitInFlightRef.current) return;
+    submitInFlightRef.current = true;
     setSubmitState({ status: 'loading', error: '' });
     try {
+      if (!isFinalOperationsStatus(
+        readValue(application, 'operationsStatus', 'OperationsStatus')
+          || readValue(workflow, 'operationsStatus', 'OperationsStatus'),
+      )) {
+        const validation = await validateInitialSubmissionReadiness({
+          agentCustomerId,
+          applicationProductDetailsId: resolvedApplicationProductDetailsId,
+        });
+        if (!validation.ok) {
+          setSubmitModalOpen(false);
+          setSubmitValidationError({ title: validation.title, message: validation.message });
+          setSubmitState({ status: 'idle', error: '' });
+          return;
+        }
+      }
       const payload = {
         agentCustomerId,
         applicationProductDetailsId: resolvedApplicationProductDetailsId,
@@ -1513,9 +1573,18 @@ export function InitialChequeDetails({ requestMode = false } = {}) {
         : 'Application submitted to Checker. Maker editing is now locked.');
       navigate(ROUTES.MAKER_PENDING_APPLICATIONS);
     } catch (error) {
+      const validationError = getSubmissionValidationError(error);
+      if (validationError) {
+        setSubmitModalOpen(false);
+        setSubmissionValidationError(validationError);
+        setSubmitState({ status: 'idle', error: '' });
+        return;
+      }
       const message = getWorkflowApiErrorMessage(error, 'Unable to submit the application to Checker.');
       setSubmitState({ status: 'error', error: message });
       toast.error(message);
+    } finally {
+      submitInFlightRef.current = false;
     }
   };
 
@@ -1572,13 +1641,13 @@ export function InitialChequeDetails({ requestMode = false } = {}) {
 
     const originalWorkflowStatus = extractWorkflowStatus(originalWorkflowResponse);
     const originalStatus = String(
-      originalWorkflowStatus.workflowStatusCode
-        || originalWorkflowStatus.operationsStatus
+      originalWorkflowStatus.operationsStatus
+        || originalWorkflowStatus.workflowStatusCode
         || originalWorkflowStatus.legacyStatus
         || '',
     ).trim().toUpperCase();
-    if (originalStatus !== 'LOAN_ACTIVATED') {
-      throw new Error('The original loan must remain LOAN_ACTIVATED before further disbursement approval.');
+    if (!isFinalOperationsStatus(originalStatus)) {
+      throw new Error('The original loan must remain in the final Operations stage before further disbursement approval.');
     }
     if (!eligibility) throw new Error('Further Disbursement eligibility is unavailable. Refresh before approving.');
 
@@ -1845,12 +1914,12 @@ export function InitialChequeDetails({ requestMode = false } = {}) {
           await operationsWorkflowService.getByCustomer(agentCustomerId),
         );
         const originalStatusAfterApproval = String(
-          originalWorkflowAfterApproval.workflowStatusCode
-            || originalWorkflowAfterApproval.operationsStatus
+          originalWorkflowAfterApproval.operationsStatus
+            || originalWorkflowAfterApproval.workflowStatusCode
             || originalWorkflowAfterApproval.legacyStatus
             || '',
         ).trim().toUpperCase();
-        if (originalStatusAfterApproval !== 'LOAN_ACTIVATED') {
+        if (!isFinalOperationsStatus(originalStatusAfterApproval)) {
           throw new Error('Approval succeeded, but the original loan workflow changed unexpectedly. Refresh status before retrying.');
         }
         const refreshedContext = await refreshWorkflow();
@@ -1887,20 +1956,20 @@ export function InitialChequeDetails({ requestMode = false } = {}) {
       });
       const responseWorkflow = extractWorkflowStatus(response || {});
       if (
-        responseWorkflow.workflowStatusCode !== 'LOAN_ACTIVATED'
-        || responseWorkflow.operationsStatus !== 'LOAN_ACTIVATED'
+        !isFinalOperationsStatus(responseWorkflow.workflowStatusCode)
+        || !isFinalOperationsStatus(responseWorkflow.operationsStatus)
       ) {
-        throw new Error('The backend did not confirm LOAN_ACTIVATED. Refresh the workflow before retrying.');
+        throw new Error('The backend did not confirm a final Operations status. Refresh the workflow before retrying.');
       }
       backendConfirmed = true;
 
       const refreshedWorkflow = await refreshWorkflow();
       const confirmedWorkflow = extractWorkflowStatus(refreshedWorkflow || {});
       if (
-        confirmedWorkflow.workflowStatusCode !== 'LOAN_ACTIVATED'
-        || confirmedWorkflow.operationsStatus !== 'LOAN_ACTIVATED'
+        !isFinalOperationsStatus(confirmedWorkflow.workflowStatusCode)
+        || !isFinalOperationsStatus(confirmedWorkflow.operationsStatus)
       ) {
-        throw new Error('Approval was accepted, but the refreshed workflow did not confirm LOAN_ACTIVATED.');
+        throw new Error('Approval was accepted, but the refreshed workflow did not confirm a final Operations status.');
       }
 
       let queueRefreshError = null;
@@ -1931,7 +2000,8 @@ export function InitialChequeDetails({ requestMode = false } = {}) {
       } else if (error?.response?.status === 409) {
         const latest = await refreshWorkflow();
         const latestStatus = extractWorkflowStatus(latest || {});
-        if (latestStatus.workflowStatusCode === 'LOAN_ACTIVATED' || latestStatus.operationsStatus === 'LOAN_ACTIVATED') {
+        if (isFinalOperationsStatus(latestStatus.workflowStatusCode)
+          || isFinalOperationsStatus(latestStatus.operationsStatus)) {
           try { await refreshCheckerQueue({ force: true }); } catch { /* the authoritative workflow is already confirmed */ }
           setApprovalModalOpen(false);
           toast('This application is already activated.');
@@ -2400,6 +2470,26 @@ export function InitialChequeDetails({ requestMode = false } = {}) {
           </div>
         )}
 
+        {submissionValidationError && (
+          <div className="operations-cheque-modal-overlay" role="presentation">
+            <div className="operations-cheque-confirmation operations-cheque-validation-error-modal" role="dialog" aria-modal="true" aria-labelledby="operations-cheque-validation-error-title">
+              <div className="operations-cheque-modal-header">
+                <h2 id="operations-cheque-validation-error-title">{submissionValidationError.title}</h2>
+              </div>
+              <p>{submissionValidationError.message}</p>
+              <div className="operations-cheque-modal-footer operations-cheque-confirmation-footer">
+                <button
+                  type="button"
+                  className="operations-cheque-button operations-cheque-button--primary"
+                  onClick={() => setSubmissionValidationError(null)}
+                >
+                  OK
+                </button>
+              </div>
+            </div>
+          </div>
+        )}
+
         {approvalModalOpen && (
           <div className="operations-cheque-modal-overlay" role="presentation">
             <div className={`operations-cheque-confirmation operations-cheque-submit-confirmation operations-cheque-approval-confirmation${requestMode ? ' operations-cheque-submission-confirmation' : ''}`} role="dialog" aria-modal="true" aria-labelledby="operations-cheque-approval-title">
@@ -2436,7 +2526,7 @@ export function InitialChequeDetails({ requestMode = false } = {}) {
                     <div className="operations-cheque-submit-detail"><span className="operations-cheque-submit-label">Proposed Remaining Disbursement After Approval</span><span className="operations-cheque-submit-value">{formatOptionalCurrency(approvalDetailsState.data?.summary?.proposedRemaining)}</span></div>
                     <div className="operations-cheque-submit-detail"><span className="operations-cheque-submit-label">{approvalDetailsState.data?.summary?.installmentLabel || 'Installment Amount'}</span><span className="operations-cheque-submit-value">{formatOptionalCurrency(approvalDetailsState.data?.summary?.installmentAmount)}</span></div>
                     <p className="operations-cheque-submit-lock-note">Are you sure you want to approve this Further Disbursement?</p>
-                    <p className="operations-cheque-submit-lock-note">The revised repayment schedule and disbursement records will be updated after approval. The original loan remains LOAN_ACTIVATED. Approval does not confirm bank payout.</p>
+                    <p className="operations-cheque-submit-lock-note">The revised repayment schedule and disbursement records will be updated after approval. The original loan remains in the final Operations stage. Approval does not confirm bank payout.</p>
                   </>
                 ) : (
                   <>

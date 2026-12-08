@@ -1,3 +1,5 @@
+import { getIstCalendarDateString } from '../../../../Core/src/utils/dateHelper';
+
 const STORAGE_PREFIX = 'sivels.operations.schedule-basis.';
 
 const FURTHER_DISBURSEMENT_PREVIEW_STATUSES = new Set([
@@ -25,6 +27,18 @@ function numberOrNull(value) {
   if (value === undefined || value === null || String(value).trim() === '') return null;
   const number = Number(value);
   return Number.isFinite(number) ? number : null;
+}
+
+function booleanOrNull(value) {
+  if (value === undefined || value === null || String(value).trim() === '') return null;
+  if (value === true || value === 1 || ['true', '1', 'yes'].includes(String(value).trim().toLowerCase())) return true;
+  if (value === false || value === 0 || ['false', '0', 'no'].includes(String(value).trim().toLowerCase())) return false;
+  return null;
+}
+
+function textOrNull(value) {
+  const text = value == null ? '' : String(value).trim();
+  return text || null;
 }
 
 export function resolveScheduleMethodCode(record, scheduleMethods = []) {
@@ -82,6 +96,7 @@ export function buildScheduleBasisSnapshot(record) {
       ?? record?.Version
     ),
     loanAmount: numberOrNull(record?.loanAmount ?? record?.LoanAmount),
+    netLoanAmount: numberOrNull(record?.netLoanAmount ?? record?.NetLoanAmount),
     firstDisbursementAmount: numberOrNull(record?.firstDisbursementAmount ?? record?.FirstDisbursementAmount),
     totalDisbursements: numberOrNull(record?.totalDisbursements ?? record?.TotalDisbursements),
     tenureMonths: numberOrNull(
@@ -93,16 +108,25 @@ export function buildScheduleBasisSnapshot(record) {
     paymentFrequencyId: numberOrNull(record?.paymentFrequencyId ?? record?.PaymentFrequencyId),
     emiDayMasterId: numberOrNull(record?.emiDayMasterId ?? record?.EmiDayMasterId),
     emiDayOfMonth: numberOrNull(record?.emiDayOfMonth ?? record?.EmiDayOfMonth),
-    loanStartDate: String(record?.loanStartDate ?? record?.LoanStartDate ?? '').slice(0, 10) || null,
-    nextInterestFrequencyDate: String(
-      record?.nextInterestFrequencyDate ?? record?.NextInterestFrequencyDate ?? ''
-    ).slice(0, 10) || null,
-    nextCapitalizationFrequencyDate: String(
-      record?.nextCapitalizationFrequencyDate ?? record?.NextCapitalizationFrequencyDate ?? ''
-    ).slice(0, 10) || null,
-    nextPaymentFrequencyDate: String(
-      record?.nextPaymentFrequencyDate ?? record?.NextPaymentFrequencyDate ?? ''
-    ).slice(0, 10) || null,
+    dayCountBasis: textOrNull(record?.dayCountBasis ?? record?.DayCountBasis),
+    allowBPI: booleanOrNull(record?.allowBPI ?? record?.AllowBPI),
+    bpiPeriodEndDate: getIstCalendarDateString(record?.bpiPeriodEndDate ?? record?.BpiPeriodEndDate),
+    bpiDays: numberOrNull(record?.bpiDays ?? record?.BpiDays),
+    brokenPeriodInterest: numberOrNull(record?.brokenPeriodInterest ?? record?.BrokenPeriodInterest),
+    monthlyEmi: numberOrNull(record?.monthlyEmi ?? record?.MonthlyEmi),
+    disbursementDate: getIstCalendarDateString(record?.disbursementDate ?? record?.DisbursementDate),
+    firstEmiDate: getIstCalendarDateString(record?.firstEmiDate ?? record?.FirstEmiDate),
+    maturityDate: getIstCalendarDateString(record?.maturityDate ?? record?.MaturityDate),
+    loanStartDate: getIstCalendarDateString(record?.loanStartDate ?? record?.LoanStartDate),
+    nextInterestFrequencyDate: getIstCalendarDateString(
+      record?.nextInterestFrequencyDate ?? record?.NextInterestFrequencyDate
+    ),
+    nextCapitalizationFrequencyDate: getIstCalendarDateString(
+      record?.nextCapitalizationFrequencyDate ?? record?.NextCapitalizationFrequencyDate
+    ),
+    nextPaymentFrequencyDate: getIstCalendarDateString(
+      record?.nextPaymentFrequencyDate ?? record?.NextPaymentFrequencyDate
+    ),
     interestRatePercent: numberOrNull(interestRatePercent),
     feesSignature: String(record?.feesSignature ?? record?.FeesSignature ?? '').trim() || null,
   };
@@ -157,12 +181,22 @@ export function scheduleBasisMatches(left, right) {
     'scheduleMethodId',
     'scheduleMethodCode',
     'loanAmount',
+    'netLoanAmount',
     'firstDisbursementAmount',
     'totalDisbursements',
     'tenureMonths',
     'paymentFrequencyId',
     'emiDayMasterId',
     'emiDayOfMonth',
+    'dayCountBasis',
+    'allowBPI',
+    'bpiPeriodEndDate',
+    'bpiDays',
+    'brokenPeriodInterest',
+    'monthlyEmi',
+    'disbursementDate',
+    'firstEmiDate',
+    'maturityDate',
     'loanStartDate',
     'nextInterestFrequencyDate',
     'nextCapitalizationFrequencyDate',
@@ -174,7 +208,7 @@ export function scheduleBasisMatches(left, right) {
   if (!requiredFieldsMatch) return false;
 
   return ['activeScheduleId', 'activeScheduleVersion'].every((field) => (
-    left[field] == null || right[field] == null || left[field] === right[field]
+    left[field] != null && right[field] != null && left[field] === right[field]
   ));
 }
 

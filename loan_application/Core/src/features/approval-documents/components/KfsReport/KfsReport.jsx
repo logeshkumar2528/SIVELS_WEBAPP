@@ -466,6 +466,13 @@ export default function KfsReport({
       customerCode,
       documentType: 'KFS',
       uploadedBy,
+      operationsRepaymentScheduleId: isOperationsMode
+        ? operationsData?.operationsRepaymentScheduleId
+        : undefined,
+      scheduleVersion: isOperationsMode ? operationsData?.scheduleVersion : undefined,
+      operationsFurtherDisbursementRequestId: isOperationsMode
+        ? operationsData?.operationsFurtherDisbursementRequestId
+        : undefined,
     });
     if (onPdfPersisted) await onPdfPersisted(result);
   };

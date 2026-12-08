@@ -37,6 +37,15 @@ function normalizeText(value) {
   return typeof value === 'string' ? value.trim() : String(value);
 }
 
+export function isFinalOperationsStatus(status) {
+  const normalizedStatus = normalizeText(status)?.toUpperCase();
+  return normalizedStatus === 'LOAN_ACTIVATED' || normalizedStatus === 'LOAN_DISBURSEMENT';
+}
+
+export function getOperationsStatusLabel(status) {
+  return isFinalOperationsStatus(status) ? 'Loan Disbursement' : null;
+}
+
 function getNestedObjects(record) {
   if (!isObject(record)) return [];
 

@@ -9,7 +9,11 @@ import OperationsDocumentViewer from '../../../components/OperationsDocumentView
 import OperationsReadOnlyDocumentViewer from '../../../components/OperationsReadOnlyDocumentViewer';
 import { useOperationsApplication } from '../../../context/OperationsApplicationContext';
 import { extractApiErrorMessage } from '../../../../../../Core/src/utils/apiErrorHandler';
-import { extractWorkflowStatus } from '../../../../../../Core/src/utils/applicationWorkflowStatus';
+import {
+  extractWorkflowStatus,
+  getOperationsStatusLabel,
+  isFinalOperationsStatus,
+} from '../../../../../../Core/src/utils/applicationWorkflowStatus';
 import { getWorkflowStatusName } from '../../../components/operationsDashboardUtils';
 import { buildApplicationRoute, buildOperationsRoute, ROUTES } from '../../../config/routeConfig';
 import operationsWorkflowService, { getWorkflowApiErrorMessage } from '../../../services/operationsWorkflowService';
@@ -24,7 +28,6 @@ const WORKFLOW_STATUS_LABELS = {
   CHECKER_IN_PROGRESS: 'Checker Verification In Progress',
   RETURNED_TO_MAKER: 'Returned to Maker',
   CHECKER_APPROVED: 'Checker Approved',
-  LOAN_ACTIVATED: 'Loan Activated',
 };
 
 function getStatusLabel(application) {
@@ -38,6 +41,10 @@ function getStatusLabel(application) {
       RETURNED: 'Returned to Maker',
       APPROVED: 'Checker Approved',
     }[statusCode] || statusCode || 'Status unavailable';
+  }
+  const operationsStatus = String(application?.operationsStatus || '').trim().toUpperCase();
+  if (isFinalOperationsStatus(operationsStatus || statusCode)) {
+    return getOperationsStatusLabel(operationsStatus || statusCode);
   }
   return WORKFLOW_STATUS_LABELS[statusCode]
     || getWorkflowStatusName(application)
@@ -150,9 +157,10 @@ function isApprovedRecordViewable(application) {
   if (isFurtherDisbursement(application)) {
     return String(application.requestStatus || '').trim().toUpperCase() === 'APPROVED';
   }
-  return ['CHECKER_APPROVED', 'LOAN_ACTIVATED'].includes(
-    String(application.workflowStatusCode || '').trim().toUpperCase(),
-  );
+  const statusCode = String(application.workflowStatusCode || '').trim().toUpperCase();
+  const operationsStatus = String(application.operationsStatus || '').trim().toUpperCase();
+  return statusCode === 'CHECKER_APPROVED'
+    || isFinalOperationsStatus(operationsStatus || statusCode);
 }
 
 function approvedRecordIdentity(application) {
@@ -491,8 +499,10 @@ export default function CheckerApplications({ queueKey = 'new', title = 'New App
           throw new Error('The server did not confirm this Further Disbursement request is assigned to the current Checker. Refresh and retry.');
         }
         const originalWorkflowStatus = extractWorkflowStatus(workflowResponse);
-        if (originalWorkflowStatus.workflowStatusCode !== 'LOAN_ACTIVATED') {
-          throw new Error('The original loan is no longer LOAN_ACTIVATED. Refresh before continuing.');
+        const originalOperationsStatus = originalWorkflowStatus.operationsStatus
+          || originalWorkflowStatus.workflowStatusCode;
+        if (!isFinalOperationsStatus(originalOperationsStatus)) {
+          throw new Error('The original loan is no longer in the final Operations stage. Refresh before continuing.');
         }
         await refreshCheckerQueue({ force: true });
         if (mountedRef.current) navigate(buildOperationsRoute(ROUTES.CHECKER_LOAN_BASIC_DETAILS, {
@@ -559,7 +569,10 @@ export default function CheckerApplications({ queueKey = 'new', title = 'New App
       : String(application?.workflowStatusCode || '').trim().toUpperCase();
     if (
       actionKey
-      || !(isFurtherDisbursement ? ['APPROVED'].includes(statusCode) : ['CHECKER_APPROVED', 'LOAN_ACTIVATED'].includes(statusCode))
+      || !(isFurtherDisbursement
+        ? ['APPROVED'].includes(statusCode)
+        : statusCode === 'CHECKER_APPROVED'
+          || isFinalOperationsStatus(application?.operationsStatus || statusCode))
       || !application?.agentCustomerId
       || !application?.applicationProductDetailsId
     ) return;
@@ -705,7 +718,10 @@ export default function CheckerApplications({ queueKey = 'new', title = 'New App
                         && statusCode === 'CHECKER_IN_PROGRESS'
                         && (!isFurtherDisbursement || (readValue(application, 'checkerCanEditRequest', 'CheckerCanEditRequest') && isAssignedToCurrentChecker(application, profile, storedUser)));
                       const canViewApprovedApplication = queueKey === 'approved'
-                        && (isFurtherDisbursement ? ['APPROVED'].includes(statusCode) : ['CHECKER_APPROVED', 'LOAN_ACTIVATED'].includes(statusCode))
+                        && (isFurtherDisbursement
+                          ? ['APPROVED'].includes(statusCode)
+                          : statusCode === 'CHECKER_APPROVED'
+                            || isFinalOperationsStatus(application?.operationsStatus || statusCode))
                         && Boolean(application.agentCustomerId)
                         && Boolean(application.applicationProductDetailsId);
                       const actionEnabled = canStartReview || canContinueReview || canViewApprovedApplication;
