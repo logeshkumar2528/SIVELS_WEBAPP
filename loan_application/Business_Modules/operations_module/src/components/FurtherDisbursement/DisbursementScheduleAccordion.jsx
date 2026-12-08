@@ -222,6 +222,23 @@ export function validateDisbursementBoundaryHistory(
     return { valid: false, error: 'The active repayment schedule identity is unavailable.' };
   }
 
+  const envelope = boundaries?.metadata;
+  const returnedCustomerId = readValue(envelope, 'agentCustomerId', 'AgentCustomerId', 'customerId', 'CustomerId');
+  const returnedProductId = readValue(envelope, 'applicationProductDetailsId', 'ApplicationProductDetailsId', 'productId', 'ProductId');
+  const returnedActiveScheduleId = readValue(envelope, 'activeScheduleId', 'ActiveScheduleId');
+  const returnedActiveScheduleVersion = readValue(envelope, 'activeScheduleVersion', 'ActiveScheduleVersion');
+  if ((returnedCustomerId !== null && !sameIdentifier(returnedCustomerId, agentCustomerId))
+    || (returnedProductId !== null && !sameIdentifier(returnedProductId, applicationProductDetailsId))) {
+    return { valid: false, error: 'Further-disbursement history does not match the selected customer and application product.' };
+  }
+  if (returnedActiveScheduleId === null || returnedActiveScheduleVersion === null) {
+    return { valid: false, error: 'Further-disbursement history does not include the active schedule identity.' };
+  }
+  if (!sameIdentifier(returnedActiveScheduleId, activeScheduleId)
+    || !sameIdentifier(returnedActiveScheduleVersion, activeScheduleVersion)) {
+    return { valid: false, error: 'Further-disbursement history does not match the active schedule version.' };
+  }
+
   const normalizedBoundaries = boundaries.map((boundary, index) => ({
     boundary,
     sequence: readValue(boundary, 'sequence'),
@@ -270,22 +287,23 @@ export function validateDisbursementBoundaryHistory(
     sameIdentifier(item.relatedScheduleId, activeScheduleId)
     && sameIdentifier(item.relatedScheduleVersion, activeScheduleVersion)
   ));
-  if (activeMatches.length !== 1) {
-    return { valid: false, error: 'Further-disbursement history does not match the active repayment schedule.' };
-  }
 
   const explicitlyActive = normalizedBoundaries.filter((item) => {
     const activeValue = readValue(item.boundary, 'isActive', 'active', 'isCurrent', 'isLatestDisbursement');
     return activeValue !== null && isTrue(activeValue);
   });
-  if (explicitlyActive.length > 1 || (explicitlyActive.length === 1 && explicitlyActive[0] !== activeMatches[0])) {
+  if (explicitlyActive.length > 1) {
     return { valid: false, error: 'Further-disbursement history contains an inconsistent active schedule marker.' };
   }
 
   return {
     valid: true,
     boundaries: normalizedBoundaries,
-    activeBoundary: activeMatches[0],
+    // Boundary schedule identities describe the schedule that was active
+    // when the disbursement was applied. After a standalone interest-rate
+    // revision they may all be historical, so the root active identity is
+    // authoritative and no boundary is forced to reference it.
+    activeBoundary: explicitlyActive[0] || activeMatches[0] || normalizedBoundaries[normalizedBoundaries.length - 1],
   };
 }
 

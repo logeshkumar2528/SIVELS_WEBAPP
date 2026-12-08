@@ -316,39 +316,12 @@
   white-space: nowrap;
 }
 
-.operations-new-applications-expand-button {
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  min-width: 60px;
-  height: 32px;
-  box-sizing: border-box;
-  gap: 8px;
-  padding: 0 8px;
-  color: var(--color-primary);
-  background: var(--color-surface);
-  border: 1px solid var(--color-primary);
-  border-radius: var(--radius-sm);
-  line-height: 1;
-  white-space: nowrap;
-  overflow: visible;
-  cursor: pointer;
-}
-
-.operations-new-applications-expand-button > svg {
-  display: block;
-  width: 16px;
-  height: 16px;
-  min-width: 16px;
-  min-height: 16px;
-  flex: 0 0 16px;
-  overflow: visible;
-}
-
 .operations-new-applications-disbursement-count {
   display: inline-block;
-  min-width: 1ch;
+  width: 100%;
+  font-variant-numeric: tabular-nums;
   line-height: 1;
+  text-align: center;
   white-space: nowrap;
 }
 
@@ -363,64 +336,6 @@
 .operations-new-applications-table--approved tbody tr:nth-child(even) .operations-new-applications-status-chip {
   color: var(--color-primary);
   background: var(--color-primary-light);
-}
-
-.operations-new-applications-expand-button:hover {
-  color: #fff;
-  background: var(--color-primary);
-}
-
-.operations-new-applications-history-row > td {
-  padding: 0 !important;
-  background: var(--color-surface);
-}
-
-.operations-new-applications-history {
-  padding: 10px 14px 12px 40px;
-  border-bottom: 1px solid var(--color-border);
-}
-
-.operations-new-applications-disbursement-table {
-  width: 100%;
-  border-collapse: collapse;
-  font-size: 0.74rem;
-}
-
-.operations-new-applications-disbursement-table th,
-.operations-new-applications-disbursement-table td {
-  padding: 7px 8px;
-  border-bottom: 1px solid var(--color-border);
-  text-align: left;
-  vertical-align: middle;
-}
-
-.operations-new-applications-disbursement-table th {
-  color: #fff;
-  background: var(--color-primary);
-  font-weight: 700;
-}
-
-.operations-new-applications-disbursement-table td:last-child,
-.operations-new-applications-disbursement-table th:last-child {
-  width: 18%;
-  text-align: center;
-}
-
-.operations-new-applications-disbursement-table tbody tr:last-child td {
-  border-bottom: 0;
-}
-
-.operations-new-applications-table--approved .operations-new-applications-disbursement-table th,
-.operations-new-applications-table--approved .operations-new-applications-disbursement-table td {
-  width: auto;
-  padding: 7px 8px;
-  text-align: left;
-}
-
-.operations-new-applications-table--approved .operations-new-applications-disbursement-table th:last-child,
-.operations-new-applications-table--approved .operations-new-applications-disbursement-table td:last-child {
-  width: 18%;
-  text-align: center;
 }
 
 .operations-new-applications-customer {

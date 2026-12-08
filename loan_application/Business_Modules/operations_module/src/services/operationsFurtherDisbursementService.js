@@ -91,7 +91,11 @@ const operationsFurtherDisbursementService = {
     const value = unwrapResponse(response);
     if (Array.isArray(value)) return value;
     const boundaries = value?.boundaries ?? value?.Boundaries;
-    return Array.isArray(boundaries) ? boundaries : [];
+    const result = Array.isArray(boundaries) ? boundaries.slice() : [];
+    // Keep the endpoint envelope available to the schedule page without
+    // changing the long-standing array contract used by other consumers.
+    result.metadata = value && typeof value === 'object' ? value : null;
+    return result;
   },
 
   async getRequestsByCustomer(agentCustomerId, applicationProductDetailsId) {
