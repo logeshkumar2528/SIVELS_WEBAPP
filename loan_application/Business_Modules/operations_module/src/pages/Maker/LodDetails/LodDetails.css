@@ -1,0 +1,356 @@
+.operations-lod-page {
+  display: flex;
+  flex-direction: column;
+  gap: 16px;
+  padding-bottom: 24px;
+}
+
+.operations-lod-footer {
+  display: flex;
+  justify-content: flex-end;
+  align-items: center;
+  margin-top: 8px;
+  padding-top: 12px;
+}
+
+.operations-lod-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  flex-wrap: wrap;
+}
+
+.operations-lod-header h1 {
+  margin: 0;
+  font-size: 1.35rem;
+  font-weight: 700;
+  color: #1f3d2f;
+  line-height: 1.2;
+}
+
+.operations-lod-header-actions {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+
+.operations-lod-button {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  box-sizing: border-box;
+  height: 36px;
+  min-height: 36px;
+  padding: 0 14px;
+  border-radius: 8px;
+  border: 1px solid transparent;
+  font: inherit;
+  font-size: 0.8125rem;
+  font-weight: 700;
+  line-height: 1;
+  cursor: pointer;
+}
+
+.operations-lod-button--primary {
+  background: #1f8a4c;
+  color: #fff;
+  border-color: #1f8a4c;
+}
+
+.operations-lod-button--primary:hover:not(:disabled) {
+  background: #17743f;
+}
+
+.operations-lod-button--secondary {
+  background: #fff;
+  color: #1f3d2f;
+  border-color: #c9d7ce;
+}
+
+.operations-lod-button--secondary:hover:not(:disabled) {
+  background: #f4f8f5;
+}
+
+.operations-lod-button--danger {
+  background: #fff;
+  color: #dc2626;
+  border-color: #fecaca;
+}
+
+.operations-lod-button--danger:hover:not(:disabled) {
+  background: #fef2f2;
+}
+
+.operations-lod-button:disabled {
+  opacity: 0.55;
+  cursor: not-allowed;
+}
+
+.operations-lod-toast {
+  padding: 10px 14px;
+  border-radius: 8px;
+  font-size: 0.875rem;
+}
+
+.operations-lod-toast.is-success {
+  background: #ecf8f0;
+  color: #146c3b;
+  border: 1px solid #b7e2c6;
+}
+
+.operations-lod-toast.is-error {
+  background: #fef2f2;
+  color: #b91c1c;
+  border: 1px solid #fecaca;
+}
+
+.operations-lod-panel {
+  background: #fff;
+  border: 1px solid #dce8e0;
+  border-radius: 12px;
+  padding: 16px;
+}
+
+.operations-lod-panel-heading {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  margin-bottom: 14px;
+  flex-wrap: wrap;
+}
+
+.operations-lod-panel-heading h2 {
+  margin: 0;
+  font-size: 1.05rem;
+  color: #1f3d2f;
+}
+
+.operations-lod-condition-group {
+  padding: 14px;
+  background: #f8fbf9;
+  border: 1px solid #dce8e0;
+  border-radius: 8px;
+}
+
+.operations-lod-list {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+
+.operations-lod-row {
+  display: grid;
+  grid-template-columns: 28px minmax(140px, 180px) 1fr auto;
+  gap: 10px;
+  align-items: start;
+  padding: 12px;
+  background: #fff;
+  border: 1px solid #e3eee7;
+  border-radius: 8px;
+}
+
+.operations-lod-number {
+  flex: 0 0 24px;
+  width: 24px;
+  height: 24px;
+  margin-top: 28px;
+  border-radius: 50%;
+  background: #eaf5ee;
+  color: #0f7a4c;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  font-size: 0.75rem;
+  font-weight: 700;
+}
+
+.operations-lod-field {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  min-width: 0;
+}
+
+.operations-lod-field-label {
+  color: #527964;
+  font-size: 11px;
+  font-weight: 700;
+  letter-spacing: 0.03em;
+}
+
+.operations-lod-required {
+  color: #c2413b;
+  margin-left: 2px;
+}
+
+.operations-lod-control {
+  width: 100%;
+  min-height: 38px;
+  padding: 8px 10px;
+  border: 1px solid #c9d7ce;
+  border-radius: 8px;
+  background: #fff;
+  color: #1f3d2f;
+  font: inherit;
+  font-size: 0.875rem;
+}
+
+.operations-lod-control--textarea {
+  min-height: 72px;
+  resize: vertical;
+}
+
+.operations-lod-control:focus {
+  outline: none;
+  border-color: #1f8a4c;
+  box-shadow: 0 0 0 2px rgba(31, 138, 76, 0.15);
+}
+
+.operations-lod-control.is-error {
+  border-color: #dc2626;
+}
+
+.operations-lod-field-error {
+  color: #dc2626;
+  font-size: 0.75rem;
+}
+
+.operations-lod-row-actions {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  margin-top: 24px;
+}
+
+.operations-lod-icon-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 32px;
+  height: 32px;
+  border-radius: 6px;
+  border: 1px solid #c9d7ce;
+  background: #fff;
+  color: #1f3d2f;
+  cursor: pointer;
+}
+
+.operations-lod-icon-btn--danger {
+  border-color: #fecaca;
+  color: #dc2626;
+}
+
+.operations-lod-icon-btn:hover:not(:disabled) {
+  background: #f4f8f5;
+}
+
+.operations-lod-icon-btn--danger:hover:not(:disabled) {
+  background: #fef2f2;
+}
+
+.operations-lod-icon-btn:disabled {
+  opacity: 0.45;
+  cursor: not-allowed;
+}
+
+.operations-lod-meta {
+  grid-column: 2 / -1;
+  color: #6b7f73;
+  font-size: 0.75rem;
+}
+
+.operations-lod-empty,
+.operations-lod-state {
+  padding: 28px 16px;
+  text-align: center;
+  color: #5f7468;
+  font-size: 0.9rem;
+}
+
+.operations-lod-modal-overlay {
+  position: fixed;
+  inset: 0;
+  z-index: 40;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 16px;
+  background: rgba(15, 23, 42, 0.35);
+}
+
+.operations-lod-confirmation {
+  width: min(420px, 100%);
+  background: #fff;
+  border-radius: 12px;
+  border: 1px solid #dce8e0;
+  padding: 18px;
+}
+
+.operations-lod-confirmation-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  margin-bottom: 10px;
+}
+
+.operations-lod-confirmation-header h2 {
+  margin: 0;
+  font-size: 1.05rem;
+  color: #1f3d2f;
+}
+
+.operations-lod-confirmation p {
+  margin: 0 0 8px;
+  color: #41564b;
+  font-size: 0.875rem;
+}
+
+.operations-lod-confirmation-actions {
+  display: flex;
+  justify-content: flex-end;
+  gap: 8px;
+  margin-top: 16px;
+}
+
+@media (max-width: 860px) {
+  .operations-lod-row {
+    grid-template-columns: 28px 1fr auto;
+  }
+
+  .operations-lod-row .operations-lod-field--date {
+    grid-column: 2;
+  }
+
+  .operations-lod-row .operations-lod-field--description {
+    grid-column: 2;
+  }
+
+  .operations-lod-row-actions {
+    grid-column: 3;
+    grid-row: 1 / span 2;
+    margin-top: 28px;
+    flex-direction: column;
+  }
+
+  .operations-lod-meta {
+    grid-column: 2 / -1;
+  }
+}
+
+@media (max-width: 560px) {
+  .operations-lod-row {
+    grid-template-columns: 28px 1fr;
+  }
+
+  .operations-lod-row-actions {
+    grid-column: 2;
+    grid-row: auto;
+    margin-top: 0;
+    flex-direction: row;
+  }
+}

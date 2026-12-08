@@ -1986,26 +1986,41 @@ export function InitialLoanBasicDetails({ requestMode = false } = {}) {
                 <div>
                   <h2>{section.title}</h2>
                 </div>
-                {section.id === 'key-details'
-                  && !requestMode
-                  && Boolean(furtherDisbursementState.action)
-                  && (furtherDisbursementState.status === 'ready' || furtherDisbursementState.status === 'starting')
-                  && (
-                    <button
-                      type="button"
-                      className="operations-loan-button operations-loan-button--primary operations-loan-further-disbursement-button"
-                      onClick={handleOpenFurtherDisbursement}
-                      disabled={furtherDisbursementState.status === 'starting'}
-                    >
-                      {furtherDisbursementState.status === 'starting'
-                        ? 'Opening…'
-                        : furtherDisbursementState.action === 'view'
-                          ? 'View Disbursement'
-                          : furtherDisbursementState.action === 'resume'
-                            ? 'Resume Disbursement'
-                            : 'Disbursement'}
-                    </button>
-                  )}
+                {section.id === 'key-details' && (
+                  <div className="operations-loan-section-heading-actions">
+                    {!requestMode && agentCustomerId && (
+                      <button
+                        type="button"
+                        className="operations-loan-button operations-loan-button--secondary"
+                        onClick={() => navigate(buildOperationsRoute(workflowRoute(ROUTES.MAKER_LOD_DETAILS), {
+                          applicationId: agentCustomerId,
+                          applicationProductDetailsId,
+                        }))}
+                      >
+                        LOD
+                      </button>
+                    )}
+                    {!requestMode
+                      && Boolean(furtherDisbursementState.action)
+                      && (furtherDisbursementState.status === 'ready' || furtherDisbursementState.status === 'starting')
+                      && (
+                        <button
+                          type="button"
+                          className="operations-loan-button operations-loan-button--primary operations-loan-further-disbursement-button"
+                          onClick={handleOpenFurtherDisbursement}
+                          disabled={furtherDisbursementState.status === 'starting'}
+                        >
+                          {furtherDisbursementState.status === 'starting'
+                            ? 'Opening…'
+                            : furtherDisbursementState.action === 'view'
+                              ? 'View Disbursement'
+                              : furtherDisbursementState.action === 'resume'
+                                ? 'Resume Disbursement'
+                                : 'Disbursement'}
+                        </button>
+                      )}
+                  </div>
+                )}
               </div>
               <fieldset disabled={workflowLocked} className="operations-loan-workflow-lock">
               <div className="operations-loan-fields">
