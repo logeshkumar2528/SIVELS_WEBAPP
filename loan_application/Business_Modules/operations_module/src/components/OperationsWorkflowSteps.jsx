@@ -14,9 +14,14 @@ export const OPERATIONS_WORKFLOW_STEPS = [
   { id: 'fees', label: 'Fees', route: ROUTES.MAKER_FEES },
   { id: 'repayment-schedule', label: 'Repayment Schedule', route: ROUTES.MAKER_REPAYMENT_SCHEDULE },
   { id: 'covenants', label: 'Covenants', route: ROUTES.MAKER_COVENANTS },
+  { id: 'lod-details', label: 'LOD', route: ROUTES.MAKER_LOD_DETAILS },
   { id: 'mandate-details', label: 'Mandate Details', route: ROUTES.MAKER_MANDATE_DETAILS },
   { id: 'cheque-details', label: 'Cheque Details', route: ROUTES.MAKER_CHEQUE_DETAILS },
 ];
+
+const FURTHER_DISBURSEMENT_WORKFLOW_STEPS = OPERATIONS_WORKFLOW_STEPS.filter(
+  (step) => step.id !== 'lod-details',
+);
 
 export default function OperationsWorkflowSteps({
   activeStepId,
@@ -44,6 +49,10 @@ export default function OperationsWorkflowSteps({
   } = useOperationsApplication();
   const currentRoleCode = roleCode || getStoredRoleCode(['MAKER', 'CHECKER']);
   const isChecker = String(currentRoleCode || contextRoleCode || '').trim().toUpperCase() === 'CHECKER';
+  const isFurtherDisbursement = mode === 'FURTHER_DISBURSEMENT';
+  const workflowSteps = isFurtherDisbursement
+    ? FURTHER_DISBURSEMENT_WORKFLOW_STEPS
+    : OPERATIONS_WORKFLOW_STEPS;
   const [returnModalOpen, setReturnModalOpen] = useState(false);
   const [returnRemarks, setReturnRemarks] = useState('');
   const [returnedSteps, setReturnedSteps] = useState([]);
@@ -133,8 +142,14 @@ export default function OperationsWorkflowSteps({
 
   return (
     <>
-      <nav className="operations-workflow-steps" aria-label="Application workflow steps">
-        {OPERATIONS_WORKFLOW_STEPS.map((step, index) => {
+      <nav
+        className={[
+          'operations-workflow-steps',
+          isFurtherDisbursement ? 'operations-workflow-steps--further-disbursement' : '',
+        ].join(' ').trim()}
+        aria-label="Application workflow steps"
+      >
+        {workflowSteps.map((step, index) => {
         const route = getOperationsWorkflowRoute(step.route, currentRoleCode);
         const isActive = step.id === activeStepId;
         const isCompleted = !isActive && completedSteps.has(step.id);
@@ -173,7 +188,7 @@ export default function OperationsWorkflowSteps({
           );
         })}
       </nav>
-      {mode === 'FURTHER_DISBURSEMENT'
+      {isFurtherDisbursement
         && (furtherDisbursementEligibility?.otcHoldBlocksDisbursement === true
           || furtherDisbursementEligibilityStatus === 'error') && (
         <div className="operations-workflow-otc-alert" role="alert">

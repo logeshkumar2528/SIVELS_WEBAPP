@@ -53,23 +53,36 @@
 
 .operations-new-applications-toolbar {
   display: flex;
-  align-items: center;
+  align-items: flex-end;
   justify-content: space-between;
-  flex-wrap: wrap;
-  gap: var(--spacing-4);
-  padding: var(--spacing-4);
+  flex-wrap: nowrap;
+  gap: 12px;
+  padding: 12px;
   border-bottom: 1px solid var(--color-border);
+}
+
+.operations-new-applications-search-field {
+  display: grid;
+  flex: 1 1 auto;
+  gap: 4px;
+  min-width: 220px;
+}
+
+.operations-new-applications-filter-label {
+  color: var(--color-text-secondary);
+  font-size: 0.68rem;
+  font-weight: 700;
+  line-height: 1;
 }
 
 .operations-new-applications-search {
   display: flex;
-  flex: 1 1 320px;
   align-items: center;
   gap: 8px;
-  width: min(100%, 460px);
-  max-width: 100%;
+  width: 100%;
+  height: 42px;
+  box-sizing: border-box;
   min-width: 0;
-  min-height: 36px;
   padding: 0 11px;
   color: var(--color-text-secondary);
   border: 1px solid var(--color-border);
@@ -88,8 +101,40 @@
   font-size: 0.82rem;
 }
 
+.operations-new-applications-status-filter {
+  display: grid;
+  flex: 0 0 154px;
+  gap: 4px;
+  min-width: 0;
+}
+
+.operations-new-applications-status-filter select {
+  width: 100%;
+  height: 42px;
+  box-sizing: border-box;
+  padding: 0 30px 0 10px;
+  color: var(--color-text-primary);
+  background: var(--color-surface);
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius-sm);
+  font: inherit;
+  font-size: 0.78rem;
+  outline: none;
+}
+
+.operations-new-applications-status-filter select:focus,
+.operations-new-applications-search:focus-within,
+.operations-new-applications-date-filter input:focus {
+  border-color: var(--color-primary);
+  box-shadow: 0 0 0 2px rgba(23, 74, 47, 0.12);
+}
+
 .operations-new-applications-count {
-  flex: 0 1 auto;
+  display: flex;
+  align-items: center;
+  align-self: end;
+  flex: 0 0 auto;
+  min-height: 42px;
   color: var(--color-text-secondary);
   font-size: 0.78rem;
   overflow-wrap: anywhere;
@@ -101,7 +146,7 @@
   justify-content: center;
   flex: 0 0 auto;
   gap: 6px;
-  min-height: 36px;
+  height: 42px;
   box-sizing: border-box;
   padding: 0 10px;
   color: var(--color-primary);
@@ -122,6 +167,45 @@
 .operations-new-applications-toolbar-action:disabled {
   cursor: not-allowed;
   opacity: 0.55;
+}
+
+.operations-new-applications-date-filters {
+  display: flex;
+  flex: 0 0 auto;
+  align-items: flex-end;
+  flex-wrap: nowrap;
+  gap: 12px;
+  min-width: 0;
+}
+
+.operations-new-applications-date-filter {
+  display: grid;
+  gap: 3px;
+  flex: 0 0 132px;
+  width: 132px;
+  min-width: 0;
+  color: var(--color-text-secondary);
+}
+
+.operations-new-applications-date-filter input {
+  width: 100%;
+  height: 42px;
+  box-sizing: border-box;
+  padding: 0 8px;
+  color: var(--color-text-primary);
+  background: var(--color-surface);
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius-sm);
+  font: inherit;
+  font-size: 0.78rem;
+  font-weight: 400;
+}
+
+.operations-new-applications-date-filter-error {
+  align-self: center;
+  color: var(--color-danger);
+  font-size: 0.72rem;
+  font-weight: 600;
 }
 
 .operations-new-applications-alert {
@@ -247,8 +331,8 @@
   padding-right: 4px;
   padding-left: 4px;
   text-align: center;
+  white-space: nowrap;
 }
-
 .operations-new-applications-index {
   color: var(--color-text-secondary) !important;
   font-variant-numeric: tabular-nums;
@@ -478,6 +562,21 @@
   }
 }
 
+@media (max-width: 1100px) and (min-width: 761px) {
+  .operations-new-applications-toolbar {
+    flex-wrap: wrap;
+  }
+
+  .operations-new-applications-search-field {
+    flex-basis: 280px;
+  }
+
+  .operations-new-applications-date-filters {
+    flex: 1 1 auto;
+    flex-wrap: wrap;
+  }
+}
+
 .operations-new-applications-pagination button {
   padding: 6px 10px;
   color: var(--color-primary);
@@ -511,8 +610,35 @@
     flex-direction: column;
   }
 
+  .operations-new-applications-date-filters {
+    align-items: stretch;
+  }
+
+  .operations-new-applications-date-filter {
+    flex: 1 1 132px;
+  }
+
   .operations-new-applications-search {
     width: 100%;
+  }
+
+  .operations-new-applications-search-field,
+  .operations-new-applications-status-filter,
+  .operations-new-applications-date-filters {
+    width: 100%;
+  }
+
+  .operations-new-applications-status-filter {
+    flex-basis: auto;
+  }
+
+  .operations-new-applications-date-filters {
+    flex-wrap: wrap;
+  }
+
+  .operations-new-applications-date-filter {
+    flex: 1 1 132px;
+    width: auto;
   }
 
   .operations-new-applications-count {

@@ -1992,18 +1992,6 @@ export function InitialLoanBasicDetails({ requestMode = false } = {}) {
                 </div>
                 {section.id === 'key-details' && (
                   <div className="operations-loan-section-heading-actions">
-                    {!requestMode && agentCustomerId && (
-                      <button
-                        type="button"
-                        className="operations-loan-button operations-loan-button--secondary"
-                        onClick={() => navigate(buildOperationsRoute(workflowRoute(ROUTES.MAKER_LOD_DETAILS), {
-                          applicationId: agentCustomerId,
-                          applicationProductDetailsId,
-                        }))}
-                      >
-                        LOD
-                      </button>
-                    )}
                     {!requestMode
                       && Boolean(furtherDisbursementState.action)
                       && (furtherDisbursementState.status === 'ready' || furtherDisbursementState.status === 'starting')

@@ -409,13 +409,24 @@ export function InitialMandateDetails({ requestMode = false } = {}) {
             <h2 id="operations-mandate-skip-title">Mandate registration is not required for this application.</h2>
             <p>This step is optional until mandate integration is enabled. No mandate record has been created.</p>
             <span className="operations-mandate-skip-status">Skipped · Optional</span>
-            <button
-              type="button"
-              className="operations-mandate-button operations-mandate-button--primary"
-              onClick={() => navigate(buildContextRoute(ROUTES.MAKER_CHEQUE_DETAILS))}
-            >
-              Skip &amp; Continue
-            </button>
+            <div className="operations-mandate-footer-actions">
+              <button
+                type="button"
+                className="operations-mandate-button operations-mandate-button--secondary"
+                onClick={() => navigate(buildContextRoute(ROUTES.MAKER_LOD_DETAILS))}
+              >
+                <ChevronLeft size={15} aria-hidden="true" />
+                Back
+              </button>
+              <button
+                type="button"
+                className="operations-mandate-button operations-mandate-button--primary"
+                onClick={() => navigate(buildContextRoute(ROUTES.MAKER_CHEQUE_DETAILS))}
+              >
+                Skip &amp; Continue
+                <ChevronRight size={15} aria-hidden="true" />
+              </button>
+            </div>
           </section>
         ) : null}
         {!mandateCanSkip && (
@@ -557,6 +568,29 @@ export function InitialMandateDetails({ requestMode = false } = {}) {
           </footer>
           </fieldset>
         </form>
+        )}
+
+        {!requestMode && !mandateCanSkip && (
+          <footer className="operations-mandate-footer operations-mandate-workflow-footer">
+            <div className="operations-mandate-footer-actions">
+              <button
+                type="button"
+                className="operations-mandate-button operations-mandate-button--secondary"
+                onClick={() => navigate(buildContextRoute(ROUTES.MAKER_LOD_DETAILS))}
+              >
+                <ChevronLeft size={15} aria-hidden="true" />
+                Back
+              </button>
+              <button
+                type="button"
+                className="operations-mandate-button operations-mandate-button--primary"
+                onClick={() => navigate(buildContextRoute(ROUTES.MAKER_CHEQUE_DETAILS))}
+              >
+                Continue
+                <ChevronRight size={15} aria-hidden="true" />
+              </button>
+            </div>
+          </footer>
         )}
 
         {activeMasterPopup && (

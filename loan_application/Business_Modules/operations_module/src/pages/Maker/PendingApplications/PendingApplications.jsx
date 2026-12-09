@@ -6,6 +6,8 @@ import { resolveApiUrl } from '../../../../../../Core/src/api/apiConfig';
 import OperationsLayout from '../../../layouts/OperationsLayout';
 import OperationsDocumentViewer from '../../../components/OperationsDocumentViewer';
 import OperationsReadOnlyDocumentViewer from '../../../components/OperationsReadOnlyDocumentViewer';
+import OperationsDateFilters from '../../../components/OperationsDateFilters';
+import { matchesOperationsDateRange } from '../../../components/operationsDateUtils';
 import { useOperationsApplication } from '../../../context/OperationsApplicationContext';
 import { getWorkflowStatusName } from '../../../components/operationsDashboardUtils';
 import { buildOperationsRoute, ROUTES } from '../../../config/routeConfig';
@@ -93,6 +95,8 @@ function DocumentAction({ label, onClick }) {
 export default function PendingApplications() {
   const navigate = useNavigate();
   const [searchTerm, setSearchTerm] = useState('');
+  const [fromDate, setFromDate] = useState('');
+  const [toDate, setToDate] = useState('');
   const [currentPage, setCurrentPage] = useState(1);
   const [document, setDocument] = useState(null);
   const {
@@ -111,17 +115,18 @@ export default function PendingApplications() {
   const filteredApplications = useMemo(() => {
     const orderedApplications = sortByLatestStatusChange(applications);
     const term = searchTerm.trim().toLowerCase();
-    if (!term) return orderedApplications;
     return orderedApplications.filter((application) => (
-      application.fullName.toLowerCase().includes(term) ||
-      application.loanAccountNumber.toLowerCase().includes(term)
+      matchesOperationsDateRange(application, { fromDate, toDate, queueType: 'pending' }) && (!term || (
+        application.fullName.toLowerCase().includes(term) ||
+        application.loanAccountNumber.toLowerCase().includes(term)
+      ))
     ));
-  }, [applications, searchTerm]);
+  }, [applications, searchTerm, fromDate, toDate]);
 
   const totalPages = Math.max(1, Math.ceil(filteredApplications.length / PAGE_SIZE));
   const pageRows = filteredApplications.slice((currentPage - 1) * PAGE_SIZE, currentPage * PAGE_SIZE);
 
-  useEffect(() => setCurrentPage(1), [searchTerm]);
+  useEffect(() => setCurrentPage(1), [searchTerm, fromDate, toDate]);
   useEffect(() => {
     if (currentPage > totalPages) setCurrentPage(totalPages);
   }, [currentPage, totalPages]);
@@ -134,11 +139,24 @@ export default function PendingApplications() {
       <div className="operations-new-applications-page">
         <section className="operations-new-applications-card" aria-label="Pending Applications list">
           <div className="operations-new-applications-toolbar">
-            <label className="operations-new-applications-search">
-              <Search size={16} aria-hidden="true" />
-              <span className="operations-new-applications-sr-only">Search applications</span>
-              <input type="search" value={searchTerm} onChange={(event) => setSearchTerm(event.target.value)} placeholder="Search customer name or loan account number" aria-label="Search by customer name or loan account number" />
+            <label className="operations-new-applications-search-field">
+              <span className="operations-new-applications-filter-label">Search</span>
+              <span className="operations-new-applications-search">
+                <Search size={16} aria-hidden="true" />
+                <span className="operations-new-applications-sr-only">Search applications</span>
+                <input type="search" value={searchTerm} onChange={(event) => setSearchTerm(event.target.value)} placeholder="Search customer name or loan account number" aria-label="Search by customer name or loan account number" />
+              </span>
             </label>
+            <OperationsDateFilters
+              fromDate={fromDate}
+              toDate={toDate}
+              onFromDateChange={setFromDate}
+              onToDateChange={setToDate}
+              onClear={() => {
+                setFromDate('');
+                setToDate('');
+              }}
+            />
             <span className="operations-new-applications-count">Showing {filteredApplications.length} of {applications.length}</span>
           </div>
 

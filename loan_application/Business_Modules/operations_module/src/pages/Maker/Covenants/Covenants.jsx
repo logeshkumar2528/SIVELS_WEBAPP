@@ -996,7 +996,9 @@ export function InitialCovenants({ requestMode = false } = {}) {
                 <button
                   type="button"
                   className="operations-covenants-button operations-covenants-button--primary"
-                  onClick={() => confirmNavigation() && navigate(buildNavigationRoute(ROUTES.MAKER_MANDATE_DETAILS))}
+                  onClick={() => confirmNavigation() && navigate(buildNavigationRoute(
+                    requestMode ? ROUTES.MAKER_MANDATE_DETAILS : ROUTES.MAKER_LOD_DETAILS,
+                  ))}
                   disabled={saving || loading}
                 >
                   Continue

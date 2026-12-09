@@ -6,6 +6,8 @@ import useAuthedObjectUrl from '../../../../../../Core/src/auth/useAuthedObjectU
 import OperationsLayout from '../../../layouts/OperationsLayout';
 import OperationsDocumentViewer from '../../../components/OperationsDocumentViewer';
 import OperationsReadOnlyDocumentViewer from '../../../components/OperationsReadOnlyDocumentViewer';
+import OperationsDateFilters from '../../../components/OperationsDateFilters';
+import { matchesOperationsDateRange } from '../../../components/operationsDateUtils';
 import { useOperationsApplication } from '../../../context/OperationsApplicationContext';
 import { ROUTES } from '../../../config/routeConfig';
 import operationsApplicationService from '../../../services/operationsApplicationService';
@@ -88,6 +90,8 @@ export default function NewApplications() {
   const navigate = useNavigate();
   const mountedRef = useRef(true);
   const [searchTerm, setSearchTerm] = useState('');
+  const [fromDate, setFromDate] = useState('');
+  const [toDate, setToDate] = useState('');
   const [currentPage, setCurrentPage] = useState(1);
   const [verifyingId, setVerifyingId] = useState(null);
   const [actionError, setActionError] = useState('');
@@ -115,20 +119,20 @@ export default function NewApplications() {
   const filteredApplications = useMemo(() => {
     const orderedApplications = sortByLatestStatusChange(applications);
     const term = searchTerm.trim().toLowerCase();
-    if (!term) return orderedApplications;
-
     return orderedApplications.filter((application) => (
-      application.fullName.toLowerCase().includes(term) ||
-      application.loanAccountNumber.toLowerCase().includes(term)
+      matchesOperationsDateRange(application, { fromDate, toDate, queueType: 'new' }) && (!term || (
+        application.fullName.toLowerCase().includes(term) ||
+        application.loanAccountNumber.toLowerCase().includes(term)
+      ))
     ));
-  }, [applications, searchTerm]);
+  }, [applications, searchTerm, fromDate, toDate]);
 
   const totalPages = Math.max(1, Math.ceil(filteredApplications.length / PAGE_SIZE));
   const pageRows = filteredApplications.slice((currentPage - 1) * PAGE_SIZE, currentPage * PAGE_SIZE);
 
   useEffect(() => {
     setCurrentPage(1);
-  }, [searchTerm]);
+  }, [searchTerm, fromDate, toDate]);
 
   useEffect(() => {
     if (currentPage > totalPages) setCurrentPage(totalPages);
@@ -176,17 +180,30 @@ export default function NewApplications() {
       <div className="operations-new-applications-page">
         <section className="operations-new-applications-card" aria-label="New Applications list">
           <div className="operations-new-applications-toolbar">
-            <label className="operations-new-applications-search">
-              <Search size={16} aria-hidden="true" />
-              <span className="operations-new-applications-sr-only">Search applications</span>
-              <input
-                type="search"
-                value={searchTerm}
-                onChange={(event) => setSearchTerm(event.target.value)}
-                placeholder="Search customer name or loan account number"
-                aria-label="Search by customer name or loan account number"
-              />
+            <label className="operations-new-applications-search-field">
+              <span className="operations-new-applications-filter-label">Search</span>
+              <span className="operations-new-applications-search">
+                <Search size={16} aria-hidden="true" />
+                <span className="operations-new-applications-sr-only">Search applications</span>
+                <input
+                  type="search"
+                  value={searchTerm}
+                  onChange={(event) => setSearchTerm(event.target.value)}
+                  placeholder="Search customer name or loan account number"
+                  aria-label="Search by customer name or loan account number"
+                />
+              </span>
             </label>
+            <OperationsDateFilters
+              fromDate={fromDate}
+              toDate={toDate}
+              onFromDateChange={setFromDate}
+              onToDateChange={setToDate}
+              onClear={() => {
+                setFromDate('');
+                setToDate('');
+              }}
+            />
             <span className="operations-new-applications-count">
               Showing {filteredApplications.length} of {applications.length}
             </span>

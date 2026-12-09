@@ -1,12 +1,16 @@
 .operations-workflow-steps {
   display: grid;
-  grid-template-columns: repeat(6, minmax(0, 1fr));
+  grid-template-columns: repeat(7, minmax(0, 1fr));
   gap: 0;
   margin: 4px 0 12px;
   width: 100%;
   min-height: 34px;
   box-sizing: border-box;
   overflow: visible;
+}
+
+.operations-workflow-steps--further-disbursement {
+  grid-template-columns: repeat(6, minmax(0, 1fr));
 }
 
 .operations-workflow-otc-alert {
@@ -290,7 +294,7 @@
   }
 }
 
-/* Shared compact section treatment for the six Maker workflow pages. */
+/* Shared compact section treatment for the Operations workflow pages. */
 .operations-loan-section-heading,
 .operations-fees-section-heading,
 .operations-repayment-panel-heading,
