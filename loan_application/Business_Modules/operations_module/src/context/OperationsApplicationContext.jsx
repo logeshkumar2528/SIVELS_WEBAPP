@@ -723,10 +723,14 @@ export function OperationsApplicationProvider({ children }) {
 
     const queueRequests = [];
     const addQueueRequest = (key, loader) => queueRequests.push({ key, loader });
-    if (scope === 'dashboard' || scope === 'new') {
+    if (scope === 'dashboard') {
       addQueueRequest('new', () => operationsWorkflowService.getQueue('NEW'));
+    } else if (scope === 'new') {
+      addQueueRequest('new', () => getAllQueuePages('NEW'));
     }
-    if (scope === 'dashboard' || scope === 'pending') {
+    if (scope === 'pending') {
+      addQueueRequest('pending', () => getAllQueuePages('PENDING'));
+    } else if (scope === 'dashboard') {
       addQueueRequest('pending', () => operationsWorkflowService.getQueue('PENDING'));
       addQueueRequest('fdDraft', () => getAllFurtherDisbursementRequestPages(FURTHER_DISBURSEMENT_REQUEST_STATUSES.DRAFT));
       addQueueRequest('fdPreviewed', () => getAllFurtherDisbursementRequestPages(FURTHER_DISBURSEMENT_REQUEST_STATUSES.PREVIEWED));

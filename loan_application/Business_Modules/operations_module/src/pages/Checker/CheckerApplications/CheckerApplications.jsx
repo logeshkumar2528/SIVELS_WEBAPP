@@ -7,6 +7,7 @@ import { getStoredUser } from '../../../../../../Core/src/auth/session';
 import OperationsLayout from '../../../layouts/OperationsLayout';
 import OperationsDocumentViewer from '../../../components/OperationsDocumentViewer';
 import OperationsReadOnlyDocumentViewer from '../../../components/OperationsReadOnlyDocumentViewer';
+import OperationsDateFilters from '../../../components/OperationsDateFilters';
 import { useOperationsApplication } from '../../../context/OperationsApplicationContext';
 import { extractApiErrorMessage } from '../../../../../../Core/src/utils/apiErrorHandler';
 import {
@@ -15,6 +16,11 @@ import {
   isFinalOperationsStatus,
 } from '../../../../../../Core/src/utils/applicationWorkflowStatus';
 import { getWorkflowStatusName } from '../../../components/operationsDashboardUtils';
+import {
+  getLatestOperationsListingDateInfo,
+  matchesOperationsDateInfoRange,
+  matchesOperationsDateRange,
+} from '../../../components/operationsDateUtils';
 import { buildApplicationRoute, buildOperationsRoute, ROUTES } from '../../../config/routeConfig';
 import operationsWorkflowService, { getWorkflowApiErrorMessage } from '../../../services/operationsWorkflowService';
 import operationsFurtherDisbursementService from '../../../services/operationsFurtherDisbursementService';
@@ -380,6 +386,8 @@ export default function CheckerApplications({ queueKey = 'new', title = 'New App
   const navigate = useNavigate();
   const mountedRef = useRef(true);
   const [searchTerm, setSearchTerm] = useState('');
+  const [fromDate, setFromDate] = useState('');
+  const [toDate, setToDate] = useState('');
   const [currentPage, setCurrentPage] = useState(1);
   const [document, setDocument] = useState(null);
   const [actionKey, setActionKey] = useState(null);
@@ -412,24 +420,33 @@ export default function CheckerApplications({ queueKey = 'new', title = 'New App
   const filteredApprovedGroups = useMemo(() => {
     if (!isApprovedQueue) return [];
     const term = getSearchValue(searchTerm);
-    return approvedGroups.filter((group) => approvedGroupMatchesSearch(group, term));
-  }, [approvedGroups, isApprovedQueue, searchTerm]);
+    return approvedGroups.filter((group) => {
+      const dateInfo = getLatestOperationsListingDateInfo([group.parent, ...group.children].filter(Boolean), 'approved');
+      return matchesOperationsDateInfoRange(dateInfo, { fromDate, toDate })
+        && approvedGroupMatchesSearch(group, term);
+    });
+  }, [approvedGroups, isApprovedQueue, searchTerm, fromDate, toDate]);
   const filteredApplications = useMemo(() => {
     if (isApprovedQueue) return [];
     const orderedApplications = sortByLatestStatusChange(applications);
     const term = getSearchValue(searchTerm);
-    if (!term) return orderedApplications;
-
-    return orderedApplications.filter((application) => [
-      application.fullName,
-      application.customerCode,
-      application.agentCustomerId,
-      application.loanAccountNumber,
-      application.applicationProductDetailsId,
-      application.loanProductName,
-      application.appId,
-    ].some((value) => getSearchValue(value).includes(term)));
-  }, [applications, isApprovedQueue, searchTerm]);
+    return orderedApplications.filter((application) => (
+      matchesOperationsDateRange(application, {
+        fromDate,
+        toDate,
+        queueType: queueKey === 'new' ? 'checker-new' : queueKey,
+      })
+      && (!term || [
+        application.fullName,
+        application.customerCode,
+        application.agentCustomerId,
+        application.loanAccountNumber,
+        application.applicationProductDetailsId,
+        application.loanProductName,
+        application.appId,
+      ].some((value) => getSearchValue(value).includes(term)))
+    ));
+  }, [applications, isApprovedQueue, searchTerm, fromDate, toDate, queueKey]);
 
   const filteredItemCount = isApprovedQueue ? filteredApprovedGroups.length : filteredApplications.length;
   const totalPages = Math.max(1, Math.ceil(filteredItemCount / PAGE_SIZE));
@@ -438,7 +455,7 @@ export default function CheckerApplications({ queueKey = 'new', title = 'New App
 
   useEffect(() => {
     setCurrentPage(1);
-  }, [searchTerm, queueKey]);
+  }, [searchTerm, queueKey, fromDate, toDate]);
   useEffect(() => {
     if (currentPage > totalPages) setCurrentPage(totalPages);
   }, [currentPage, totalPages]);
@@ -598,17 +615,30 @@ export default function CheckerApplications({ queueKey = 'new', title = 'New App
       <div className="operations-new-applications-page">
         <section className="operations-new-applications-card" aria-label={`${title} list`}>
           <div className="operations-new-applications-toolbar">
-            <label className="operations-new-applications-search">
-              <Search size={16} aria-hidden="true" />
-              <span className="operations-new-applications-sr-only">Search applications</span>
-              <input
-                type="search"
-                value={searchTerm}
-                onChange={(event) => setSearchTerm(event.target.value)}
-                placeholder="Search customer, ID or loan account number"
-                aria-label="Search Checker applications"
-              />
+            <label className="operations-new-applications-search-field">
+              <span className="operations-new-applications-filter-label">Search</span>
+              <span className="operations-new-applications-search">
+                <Search size={16} aria-hidden="true" />
+                <span className="operations-new-applications-sr-only">Search applications</span>
+                <input
+                  type="search"
+                  value={searchTerm}
+                  onChange={(event) => setSearchTerm(event.target.value)}
+                  placeholder="Search customer, ID or loan account number"
+                  aria-label="Search Checker applications"
+                />
+              </span>
             </label>
+            <OperationsDateFilters
+              fromDate={fromDate}
+              toDate={toDate}
+              onFromDateChange={setFromDate}
+              onToDateChange={setToDate}
+              onClear={() => {
+                setFromDate('');
+                setToDate('');
+              }}
+            />
             <span className="operations-new-applications-count">
               {isApprovedQueue
                 ? `Showing ${filteredApprovedGroups.length} of ${approvedGroups.length} loan accounts · ${applications.length} approved records`

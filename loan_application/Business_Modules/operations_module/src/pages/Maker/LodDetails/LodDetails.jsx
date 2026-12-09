@@ -1,5 +1,5 @@
-import { ArrowLeft, Eye, FileDown, Plus, Save, Share2, Trash2, X } from 'lucide-react';
-import { useCallback, useEffect, useMemo, useState } from 'react';
+import { ArrowLeft, ArrowRight, Eye, FileDown, Plus, Save, Share2, Trash2, X } from 'lucide-react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { buildOperationsRoute, getOperationsWorkflowRoute, ROUTES } from '../../../config/routeConfig';
 import { useOperationsApplication } from '../../../context/OperationsApplicationContext';
@@ -104,6 +104,9 @@ export function InitialLodDetails() {
     makerCanEdit,
     checkerCanEdit,
     roleCode,
+    mode,
+    requestId,
+    isFurtherDisbursement,
   } = useOperationsApplication();
 
   const agentCustomerId = application?.agentCustomerId
@@ -124,7 +127,7 @@ export function InitialLodDetails() {
     || ''
   ).trim();
   const isChecker = String(roleCode || '').trim().toUpperCase() === 'CHECKER';
-  const canEdit = isChecker ? Boolean(checkerCanEdit) : Boolean(makerCanEdit);
+  const canEdit = !isFurtherDisbursement && (isChecker ? Boolean(checkerCanEdit) : Boolean(makerCanEdit));
 
   const [points, setPoints] = useState([]);
   const [loadState, setLoadState] = useState({ status: 'loading', error: '' });
@@ -136,16 +139,21 @@ export function InitialLodDetails() {
   const [stagedDeleteIds, setStagedDeleteIds] = useState(() => new Set());
   const [deleteTarget, setDeleteTarget] = useState(null);
   const [discardConfirmOpen, setDiscardConfirmOpen] = useState(false);
-  const [pendingNavigation, setPendingNavigation] = useState(false);
+  const [pendingNavigation, setPendingNavigation] = useState('');
+  const saveInProgressRef = useRef(false);
   const [lodDocument, setLodDocument] = useState(null);
   const [lodDocumentStale, setLodDocumentStale] = useState(false);
   const [lodDocumentFreshnessUnknown, setLodDocumentFreshnessUnknown] = useState(false);
 
   const workflowRoute = (route) => getOperationsWorkflowRoute(route, roleCode);
-  const loanBasicRoute = buildOperationsRoute(workflowRoute(ROUTES.MAKER_LOAN_BASIC_DETAILS), {
+  const buildContextRoute = (route) => buildOperationsRoute(route, {
     applicationId: agentCustomerId,
     applicationProductDetailsId,
+    ...(isFurtherDisbursement ? { mode, requestId } : {}),
   });
+  const loanBasicRoute = buildContextRoute(workflowRoute(ROUTES.MAKER_LOAN_BASIC_DETAILS));
+  const covenantsRoute = buildContextRoute(workflowRoute(ROUTES.MAKER_COVENANTS));
+  const mandateRoute = buildContextRoute(workflowRoute(ROUTES.MAKER_MANDATE_DETAILS));
 
   const showToast = useCallback((type, message) => {
     setToast({ type, message });
@@ -277,16 +285,16 @@ export function InitialLodDetails() {
   };
 
   const discardDraftChanges = () => {
-    const shouldNavigate = pendingNavigation;
+    const targetRoute = pendingNavigation;
     setDraftPoints([]);
     setStagedDeleteIds(new Set());
     setDeleteTarget(null);
     setDiscardConfirmOpen(false);
-    setPendingNavigation(false);
+    setPendingNavigation('');
     setIsEditMode(false);
     setSaveRecoveryRequired(false);
     setToast(null);
-    if (shouldNavigate) navigate(loanBasicRoute);
+    if (targetRoute) navigate(targetRoute);
   };
 
   const handleCancelEdit = () => {
@@ -298,30 +306,43 @@ export function InitialLodDetails() {
     discardDraftChanges();
   };
 
-  const handleBackToLoanBasic = () => {
+  const navigateWithDraftGuard = (targetRoute) => {
     if (saving) return;
     if (isEditMode && hasDraftChanges) {
-      setPendingNavigation(true);
+      setPendingNavigation(targetRoute);
       setDiscardConfirmOpen(true);
       return;
     }
-    navigate(loanBasicRoute);
+    navigate(targetRoute);
+  };
+
+  const handleWorkflowStepNavigation = (route) => {
+    navigateWithDraftGuard(buildContextRoute(route));
+  };
+
+  const handleBack = () => {
+    navigateWithDraftGuard(isFurtherDisbursement ? loanBasicRoute : covenantsRoute);
+  };
+
+  const handleSkipAndContinue = () => {
+    if (isFurtherDisbursement) return;
+    navigateWithDraftGuard(mandateRoute);
   };
 
   const handleSaveChanges = async () => {
-    if (!canEdit || saving || !isEditMode) return;
+    if (!canEdit || saving || saveInProgressRef.current || !isEditMode) return false;
     if (saveRecoveryRequired) {
       showToast('error', 'Reload the saved LOD records before retrying these changes.');
-      return;
+      return false;
     }
     if (!agentCustomerId) {
       showToast('error', 'Customer context is missing.');
-      return;
+      return false;
     }
     const userId = getCreatedByUserId();
     if (!userId) {
       showToast('error', 'Signed-in user could not be resolved.');
-      return;
+      return false;
     }
 
     const validationErrors = draftPoints.map(validatePoint);
@@ -331,7 +352,7 @@ export function InitialLodDetails() {
         error: validationErrors[index] || '',
       })));
       showToast('error', 'Fix the highlighted documents before saving.');
-      return;
+      return false;
     }
 
     const savedById = new Map(points.map((point) => [readPointId(point), point]));
@@ -349,9 +370,10 @@ export function InitialLodDetails() {
     if (!additions.length && !updates.length && !deletions.length) {
       discardDraftChanges();
       showToast('success', 'No changes to save.');
-      return;
+      return true;
     }
 
+    saveInProgressRef.current = true;
     setSaving(true);
     const failures = [];
     let persistedChangeSucceeded = false;
@@ -426,6 +448,7 @@ export function InitialLodDetails() {
           if (lodDocument && persistedChangeSucceeded) setLodDocumentFreshnessUnknown(false);
           const summary = failures.map((failure) => `${failure.action} “${String(failure.point.description || '').trim() || 'document'}”: ${failure.message}`).join(' ');
           showToast('error', `Some changes were not saved. ${summary}`);
+          return false;
         } else {
           setDraftPoints([]);
           setStagedDeleteIds(new Set());
@@ -435,6 +458,7 @@ export function InitialLodDetails() {
           if (lodDocument && persistedChangeSucceeded) setLodDocumentStale(true);
           if (lodDocument && persistedChangeSucceeded) setLodDocumentFreshnessUnknown(false);
           showToast('success', 'LOD changes saved successfully.');
+          return true;
         }
       } else {
         setIsEditMode(true);
@@ -446,10 +470,18 @@ export function InitialLodDetails() {
         if (lodDocument && persistedChangeSucceeded) setLodDocumentStale(true);
         if (lodDocument && persistedChangeSucceeded) setLodDocumentFreshnessUnknown(false);
         showToast('error', 'Changes were submitted, but the saved records could not be reloaded. Review and retry carefully.');
+        return false;
       }
     } finally {
+      saveInProgressRef.current = false;
       setSaving(false);
     }
+  };
+
+  const handleSaveAndContinue = async () => {
+    if (!canEdit || saving || saveInProgressRef.current || !isEditMode) return;
+    const saved = await handleSaveChanges();
+    if (saved) navigate(mandateRoute);
   };
 
   const visiblePoints = isEditMode
@@ -468,14 +500,25 @@ export function InitialLodDetails() {
     <OperationsLayout title="List of Documents (LOD)" subtitle="Operations LOD manual entry">
       <div className="operations-lod-page">
         <OperationsWorkflowSteps
-          activeStepId="loan-basic-details"
+          activeStepId={isFurtherDisbursement ? '' : 'lod-details'}
           applicationId={agentCustomerId}
           roleCode={roleCode}
+          onNavigate={handleWorkflowStepNavigation}
         />
 
         <section className="operations-lod-panel" aria-labelledby="operations-lod-points-title">
           <div className="operations-lod-panel-heading">
-            <h2 id="operations-lod-points-title">Documents Received</h2>
+            <h2 id="operations-lod-points-title">
+              Documents Received
+              {!isFurtherDisbursement && (
+                <span
+                  aria-label="Optional workflow step"
+                  style={{ marginLeft: '8px', color: '#66816e', fontSize: '0.72em', fontWeight: 600 }}
+                >
+                  Optional
+                </span>
+              )}
+            </h2>
             <div className="operations-lod-panel-actions">
               {isEditMode ? (
                 <button
@@ -697,15 +740,51 @@ export function InitialLodDetails() {
           )}
         </section>
 
-        <button
-          type="button"
-          className="operations-lod-button operations-lod-button--secondary operations-lod-back-button"
-          onClick={handleBackToLoanBasic}
-          disabled={saving}
-        >
-          <ArrowLeft size={15} aria-hidden="true" />
-          Back to Loan Basic
-        </button>
+        {!isFurtherDisbursement && (
+          <div className="operations-lod-card-footer">
+            <button
+              type="button"
+              className="operations-lod-button operations-lod-button--secondary operations-lod-back-button"
+              onClick={handleBack}
+              disabled={saving}
+            >
+              <ArrowLeft size={15} aria-hidden="true" />
+              Back
+            </button>
+            <button
+              type="button"
+              className="operations-lod-button operations-lod-button--secondary"
+              onClick={handleSkipAndContinue}
+              disabled={saving}
+            >
+              Skip &amp; Continue
+              <ArrowRight size={15} aria-hidden="true" />
+            </button>
+            {canEdit && isEditMode && (
+              <button
+                type="button"
+                className="operations-lod-button operations-lod-button--primary"
+                onClick={handleSaveAndContinue}
+                disabled={saving || saveRecoveryRequired}
+                title={saveRecoveryRequired ? 'Reload the saved LOD records before retrying' : 'Save LOD changes and continue'}
+              >
+                <Save size={15} aria-hidden="true" />
+                {saving ? 'Saving…' : 'Save & Continue'}
+              </button>
+            )}
+          </div>
+        )}
+        {isFurtherDisbursement && (
+          <button
+            type="button"
+            className="operations-lod-button operations-lod-button--secondary operations-lod-back-button"
+            onClick={handleBack}
+            disabled={saving}
+          >
+            <ArrowLeft size={15} aria-hidden="true" />
+            Back to Loan Basic
+          </button>
+        )}
 
         {deleteTarget && (
           <div className="operations-lod-modal-overlay" role="presentation">
@@ -770,7 +849,7 @@ export function InitialLodDetails() {
                 <button
                   type="button"
                   className="operations-lod-icon-btn"
-                  onClick={() => { setDiscardConfirmOpen(false); setPendingNavigation(false); }}
+                  onClick={() => { setDiscardConfirmOpen(false); setPendingNavigation(''); }}
                   disabled={saving}
                   aria-label="Close"
                 >
@@ -782,7 +861,7 @@ export function InitialLodDetails() {
                 <button
                   type="button"
                   className="operations-lod-button operations-lod-button--secondary"
-                  onClick={() => { setDiscardConfirmOpen(false); setPendingNavigation(false); }}
+                  onClick={() => { setDiscardConfirmOpen(false); setPendingNavigation(''); }}
                   disabled={saving}
                 >
                   Keep Editing

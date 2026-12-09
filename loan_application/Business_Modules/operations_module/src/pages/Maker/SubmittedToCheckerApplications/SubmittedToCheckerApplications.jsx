@@ -5,6 +5,8 @@ import useAuthedObjectUrl from '../../../../../../Core/src/auth/useAuthedObjectU
 import { resolveApiUrl } from '../../../../../../Core/src/api/apiConfig';
 import OperationsDocumentViewer from '../../../components/OperationsDocumentViewer';
 import OperationsReadOnlyDocumentViewer from '../../../components/OperationsReadOnlyDocumentViewer';
+import OperationsDateFilters from '../../../components/OperationsDateFilters';
+import { matchesOperationsDateRange } from '../../../components/operationsDateUtils';
 import { getWorkflowStatusName } from '../../../components/operationsDashboardUtils';
 import {
   getOperationsStatusLabel,
@@ -76,6 +78,8 @@ export default function SubmittedToCheckerApplications() {
   const navigate = useNavigate();
   const [searchTerm, setSearchTerm] = useState('');
   const [statusFilter, setStatusFilter] = useState('ALL');
+  const [fromDate, setFromDate] = useState('');
+  const [toDate, setToDate] = useState('');
   const [currentPage, setCurrentPage] = useState(1);
   const [document, setDocument] = useState(null);
   const { submittedToCheckerApplications, queueStatus, queueError, refreshQueue } = useOperationsApplication();
@@ -93,25 +97,26 @@ export default function SubmittedToCheckerApplications() {
         : String(application?.operationsStatus || application?.workflowStatusCode || '').trim().toUpperCase();
       if (statusFilter === 'FINAL_OPERATIONS' && !isFinalOperationsStatus(code)) return false;
       if (statusFilter !== 'ALL' && statusFilter !== 'FINAL_OPERATIONS' && code !== statusFilter) return false;
+      if (!matchesOperationsDateRange(application, { fromDate, toDate, queueType: 'submitted' })) return false;
       if (!term) return true;
       return [
-      application.fullName,
-      application.customerCode,
-      application.agentCustomerId,
-      application.loanAccountNumber,
-      application.applicationProductDetailsId,
-      application.loanProductName,
-      application.workflowStatusCode,
-      application.workflowStatusName,
-      application.requestStatus,
+        application.fullName,
+        application.customerCode,
+        application.agentCustomerId,
+        application.loanAccountNumber,
+        application.applicationProductDetailsId,
+        application.loanProductName,
+        application.workflowStatusCode,
+        application.workflowStatusName,
+        application.requestStatus,
       ].some((value) => String(value ?? '').toLowerCase().includes(term));
     });
-  }, [applications, searchTerm, statusFilter]);
+  }, [applications, searchTerm, statusFilter, fromDate, toDate]);
 
   const totalPages = Math.max(1, Math.ceil(filteredApplications.length / PAGE_SIZE));
   const pageRows = filteredApplications.slice((currentPage - 1) * PAGE_SIZE, currentPage * PAGE_SIZE);
 
-  useEffect(() => setCurrentPage(1), [searchTerm, statusFilter]);
+  useEffect(() => setCurrentPage(1), [searchTerm, statusFilter, fromDate, toDate]);
   useEffect(() => {
     if (currentPage > totalPages) setCurrentPage(totalPages);
   }, [currentPage, totalPages]);
@@ -124,19 +129,22 @@ export default function SubmittedToCheckerApplications() {
       <div className="operations-new-applications-page">
         <section className="operations-new-applications-card" aria-label="Submitted to Checker applications list">
           <div className="operations-new-applications-toolbar">
-            <label className="operations-new-applications-search">
-              <Search size={16} aria-hidden="true" />
-              <span className="operations-new-applications-sr-only">Search submitted applications</span>
-              <input
-                type="search"
-                value={searchTerm}
-                onChange={(event) => setSearchTerm(event.target.value)}
-                placeholder="Search customer, account, product or status"
-                aria-label="Search Submitted to Checker applications"
-              />
+            <label className="operations-new-applications-search-field">
+              <span className="operations-new-applications-filter-label">Search</span>
+              <span className="operations-new-applications-search">
+                <Search size={16} aria-hidden="true" />
+                <span className="operations-new-applications-sr-only">Search submitted applications</span>
+                <input
+                  type="search"
+                  value={searchTerm}
+                  onChange={(event) => setSearchTerm(event.target.value)}
+                  placeholder="Search customer, account, product or status"
+                  aria-label="Search Submitted to Checker applications"
+                />
+              </span>
             </label>
-            <label>
-              <span className="operations-new-applications-sr-only">Filter by status</span>
+            <label className="operations-new-applications-status-filter">
+              <span className="operations-new-applications-filter-label">Status</span>
               <select value={statusFilter} onChange={(event) => setStatusFilter(event.target.value)} aria-label="Filter submitted applications by status">
                 <option value="ALL">All statuses</option>
                 <option value="SUBMITTED_TO_CHECKER">Submitted to Checker</option>
@@ -146,6 +154,16 @@ export default function SubmittedToCheckerApplications() {
                 <option value="FINAL_OPERATIONS">Loan Disbursement</option>
               </select>
             </label>
+            <OperationsDateFilters
+              fromDate={fromDate}
+              toDate={toDate}
+              onFromDateChange={setFromDate}
+              onToDateChange={setToDate}
+              onClear={() => {
+                setFromDate('');
+                setToDate('');
+              }}
+            />
             <span className="operations-new-applications-count">Showing {filteredApplications.length} of {applications.length}</span>
           </div>
 

@@ -4,6 +4,7 @@ import { useNavigate } from 'react-router-dom';
 import useAuthedObjectUrl from '../../../../../../Core/src/auth/useAuthedObjectUrl';
 import { resolveApiUrl } from '../../../../../../Core/src/api/apiConfig';
 import OperationsLayout from '../../../layouts/OperationsLayout';
+import OperationsDateFilters from '../../../components/OperationsDateFilters';
 import { useOperationsApplication } from '../../../context/OperationsApplicationContext';
 import { buildApplicationRoute, buildOperationsRoute, ROUTES } from '../../../config/routeConfig';
 import operationsWorkflowService, { getWorkflowApiErrorMessage } from '../../../services/operationsWorkflowService';
@@ -13,6 +14,7 @@ import {
   getLoanAccountNumber,
   getWorkflowStatusName,
 } from '../../../components/operationsDashboardUtils';
+import { matchesOperationsDateRange } from '../../../components/operationsDateUtils';
 import '../NewApplications/NewApplications.css';
 import './ReturnedApplications.css';
 
@@ -56,22 +58,26 @@ export default function ReturnedApplications() {
     refreshQueue,
   } = useOperationsApplication();
   const [searchTerm, setSearchTerm] = useState('');
+  const [fromDate, setFromDate] = useState('');
+  const [toDate, setToDate] = useState('');
   const [historyState, setHistoryState] = useState({ id: null, status: 'idle', rows: [], error: '' });
   const [currentPage, setCurrentPage] = useState(1);
 
   const filteredApplications = useMemo(() => {
     const term = searchTerm.trim().toLowerCase();
-    if (!term) return returnedApplications;
-    return returnedApplications.filter((application) => [
-      application.fullName,
-      getCustomerCode(application),
-      application.agentCustomerId,
-      getLoanAccountNumber(application),
-      application.applicationProductDetailsId,
-      application.returnRemarks,
-      application.returnedSteps,
-    ].some((value) => String(value ?? '').toLowerCase().includes(term)));
-  }, [returnedApplications, searchTerm]);
+    return returnedApplications.filter((application) => (
+      matchesOperationsDateRange(application, { fromDate, toDate, queueType: 'returned' })
+      && (!term || [
+        application.fullName,
+        getCustomerCode(application),
+        application.agentCustomerId,
+        getLoanAccountNumber(application),
+        application.applicationProductDetailsId,
+        application.returnRemarks,
+        application.returnedSteps,
+      ].some((value) => String(value ?? '').toLowerCase().includes(term)))
+    ));
+  }, [returnedApplications, searchTerm, fromDate, toDate]);
 
   const totalPages = Math.max(1, Math.ceil(filteredApplications.length / PAGE_SIZE));
   const pageRows = filteredApplications.slice((currentPage - 1) * PAGE_SIZE, currentPage * PAGE_SIZE);
@@ -79,6 +85,8 @@ export default function ReturnedApplications() {
   useEffect(() => {
     if (currentPage > totalPages) setCurrentPage(totalPages);
   }, [currentPage, totalPages]);
+
+  useEffect(() => setCurrentPage(1), [searchTerm, fromDate, toDate]);
 
   const openHistory = async (application) => {
     setHistoryState({ id: application.agentCustomerId, status: 'loading', rows: [], error: '' });
@@ -98,15 +106,28 @@ export default function ReturnedApplications() {
       <div className="operations-new-applications-page">
         <section className="operations-new-applications-card" aria-label="Returned Applications list">
           <div className="operations-new-applications-toolbar">
-            <label className="operations-new-applications-search">
-              <input
-                type="search"
-                value={searchTerm}
-                onChange={(event) => setSearchTerm(event.target.value)}
-                placeholder="Search customer, account or return remark"
-                aria-label="Search Returned Applications"
-              />
+            <label className="operations-new-applications-search-field">
+              <span className="operations-new-applications-filter-label">Search</span>
+              <span className="operations-new-applications-search">
+                <input
+                  type="search"
+                  value={searchTerm}
+                  onChange={(event) => setSearchTerm(event.target.value)}
+                  placeholder="Search customer, account or return remark"
+                  aria-label="Search Returned Applications"
+                />
+              </span>
             </label>
+            <OperationsDateFilters
+              fromDate={fromDate}
+              toDate={toDate}
+              onFromDateChange={setFromDate}
+              onToDateChange={setToDate}
+              onClear={() => {
+                setFromDate('');
+                setToDate('');
+              }}
+            />
             <span className="operations-new-applications-count">{filteredApplications.length} of {returnedApplicationCount ?? returnedApplications.length}</span>
             <button className="operations-new-applications-toolbar-action" type="button" onClick={() => refreshQueue({ force: true })} disabled={loading}>
               <RefreshCw size={15} aria-hidden="true" /> Refresh
