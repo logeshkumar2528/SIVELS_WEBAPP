@@ -1364,8 +1364,9 @@ export default function CustomerVerification({
   const location = useLocation();
   const [searchParams, setSearchParams] = useSearchParams();
   const isReadOnlyView = searchParams.get('mode') === 'view';
+  const selectedApplicationProductDetailsId = searchParams.get('applicationProductDetailsId') || null;
   const readOnlyReturnTo = customerId
-    ? `${ROUTES.CUSTOMER_VERIFICATION.replace(':customerId', customerId)}?mode=view&step=${searchParams.get('step') || '1'}`
+    ? `${ROUTES.CUSTOMER_VERIFICATION.replace(':customerId', customerId)}?mode=view&step=${searchParams.get('step') || '1'}${selectedApplicationProductDetailsId ? `&applicationProductDetailsId=${encodeURIComponent(selectedApplicationProductDetailsId)}` : ''}`
     : null;
 
   useEffect(() => {
@@ -1377,7 +1378,10 @@ export default function CustomerVerification({
   }, [isReadOnlyView, readOnlyReturnTo, location.state?.returnTo, navigate]);
 
   // 1. Fetch Real Application from Backend via Phase 1/3 Hook
-  const { verificationData, loading, error, refetch } = useVerificationWorkspace(customerId);
+  const { verificationData, loading, error, refetch } = useVerificationWorkspace(
+    customerId,
+    selectedApplicationProductDetailsId,
+  );
 
   // ── Step 03 Loan Type Dynamic Classification ──
   const [loanClassification, setLoanClassification] = useState({

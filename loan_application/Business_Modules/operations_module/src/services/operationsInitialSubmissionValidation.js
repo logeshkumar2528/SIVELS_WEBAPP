@@ -32,7 +32,7 @@ const GAP_PRESENTATIONS = Object.freeze({
   },
   LOAN_START_DATE_MUST_BE_TODAY_IST: {
     title: 'Loan Start Date Mismatch',
-    message: 'The Loan Start Date must match the current date. Please update it in Loan Basic Details before submitting to the Checker.',
+    message: 'The Loan Start Date must match the current date. Please update the Loan Start Date in Loan Basic Details before submitting to the Checker.',
   },
   REPAYMENT_SCHEDULE: {
     title: 'Repayment Schedule Required',

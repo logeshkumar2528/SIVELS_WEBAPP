@@ -144,6 +144,7 @@ function matchesCustomerMonitoringDateCriteria({
 
 export default function CustomerMonitoring() {
   const navigate = useNavigate();
+  const [identityError, setIdentityError] = useState('');
 
   // 1. Fetch Real Live Customers from Backend via Hook
   const { customers, loading, error, refetch } = useCustomerQueue();
@@ -291,9 +292,21 @@ export default function CustomerMonitoring() {
   // 9. Navigate to Verification Workspace Using Real agentCustomerId
   const handleVerifyNow = (customer) => {
     const targetId = customer.agentCustomerId || customer.id;
-    if (targetId) {
-      navigate(buildRoute.customerVerification(targetId));
+    const applicationProductDetailsId = customer.applicationProductDetailsId;
+
+    if (!targetId) {
+      setIdentityError('This record does not have a valid customer identity. Refresh the queue and try again.');
+      return;
     }
+
+    const hasValidProductIdentity = /^\d+$/.test(String(applicationProductDetailsId ?? '').trim()) && Number(applicationProductDetailsId) > 0;
+    if (!hasValidProductIdentity || customer.isApplicationProductIdentityAmbiguous) {
+      setIdentityError('This customer has a missing or ambiguous loan product identity. The verification workspace was not opened to prevent showing another product.');
+      return;
+    }
+
+    setIdentityError('');
+    navigate(buildRoute.customerVerification(targetId, applicationProductDetailsId));
   };
 
   return (
@@ -468,6 +481,21 @@ export default function CustomerMonitoring() {
             <button type="button" className="bo-btn-retry" onClick={refetch}>
               {RefreshCwIcon && <RefreshCwIcon size={13} />}
               <span>Retry</span>
+            </button>
+          </div>
+        )}
+
+        {identityError && (
+          <div className="bo-table-error-container" role="alert">
+            <div className="bo-error-flex">
+              {AlertTriangleIcon && <AlertTriangleIcon size={24} className="bo-error-icon" />}
+              <div className="bo-error-content">
+                <h4>Application Product Identity Required</h4>
+                <p>{identityError}</p>
+              </div>
+            </div>
+            <button type="button" className="bo-btn-retry" onClick={() => setIdentityError('')}>
+              Dismiss
             </button>
           </div>
         )}

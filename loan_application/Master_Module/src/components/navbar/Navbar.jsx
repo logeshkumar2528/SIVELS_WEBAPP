@@ -52,6 +52,7 @@ const MASTERS_MENU = [
   { label: 'Loan Product Tenure', path: '/masters/loan-product-tenure', icon: Clock },
   { label: 'Assessment Method', path: '/masters/assessment-method', icon: Calculator },
   { label: 'PD Verification Type', path: '/masters/pd-verification-type', icon: UserCheck },
+  { label: 'Field Verification Type', path: '/masters/field-verification-type', icon: ShieldCheck },
   { label: 'RTR Norm Master', path: '/masters/rtr-norm-master', icon: FileSpreadsheet },
   { label: 'RTR Loan Status', path: '/masters/rtr-loan-status', icon: FileSpreadsheet },
   { label: 'Health Check Type', path: '/masters/health-check-type', icon: Activity },
@@ -155,6 +156,7 @@ const MASTER_CATEGORIES = [
     items: [
       MASTERS_BY_PATH['/masters/verification'],
       MASTERS_BY_PATH['/masters/pd-verification-type'],
+      MASTERS_BY_PATH['/masters/field-verification-type'],
       MASTERS_BY_PATH['/masters/health-check-type'],
       MASTERS_BY_PATH['/masters/mortgage-status'],
       MASTERS_BY_PATH['/masters/deviation-list'],

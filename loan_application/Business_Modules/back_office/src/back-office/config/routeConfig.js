@@ -51,7 +51,11 @@ export const buildRoute = {
   agentDetail: (agentId) => `${BASE}/agents/${agentId}`,
   customers: () => ROUTES.CUSTOMERS,
   customerDetail: (customerId) => `${BASE}/customers/${customerId}`,
-  customerVerification: (customerId) => `${BASE}/customers/${customerId}/verify`,
+  customerVerification: (customerId, applicationProductDetailsId = '') => {
+    const route = `${BASE}/customers/${customerId}/verify`;
+    const normalizedProductId = String(applicationProductDetailsId ?? '').trim();
+    return normalizedProductId ? `${route}?applicationProductDetailsId=${encodeURIComponent(normalizedProductId)}` : route;
+  },
   customerViewForm: (customerId) => `${BASE}/customers/${customerId}/view-form`,
   submitToCredit: () => ROUTES.SUBMIT_TO_CREDIT,
   submitToCreditDetail: (customerId) => `${BASE}/submit-to-credit/${customerId}`,

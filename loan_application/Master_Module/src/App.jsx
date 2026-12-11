@@ -49,6 +49,7 @@ import { IndustryType } from './pages/masters/IndustryType/IndustryType';
 import { LoanProductTenure } from './pages/masters/LoanProductTenure/LoanProductTenure';
 import { AssessmentMethod } from './pages/masters/AssessmentMethod/AssessmentMethod';
 import { PDVerificationType } from './pages/masters/PDVerificationType/PDVerificationType';
+import { FieldVerificationType } from './pages/masters/FieldVerificationType/FieldVerificationType';
 import { RTRNormMaster } from './pages/masters/RTRNormMaster/RTRNormMaster';
 import { RTRLoanStatus } from './pages/masters/RTRLoanStatus/RTRLoanStatus';
 import { HealthCheckType } from './pages/masters/HealthCheckType/HealthCheckType';
@@ -203,6 +204,7 @@ function App() {
                 <Route path="loan-product-tenure" element={<LoanProductTenure />} />
                 <Route path="assessment-method" element={<AssessmentMethod />} />
                 <Route path="pd-verification-type" element={<PDVerificationType />} />
+                <Route path="field-verification-type" element={<FieldVerificationType />} />
                 <Route path="rtr-norm-master" element={<RTRNormMaster />} />
                 <Route path="rtr-loan-status" element={<RTRLoanStatus />} />
                 <Route path="health-check-type" element={<HealthCheckType />} />

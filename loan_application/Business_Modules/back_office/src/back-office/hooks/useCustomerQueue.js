@@ -40,8 +40,12 @@ const enrichCustomers = async (rawCustomers, rawRms, rawAgents, rawProductDetail
   const productDetailsList = unwrapList(rawProductDetails);
   const prodByCustomerId = new Map();
   productDetailsList.forEach((p) => {
-    if (p && p.agentCustomerId) {
-      prodByCustomerId.set(String(p.agentCustomerId), p);
+    const customerId = p?.agentCustomerId ?? p?.AgentCustomerId;
+    if (p && customerId) {
+      const key = String(customerId);
+      const candidates = prodByCustomerId.get(key) || [];
+      candidates.push(p);
+      prodByCustomerId.set(key, candidates);
     }
   });
 
@@ -54,16 +58,29 @@ const enrichCustomers = async (rawCustomers, rawRms, rawAgents, rawProductDetail
     .map((customer) => {
       const ownership = resolveApplicationOwnership(customer.customer, agentById, rmById);
       const custId = String(customer.customer.agentCustomerId || customer.customer.id);
-      const prod = prodByCustomerId.get(custId);
-      const appProdId =
-        prod?.applicationProductDetailsId ||
+      const productCandidates = prodByCustomerId.get(custId) || [];
+      const explicitAppProdId =
         customer.customer.applicationProductDetailsId ||
+        customer.customer.ApplicationProductDetailsId ||
         null;
+      const explicitProduct = explicitAppProdId
+        ? productCandidates.find((p) => String(p.applicationProductDetailsId ?? p.ApplicationProductDetailsId ?? '') === String(explicitAppProdId))
+        : null;
+      const distinctCandidateIds = Array.from(new Set(
+        productCandidates
+          .map((p) => String(p.applicationProductDetailsId ?? p.ApplicationProductDetailsId ?? '').trim())
+          .filter(Boolean),
+      ));
+      const isProductIdentityAmbiguous = !explicitAppProdId && (
+        distinctCandidateIds.length > 1 || (distinctCandidateIds.length === 0 && productCandidates.length > 1)
+      );
+      const prod = explicitProduct || (!explicitAppProdId && !isProductIdentityAmbiguous ? productCandidates[0] : null);
+      const appProdId = explicitAppProdId || prod?.applicationProductDetailsId || prod?.ApplicationProductDetailsId || null;
       const loanProductId =
-        customer.customer.loanProductId ??
+        (isProductIdentityAmbiguous ? null : customer.customer.loanProductId) ??
         getValue(prod, 'loanProductId', 'LoanProductId');
       const loanProductName =
-        customer.customer.loanProductName ||
+        (isProductIdentityAmbiguous ? '' : customer.customer.loanProductName) ||
         getValue(prod, 'loanProductName', 'LoanProductName', 'productName', 'ProductName') ||
         '';
 
@@ -73,6 +90,12 @@ const enrichCustomers = async (rawCustomers, rawRms, rawAgents, rawProductDetail
         workflowStatusCode: customer.workflowStatus.workflowStatusCode,
         workflowStatusName: customer.workflowStatus.workflowStatusName,
         applicationProductDetailsId: appProdId,
+        applicationProductCandidates: productCandidates.map((candidate) => ({
+          applicationProductDetailsId: candidate.applicationProductDetailsId ?? candidate.ApplicationProductDetailsId ?? null,
+          loanProductId: candidate.loanProductId ?? candidate.LoanProductId ?? null,
+          loanProductName: candidate.loanProductName ?? candidate.LoanProductName ?? candidate.productName ?? candidate.ProductName ?? '',
+        })),
+        isApplicationProductIdentityAmbiguous,
         loanProductId,
         loanProductName,
         agentId: ownership.agentId,

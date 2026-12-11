@@ -51,6 +51,7 @@ import {
   validateFurtherDisbursementPreview,
 } from '../../../components/FurtherDisbursement/furtherDisbursementData';
 import { getManualRowsSignature, mapFeesResponse } from '../Fees/feesPayload';
+import OperationsSubmissionValidationModal from '../../../components/OperationsSubmissionValidationModal';
 import './ChequeDetails.css';
 
 const INITIAL_FORM = {
@@ -551,7 +552,6 @@ export function InitialChequeDetails({ requestMode = false } = {}) {
   const checkerEditAllowed = isCheckerMode && checkerCanEdit;
   const canEditCheque = makerCanEdit || (checkerEditAllowed && checkerEditMode);
   const submitInFlightRef = useRef(false);
-  const submitValidationInFlightRef = useRef(false);
 
   const agentCustomerId = validId(application?.agentCustomerId) || validId(applicationId);
   const directApplicationProductDetailsId = validId(application?.applicationProductDetailsId);
@@ -1377,31 +1377,8 @@ export function InitialChequeDetails({ requestMode = false } = {}) {
         setSubmitModalOpen(true);
         return;
       }
-      if (submitValidationInFlightRef.current || submitInFlightRef.current) return;
-      submitValidationInFlightRef.current = true;
-      setSubmitState({ status: 'loading', error: '' });
+      if (submitInFlightRef.current || submitState.status === 'loading') return;
       setSubmissionValidationError(null);
-      try {
-        const validation = await validateInitialSubmissionReadiness({
-          agentCustomerId,
-          applicationProductDetailsId: resolvedApplicationProductDetailsId,
-        });
-        if (!validation.ok) {
-          setSubmitModalOpen(false);
-          setSubmissionValidationError({ title: validation.title, message: validation.message });
-          return;
-        }
-      } catch {
-        setSubmitModalOpen(false);
-        setSubmissionValidationError({
-          title: 'Unable to Validate Application',
-          message: 'The latest application details could not be verified. Please try again.',
-        });
-        return;
-      } finally {
-        submitValidationInFlightRef.current = false;
-        setSubmitState((current) => current.status === 'loading' ? { status: 'idle', error: '' } : current);
-      }
       setSubmitState({ status: 'idle', error: '' });
       setSubmitModalOpen(true);
       return;
@@ -2470,25 +2447,10 @@ export function InitialChequeDetails({ requestMode = false } = {}) {
           </div>
         )}
 
-        {submissionValidationError && (
-          <div className="operations-cheque-modal-overlay" role="presentation">
-            <div className="operations-cheque-confirmation operations-cheque-validation-error-modal" role="dialog" aria-modal="true" aria-labelledby="operations-cheque-validation-error-title">
-              <div className="operations-cheque-modal-header">
-                <h2 id="operations-cheque-validation-error-title">{submissionValidationError.title}</h2>
-              </div>
-              <p>{submissionValidationError.message}</p>
-              <div className="operations-cheque-modal-footer operations-cheque-confirmation-footer">
-                <button
-                  type="button"
-                  className="operations-cheque-button operations-cheque-button--primary"
-                  onClick={() => setSubmissionValidationError(null)}
-                >
-                  OK
-                </button>
-              </div>
-            </div>
-          </div>
-        )}
+        <OperationsSubmissionValidationModal
+          validation={submissionValidationError}
+          onClose={() => setSubmissionValidationError(null)}
+        />
 
         {approvalModalOpen && (
           <div className="operations-cheque-modal-overlay" role="presentation">

@@ -42,3 +42,23 @@ export const ROUTES = {
   PROFILE:               `${BASE}/profile`,
   LOGOUT:                `${BASE}/logout`,
 };
+
+export function buildFieldVerificationRoute(
+  applicationId,
+  applicationProductDetailsId,
+  { step2 = false, mode = '' } = {},
+) {
+  const normalizedApplicationId = String(applicationId ?? '').trim();
+  const normalizedProductId = String(applicationProductDetailsId ?? '').trim();
+  const routeTemplate = step2
+    ? ROUTES.FIELD_VERIFICATION_STEP2_FOR_APPLICATION
+    : ROUTES.FIELD_VERIFICATION_FOR_APPLICATION;
+  const route = routeTemplate.replace(':applicationId', encodeURIComponent(normalizedApplicationId));
+  const params = new URLSearchParams();
+
+  if (normalizedProductId) params.set('applicationProductDetailsId', normalizedProductId);
+  if (mode) params.set('mode', mode);
+
+  const query = params.toString();
+  return query ? `${route}?${query}` : route;
+}

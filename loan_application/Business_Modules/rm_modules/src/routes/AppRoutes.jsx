@@ -1,8 +1,8 @@
 import { useEffect } from 'react';
-import { Routes, Route, Navigate, useNavigate } from 'react-router-dom';
+import { Routes, Route, Navigate, useLocation, useNavigate, useParams, useSearchParams } from 'react-router-dom';
 import ErrorBoundary from '../components/ErrorBoundary/ErrorBoundary';
 import MainLayout from '../layouts/MainLayout/MainLayout';
-import { ROUTES } from '../config/routeConfig';
+import { ROUTES, buildFieldVerificationRoute } from '../config/routeConfig';
 import { logout } from '../../../../Core/src/auth/session';
 import { LOGIN_PATH, navigation } from '../../../../Core/src/auth/authEvents';
 
@@ -26,7 +26,7 @@ import CustomerSubmissionHistory from '../pages/CustomerSubmissionHistory/Custom
 import SubmissionHistory from '../pages/SubmissionHistory/SubmissionHistory';
 import PdfView from '../pages/PdfView/PdfView';
 import FieldVerification from '../pages/FieldVerification/FieldVerification';
-import FieldVerificationStep2 from '../pages/FieldVerification/FieldVerificationStep2';
+import FieldVerificationApplications from '../pages/FieldVerification/FieldVerificationApplications';
 import { ApplicationDraftProvider } from '../state/ApplicationDraftContext';
 import RmWorkflowGuard from '../components/RmWorkflowGuard/RmWorkflowGuard';
 
@@ -60,6 +60,43 @@ function LogoutRoute() {
 
 function RmWizardRoute({ children }) {
   return <RmWorkflowGuard>{children}</RmWorkflowGuard>;
+}
+
+function LegacyFieldVerificationStep2Redirect() {
+  const { applicationId: routeApplicationId } = useParams();
+  const location = useLocation();
+  const [searchParams] = useSearchParams();
+  const applicationId = String(
+    routeApplicationId || searchParams.get('applicationId') || location.state?.applicationId || '',
+  ).trim();
+  const applicationProductDetailsId = String(
+    searchParams.get('applicationProductDetailsId') || location.state?.applicationProductDetailsId || '',
+  ).trim();
+  const isValidApplicationId = /^\d+$/.test(applicationId) && Number(applicationId) > 0;
+  const isValidProductId = /^\d+$/.test(applicationProductDetailsId) && Number(applicationProductDetailsId) > 0;
+
+  if (!isValidApplicationId || !isValidProductId) {
+    return (
+      <Navigate
+        to={ROUTES.FIELD_VERIFICATION}
+        replace
+        state={{
+          ...(location.state || {}),
+          workflowGuardMessage: 'Select a valid application and confirmed loan product for Field Verification.',
+        }}
+      />
+    );
+  }
+
+  return (
+    <Navigate
+      to={buildFieldVerificationRoute(applicationId, applicationProductDetailsId, {
+        mode: searchParams.get('mode') || '',
+      })}
+      replace
+      state={location.state}
+    />
+  );
 }
 
 export default function AppRoutes() {
@@ -154,16 +191,16 @@ export default function AppRoutes() {
         <Route
           path={ROUTES.FIELD_VERIFICATION}
           element={
-            <LayoutWrapper title="Field Verification" subtitle="Step 1 of 2">
-              <FieldVerification />
+            <LayoutWrapper title="Field Verification" subtitle="Select an eligible application to continue">
+              <FieldVerificationApplications />
             </LayoutWrapper>
           }
         />
         <Route
           path={ROUTES.FIELD_VERIFICATION_FOR_APPLICATION}
           element={
-            <LayoutWrapper title="Field Verification" subtitle="Step 1 of 2">
-              <FieldVerification />
+            <LayoutWrapper title="Field Verification" subtitle="GPS photo verification">
+              <RmWorkflowGuard allowDownstreamReadOnly><FieldVerification /></RmWorkflowGuard>
             </LayoutWrapper>
           }
         />
@@ -171,16 +208,16 @@ export default function AppRoutes() {
         <Route
           path={ROUTES.FIELD_VERIFICATION_STEP2}
           element={
-            <LayoutWrapper title="Collateral Verification" subtitle="Step 2 of 2">
-              <FieldVerificationStep2 />
+            <LayoutWrapper title="Field Verification" subtitle="GPS photo verification">
+              <LegacyFieldVerificationStep2Redirect />
             </LayoutWrapper>
           }
         />
         <Route
           path={ROUTES.FIELD_VERIFICATION_STEP2_FOR_APPLICATION}
           element={
-            <LayoutWrapper title="Collateral Verification" subtitle="Step 2 of 2">
-              <FieldVerificationStep2 />
+            <LayoutWrapper title="Field Verification" subtitle="GPS photo verification">
+              <LegacyFieldVerificationStep2Redirect />
             </LayoutWrapper>
           }
         />

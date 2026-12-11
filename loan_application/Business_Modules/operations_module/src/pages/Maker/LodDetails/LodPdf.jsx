@@ -31,8 +31,7 @@ const COLORS = Object.freeze({
 
 const TABLE = Object.freeze({
   sno: 16,
-  date: 36,
-  description: PAGE.contentWidth - 16 - 36,
+  description: PAGE.contentWidth - 16,
   headerHeight: 10,
   minimumRowHeight: 10,
   rowPadding: 3,
@@ -174,10 +173,8 @@ function drawTableHeader(pdf, top) {
   pdf.setLineWidth(0.3);
   pdf.rect(x, top, PAGE.contentWidth, TABLE.headerHeight, 'FD');
   pdf.line(x + TABLE.sno, top, x + TABLE.sno, top + TABLE.headerHeight);
-  pdf.line(x + TABLE.sno + TABLE.date, top, x + TABLE.sno + TABLE.date, top + TABLE.headerHeight);
   drawText(pdf, 'S.No', x + (TABLE.sno / 2), top + 6.5, { size: 9, style: 'bold', color: COLORS.darkGreen, align: 'center' });
-  drawText(pdf, 'Collected Date', x + TABLE.sno + (TABLE.date / 2), top + 6.5, { size: 9, style: 'bold', color: COLORS.darkGreen, align: 'center' });
-  drawText(pdf, 'Description of Original Documents Received', x + TABLE.sno + TABLE.date + 3, top + 6.5, { size: 9, style: 'bold', color: COLORS.darkGreen });
+  drawText(pdf, 'Description of Original Documents Received', x + TABLE.sno + 3, top + 6.5, { size: 9, style: 'bold', color: COLORS.darkGreen });
   return top + TABLE.headerHeight;
 }
 
@@ -193,13 +190,11 @@ function drawDocumentRow(pdf, top, point, index) {
   pdf.setLineWidth(0.22);
   pdf.rect(x, top, PAGE.contentWidth, rowHeight);
   pdf.line(x + TABLE.sno, top, x + TABLE.sno, top + rowHeight);
-  pdf.line(x + TABLE.sno + TABLE.date, top, x + TABLE.sno + TABLE.date, top + rowHeight);
 
   const baseline = top + TABLE.rowPadding + 4;
   drawText(pdf, String(index + 1), x + (TABLE.sno / 2), baseline, { size: 9.5, align: 'center' });
-  drawText(pdf, formatDisplayDate(point?.lodDate), x + TABLE.sno + (TABLE.date / 2), baseline, { size: 9.5, align: 'center' });
   descriptionLines.forEach((line, lineIndex) => {
-    drawText(pdf, line, x + TABLE.sno + TABLE.date + TABLE.rowPadding, baseline + (lineIndex * 5), { size: 9.5 });
+    drawText(pdf, line, x + TABLE.sno + TABLE.rowPadding, baseline + (lineIndex * 5), { size: 9.5 });
   });
   return rowHeight;
 }

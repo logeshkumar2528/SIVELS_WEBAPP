@@ -14,7 +14,13 @@ function getApplicationId(record) {
   return record?.applicationId || record?.applicationNumber || record?.agentCustomerId || record?.customerId || '';
 }
 
-export async function loadApplicationHeader(applicationId) {
+function normalizeProductDetailsId(value) {
+  const normalized = String(value ?? '').trim();
+  if (!normalized || !/^\d+$/.test(normalized) || Number(normalized) <= 0) return '';
+  return String(Number(normalized));
+}
+
+export async function loadApplicationHeader(applicationId, applicationProductDetailsId = '') {
   const response = await apiFetch(`${API_BASE}/AgentAddCustomer/${encodeURIComponent(applicationId)}`);
   if (!response.ok) throw new Error(`Failed to load application (${response.status})`);
 
@@ -28,9 +34,28 @@ export async function loadApplicationHeader(applicationId) {
     if (agentResponse.ok) agent = unwrap(await agentResponse.json());
   }
 
+  const requestedProductId = normalizeProductDetailsId(applicationProductDetailsId);
+  const recordProductId = normalizeProductDetailsId(
+    customer.applicationProductDetailsId ||
+      customer.ApplicationProductDetailsId ||
+      customer.applicationProductDetails?.applicationProductDetailsId ||
+      customer.applicationProductDetails?.ApplicationProductDetailsId ||
+      customer.ApplicationProductDetails?.applicationProductDetailsId ||
+      customer.ApplicationProductDetails?.ApplicationProductDetailsId,
+  );
+
+  if (applicationProductDetailsId && !requestedProductId) {
+    throw new Error('A valid application product identity is required to open Field Verification.');
+  }
+
+  if (requestedProductId && recordProductId && requestedProductId !== recordProductId) {
+    throw new Error('The selected application product does not match the application record. Please select the application again.');
+  }
+
   return {
     applicationId: String(getApplicationId(customer) || applicationId),
-    agentCustomerId: customer.agentCustomerId || customer.AgentCustomerId || customer.customerId || applicationId,
+    agentCustomerId: customer.agentCustomerId || customer.AgentCustomerId || '',
+    fieldVerificationAgentCustomerId: customer.agentCustomerId || customer.AgentCustomerId || '',
     agentId: agentId || '',
     customerName: customer.fullName || customer.FullName || customer.customerName || '',
     mobile: customer.mobileNumber || customer.MobileNumber || customer.mobile || '',
@@ -40,13 +65,23 @@ export async function loadApplicationHeader(applicationId) {
     createdDate: customer.createdAt || customer.CreatedAt || customer.createdDate || customer.CreatedDate || '',
     applicationNumber: customer.applicationNumber || customer.ApplicationNumber || '',
     loanType: customer.loanProductName || customer.loanPurposeName || customer.LoanPurposeName || customer.loanType || '',
+    applicationProductDetailsId: requestedProductId || recordProductId || '',
   };
 }
 
 // Field verification always works on one chosen application; it never guesses one from a list.
 export function requireApplicationId(applicationId) {
-  if (!applicationId) {
+  const normalized = String(applicationId ?? '').trim();
+  if (!normalized || normalized === '__field-verification-loading__' || !/^\d+$/.test(normalized) || Number(normalized) <= 0) {
     throw new Error('Open Field Verification from an application in New Applications.');
   }
-  return String(applicationId);
+  return normalized;
+}
+
+export function requireApplicationProductDetailsId(applicationProductDetailsId) {
+  const normalized = String(applicationProductDetailsId ?? '').trim();
+  if (!normalized || !/^\d+$/.test(normalized) || Number(normalized) <= 0) {
+    throw new Error('Select an application with a valid product identity before opening Field Verification.');
+  }
+  return String(Number(normalized));
 }

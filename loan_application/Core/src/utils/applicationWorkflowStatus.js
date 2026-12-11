@@ -37,8 +37,13 @@ function normalizeText(value) {
   return typeof value === 'string' ? value.trim() : String(value);
 }
 
+function normalizeCode(value) {
+  const normalized = normalizeText(value);
+  return normalized ? normalized.toUpperCase().replace(/[\s-]+/g, '_') : null;
+}
+
 export function isFinalOperationsStatus(status) {
-  const normalizedStatus = normalizeText(status)?.toUpperCase();
+  const normalizedStatus = normalizeCode(status);
   return normalizedStatus === 'LOAN_ACTIVATED' || normalizedStatus === 'LOAN_DISBURSEMENT';
 }
 
@@ -55,15 +60,25 @@ function getNestedObjects(record) {
       ? record.ApplicationStatus
       : null;
 
+  const wrappedRecords = [record.value, record.Value, record.data, record.Data, record.result, record.Result]
+    .filter(isObject);
+
   const nestedWorkflow = [
     record.workflow,
     record.Workflow,
+    record.workflowStatus,
+    record.WorkflowStatus,
     applicationStatus?.workflow,
     applicationStatus?.Workflow,
+    applicationStatus?.workflowStatus,
+    applicationStatus?.WorkflowStatus,
+    ...wrappedRecords.flatMap((wrapped) => [
+      wrapped.workflow,
+      wrapped.Workflow,
+      wrapped.workflowStatus,
+      wrapped.WorkflowStatus,
+    ]),
   ].filter(isObject);
-
-  const wrappedRecords = [record.value, record.Value, record.data, record.Data, record.result, record.Result]
-    .filter(isObject);
 
   return {
     workflowSources: nestedWorkflow,
@@ -87,10 +102,13 @@ export function extractWorkflowStatus(record) {
     ...wrappedRecords,
   ];
 
-  const workflowStatusCode = normalizeText(firstValue(sources, [
+  const rawWorkflowStatus = firstValue(sources, ['workflowStatus', 'WorkflowStatus']);
+  const workflowStatusCode = normalizeCode(firstValue(sources, [
     'workflowStatusCode',
     'WorkflowStatusCode',
-  ]));
+    'statusCode',
+    'StatusCode',
+  ]) || (typeof rawWorkflowStatus === 'string' ? rawWorkflowStatus : null));
   const workflowStatusName = normalizeText(firstValue(sources, [
     'workflowStatusName',
     'WorkflowStatusName',
@@ -109,7 +127,7 @@ export function extractWorkflowStatus(record) {
     pendingWithRole: normalizeText(firstValue(sources, ['pendingWithRole', 'PendingWithRole'])),
     statusUpdatedAt: firstValue(sources, ['statusUpdatedAt', 'StatusUpdatedAt']),
     lastTransitionAt: firstValue(sources, ['lastTransitionAt', 'LastTransitionAt']),
-    operationsStatus: normalizeText(firstValue(sources, ['operationsStatus', 'OperationsStatus'])),
+    operationsStatus: normalizeCode(firstValue(sources, ['operationsStatus', 'OperationsStatus'])),
     assignedStaffId: firstValue(sources, ['assignedStaffId', 'AssignedStaffId']),
     assignedEmployeeCode: normalizeText(firstValue(sources, ['assignedEmployeeCode', 'AssignedEmployeeCode'])),
     assignedEmployeeName: normalizeText(firstValue(sources, ['assignedEmployeeName', 'AssignedEmployeeName'])),

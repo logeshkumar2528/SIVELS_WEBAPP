@@ -956,7 +956,11 @@ async function mergeApplicationDetailRows(backendResult, baseUrl) {
   }
 }
 
-export function mapBackendToApplication(backendData = {}, existingDraft = {}) {
+export function mapBackendToApplication(backendData = {}, existingDraft = {}, requestedProductDetailsId = null) {
+  const normalizedRequestedProductDetailsId =
+    /^\d+$/.test(String(requestedProductDetailsId ?? '').trim()) && Number(requestedProductDetailsId) > 0
+      ? Number(requestedProductDetailsId)
+      : null;
   if (!backendData) return existingDraft;
 
   const rawCustomer = backendData.customer || backendData.Customer || backendData;
@@ -1005,6 +1009,7 @@ export function mapBackendToApplication(backendData = {}, existingDraft = {}) {
   // Validate strict ownership of productDetails to current application only (supports both Agent and RM common-customer model)
   const currentAgentCustId = Number(customer.agentCustomerId || customer.AgentCustomerId || agentCustomerId || currentAppIdNum);
   const expectedAppProdId =
+    normalizedRequestedProductDetailsId ??
     customer.applicationProductDetailsId ??
     customer.ApplicationProductDetailsId ??
     backendData.applicationProductDetailsId ??
@@ -1013,27 +1018,6 @@ export function mapBackendToApplication(backendData = {}, existingDraft = {}) {
     existingDraft.ApplicationProductDetailsId;
   const rawLegacyRmCustId = customer.rmCustomerId ?? customer.RmCustomerId ?? customer.RMCustomerId;
 
-  // Find the valid ApplicationProductDetails row for the current application.
-  // Do NOT take unrelated rows. Do NOT use first row blindly.
-  const matchedProduct = rawProductList.find((p) => {
-    const pAgentCustId = p.agentCustomerId ?? p.AgentCustomerId;
-    if (pAgentCustId !== undefined && pAgentCustId !== null && pAgentCustId !== '') {
-      return Number(pAgentCustId) === currentAgentCustId;
-    }
-    const pProdId = p.applicationProductDetailsId ?? p.ApplicationProductDetailsId;
-    if (pProdId !== undefined && pProdId !== null && pProdId !== '' &&
-        expectedAppProdId !== undefined && expectedAppProdId !== null && expectedAppProdId !== '') {
-      return Number(pProdId) === Number(expectedAppProdId);
-    }
-    const pRmCustId = p.rmCustomerId ?? p.RmCustomerId ?? p.RMCustomerId;
-    if (pRmCustId !== undefined && pRmCustId !== null && pRmCustId !== '' &&
-        rawLegacyRmCustId !== undefined && rawLegacyRmCustId !== null && rawLegacyRmCustId !== '') {
-      return Number(pRmCustId) === Number(rawLegacyRmCustId);
-    }
-    return false;
-  });
-
-  // If no explicit ID match in list, but rawProduct was a single object directly embedded in the current application's details
   const isEmbeddedInCurrentApp = Boolean(
     (backendData.customer || backendData.Customer || backendData.id || backendData.applicationNumber) &&
     currentAgentCustId &&
@@ -1044,7 +1028,41 @@ export function mapBackendToApplication(backendData = {}, existingDraft = {}) {
     )
   );
 
-  const fallbackEmbeddedProduct = (!matchedProduct && rawProductList.length === 1)
+  // Find the valid ApplicationProductDetails row for the current application.
+  // Do NOT take unrelated rows. Do NOT use first row blindly.
+  const matchedProduct = rawProductList.find((p) => {
+    const pAgentCustId = p.agentCustomerId ?? p.AgentCustomerId;
+    const pProdId = p.applicationProductDetailsId ?? p.ApplicationProductDetailsId;
+    const pRmCustId = p.rmCustomerId ?? p.RmCustomerId ?? p.RMCustomerId;
+
+    if (normalizedRequestedProductDetailsId !== null) {
+      if (pProdId === undefined || pProdId === null || pProdId === '' || Number(pProdId) !== normalizedRequestedProductDetailsId) {
+        return false;
+      }
+      return (
+        (pAgentCustId !== undefined && pAgentCustId !== null && pAgentCustId !== '' && Number(pAgentCustId) === currentAgentCustId) ||
+        (pRmCustId !== undefined && pRmCustId !== null && pRmCustId !== '' && rawLegacyRmCustId !== undefined && rawLegacyRmCustId !== null && rawLegacyRmCustId !== '' && Number(pRmCustId) === Number(rawLegacyRmCustId)) ||
+        (isEmbeddedInCurrentApp && !pAgentCustId && !pRmCustId)
+      );
+    }
+
+    if (pAgentCustId !== undefined && pAgentCustId !== null && pAgentCustId !== '') {
+      return Number(pAgentCustId) === currentAgentCustId;
+    }
+    if (pProdId !== undefined && pProdId !== null && pProdId !== '' &&
+        expectedAppProdId !== undefined && expectedAppProdId !== null && expectedAppProdId !== '') {
+      return Number(pProdId) === Number(expectedAppProdId);
+    }
+    if (pRmCustId !== undefined && pRmCustId !== null && pRmCustId !== '' &&
+        rawLegacyRmCustId !== undefined && rawLegacyRmCustId !== null && rawLegacyRmCustId !== '') {
+      return Number(pRmCustId) === Number(rawLegacyRmCustId);
+    }
+    return false;
+  });
+
+  // If no explicit ID match in list, but rawProduct was a single object directly embedded in the current application's details
+  const fallbackEmbeddedProduct = (!matchedProduct && rawProductList.length === 1 &&
+    (normalizedRequestedProductDetailsId === null || Number(rawProductList[0]?.applicationProductDetailsId ?? rawProductList[0]?.ApplicationProductDetailsId) === normalizedRequestedProductDetailsId))
     ? rawProductList[0]
     : null;
 
@@ -1219,7 +1237,20 @@ export function mapBackendToApplication(backendData = {}, existingDraft = {}) {
   const resolvedCustomerSource = customerSource || (isAgentSourced ? 'Agent' : (isRmSourced ? 'RM' : ''));
   const rmCustomerId = effectiveProductDetails?.rmCustomerId ?? effectiveProductDetails?.RmCustomerId ?? customer.rmCustomerId ?? customer.RmCustomerId ?? customer.RMCustomerId ?? existingDraft.rmCustomerId ?? null;
 
-  const applicationProductDetailsId = effectiveProductDetails?.applicationProductDetailsId || effectiveProductDetails?.ApplicationProductDetailsId || customer.applicationProductDetailsId || customer.ApplicationProductDetailsId || existingDraft.applicationProductDetailsId || null;
+  const directProductDetailsId =
+    customer.applicationProductDetailsId ??
+    customer.ApplicationProductDetailsId ??
+    backendData.applicationProductDetailsId ??
+    backendData.ApplicationProductDetailsId ??
+    null;
+  const directProductMatchesRequest =
+    normalizedRequestedProductDetailsId === null ||
+    (directProductDetailsId !== null && directProductDetailsId !== undefined && Number(directProductDetailsId) === normalizedRequestedProductDetailsId);
+  const applicationProductDetailsId =
+    effectiveProductDetails?.applicationProductDetailsId ||
+    effectiveProductDetails?.ApplicationProductDetailsId ||
+    (directProductMatchesRequest ? directProductDetailsId : null) ||
+    (normalizedRequestedProductDetailsId === null ? (existingDraft.applicationProductDetailsId || null) : null);
   const sourcingChannel = effectiveProductDetails?.sourcingChannelId ?? effectiveProductDetails?.SourcingChannelId ?? (isRmSourced ? 1 : (existingDraft.sourcingChannel ?? ''));
   const rawLoanProduct = effectiveProductDetails?.loanProductId ?? effectiveProductDetails?.LoanProductId ?? customer.loanProductId ?? customer.LoanProductId ?? (isNaN(Number(existingDraft.loanProduct)) ? null : existingDraft.loanProduct);
   const loanProduct = (rawLoanProduct !== null && rawLoanProduct !== undefined && rawLoanProduct !== '' && !isNaN(Number(rawLoanProduct)))
@@ -2547,9 +2578,14 @@ export function ApplicationDraftProvider({ children }) {
     return normalized;
   }, []);
 
-  const loadApplicationFromBackend = useCallback(async (applicationId, forceRefresh = false) => {
+  const loadApplicationFromBackend = useCallback(async (applicationId, forceRefresh = false, requestedProductDetailsId = null) => {
     if (!applicationId) return null;
     const appIdStr = String(applicationId);
+    const normalizedRequestedProductId =
+      /^\d+$/.test(String(requestedProductDetailsId ?? '').trim()) && Number(requestedProductDetailsId) > 0
+        ? String(Number(requestedProductDetailsId))
+        : '';
+    const hydrationKey = `${appIdStr}:${normalizedRequestedProductId}`;
 
     // If it's a seed or draft prefix without numeric backend ID, return local draft
     if (appIdStr.startsWith('APP-') && isNaN(Number(appIdStr.replace('APP-', '')))) {
@@ -2557,8 +2593,8 @@ export function ApplicationDraftProvider({ children }) {
     }
 
     // De-duplicate concurrent calls for the same ID unless forcing refresh
-    if (inFlightHydrations.has(appIdStr) && !forceRefresh) {
-      return inFlightHydrations.get(appIdStr);
+    if (inFlightHydrations.has(hydrationKey) && !forceRefresh) {
+      return inFlightHydrations.get(hydrationKey);
     }
 
     const hydrationPromise = (async () => {
@@ -2646,13 +2682,14 @@ export function ApplicationDraftProvider({ children }) {
               const allProds = extractArr(prodRes.value);
               const currentId = Number(appIdStr);
               const custRec = backendResult.customer || {};
-              const expectedProdId = custRec.applicationProductDetailsId ?? custRec.ApplicationProductDetailsId;
+              const expectedProdId = requestedProductDetailsId ?? custRec.applicationProductDetailsId ?? custRec.ApplicationProductDetailsId;
               const matched = allProds.find((p) => {
                 const pAgentCustId = p.agentCustomerId ?? p.AgentCustomerId;
+                const pProdId = p.applicationProductDetailsId ?? p.ApplicationProductDetailsId;
+                if (requestedProductDetailsId && Number(pProdId) !== Number(requestedProductDetailsId)) return false;
                 if (pAgentCustId !== undefined && pAgentCustId !== null && pAgentCustId !== '') {
                   return Number(pAgentCustId) === currentId;
                 }
-                const pProdId = p.applicationProductDetailsId ?? p.ApplicationProductDetailsId;
                 if (pProdId !== undefined && pProdId !== null && pProdId !== '' &&
                     expectedProdId !== undefined && expectedProdId !== null && expectedProdId !== '') {
                   return Number(pProdId) === Number(expectedProdId);
@@ -2880,7 +2917,7 @@ export function ApplicationDraftProvider({ children }) {
         if (backendResult) {
           await mergeApplicationPeopleRows(backendResult, baseUrl, appIdStr);
           const currentDraft = applicationsRef.current[appIdStr] || getApplication(appIdStr);
-          const mapped = { ...mapBackendToApplication(backendResult, currentDraft), _hydratedAt: Date.now() };
+          const mapped = { ...mapBackendToApplication(backendResult, currentDraft, normalizedRequestedProductId), _hydratedAt: Date.now() };
           applicationsRef.current = {
             ...applicationsRef.current,
             [appIdStr]: mapped,
@@ -2894,7 +2931,7 @@ export function ApplicationDraftProvider({ children }) {
       } catch (err) {
         console.warn(`Failed to hydrate application ${appIdStr} from backend:`, err);
       } finally {
-        inFlightHydrations.delete(appIdStr);
+        inFlightHydrations.delete(hydrationKey);
         setHydratingMap((prev) => {
           const next = { ...prev };
           delete next[appIdStr];
@@ -2905,7 +2942,7 @@ export function ApplicationDraftProvider({ children }) {
       return getApplication(appIdStr);
     })();
 
-    inFlightHydrations.set(appIdStr, hydrationPromise);
+    inFlightHydrations.set(hydrationKey, hydrationPromise);
     return hydrationPromise;
   }, [getApplication]);
 
