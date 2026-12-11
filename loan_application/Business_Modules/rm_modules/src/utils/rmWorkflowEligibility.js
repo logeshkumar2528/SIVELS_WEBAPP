@@ -1,4 +1,7 @@
-import { extractWorkflowStatus } from '../../../../Core/src/utils/applicationWorkflowStatus';
+import {
+  extractWorkflowStatus,
+  isFinalOperationsStatus,
+} from '../../../../Core/src/utils/applicationWorkflowStatus';
 import { resolveApplicationOwnership } from '../../../../Core/src/utils/ownershipHelper';
 import { RM_WORKFLOW_CODES } from './rmWorkflowStatus';
 
@@ -38,11 +41,26 @@ export function getRmVerificationAction(recordOrStatus) {
   const status = extractWorkflowStatus(recordOrStatus);
   const code = status.workflowStatusCode;
 
+  if (isFinalOperationsStatus(status.operationsStatus) || isFinalOperationsStatus(code)) {
+    return {
+      action: 'view',
+      label: 'View',
+      message: 'This application is already in a final Operations status and is read-only for RM users.',
+    };
+  }
+
   if (code === RM_WORKFLOW_CODES.RM_PENDING && Number(status.legacyStatus) === 1) {
     return { action: 'start', label: 'Verify Now', message: '' };
   }
 
   if (code === RM_WORKFLOW_CODES.RM_IN_PROGRESS && Number(status.legacyStatus) === 1) {
+    return { action: 'resume', label: 'Resume Verification', message: '' };
+  }
+
+  if (
+    code === RM_WORKFLOW_CODES.RETURNED_TO_RM ||
+    (!code && Number(status.legacyStatus) === 6)
+  ) {
     return { action: 'resume', label: 'Resume Verification', message: '' };
   }
 
@@ -131,8 +149,9 @@ export function getDeclarationSubmissionState(recordOrStatus) {
 }
 
 export async function fetchCachedWorkflowRecord({ applicationId, fetcher, apiBase }) {
-  const key = String(applicationId || '');
-  if (!key || typeof fetcher !== 'function') {
+  const key = String(applicationId || '').trim();
+  const hasValidApplicationId = /^\d+$/.test(key) && Number(key) > 0;
+  if (!hasValidApplicationId || typeof fetcher !== 'function') {
     throw new Error('A valid application ID and workflow fetcher are required.');
   }
 

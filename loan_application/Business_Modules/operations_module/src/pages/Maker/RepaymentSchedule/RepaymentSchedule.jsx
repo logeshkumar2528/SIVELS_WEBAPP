@@ -8,11 +8,12 @@ import { isFinalOperationsStatus } from '../../../../../../Core/src/utils/applic
 import { usePermissions } from '../../../../../../Core/src/auth/permissions';
 import { formatIndianAmount } from '../../../../../../Core/src/utils/amountHelper';
 import approvalDocumentService from '../../../../../../Core/src/features/approval-documents/services/approvalDocumentService';
-import { buildApplicationRoute, getOperationsWorkflowRoute, ROUTES } from '../../../config/routeConfig';
+import { buildApplicationRoute, buildOperationsRoute, getOperationsWorkflowRoute, ROUTES } from '../../../config/routeConfig';
 import { useOperationsApplication } from '../../../context/OperationsApplicationContext';
 import OperationsWorkflowSteps from '../../../components/OperationsWorkflowSteps';
 import OperationsLayout from '../../../layouts/OperationsLayout';
 import OperationsDocumentViewer from '../../../components/OperationsDocumentViewer';
+import { formatTenureMonths } from '../../../components/operationsDisplayUtils';
 import { mastersLookupService, resolveFrequencyPeriodMonths } from '../../../services/mastersLookupService';
 import operationsFeesService from '../../../services/operationsFeesService';
 import operationsLoanBasicDetailsService from '../../../services/operationsLoanBasicDetailsService';
@@ -37,7 +38,10 @@ import {
   markScheduleGenerated,
   getPersistedScheduleRevisionState,
 } from '../../../services/operationsScheduleFreshness';
-import { getKfsScheduleBindingState } from '../../../services/operationsInitialSubmissionValidation';
+import {
+  getKfsScheduleBindingState,
+  validateInitialSubmissionReadiness,
+} from '../../../services/operationsInitialSubmissionValidation';
 import {
   buildRepaymentScheduleExportModel,
   generateRepaymentSchedulePdf,
@@ -54,6 +58,7 @@ import {
   persistInitialKfsVerification,
 } from './operationsKfsVerification';
 import KfsReport from '../../../../../../Core/src/features/approval-documents/components/KfsReport/KfsReport';
+import OperationsSubmissionValidationModal from '../../../components/OperationsSubmissionValidationModal';
 import { getManualRowsSignature, mapFeesResponse } from '../Fees/feesPayload';
 import './RepaymentSchedule.css';
 
@@ -450,6 +455,8 @@ function SummaryField({ label, value, type }) {
         ? formatScheduleDate(value)
         : type === 'boolean'
           ? formatBoolean(value)
+          : type === 'months'
+            ? formatTenureMonths(value)
           : formatNumber(value);
   return (
     <div className="operations-repayment-summary-field">
@@ -525,7 +532,10 @@ export function InitialRepaymentSchedule({ requestMode = false } = {}) {
   const [kfsModalOpen, setKfsModalOpen] = useState(false);
   const [kfsViewerOpen, setKfsViewerOpen] = useState(false);
   const [exportState, setExportState] = useState({ status: 'idle', error: '', action: '' });
+  const [submissionValidationError, setSubmissionValidationError] = useState(null);
+  const [submissionValidationState, setSubmissionValidationState] = useState('idle');
   const exportInFlightRef = useRef(false);
+  const submissionValidationInFlightRef = useRef(false);
   const [reloadKey, setReloadKey] = useState(0);
   const requestSequenceRef = useRef(0);
   const historySequenceRef = useRef(0);
@@ -1288,6 +1298,59 @@ export function InitialRepaymentSchedule({ requestMode = false } = {}) {
       ? kfsData.dataReady && postApprovalKfs.uploadPermission
       : canGenerateKfs);
   const canContinue = !requestMode || (requestPreviewReady && freshnessState.status === 'fresh');
+  const initialMakerValidationEnabled = !requestMode
+    && String(roleCode || '').trim().toUpperCase() === 'MAKER'
+    && Boolean(makerCanEdit)
+    && workflowStatus === 'ready';
+
+  const validateInitialMakerForwardNavigation = async () => {
+    if (!initialMakerValidationEnabled) return true;
+    if (submissionValidationInFlightRef.current) return false;
+
+    submissionValidationInFlightRef.current = true;
+    setSubmissionValidationState('loading');
+    setSubmissionValidationError(null);
+    try {
+      const validation = await validateInitialSubmissionReadiness({
+        agentCustomerId: requestPayload.agentCustomerId,
+        applicationProductDetailsId: requestPayload.applicationProductDetailsId,
+      });
+      if (!validation.ok) {
+        setSubmissionValidationError({ title: validation.title, message: validation.message });
+        return false;
+      }
+      return true;
+    } catch {
+      setSubmissionValidationError({
+        title: 'Unable to Validate Application',
+        message: 'The latest application details could not be verified. Please try again.',
+      });
+      return false;
+    } finally {
+      submissionValidationInFlightRef.current = false;
+      setSubmissionValidationState('idle');
+    }
+  };
+
+  const handleWorkflowStepNavigation = async (route) => {
+    const guardedRoutes = [
+      workflowRoute(ROUTES.MAKER_COVENANTS),
+      workflowRoute(ROUTES.MAKER_LOD_DETAILS),
+      workflowRoute(ROUTES.MAKER_MANDATE_DETAILS),
+      workflowRoute(ROUTES.MAKER_CHEQUE_DETAILS),
+    ];
+    if (guardedRoutes.includes(route) && !(await validateInitialMakerForwardNavigation())) return;
+    navigate(buildOperationsRoute(route, {
+      applicationId,
+      applicationProductDetailsId: requestPayload.applicationProductDetailsId,
+    }));
+  };
+
+  const handleContinue = async () => {
+    if (!canContinue || submissionValidationState === 'loading') return;
+    if (!(await validateInitialMakerForwardNavigation())) return;
+    navigate(buildContextRoute(ROUTES.MAKER_COVENANTS));
+  };
 
   const handleCheckerEdit = () => {
     if (!checkerEditAllowed || workflowStatus !== 'ready') return;
@@ -1874,6 +1937,7 @@ export function InitialRepaymentSchedule({ requestMode = false } = {}) {
           activeStepId="repayment-schedule"
           applicationId={applicationId}
           roleCode={roleCode}
+          onNavigate={initialMakerValidationEnabled ? handleWorkflowStepNavigation : undefined}
           completedStepIds={savedState.status === 'ready' && savedState.schedule && canContinue ? ['repayment-schedule'] : []}
         />
 
@@ -2201,7 +2265,7 @@ export function InitialRepaymentSchedule({ requestMode = false } = {}) {
                       <td>{readValue(item, 'adjustmentType', 'AdjustmentType') || '—'}</td>
                       <td>{formatNumber(readValue(item, 'frozenEmiCount', 'FrozenEmiCount'))}</td>
                       <td>{formatAmount(readValue(item, 'resultMonthlyEmi', 'ResultMonthlyEmi'))}</td>
-                      <td>{formatNumber(readValue(item, 'resultTenureMonths', 'ResultTenureMonths'))}</td>
+                      <td>{formatTenureMonths(readValue(item, 'resultTenureMonths', 'ResultTenureMonths'))}</td>
                       <td>{formatScheduleDate(readValue(item, 'createdAt', 'CreatedAt'))}</td>
                     </tr>
                   ))}
@@ -2319,13 +2383,17 @@ export function InitialRepaymentSchedule({ requestMode = false } = {}) {
       <button
         type="button"
         className="operations-repayment-button operations-repayment-button--primary"
-        onClick={() => navigate(buildContextRoute(ROUTES.MAKER_COVENANTS))}
-        disabled={!canContinue}
+        onClick={handleContinue}
+        disabled={!canContinue || submissionValidationState === 'loading'}
         title={!canContinue ? 'Build a valid, fresh request preview before continuing.' : undefined}
       >
-            Continue <ArrowRight size={16} aria-hidden="true" />
+            {submissionValidationState === 'loading' ? 'Validating…' : 'Continue'} <ArrowRight size={16} aria-hidden="true" />
           </button>
         </footer>
+        <OperationsSubmissionValidationModal
+          validation={submissionValidationError}
+          onClose={() => setSubmissionValidationError(null)}
+        />
       </div>
     </OperationsLayout>
   );

@@ -1,0 +1,16 @@
+@import '../PDVerificationType/PDVerificationType.css';
+
+.field-verification-type-form {
+  display: flex;
+  flex-direction: column;
+  gap: 1.25rem;
+}
+
+.field-verification-type-form-error {
+  margin: 0;
+}
+
+.field-verification-type-serial {
+  width: 5rem;
+  text-align: center;
+}

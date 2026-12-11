@@ -1,0 +1,68 @@
+.operations-submission-validation-modal-overlay {
+  position: fixed;
+  z-index: 1000;
+  inset: 0;
+  display: grid;
+  place-items: center;
+  padding: 20px;
+  background: rgba(20, 43, 31, .46);
+}
+
+.operations-submission-validation-modal {
+  width: min(430px, calc(100vw - 32px));
+  overflow: hidden;
+  border: 1px solid #cfe0d5;
+  border-radius: 9px;
+  background: #fff;
+  box-shadow: 0 16px 45px rgba(18, 50, 34, .22);
+}
+
+.operations-submission-validation-modal__header {
+  padding: 13px 15px;
+  border-bottom: 1px solid #d9e6dd;
+  background: #e3f1e7;
+}
+
+.operations-submission-validation-modal__header h2 {
+  margin: 0;
+  color: #165d3e;
+  font-size: 15px;
+  overflow-wrap: anywhere;
+}
+
+.operations-submission-validation-modal > p {
+  margin: 0;
+  padding: 18px 15px;
+  color: #365b46;
+  font-size: 13px;
+  line-height: 1.5;
+}
+
+.operations-submission-validation-modal__footer {
+  display: flex;
+  justify-content: flex-end;
+  padding: 12px 15px 16px;
+  border-top: 1px solid #d9e6dd;
+}
+
+.operations-submission-validation-modal__button {
+  display: inline-flex;
+  min-height: 34px;
+  align-items: center;
+  justify-content: center;
+  padding: 7px 12px;
+  border: 1px solid #0d6b46;
+  border-radius: 5px;
+  color: #fff;
+  background: #0d6b46;
+  cursor: pointer;
+  font: inherit;
+  font-size: 12px;
+  font-weight: 700;
+}
+
+@media (max-width: 760px) {
+  .operations-submission-validation-modal-overlay {
+    padding: 10px;
+  }
+}

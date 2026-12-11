@@ -13,7 +13,7 @@ import Button from '../../components/Button/Button';
 import Pagination from '../../components/Pagination/Pagination';
 import Select from '../../components/Select/Select';
 import Modal from '../../components/Modal/Modal';
-import { ROUTES } from '../../config/routeConfig';
+import { ROUTES, buildFieldVerificationRoute } from '../../config/routeConfig';
 import { formatDate, matchesListingDateCriteria } from '../../utils/dateHelper';
 import {
   buildAllowedAgentIdSet,
@@ -177,15 +177,22 @@ export const getRejectedDocumentLabel = (rejection) => {
  * 3. Enforces ownership alignment:
  *    - For direct RM applications: verifies RM identity and excludes agent-owned records.
  *    - For Agent-sourced applications: verifies Agent identity.
- * 4. Disambiguates multiple candidates:
- *    - Checks exact applicationProductDetailsId match priority.
- *    - Checks consensus on LoanProductId across active records.
- *    - If multiple records conflict with different LoanProductIds, reports ambiguity and returns null.
- * 5. Returns null when no valid application product exists (enables fallback to intake product).
+ * 4. Disambiguates multiple candidates only through an exact product-ID match.
+ *    Otherwise, candidates are returned for an explicit user selection.
+ * 5. Never substitutes the customer/application ID for the product ID.
  */
 function correlateApplicationProduct(item, appProdList = [], ownership = {}, currentRmId = null) {
+  const directProductId = item?.applicationProductDetailsId ?? item?.ApplicationProductDetailsId;
+  const hasDirectProductId = /^\d+$/.test(String(directProductId ?? '').trim()) && Number(directProductId) > 0;
+
   if (!item || !Array.isArray(appProdList) || appProdList.length === 0) {
-    return null;
+    return hasDirectProductId
+      ? {
+          matchedProduct: { ...item, applicationProductDetailsId: Number(directProductId) },
+          candidates: [],
+          reason: 'resolved',
+        }
+      : { matchedProduct: null, candidates: [], reason: 'missing' };
   }
 
   const rawAgentCustId = item.agentCustomerId ?? item.AgentCustomerId ?? (item.rmCustomerId || item.RmCustomerId || item.rMCustomerId ? null : (item.customerId ?? item.CustomerId ?? null));
@@ -200,7 +207,19 @@ function correlateApplicationProduct(item, appProdList = [], ownership = {}, cur
   const targetRmId = Number(currentRmId || ownership?.rmId || item.rmId || item.RmId || item.createdBy || item.CreatedBy || 0);
   const targetAgentId = Number(ownership?.agentId || item.agentId || item.AgentId || 0);
 
-  const eligibleCandidates = appProdList.filter((p) => {
+  const identityCandidates = appProdList.filter((p) => {
+    if (!p || p.isActive === false || p.IsActive === false) return false;
+    const pAppProdId = Number(p.applicationProductDetailsId ?? p.ApplicationProductDetailsId ?? 0);
+    const pAgentCustId = Number(p.agentCustomerId ?? p.AgentCustomerId ?? 0);
+    const pRmCustId = Number(p.rmCustomerId ?? p.RmCustomerId ?? p.RMCustomerId ?? 0);
+    return (
+      (itemAppProdId > 0 && pAppProdId > 0 && pAppProdId === itemAppProdId) ||
+      (itemAgentCustId > 0 && pAgentCustId > 0 && pAgentCustId === itemAgentCustId) ||
+      (itemRmCustId > 0 && pRmCustId > 0 && pRmCustId === itemRmCustId)
+    );
+  });
+
+  const eligibleCandidates = identityCandidates.filter((p) => {
     if (!p) return false;
 
     // 1. Exclude explicitly inactive application records
@@ -242,11 +261,15 @@ function correlateApplicationProduct(item, appProdList = [], ownership = {}, cur
   });
 
   if (eligibleCandidates.length === 0) {
-    return null;
+    return {
+      matchedProduct: null,
+      candidates: [],
+      reason: identityCandidates.length > 0 ? 'ownership-mismatch' : 'missing',
+    };
   }
 
   if (eligibleCandidates.length === 1) {
-    return eligibleCandidates[0];
+    return { matchedProduct: eligibleCandidates[0], candidates: eligibleCandidates, reason: 'resolved' };
   }
 
   // --- MULTIPLE CANDIDATES DISAMBIGUATION ---
@@ -258,11 +281,10 @@ function correlateApplicationProduct(item, appProdList = [], ownership = {}, cur
       return pAppProdId === itemAppProdId;
     });
     if (exactMatches.length === 1) {
-      return exactMatches[0];
+      return { matchedProduct: exactMatches[0], candidates: exactMatches, reason: 'resolved' };
     }
   }
 
-  // Priority B: Consensus on LoanProductId
   const distinctProductIds = Array.from(
     new Set(
       eligibleCandidates
@@ -271,21 +293,37 @@ function correlateApplicationProduct(item, appProdList = [], ownership = {}, cur
     )
   );
 
-  if (distinctProductIds.length === 1) {
-    return eligibleCandidates[0];
-  }
-
-  // Priority C: Ambiguity with conflicting LoanProductIds
   console.warn(
     `[NewApplications] Ambiguous ApplicationProductDetails for customer "${item.fullName || item.customerName || ''}" (ID: ${itemAgentCustId || itemRmCustId || itemAppProdId || 'N/A'}): ` +
-    `Found ${eligibleCandidates.length} eligible application records with conflicting LoanProductIds: [${distinctProductIds.join(', ')}]. ` +
-    `Preserving initial customer intake product to avoid arbitrary selection.`,
+    `Found ${eligibleCandidates.length} eligible application records with LoanProductIds: [${distinctProductIds.join(', ')}]. ` +
+    'An explicit product selection is required.',
     { item, candidates: eligibleCandidates }
   );
-  return null;
+  return { matchedProduct: null, candidates: eligibleCandidates, reason: 'ambiguous' };
 }
 
-const mapBackendApplication = (item, index, agentsById = {}, rmsById = {}, rejections = [], matchedProduct = null, loanProductsById = {}) => {
+const mapBackendApplication = (item, index, agentsById = {}, rmsById = {}, rejections = [], productResolution = {}, loanProductsById = {}) => {
+  const matchedProduct = productResolution.matchedProduct || null;
+  const productCandidates = (productResolution.candidates || []).map((candidate) => {
+    const productDetailsId = candidate.applicationProductDetailsId ?? candidate.ApplicationProductDetailsId;
+    const loanProductId = candidate.loanProductId ?? candidate.LoanProductId;
+    const productMaster = loanProductsById[String(loanProductId)] || loanProductsById[Number(loanProductId)] || {};
+    const label =
+      candidate.loanProductName ||
+      candidate.LoanProductName ||
+      candidate.productName ||
+      candidate.ProductName ||
+      productMaster.productName ||
+      productMaster.name ||
+      (loanProductId ? `Product ${loanProductId}` : 'Loan product');
+
+    if (!/^\d+$/.test(String(productDetailsId ?? '').trim()) || Number(productDetailsId) <= 0) return null;
+    return {
+      value: String(Number(productDetailsId)),
+      label: String(label),
+      loanProductId: loanProductId ?? null,
+    };
+  }).filter(Boolean);
   const applicationId = item.applicationId || item.applicationNumber || item.agentCustomerId || item.customerId || `${index + 1}`;
   const ownership = resolveApplicationOwnership(item, agentsById, rmsById);
   const workflowStatus = extractWorkflowStatus(item);
@@ -438,15 +476,15 @@ const mapBackendApplication = (item, index, agentsById = {}, rmsById = {}, rejec
     applicationProductDetailsId:
       matchedProduct?.applicationProductDetailsId ||
       matchedProduct?.ApplicationProductDetailsId ||
-      item.applicationProductDetailsId ||
-      item.ApplicationProductDetailsId ||
       null,
+    productCandidates,
+    productIdentityState: productResolution.reason || (matchedProduct ? 'resolved' : 'missing'),
     agentId: ownership.agentId,
     rejections: rejections || [],
   };
 };
 
-export default function NewApplications({ initialFilter = 'All' }) {
+export default function NewApplications({ initialFilter = 'All', fieldVerificationSelection = false }) {
   const isLoggedToHoRoute = initialFilter === 'Logged to HO';
   const defaultFilter = isLoggedToHoRoute ? 'All' : initialFilter;
   const applicationListRoute = initialFilter === 'Pending'
@@ -454,6 +492,7 @@ export default function NewApplications({ initialFilter = 'All' }) {
     : initialFilter === 'New'
       ? ROUTES.NEW_APPLICATIONS
       : null;
+  const returnToRoute = fieldVerificationSelection ? ROUTES.FIELD_VERIFICATION : applicationListRoute;
   const navigate = useNavigate();
   const location = useLocation();
   const [searchTerm, setSearchTerm] = useState('');
@@ -463,6 +502,7 @@ export default function NewApplications({ initialFilter = 'All' }) {
   const [currentPage, setCurrentPage] = useState(1);
   const [pageSize, setPageSize] = useState(7);
   const [applications, setApplications] = useState([]);
+  const [selectedProductByApp, setSelectedProductByApp] = useState({});
   const [verificationStatusByApp, setVerificationStatusByApp] = useState({});
   const [verifyingId, setVerifyingId] = useState(null);
   const [isLoading, setIsLoading] = useState(false);
@@ -659,11 +699,12 @@ export default function NewApplications({ initialFilter = 'All' }) {
         const rawItemRejections = activeRejectionsByCustId[custId] || [];
         const itemRejections = deduplicateRejectionsPerSlot(rawItemRejections);
         const itemOwnership = resolveApplicationOwnership(item, agentsById, rmsById);
-        const matchedProduct = correlateApplicationProduct(item, appProdList, itemOwnership, rmContext.rmId);
-        return mapBackendApplication(item, index, agentsById, rmsById, itemRejections, matchedProduct, loanProductsById);
+        const productResolution = correlateApplicationProduct(item, appProdList, itemOwnership, rmContext.rmId);
+        return mapBackendApplication(item, index, agentsById, rmsById, itemRejections, productResolution, loanProductsById);
       });
 
       setApplications(mapped);
+      setSelectedProductByApp({});
       setSelectedReturnApp((prev) => {
         if (!prev) return null;
         const fresh = mapped.find(
@@ -1160,13 +1201,32 @@ export default function NewApplications({ initialFilter = 'All' }) {
     return true;
   }, [verificationStatusByApp]);
 
-  const handleVerifyNow = async (row) => {
+  const handleVerifyNow = async (row, selectedProductId = '') => {
     const applicationId = row.agentCustomerId || row.id;
+    const applicationProductDetailsId = selectedProductId || row.applicationProductDetailsId;
     const verificationAction = getRmVerificationAction(row.workflowStatus || row);
     const applicationDetailsRoute = ROUTES.APPLICATION_DETAILS.replace(':applicationId', applicationId);
 
+    const hasValidApplicationId = /^\d+$/.test(String(applicationId ?? '').trim()) && Number(applicationId) > 0;
+    const hasValidApplicationProductId = /^\d+$/.test(String(applicationProductDetailsId ?? '').trim()) && Number(applicationProductDetailsId) > 0;
+    if (fieldVerificationSelection && (!hasValidApplicationId || !hasValidApplicationProductId)) {
+      setErrorPopup(
+        !hasValidApplicationId
+          ? 'Field Verification cannot open this application because its application identity is invalid.'
+          : 'Field Verification cannot open this application because its product identity is missing or ambiguous. Please select a record with one confirmed loan product.',
+      );
+      return;
+    }
+
+    const fieldVerificationRoute = fieldVerificationSelection
+      ? buildFieldVerificationRoute(applicationId, applicationProductDetailsId)
+      : '';
+
     if (verificationAction.action === 'resume') {
-      navigate(applicationDetailsRoute, applicationListRoute ? { state: { returnTo: applicationListRoute } } : undefined);
+      navigate(
+        fieldVerificationSelection ? fieldVerificationRoute : applicationDetailsRoute,
+        returnToRoute ? { state: { returnTo: returnToRoute } } : undefined,
+      );
       return;
     }
 
@@ -1202,7 +1262,10 @@ export default function NewApplications({ initialFilter = 'All' }) {
       }
       cacheWorkflowRecord(applicationId, latestRecord);
       await loadApplications();
-      navigate(applicationDetailsRoute, applicationListRoute ? { state: { returnTo: applicationListRoute } } : undefined);
+      navigate(
+        fieldVerificationSelection ? fieldVerificationRoute : applicationDetailsRoute,
+        returnToRoute ? { state: { returnTo: returnToRoute } } : undefined,
+      );
     } catch (error) {
       setErrorPopup(extractApiErrorMessage(error, 'Unable to start RM verification. Please try again.'));
     } finally {
@@ -1254,6 +1317,97 @@ export default function NewApplications({ initialFilter = 'All' }) {
       label: 'ACTIONS',
       render: (row) => {
         const applicationId = row.agentCustomerId || row.id;
+
+        if (fieldVerificationSelection) {
+          const appProdId = row.applicationProductDetailsId;
+          const selectedProductId = selectedProductByApp[String(applicationId)] || '';
+          const effectiveAppProdId = appProdId || selectedProductId;
+          const fieldVerificationAction = getRmVerificationAction(row.workflowStatus || row);
+          const isDownstream = isRmDownstreamStatus(row.workflowStatus);
+          const productCandidates = Array.isArray(row.productCandidates) ? row.productCandidates : [];
+
+          const hasValidAppProdId = /^\d+$/.test(String(effectiveAppProdId ?? '').trim()) && Number(effectiveAppProdId) > 0;
+
+          if (!hasValidAppProdId) {
+            if (productCandidates.length > 1) {
+              return (
+                <div className="new-apps-product-identity-cell">
+                  <Select
+                    value={selectedProductId}
+                    placeholder="Select loan product"
+                    options={productCandidates.map((candidate) => ({ value: candidate.value, label: candidate.label }))}
+                    onChange={(value) => setSelectedProductByApp((current) => ({
+                      ...current,
+                      [String(applicationId)]: value,
+                    }))}
+                  />
+                  <span className="new-apps-product-identity-reason">Multiple authorized products require selection.</span>
+                </div>
+              );
+            }
+
+            const productIdentityReason = row.productIdentityState === 'ownership-mismatch'
+              ? 'No authorized product matches this RM.'
+              : 'Product identity is missing or unavailable.';
+            return (
+              <div className="new-apps-product-identity-cell">
+                <Button
+                  size="sm"
+                  variant="secondary"
+                  title={productIdentityReason}
+                  onClick={() => setErrorPopup(productIdentityReason)}
+                >
+                  Unavailable
+                </Button>
+                <span className="new-apps-product-identity-reason">{productIdentityReason}</span>
+              </div>
+            );
+          }
+
+          if (isDownstream || row.rawStatus === 2 || row.rawStatus === '2') {
+            return (
+              <div className="new-apps-actions-cell">
+                <Button
+                  size="sm"
+                  variant="outline"
+                  onClick={() => navigate(buildFieldVerificationRoute(applicationId, effectiveAppProdId, { mode: 'view' }), {
+                    state: { returnTo: ROUTES.FIELD_VERIFICATION },
+                  })}
+                >
+                  View
+                </Button>
+              </div>
+            );
+          }
+
+          if (fieldVerificationAction.action === 'blocked') {
+            return (
+              <div className="new-apps-actions-cell">
+                <Button
+                  size="sm"
+                  variant="secondary"
+                  title={fieldVerificationAction.message}
+                  onClick={() => setErrorPopup(fieldVerificationAction.message)}
+                >
+                  {fieldVerificationAction.label}
+                </Button>
+              </div>
+            );
+          }
+
+          return (
+            <div className="new-apps-actions-cell">
+              <Button
+                size="sm"
+                variant="primary"
+                onClick={() => handleVerifyNow(row, effectiveAppProdId)}
+                disabled={verifyingId === String(applicationId)}
+              >
+                {fieldVerificationAction.label}
+              </Button>
+            </div>
+          );
+        }
 
         const hasDocRejections = Array.isArray(row.rejections) && row.rejections.length > 0;
         const isLegacyAppLevelReturn =

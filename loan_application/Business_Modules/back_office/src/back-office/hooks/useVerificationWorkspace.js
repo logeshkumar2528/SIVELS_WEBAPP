@@ -17,7 +17,7 @@ import { useState, useEffect, useCallback, useRef } from 'react';
 import backOfficeService from '../api/backOfficeService';
 import { mapApplicationFullDetails } from '../mappers/verificationMapper';
 
-export function useVerificationWorkspace(agentCustomerId) {
+export function useVerificationWorkspace(agentCustomerId, selectedApplicationProductDetailsId = null) {
   const [verificationData, setVerificationData] = useState(null);
   const [loading, setLoading] = useState(Boolean(agentCustomerId));
   const [error, setError] = useState(null);
@@ -29,6 +29,16 @@ export function useVerificationWorkspace(agentCustomerId) {
       setVerificationData(null);
       setLoading(false);
       setError(null);
+      return;
+    }
+
+    const requestedProductId = selectedApplicationProductDetailsId == null
+      ? ''
+      : String(selectedApplicationProductDetailsId).trim();
+    if (requestedProductId && (!/^\d+$/.test(requestedProductId) || Number(requestedProductId) <= 0)) {
+      setVerificationData(null);
+      setLoading(false);
+      setError('The selected application product identity is invalid. Return to Customer Monitoring and select the application again.');
       return;
     }
 
@@ -69,7 +79,19 @@ export function useVerificationWorkspace(agentCustomerId) {
       }
 
       if (rawPayload && isMountedRef.current) {
-        const mapped = mapApplicationFullDetails(rawPayload, extraDocs);
+        const mapped = mapApplicationFullDetails(rawPayload, extraDocs, {
+          applicationProductDetailsId: requestedProductId || null,
+        });
+        if (requestedProductId && (!mapped || Number(mapped.applicationProductDetailsId) !== Number(requestedProductId))) {
+          setVerificationData(null);
+          setError('The selected loan product was not found in the application details. The workspace was not opened to prevent showing another product.');
+          return null;
+        }
+        if (!requestedProductId && mapped?.applicationProductDetailsIdAmbiguous) {
+          setVerificationData(null);
+          setError('This customer has multiple loan products. Open the workspace from a product-specific application record.');
+          return null;
+        }
         setVerificationData(mapped);
         return mapped;
       } else if (isMountedRef.current) {
@@ -88,7 +110,7 @@ export function useVerificationWorkspace(agentCustomerId) {
         setLoading(false);
       }
     }
-  }, [agentCustomerId]);
+  }, [agentCustomerId, selectedApplicationProductDetailsId]);
 
   useEffect(() => {
     isMountedRef.current = true;

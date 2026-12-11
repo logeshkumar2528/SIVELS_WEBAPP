@@ -2,6 +2,7 @@ import { ArrowLeft, ArrowRight, Eye, FileDown, Plus, Save, Share2, Trash2, X } f
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { buildOperationsRoute, getOperationsWorkflowRoute, ROUTES } from '../../../config/routeConfig';
+import { getIstTodayDateString } from '../../../../../../Core/src/utils/dateHelper';
 import { useOperationsApplication } from '../../../context/OperationsApplicationContext';
 import OperationsLayout from '../../../layouts/OperationsLayout';
 import OperationsWorkflowSteps from '../../../components/OperationsWorkflowSteps';
@@ -36,13 +37,23 @@ function createDraftPoint(seed = {}) {
   return {
     localKey: `draft-${Date.now()}-${Math.random().toString(36).slice(2, 8)}`,
     operationsLodDetailsId: null,
-    lodDate: seed.lodDate || '',
+    lodDate: seed.lodDate || getIstTodayDateString(),
     description: seed.description || '',
     createdAt: null,
     dirty: true,
     editing: true,
     error: '',
   };
+}
+
+function isStrictDateInput(value) {
+  const text = String(value ?? '').trim();
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(text)) return false;
+  const [year, month, day] = text.split('-').map(Number);
+  const date = new Date(Date.UTC(year, month - 1, day));
+  return date.getUTCFullYear() === year
+    && date.getUTCMonth() + 1 === month
+    && date.getUTCDate() === day;
 }
 
 function mapApiPoint(record) {
@@ -62,6 +73,8 @@ function mapApiPoint(record) {
 
 function validatePoint(point) {
   if (!point.lodDate) return 'LOD Date is required.';
+  if (!isStrictDateInput(point.lodDate)) return 'LOD Date must be a valid calendar date.';
+  if (point.lodDate > getIstTodayDateString()) return 'LOD Date cannot be in the future.';
   if (!String(point.description || '').trim()) return 'Document description is required.';
   if (String(point.description || '').length > DESCRIPTION_MAX) {
     return `Description must be ${DESCRIPTION_MAX} characters or less.`;
@@ -670,6 +683,7 @@ export function InitialLodDetails() {
                               type="date"
                               className={['operations-lod-table-control', point.error && !point.lodDate ? 'is-error' : ''].join(' ').trim()}
                               value={point.lodDate || ''}
+                              max={getIstTodayDateString()}
                               disabled={saving}
                               onChange={(event) => updateDraftPoint(point.localKey, { lodDate: event.target.value })}
                               aria-label={`Collected date for document ${index + 1}`}

@@ -3,28 +3,47 @@ import { Navigate, useLocation, useParams, useSearchParams } from 'react-router-
 import { apiFetch } from '../../../../../Core/src/api/apiFetch';
 import { API_BASE_URL } from '../../../../../Core/src/api/apiConfig';
 import { getCurrentRMContext } from '../../utils/rmContext';
+import { usePermissions } from '../../../../../Core/src/auth/permissions';
 import {
   fetchCachedWorkflowRecord,
   getRmWizardEligibility,
   isApplicationOwnedByRm,
 } from '../../utils/rmWorkflowEligibility';
+import { isRmDownstreamStatus } from '../../utils/rmWorkflowStatus';
 import { ROUTES } from '../../config/routeConfig';
 import './RmWorkflowGuard.css';
 
-export default function RmWorkflowGuard({ children }) {
+export default function RmWorkflowGuard({ children, allowDownstreamReadOnly = false }) {
   const { applicationId } = useParams();
   const location = useLocation();
   const [searchParams] = useSearchParams();
   const isViewMode = searchParams.get('mode') === 'view';
   const requestKey = `${applicationId || ''}:${isViewMode ? 'view' : 'edit'}`;
-  const [state, setState] = useState({ key: '', loading: true, allowed: false, reason: '' });
+  const { can } = usePermissions();
+  const hasApplicationViewPermission = can('APPLICATIONS.VIEW') || can('APPLICATIONS.EDIT');
+  const [state, setState] = useState({ key: '', loading: true, allowed: false, forceView: false, reason: '' });
 
   useEffect(() => {
     let active = true;
     const rmId = getCurrentRMContext()?.rmId;
+    const normalizedApplicationId = String(applicationId ?? '').trim();
+    const hasValidApplicationId = /^\d+$/.test(normalizedApplicationId) && Number(normalizedApplicationId) > 0;
+
+    if (!hasValidApplicationId) {
+      setState({
+        key: requestKey,
+        loading: false,
+        allowed: false,
+        forceView: false,
+        reason: 'Open Field Verification from an application with a valid application ID.',
+      });
+      return () => {
+        active = false;
+      };
+    }
 
     fetchCachedWorkflowRecord({
-      applicationId,
+      applicationId: normalizedApplicationId,
       fetcher: apiFetch,
       apiBase: API_BASE_URL,
     })
@@ -32,11 +51,15 @@ export default function RmWorkflowGuard({ children }) {
         if (!active) return;
         const eligibility = getRmWizardEligibility(record, rmId);
         const ownedByRm = isApplicationOwnedByRm(record, rmId);
+        const downstream = isRmDownstreamStatus(eligibility.status);
         setState({
           key: requestKey,
           loading: false,
-          allowed: ownedByRm && (isViewMode || eligibility.allowed),
-          reason: ownedByRm ? eligibility.reason : 'This application is not assigned to the authenticated RM.',
+          allowed: hasApplicationViewPermission && ownedByRm && (isViewMode || eligibility.allowed || (allowDownstreamReadOnly && downstream)),
+          forceView: hasApplicationViewPermission && ownedByRm && allowDownstreamReadOnly && downstream && !isViewMode,
+          reason: !hasApplicationViewPermission
+            ? 'You do not have permission to view Field Verification.'
+            : (ownedByRm ? eligibility.reason : 'This application is not assigned to the authenticated RM.'),
         });
       })
       .catch((error) => {
@@ -45,6 +68,7 @@ export default function RmWorkflowGuard({ children }) {
           key: requestKey,
           loading: false,
           allowed: false,
+          forceView: false,
           reason: error.message || 'Unable to verify application workflow. Please return to the application queue.',
         });
       });
@@ -52,7 +76,7 @@ export default function RmWorkflowGuard({ children }) {
     return () => {
       active = false;
     };
-  }, [applicationId, isViewMode, requestKey]);
+  }, [allowDownstreamReadOnly, applicationId, hasApplicationViewPermission, isViewMode, requestKey]);
 
   if (state.loading || state.key !== requestKey) {
     return (
@@ -71,6 +95,12 @@ export default function RmWorkflowGuard({ children }) {
         <Navigate to={fallbackRoute} replace state={{ workflowGuardMessage: state.reason }} />
       </div>
     );
+  }
+
+  if (state.forceView) {
+    const viewParams = new URLSearchParams(location.search);
+    viewParams.set('mode', 'view');
+    return <Navigate to={{ pathname: location.pathname, search: `?${viewParams.toString()}` }} replace state={location.state} />;
   }
 
   return children;

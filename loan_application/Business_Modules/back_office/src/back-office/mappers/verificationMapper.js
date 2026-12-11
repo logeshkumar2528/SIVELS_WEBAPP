@@ -45,9 +45,10 @@ function calculateEmi(principal, annualRatePercent, tenureMonths) {
  *
  * @param {object} response - Raw response from /ApplicationFullDetails/:id or composed payload
  * @param {Array} extraDocs - Optional documents list from /AgentCustomerDocument/bycustomer/:id
+ * @param {object} identityOptions - Optional selected application-product identity
  * @returns {object|null} Standardized verification data object
  */
-export function mapApplicationFullDetails(response, extraDocs = []) {
+export function mapApplicationFullDetails(response, extraDocs = [], identityOptions = {}) {
   if (!response || typeof response !== 'object') return null;
 
   const rawCustomer = response.customer || response.Customer || response;
@@ -58,14 +59,33 @@ export function mapApplicationFullDetails(response, extraDocs = []) {
     ? responseWorkflowStatus
     : customerWorkflowStatus;
 
-  const rawProduct =
-    response.productDetails ||
-    response.ProductDetails ||
-    response.productDetailsList ||
-    response.ProductDetailsList ||
-    response.applicationProductDetails ||
-    response.ApplicationProductDetails;
-  const productDetails = firstItem(rawProduct);
+  const rawProductSources = [
+    response.productDetails,
+    response.ProductDetails,
+    response.productDetailsList,
+    response.ProductDetailsList,
+    response.applicationProductDetails,
+    response.ApplicationProductDetails,
+  ].filter((value) => value !== null && value !== undefined);
+  const productCandidates = rawProductSources.flatMap((value) => (Array.isArray(value) ? value : [value])).filter(Boolean);
+  const requestedProductId = identityOptions?.applicationProductDetailsId != null
+    ? String(identityOptions.applicationProductDetailsId).trim()
+    : '';
+  const selectedProduct = requestedProductId
+    ? productCandidates.find((product) => String(getValue(product, 'applicationProductDetailsId', 'ApplicationProductDetailsId', 'id', 'Id') || '') === requestedProductId)
+    : null;
+  const distinctProductIds = Array.from(new Set(
+    productCandidates
+      .map((product) => String(getValue(product, 'applicationProductDetailsId', 'ApplicationProductDetailsId', 'id', 'Id') || '').trim())
+      .filter(Boolean),
+  ));
+  const productIdentityAmbiguous = !requestedProductId && (
+    distinctProductIds.length > 1 || (distinctProductIds.length === 0 && productCandidates.length > 1)
+  );
+  const productIdentityMismatch = Boolean(requestedProductId && !selectedProduct);
+  const productDetails = requestedProductId
+    ? (selectedProduct || {})
+    : (productIdentityAmbiguous ? {} : firstItem(rawProductSources[0]));
 
   const rawPersonal = response.personalInformation || response.PersonalInformation;
   const personalList = Array.isArray(rawPersonal) ? rawPersonal : (rawPersonal ? [rawPersonal] : []);
@@ -514,15 +534,12 @@ export function mapApplicationFullDetails(response, extraDocs = []) {
     finalDecision: 'Ready for Back Office Verification Sign-off',
   };
 
-  const appProdId =
-    getValue(productDetails, 'applicationProductDetailsId', 'ApplicationProductDetailsId', 'id', 'Id') ||
-    getValue(response, 'applicationProductDetailsId', 'ApplicationProductDetailsId') ||
-    (Array.isArray(response.productDetailsList) && getValue(response.productDetailsList[0], 'applicationProductDetailsId', 'ApplicationProductDetailsId')) ||
-    (Array.isArray(response.productDetails) && getValue(response.productDetails[0], 'applicationProductDetailsId', 'ApplicationProductDetailsId')) ||
-    (Array.isArray(response.ProductDetailsList) && getValue(response.ProductDetailsList[0], 'applicationProductDetailsId', 'ApplicationProductDetailsId')) ||
-    (Array.isArray(response.ProductDetails) && getValue(response.ProductDetails[0], 'applicationProductDetailsId', 'ApplicationProductDetailsId')) ||
-    getValue(customer, 'applicationProductDetailsId', 'ApplicationProductDetailsId') ||
-    null;
+  const appProdId = productIdentityMismatch || productIdentityAmbiguous
+    ? null
+    : getValue(productDetails, 'applicationProductDetailsId', 'ApplicationProductDetailsId', 'id', 'Id') ||
+      getValue(response, 'applicationProductDetailsId', 'ApplicationProductDetailsId') ||
+      getValue(customer, 'applicationProductDetailsId', 'ApplicationProductDetailsId') ||
+      null;
 
   return {
     customerId: String(agentCustomerId),
@@ -532,6 +549,9 @@ export function mapApplicationFullDetails(response, extraDocs = []) {
     applicationId: cleanAppId || 'N/A',
     applicationNo: cleanAppId || 'N/A',
     applicationProductDetailsId: appProdId ? Number(appProdId) : null,
+    requestedApplicationProductDetailsId: requestedProductId ? Number(requestedProductId) : null,
+    applicationProductDetailsIdMismatch: productIdentityMismatch,
+    applicationProductDetailsIdAmbiguous: productIdentityAmbiguous,
     customerName,
     mobile: mobile ? String(mobile).replace(/\D/g, '').slice(-10) : 'Not Available',
     email: email || 'Not Available',

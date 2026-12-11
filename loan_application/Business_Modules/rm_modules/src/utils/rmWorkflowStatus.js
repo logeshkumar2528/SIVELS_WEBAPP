@@ -1,4 +1,7 @@
-import { extractWorkflowStatus } from '../../../../Core/src/utils/applicationWorkflowStatus';
+import {
+  extractWorkflowStatus,
+  isFinalOperationsStatus,
+} from '../../../../Core/src/utils/applicationWorkflowStatus';
 
 export const RM_WORKFLOW_CODES = Object.freeze({
   NEW: 'NEW_APPLICATION',
@@ -55,7 +58,10 @@ export function getRmWorkflowStatusLabel(workflowStatus) {
 }
 
 export function isRmDownstreamStatus(workflowStatus) {
-  return DOWNSTREAM_CODES.has(workflowStatus?.workflowStatusCode);
+  const status = workflowStatus || {};
+  return DOWNSTREAM_CODES.has(status.workflowStatusCode)
+    || isFinalOperationsStatus(status.operationsStatus)
+    || isFinalOperationsStatus(status.workflowStatusCode);
 }
 
 export function matchesRmStatusFilter(workflowStatus, filterValue) {

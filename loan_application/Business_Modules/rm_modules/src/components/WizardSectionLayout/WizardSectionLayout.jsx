@@ -23,6 +23,7 @@ function formatSubmittedDate(value) {
 
 export default function WizardSectionLayout({
   appId,
+  applicationProductDetailsId = '',
   appData,
   steps,
   activeStep,
@@ -44,6 +45,7 @@ export default function WizardSectionLayout({
   extraActions = null,
   headerAction = null,
   lockArea,
+  showStepBadge = true,
 }) {
   const ArrowRightIcon = iconMap['ArrowRight'];
   const ArrowLeftIcon = iconMap['ArrowLeft'];
@@ -62,7 +64,9 @@ export default function WizardSectionLayout({
     let isMounted = true;
 
     async function hydrateCustomerIfNeeded() {
-      if (appData?._isHydrated && applicantName !== 'Applicant') {
+      const hydratedProductId = appData?.applicationProductDetailsId ?? appData?.ApplicationProductDetailsId;
+      const hasMatchingProduct = !applicationProductDetailsId || Number(hydratedProductId) === Number(applicationProductDetailsId);
+      if (appData?._isHydrated && applicantName !== 'Applicant' && hasMatchingProduct) {
         if (isMounted) setIsHydrating(false);
         return;
       }
@@ -73,7 +77,7 @@ export default function WizardSectionLayout({
 
       setIsHydrating(true);
       try {
-        await loadApplicationFromBackend(appId);
+        await loadApplicationFromBackend(appId, false, applicationProductDetailsId);
       } catch (err) {
         console.warn('Silent hydration of customer record in WizardSectionLayout:', err);
       } finally {
@@ -88,7 +92,7 @@ export default function WizardSectionLayout({
     return () => {
       isMounted = false;
     };
-  }, [appId, appData?._isHydrated, applicantName, loadApplicationFromBackend]);
+  }, [appId, applicationProductDetailsId, appData?._isHydrated, appData?.applicationProductDetailsId, appData?.ApplicationProductDetailsId, applicantName, loadApplicationFromBackend]);
 
   const resolvedActiveStep = useMemo(() => {
     const matchedIndex = steps.findIndex((step) => matchPath({ path: step.route, end: true }, location.pathname));
@@ -107,7 +111,7 @@ export default function WizardSectionLayout({
               <div>
                 <div className="ad-title-row">
                   <h1 className="ad-page-title">{title}</h1>
-                  <span className="ad-step-badge">Step {resolvedActiveStep} of {steps.length}</span>
+                  {showStepBadge && <span className="ad-step-badge">Step {resolvedActiveStep} of {steps.length}</span>}
                 </div>
               </div>
             </div>

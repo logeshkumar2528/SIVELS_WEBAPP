@@ -4,13 +4,18 @@ import { Home, UserCheck, MapPin, IndianRupee, Upload, Image as ImageIcon, Check
 import iconMap from '../../config/iconMap';
 import Button from '../../components/Button/Button';
 import Select from '../../components/Select/Select';
-import { ROUTES } from '../../config/routeConfig';
+import { ROUTES, buildFieldVerificationRoute } from '../../config/routeConfig';
 import { FIELD_VERIFICATION_STEPS } from '../../config/fieldVerificationWizard';
 import { useApplicationDraftStore } from '../../state/ApplicationDraftContext';
 import WizardSectionLayout from '../../components/WizardSectionLayout/WizardSectionLayout';
+import { usePermissions } from '../../../../../Core/src/auth/permissions';
 import Modal from '../../components/Modal/Modal';
 import { buildSectionUpdate, getSectionState } from '../applicationWizard/flowUtils';
-import { loadApplicationHeader, requireApplicationId } from '../../services/applicationApi';
+import {
+  loadApplicationHeader,
+  requireApplicationId,
+  requireApplicationProductDetailsId,
+} from '../../services/applicationApi';
 import { formatIndianAmount, getRawAmount, parseAmountToNumber } from '../../../../../Core/src/utils/amountHelper';
 
 const PROPERTY_TYPES = ['Residential', 'Commercial', 'Industrial'];
@@ -34,7 +39,7 @@ function buildCollateralState(appData) {
   };
 }
 
-function CollateralForm({ title, value, onChange, onViewGeo, isFetchingGeo, onFetchGeo }) {
+function CollateralForm({ title, value, onChange, onViewGeo, isFetchingGeo, onFetchGeo, readOnly = false }) {
   return (
     <div className="aw-mini-card">
       <div className="aw-mini-card__header">
@@ -54,6 +59,7 @@ function CollateralForm({ title, value, onChange, onViewGeo, isFetchingGeo, onFe
                  placeholder="Select property type"
                  options={PROPERTY_TYPES.map((option) => ({value: option, label: option}))}
                  icon={<Home size={14} />}
+                 disabled={readOnly}
               />
             </div>
           </div>
@@ -66,6 +72,7 @@ function CollateralForm({ title, value, onChange, onViewGeo, isFetchingGeo, onFe
                  placeholder="Select usage"
                  options={USAGE_TYPES.map((option) => ({value: option, label: option}))}
                  icon={<UserCheck size={14} />}
+                 disabled={readOnly}
               />
             </div>
           </div>
@@ -73,7 +80,7 @@ function CollateralForm({ title, value, onChange, onViewGeo, isFetchingGeo, onFe
             <label className="form-label">Location / Address</label>
             <div className="aw-input-wrapper">
               <MapPin className="aw-input-icon" size={14} />
-              <input className="form-input aw-input aw-input--with-icon" value={value.locationAddress} onChange={(e) => onChange('locationAddress', e.target.value)} />
+              <input className="form-input aw-input aw-input--with-icon" value={value.locationAddress} onChange={(e) => onChange('locationAddress', e.target.value)} disabled={readOnly} />
             </div>
           </div>
           <div className="aw-field">
@@ -86,6 +93,7 @@ function CollateralForm({ title, value, onChange, onViewGeo, isFetchingGeo, onFe
                 inputMode="numeric" 
                 value={formatIndianAmount(value.estimatedValue)} 
                 onChange={(e) => onChange('estimatedValue', formatIndianAmount(e.target.value))} 
+                disabled={readOnly}
               />
             </div>
           </div>
@@ -97,9 +105,9 @@ function CollateralForm({ title, value, onChange, onViewGeo, isFetchingGeo, onFe
                 <MapPin className="aw-input-icon" size={14} />
                 <button
                   type="button"
-                  disabled={isFetchingGeo}
+                  disabled={readOnly || isFetchingGeo}
                   className="form-input aw-input aw-input--with-icon"
-                  style={{ textAlign: 'left', cursor: isFetchingGeo ? 'not-allowed' : 'pointer', background: '#f9fafb', opacity: isFetchingGeo ? 0.7 : 1 }}
+                  style={{ textAlign: 'left', cursor: readOnly || isFetchingGeo ? 'not-allowed' : 'pointer', background: '#f9fafb', opacity: readOnly || isFetchingGeo ? 0.7 : 1 }}
                   onClick={onFetchGeo}
                 >
                   {isFetchingGeo ? 'Fetching location...' : 'Fetch Current Location'}
@@ -134,6 +142,7 @@ function CollateralForm({ title, value, onChange, onViewGeo, isFetchingGeo, onFe
                 className="form-input aw-input aw-input--with-icon"
                 style={{ paddingTop: '8px' }}
                 onChange={(e) => onChange('verificationImagesZip', e.target.files[0]?.name || '')}
+                disabled={readOnly}
               />
             </div>
             {value.verificationImagesZip && (
@@ -152,11 +161,19 @@ export default function FieldVerificationStep2() {
   const navigate = useNavigate();
   const location = useLocation();
   const { applicationId } = useParams();
-  const queryApplicationId = new URLSearchParams(location.search).get('applicationId');
+  const searchParams = new URLSearchParams(location.search);
+  const queryApplicationId = searchParams.get('applicationId');
   const requestedApplicationId = applicationId || queryApplicationId || location.state?.applicationId || '';
-  const [resolvedApplicationId, setResolvedApplicationId] = useState(requestedApplicationId);
-  const appId = resolvedApplicationId || '__field-verification-loading__';
+  const requestedApplicationProductDetailsId =
+    searchParams.get('applicationProductDetailsId') || location.state?.applicationProductDetailsId || '';
+  const isViewMode = searchParams.get('mode') === 'view';
+  const appId = String(requestedApplicationId || '').trim();
+  const appProdId = String(requestedApplicationProductDetailsId || '').trim();
+  const hasValidApplicationId = /^\d+$/.test(String(requestedApplicationId || '').trim()) && Number(requestedApplicationId) > 0;
+  const hasValidProductId = /^\d+$/.test(String(appProdId).trim()) && Number(appProdId) > 0;
+  const requiresApplicationSelection = !hasValidApplicationId || !hasValidProductId;
   const { getApplication, ensureApplication, saveApplication } = useApplicationDraftStore();
+  const { can } = usePermissions();
   const [form, setForm] = useState(() => buildCollateralState(getApplication(appId)));
   const [geoModalData, setGeoModalData] = useState(null);
   const [localGeoTagDataMap, setLocalGeoTagDataMap] = useState({});
@@ -168,13 +185,19 @@ export default function FieldVerificationStep2() {
   useEffect(() => {
     let active = true;
     async function loadHeader() {
+      if (requiresApplicationSelection) {
+        setApplicationError('Select an application with one confirmed loan product to open Field Verification.');
+        setIsLoadingApplication(false);
+        return;
+      }
+
       try {
         const id = requireApplicationId(requestedApplicationId);
-        const header = await loadApplicationHeader(id);
+        const productId = requireApplicationProductDetailsId(appProdId);
+        const header = await loadApplicationHeader(id, productId);
         if (!active) return;
-        setResolvedApplicationId(String(id));
         ensureApplication(String(id), header);
-        saveApplication(String(id), header);
+        saveApplication(String(id), { ...header, _isHydrated: false });
         setApplicationError('');
       } catch (error) {
         if (active) setApplicationError(error.message || 'Unable to load application data');
@@ -184,7 +207,7 @@ export default function FieldVerificationStep2() {
     }
     loadHeader();
     return () => { active = false; };
-  }, [requestedApplicationId, ensureApplication, saveApplication]);
+  }, [appProdId, ensureApplication, requestedApplicationId, requiresApplicationSelection, saveApplication]);
 
   const handleFetchGeo = (idx) => {
     setIsFetchingGeoMap(prev => ({ ...prev, [idx]: true }));
@@ -203,21 +226,26 @@ export default function FieldVerificationStep2() {
   };
 
   useEffect(() => {
+    if (!appId || requiresApplicationSelection) return;
     ensureApplication(appId);
-  }, [appId, ensureApplication]);
+  }, [appId, ensureApplication, requiresApplicationSelection]);
 
-  const appData = getApplication(appId);
+  const appData = appId ? getApplication(appId) : null;
+  const canEditApplication = can('APPLICATIONS.EDIT');
+  const controlsReadOnly = isViewMode || !canEditApplication || isLoadingApplication || Boolean(applicationError);
   const ArrowLeftIcon = iconMap['ArrowLeft'];
   const InfoIcon = iconMap['Info'];
-  const productCode = appData.loanProduct || appData.loanType || '';
+  const productCode = appData?.loanProduct || appData?.loanType || '';
   const collateralApplicable = ['BL', 'HL', 'LAP'].includes(productCode);
   const applicantName = appData?.sections?.customerRegistration?.applicant?.firstName || appData?.customerName || 'Venkatesh S';
 
   useEffect(() => {
+    if (!appId) return;
     setForm(buildCollateralState(getApplication(appId)));
   }, [appId, getApplication]);
 
   const persist = (nextForm) => {
+    if (!appId || controlsReadOnly || requiresApplicationSelection) return;
     setForm(nextForm);
     saveApplication(appId, buildSectionUpdate(appData, 'fieldVerificationCollateral', nextForm));
   };
@@ -253,17 +281,42 @@ export default function FieldVerificationStep2() {
   };
 
   const handleContinue = () => {
+    if (requiresApplicationSelection || controlsReadOnly) return;
     saveApplication(appId, buildSectionUpdate(appData, 'fieldVerificationCollateral', form));
     setShowSuccessModal(true);
   };
 
   const handleBack = () => {
-    navigate(ROUTES.FIELD_VERIFICATION_FOR_APPLICATION.replace(':applicationId', encodeURIComponent(appId)));
+    if (requiresApplicationSelection) {
+      navigate(ROUTES.FIELD_VERIFICATION);
+      return;
+    }
+    navigate(buildFieldVerificationRoute(appId, appProdId, { mode: isViewMode ? 'view' : '' }));
   };
+
+  if (requiresApplicationSelection) {
+    return (
+      <div className="page-container aw-page-root compact-mode">
+        <div className="aw-shell compact">
+          <div className="panel aw-form-card">
+            <div className="aw-form-body">
+              <div className="aw-inline-alert aw-inline-alert--amber">
+                Select a valid application and confirmed loan product from the Field Verification list before continuing.
+              </div>
+              <Button variant="primary" size="sm" onClick={() => navigate(ROUTES.FIELD_VERIFICATION)}>
+                Choose Application
+              </Button>
+            </div>
+          </div>
+        </div>
+      </div>
+    );
+  }
 
   return (
     <WizardSectionLayout
       appId={appId}
+      applicationProductDetailsId={appProdId}
       appData={appData}
       steps={FIELD_VERIFICATION_STEPS}
       activeStep={2}
@@ -272,11 +325,12 @@ export default function FieldVerificationStep2() {
       backLabel="Back"
       continueLabel="Finish Verification"
       onBack={handleBack}
-      onContinue={handleContinue}
+      onContinue={controlsReadOnly ? null : handleContinue}
+      showContinue={!controlsReadOnly}
       onStepClick={(step) => navigate(
         step.id === 'collateral-verification'
-          ? ROUTES.FIELD_VERIFICATION_STEP2_FOR_APPLICATION.replace(':applicationId', encodeURIComponent(appId))
-          : ROUTES.FIELD_VERIFICATION_FOR_APPLICATION.replace(':applicationId', encodeURIComponent(appId)),
+          ? buildFieldVerificationRoute(appId, appProdId, { step2: true, mode: isViewMode ? 'view' : '' })
+          : buildFieldVerificationRoute(appId, appProdId, { mode: isViewMode ? 'view' : '' }),
       )}
       headerAction={
         <Button
@@ -314,6 +368,7 @@ export default function FieldVerificationStep2() {
                 max="10" 
                 value={form.propertyCount} 
                 onChange={(e) => handlePropertyCountChange(e.target.value)} 
+                disabled={controlsReadOnly}
               />
             </div>
           </div>
@@ -334,6 +389,7 @@ export default function FieldVerificationStep2() {
                   onViewGeo={setGeoModalData}
                   isFetchingGeo={isFetchingGeoMap[idx]}
                   onFetchGeo={() => handleFetchGeo(idx)}
+                  readOnly={controlsReadOnly}
                 />
             ))}
           </div>
@@ -356,8 +412,8 @@ export default function FieldVerificationStep2() {
           <div style={{ display: 'inline-flex', alignItems: 'center', justifyContent: 'center', width: '48px', height: '48px', borderRadius: '50%', background: '#dcfce7', color: '#16a34a', marginBottom: '16px' }}>
             <CheckCircle size={24} />
           </div>
-          <h2 style={{ fontSize: '18px', fontWeight: '600', color: '#1e293b', marginBottom: '8px' }}>Application Created</h2>
-          <p style={{ color: '#64748b', fontSize: '13px', marginBottom: '20px' }}>Application submitted successfully to back office.</p>
+          <h2 style={{ fontSize: '18px', fontWeight: '600', color: '#1e293b', marginBottom: '8px' }}>Collateral Draft Saved</h2>
+          <p style={{ color: '#64748b', fontSize: '13px', marginBottom: '20px' }}>Collateral details were saved locally for legacy draft compatibility.</p>
           
           <div style={{ background: '#f8fafc', padding: '12px 16px', borderRadius: '8px', border: '1px solid #e2e8f0', textAlign: 'left', marginBottom: '24px' }}>
             <div style={{ display: 'flex', justifyContent: 'space-between', marginBottom: '8px' }}>

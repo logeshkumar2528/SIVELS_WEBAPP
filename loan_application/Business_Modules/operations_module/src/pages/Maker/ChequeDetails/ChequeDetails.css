@@ -622,10 +622,6 @@
 
 .operations-cheque-confirmation { width: min(430px, 100%); }
 
-.operations-cheque-validation-error-modal {
-  width: min(430px, calc(100vw - 32px));
-}
-
 .operations-cheque-submission-confirmation {
   width: min(700px, calc(100vw - 32px));
 }
