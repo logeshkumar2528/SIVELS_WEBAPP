@@ -61,7 +61,7 @@ export async function loadApplicationHeader(applicationId, applicationProductDet
     mobile: customer.mobileNumber || customer.MobileNumber || customer.mobile || '',
     email: customer.email || customer.Email || customer.emailAddress || '',
     agentName: customer.agentName || customer.AgentName || '',
-    branch: agent?.branch || agent?.Branch || customer.branch || customer.Branch || '',
+    branch: customer.branch || customer.Branch || agent?.branch || agent?.Branch || '',
     createdDate: customer.createdAt || customer.CreatedAt || customer.createdDate || customer.CreatedDate || '',
     applicationNumber: customer.applicationNumber || customer.ApplicationNumber || '',
     loanType: customer.loanProductName || customer.loanPurposeName || customer.LoanPurposeName || customer.loanType || '',

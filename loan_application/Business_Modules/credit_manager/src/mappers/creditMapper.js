@@ -67,13 +67,27 @@ export const CREDIT_MANAGER_APPROVED_WORKFLOW_CODES = Object.freeze([
   'MAKER_VERIFICATION_IN_PROGRESS',
 ]);
 
+// These statuses are downstream of a completed Credit Manager approval. They
+// belong in historical Approved visibility, but they must not become active
+// Credit Manager decision states.
+export const CREDIT_MANAGER_HISTORICAL_APPROVED_WORKFLOW_CODES = Object.freeze([
+  ...CREDIT_MANAGER_APPROVED_WORKFLOW_CODES,
+  'SUBMITTED_TO_CHECKER',
+  'RESUBMITTED_TO_CHECKER',
+  'CHECKER_IN_PROGRESS',
+  'RETURNED_TO_MAKER',
+  'CHECKER_APPROVED',
+  'LOAN_ACTIVATED',
+  'LOAN_DISBURSEMENT',
+]);
+
 export const CREDIT_MANAGER_REJECTED_WORKFLOW_CODES = Object.freeze([
   'APPLICATION_REJECTED',
 ]);
 
 export const CREDIT_MANAGER_WORKFLOW_CODES = Object.freeze([
   ...CREDIT_MANAGER_PENDING_WORKFLOW_CODES,
-  ...CREDIT_MANAGER_APPROVED_WORKFLOW_CODES,
+  ...CREDIT_MANAGER_HISTORICAL_APPROVED_WORKFLOW_CODES,
   ...CREDIT_MANAGER_REJECTED_WORKFLOW_CODES,
 ]);
 
@@ -95,6 +109,11 @@ export function isCreditManagerReviewWorkflow(code) {
 
 export function isCreditManagerApprovedWorkflow(code) {
   return CREDIT_MANAGER_APPROVED_WORKFLOW_CODES.includes(code);
+}
+
+export function isCreditManagerHistoricalApprovedWorkflow(code, operationsStatus = null) {
+  return CREDIT_MANAGER_HISTORICAL_APPROVED_WORKFLOW_CODES.includes(code)
+    || CREDIT_MANAGER_HISTORICAL_APPROVED_WORKFLOW_CODES.includes(operationsStatus);
 }
 
 export function isCreditManagerRejectedWorkflow(code) {
@@ -155,6 +174,7 @@ export function mapCreditApplication(raw, agentsById = {}, rmsById = {}) {
   ) || '';
 
   const loanProductName = getValue(raw, 'loanProductName', 'LoanProductName');
+  const applicationProductDetailsId = getValue(raw, 'applicationProductDetailsId', 'ApplicationProductDetailsId');
   const sanctionedLoanAmount = toNumberOrNull(
     getValue(raw, 'sanctionedLoanAmount', 'SanctionedLoanAmount')
   );
@@ -170,11 +190,12 @@ export function mapCreditApplication(raw, agentsById = {}, rmsById = {}) {
     isDirectRm: ownership.isDirectRm,
     isAgentCreated: ownership.isAgentCreated,
     loanType: loanProductName || customer.loanType,
+    applicationProductDetailsId,
     status,
     sanctionedLoanAmount,
     workflowStatus,
     workflowStatusCode: workflowStatus.workflowStatusCode,
-    workflowStatusName: workflowStatus.workflowStatusName,
+    workflowStatusName: workflowStatus.workflowStatusName || workflowStatus.workflowStatusCode,
     workflowReason: workflowStatus.reason,
     statusUpdatedAt,
     remarks,

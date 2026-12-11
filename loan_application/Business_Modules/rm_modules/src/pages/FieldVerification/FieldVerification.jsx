@@ -2,7 +2,8 @@ import { useEffect, useState } from 'react';
 import { useLocation, useNavigate, useParams } from 'react-router-dom';
 import iconMap from '../../config/iconMap';
 import Button from '../../components/Button/Button';
-import { ROUTES } from '../../config/routeConfig';
+import { ROUTES, buildApplicationRoute } from '../../config/routeConfig';
+import { APPLICATION_WIZARD_STEPS } from '../../config/applicationWizard';
 import { FIELD_VERIFICATION_STEPS } from '../../config/fieldVerificationWizard';
 import { useApplicationDraftStore } from '../../state/ApplicationDraftContext';
 import WizardSectionLayout from '../../components/WizardSectionLayout/WizardSectionLayout';
@@ -20,16 +21,23 @@ export default function FieldVerification() {
   const { applicationId } = useParams();
   const searchParams = new URLSearchParams(location.search);
   const queryApplicationId = searchParams.get('applicationId');
+  const { getApplication, ensureApplication, saveApplication } = useApplicationDraftStore();
   const requestedApplicationId = applicationId || queryApplicationId || location.state?.applicationId || '';
+  const storedApplication = requestedApplicationId ? getApplication(String(requestedApplicationId)) : null;
   const requestedApplicationProductDetailsId =
-    searchParams.get('applicationProductDetailsId') || location.state?.applicationProductDetailsId || '';
+    searchParams.get('applicationProductDetailsId') ||
+    location.state?.applicationProductDetailsId ||
+    storedApplication?.applicationProductDetailsId ||
+    storedApplication?.ApplicationProductDetailsId ||
+    '';
   const isViewMode = searchParams.get('mode') === 'view';
+  const isIntegratedWizard =
+    String(searchParams.get('flow') || location.state?.flow || '').trim().toLowerCase() === 'wizard';
   const appId = String(requestedApplicationId || '').trim();
   const appProdId = String(requestedApplicationProductDetailsId || '').trim();
   const hasValidApplicationId = /^\d+$/.test(String(requestedApplicationId || '').trim()) && Number(requestedApplicationId) > 0;
   const hasValidProductId = /^\d+$/.test(String(appProdId).trim()) && Number(appProdId) > 0;
   const requiresApplicationSelection = !hasValidApplicationId || !hasValidProductId;
-  const { getApplication, ensureApplication, saveApplication } = useApplicationDraftStore();
   const { can } = usePermissions();
   const [hasUnsavedGpsDrafts, setHasUnsavedGpsDrafts] = useState(false);
   const [isLoadingApplication, setIsLoadingApplication] = useState(true);
@@ -81,11 +89,44 @@ export default function FieldVerification() {
     navigate(ROUTES.FIELD_VERIFICATION);
   };
 
+  const handleContinue = () => {
+    if (requiresApplicationSelection || isLoadingApplication || (!isViewMode && isReadOnly)) return;
+    if (!isViewMode && hasUnsavedGpsDrafts && typeof window !== 'undefined' && !window.confirm('GPS verification changes are not saved. Continue without saving them?')) {
+      return;
+    }
+    const fieldRoute = buildApplicationRoute(
+      ROUTES.FIELD_VERIFICATION_FOR_APPLICATION,
+      appId,
+      appProdId,
+      { mode: isViewMode ? 'view' : '', flow: 'wizard' },
+    );
+    navigate(buildApplicationRoute(ROUTES.APPLICATION_PDF_VIEW, appId, appProdId, {
+      mode: isViewMode ? 'view' : '',
+      flow: 'wizard',
+    }), {
+      state: {
+        returnTo: fieldRoute,
+        closeTo: buildApplicationRoute(ROUTES.SCHEDULE_CHARGES, appId, appProdId, {
+          mode: isViewMode ? 'view' : '',
+          flow: 'wizard',
+        }),
+        reviewMode: true,
+      },
+    });
+  };
+
   const handleBack = () => {
     if (hasUnsavedGpsDrafts && typeof window !== 'undefined' && !window.confirm('GPS verification changes are not saved. Leave this page and discard them?')) {
       return;
     }
-    navigate(ROUTES.DASHBOARD);
+    navigate(isIntegratedWizard
+      ? buildApplicationRoute(
+        ROUTES.COLLATERAL,
+        appId,
+        appProdId,
+        { mode: isViewMode ? 'view' : '', flow: 'wizard' },
+      )
+      : ROUTES.DASHBOARD);
   };
 
   if (requiresApplicationSelection) {
@@ -112,16 +153,28 @@ export default function FieldVerification() {
       appId={appId}
       applicationProductDetailsId={appProdId}
       appData={appData}
-      steps={FIELD_VERIFICATION_STEPS}
-      activeStep={1}
-      showStepBadge={false}
-      title="Field Verification"
-      subtitle="Capture GPS photo verification details for the applicant."
-      backLabel="Back to Dashboard"
-      continueLabel="Finish Verification"
+      steps={isIntegratedWizard ? APPLICATION_WIZARD_STEPS : FIELD_VERIFICATION_STEPS}
+      activeStep={isIntegratedWizard ? 9 : 1}
+      showStepBadge={isIntegratedWizard}
+      title={isIntegratedWizard ? 'Step 9: Field Verification' : 'Field Verification'}
+      subtitle={isIntegratedWizard
+        ? 'Optional GPS photo verification. You can continue without adding a verification.'
+        : 'Capture GPS photo verification details for the applicant.'}
+      backLabel={isIntegratedWizard ? 'Back to Collateral' : 'Back to Dashboard'}
+      continueLabel={isIntegratedWizard ? 'Continue to PDF' : 'Finish Verification'}
       onBack={handleBack}
-      onContinue={controlsReadOnly ? null : handleFinish}
-      showContinue={!controlsReadOnly}
+      onContinue={isLoadingApplication || (!isIntegratedWizard && controlsReadOnly) || (isIntegratedWizard && isReadOnly && !isViewMode)
+        ? null
+        : (isIntegratedWizard ? handleContinue : handleFinish)}
+      showContinue={!isLoadingApplication && (isIntegratedWizard ? (!isReadOnly || isViewMode) : !controlsReadOnly)}
+      onStepClick={isIntegratedWizard
+        ? (step) => navigate(buildApplicationRoute(
+          step.route,
+          appId,
+          appProdId,
+          { mode: isViewMode ? 'view' : '', flow: 'wizard' },
+        ))
+        : undefined}
       headerAction={
         <Button
           variant="secondary"
@@ -129,10 +182,12 @@ export default function FieldVerification() {
           icon={ArrowLeftIcon ? <ArrowLeftIcon size={14} /> : null}
           onClick={handleBack}
         >
-          Back to Dashboard
+          {isIntegratedWizard ? 'Back to Collateral' : 'Back to Dashboard'}
         </Button>
       }
-      footerHint={`GPS verification is stored against application ${appId} and the selected product ${appProdId}.`}
+      footerHint={isIntegratedWizard
+        ? `Field Verification is optional and is stored against application ${appId} and the selected product ${appProdId}.`
+        : `GPS verification is stored against application ${appId} and the selected product ${appProdId}.`}
     >
       {isLoadingApplication && <div className="aw-inline-alert aw-inline-alert--amber">Loading application details from the API...</div>}
       {applicationError && <div className="aw-inline-alert aw-inline-alert--red">{applicationError}</div>}

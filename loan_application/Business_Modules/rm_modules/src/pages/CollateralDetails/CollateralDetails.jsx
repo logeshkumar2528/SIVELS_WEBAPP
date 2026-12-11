@@ -7,7 +7,7 @@ import { Home, UserCheck, MapPin, IndianRupee, AlertCircle, RefreshCw } from 'lu
 import iconMap from '../../config/iconMap';
 import Button from '../../components/Button/Button';
 import Select from '../../components/Select/Select';
-import { ROUTES } from '../../config/routeConfig';
+import { ROUTES, buildApplicationRoute } from '../../config/routeConfig';
 import { APPLICATION_WIZARD_STEPS } from '../../config/applicationWizard';
 import { useApplicationDraftStore } from '../../state/ApplicationDraftContext';
 import WizardSectionLayout from '../../components/WizardSectionLayout/WizardSectionLayout';
@@ -532,8 +532,18 @@ export default function CollateralDetails() {
   };
 
   const handleContinue = async () => {
+    const selectedProductId =
+      appData?.applicationProductDetailsId ??
+      appData?.ApplicationProductDetailsId ??
+      '';
+
     if (isViewMode) {
-      navigate(`${ROUTES.SCHEDULE_CHARGES.replace(':applicationId', appId)}?mode=view`);
+      navigate(buildApplicationRoute(
+        ROUTES.FIELD_VERIFICATION_FOR_APPLICATION,
+        appId,
+        selectedProductId,
+        { mode: 'view', flow: 'wizard' },
+      ));
       return;
     }
 
@@ -684,17 +694,30 @@ export default function CollateralDetails() {
 
     const currentAppData = getApplication(appId) || appData;
     saveApplication(appId, buildSectionUpdate(currentAppData, 'collateral', form));
-    navigate(ROUTES.APPLICATION_PDF_VIEW.replace(':applicationId', appId), {
+    const effectiveProductId =
+      currentAppData?.applicationProductDetailsId ??
+      currentAppData?.ApplicationProductDetailsId ??
+      selectedProductId;
+    navigate(buildApplicationRoute(
+      ROUTES.FIELD_VERIFICATION_FOR_APPLICATION,
+      appId,
+      effectiveProductId,
+      { flow: 'wizard' },
+    ), {
       state: {
-        returnTo: ROUTES.COLLATERAL.replace(':applicationId', appId),
-        closeTo: ROUTES.SCHEDULE_CHARGES.replace(':applicationId', appId),
-        reviewMode: true,
+        returnTo: buildApplicationRoute(ROUTES.COLLATERAL, appId, effectiveProductId, { flow: 'wizard' }),
       },
     });
   };
 
   const handleBack = () => {
-    navigate(isViewMode ? `${ROUTES.REFERENCES.replace(':applicationId', appId)}?mode=view` : ROUTES.REFERENCES.replace(':applicationId', appId));
+    const productId = appData?.applicationProductDetailsId ?? appData?.ApplicationProductDetailsId ?? '';
+    navigate(buildApplicationRoute(
+      ROUTES.REFERENCES,
+      appId,
+      productId,
+      { mode: isViewMode ? 'view' : '', flow: 'wizard' },
+    ));
   };
 
   return (
@@ -718,7 +741,12 @@ export default function CollateralDetails() {
       continueLabel={isViewMode ? 'Next' : 'Save & Continue'}
       onBack={handleBack}
       onContinue={handleContinue}
-      onStepClick={(step) => navigate(isViewMode ? `${step.route.replace(':applicationId', appId)}?mode=view` : step.route.replace(':applicationId', appId))}
+      onStepClick={(step) => navigate(buildApplicationRoute(
+        step.route,
+        appId,
+        appData?.applicationProductDetailsId ?? appData?.ApplicationProductDetailsId ?? '',
+        { mode: isViewMode ? 'view' : '', flow: 'wizard' },
+      ))}
       headerAction={
         <Button
           variant="secondary"

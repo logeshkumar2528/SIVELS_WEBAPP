@@ -57,6 +57,24 @@ const fieldVerificationService = {
     return readResponse(response);
   },
 
+  async addImage(fieldVerificationId, payload) {
+    const response = await apiFetch(`${API_BASE}/field-verification/${encoded(fieldVerificationId)}/images`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(payload),
+    });
+    return readResponse(response);
+  },
+
+  async replaceImage(fieldVerificationImageId, payload) {
+    const response = await apiFetch(`${API_BASE}/field-verification/images/${encoded(fieldVerificationImageId)}`, {
+      method: 'PUT',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(payload),
+    });
+    return readResponse(response);
+  },
+
   async getVerification(applicationProductDetailsId) {
     const response = await apiFetch(`${API_BASE}/field-verification/${encoded(applicationProductDetailsId)}`);
     return readResponse(response);
@@ -68,6 +86,13 @@ const fieldVerificationService = {
 
   async deleteImage(fieldVerificationImageId) {
     const response = await apiFetch(`${API_BASE}/field-verification/images/${encoded(fieldVerificationImageId)}`, {
+      method: 'DELETE',
+    });
+    return readResponse(response);
+  },
+
+  async deleteTemporaryImage(tempId) {
+    const response = await apiFetch(`${API_BASE}/field-verification/images/temp/${encoded(tempId)}`, {
       method: 'DELETE',
     });
     return readResponse(response);

@@ -44,7 +44,7 @@ export function StatusPill({ status: _legacyStatus, workflowStatusCode, workflow
         : 'stc-pill--pending';
     return <span className={`stc-pill ${className}`}>{workflowStatusName}</span>;
   }
-  return <span className="stc-pill stc-pill--pending">Status unavailable</span>;
+  return <span className="stc-pill stc-pill--pending">{workflowStatusCode || 'Status unavailable'}</span>;
 }
 
 /**

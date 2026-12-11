@@ -6,7 +6,7 @@ import { PenTool, Calendar, User, Briefcase, UserCheck, Phone, CheckCircle } fro
 import iconMap from '../../config/iconMap';
 import Button from '../../components/Button/Button';
 import Modal from '../../components/Modal/Modal';
-import { ROUTES } from '../../config/routeConfig';
+import { ROUTES, buildApplicationRoute } from '../../config/routeConfig';
 import { APPLICATION_WIZARD_STEPS } from '../../config/applicationWizard';
 import { useApplicationDraftStore } from '../../state/ApplicationDraftContext';
 import WizardSectionLayout from '../../components/WizardSectionLayout/WizardSectionLayout';
@@ -269,6 +269,12 @@ export default function Declaration() {
   }, [appId, ensureApplication]);
 
   const appData = getApplication(appId);
+  const applicationProductDetailsId = String(
+    searchParams.get('applicationProductDetailsId') ||
+    appData?.applicationProductDetailsId ||
+    appData?.ApplicationProductDetailsId ||
+    '',
+  ).trim();
   const applicationDisplayId = buildApplicationDisplayId(appData, appId);
   const coApplicantCount = getApplicantCount(appData);
   const ArrowLeftIcon = iconMap['ArrowLeft'];
@@ -566,7 +572,12 @@ export default function Declaration() {
   };
 
   const handleBack = () => {
-    navigate(isViewMode ? `${ROUTES.DOCUMENT_CHECKLIST.replace(':applicationId', appId)}?mode=view` : ROUTES.DOCUMENT_CHECKLIST.replace(':applicationId', appId));
+    navigate(buildApplicationRoute(
+      ROUTES.DOCUMENT_CHECKLIST,
+      appId,
+      applicationProductDetailsId,
+      { mode: isViewMode ? 'view' : '', flow: 'wizard' },
+    ));
   };
 
   const displayCustomerName = resolveApplicantName(appData);
@@ -582,29 +593,34 @@ export default function Declaration() {
         onClose={() => setErrorPopup(null)}
       />
       <WizardSectionLayout
-      appId={appId}
-      appData={appData}
-      steps={APPLICATION_WIZARD_STEPS}
-      activeStep={11}
-      title="Step 11: Declaration"
-      subtitle="Final review of declaration and acknowledgement of receipt."
-      backLabel="Back to Checklist"
-      continueLabel={isViewMode ? 'Exit View' : 'Review & Submit Application'}
-      onBack={handleBack}
-      onContinue={isViewMode ? () => navigate(ROUTES.APPROVED_APPLICATIONS) : handleSubmit}
-      onStepClick={(step) => navigate(isViewMode ? `${step.route.replace(':applicationId', appId)}?mode=view` : step.route.replace(':applicationId', appId))}
-      headerAction={
-        <Button
-          variant="secondary"
-          size="sm"
-          icon={ArrowLeftIcon ? <ArrowLeftIcon size={14} /> : null}
-          onClick={handleBack}
-        >
-          Back to Checklist
-        </Button>
-      }
-      footerHint={isViewMode ? 'Application view mode. Click Exit View to return to Logged to HO.' : 'This is the final section before review and submission.'}
-    >
+        appId={appId}
+        appData={appData}
+        steps={APPLICATION_WIZARD_STEPS}
+        activeStep={12}
+        title="Step 12: Declaration"
+        subtitle="Final review of declaration and acknowledgement of receipt."
+        backLabel="Back to Document Checklist"
+        continueLabel={isViewMode ? 'Exit View' : 'Review & Submit Application'}
+        onBack={handleBack}
+        onContinue={isViewMode ? () => navigate(ROUTES.APPROVED_APPLICATIONS) : handleSubmit}
+        onStepClick={(step) => navigate(buildApplicationRoute(
+          step.route,
+          appId,
+          applicationProductDetailsId,
+          { mode: isViewMode ? 'view' : '', flow: 'wizard' },
+        ))}
+        headerAction={
+          <Button
+            variant="secondary"
+            size="sm"
+            icon={ArrowLeftIcon ? <ArrowLeftIcon size={14} /> : null}
+            onClick={handleBack}
+          >
+            Back to Document Checklist
+          </Button>
+        }
+        footerHint={isViewMode ? 'Application view mode. Click Exit View to return to Logged to HO.' : 'This is the final section before review and submission.'}
+      >
       <fieldset disabled={isViewMode} style={{ border: 'none', padding: 0, margin: 0 }}>
         {/* SECTION 1: DECLARATION & APPLICANT SIGNATURE */}
         <div className="aw-mini-card" style={{ marginBottom: '24px' }}>

@@ -1318,7 +1318,7 @@ export default function ApplicationDetails() {
               <div>
                 <div className="ad-title-row">
                   <h1 className="ad-page-title">Application & Product Details</h1>
-                  <span className="ad-step-badge">Step 1 of 11</span>
+                  <span className="ad-step-badge">Step {activeStep} of {APPLICATION_WIZARD_STEPS.length}</span>
                 </div>
               </div>
             </div>

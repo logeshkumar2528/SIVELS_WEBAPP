@@ -6,10 +6,9 @@
  *   for a given customer ID in the Back Office workspace.
  *
  * Capabilities:
- *   - Fetches from `/ApplicationFullDetails/:agentCustomerId`.
+ *   - Fetches the customer and product-detail records independently.
  *   - Fetches uploaded documents from `/AgentCustomerDocument/bycustomer/:agentCustomerId`.
- *   - Provides graceful fallback to `/AgentAddCustomer/:agentCustomerId` if full details is not yet created.
- *   - Normalizes raw application tables through verificationMapper.
+ *   - Normalizes the composed customer/product payload through verificationMapper.
  *   - Provides reactive loading, error, verificationData, and refetch states.
  */
 
@@ -23,6 +22,7 @@ export function useVerificationWorkspace(agentCustomerId, selectedApplicationPro
   const [error, setError] = useState(null);
 
   const isMountedRef = useRef(true);
+  const requestVersionRef = useRef(0);
 
   const fetchApplication = useCallback(async () => {
     if (!agentCustomerId) {
@@ -44,41 +44,31 @@ export function useVerificationWorkspace(agentCustomerId, selectedApplicationPro
 
     setLoading(true);
     setError(null);
+    const requestVersion = ++requestVersionRef.current;
 
     try {
-      let rawPayload = null;
-      let extraDocs = [];
+      const [customerResult, productResult, documentResult] = await Promise.allSettled([
+        backOfficeService.getCustomerById(agentCustomerId),
+        backOfficeService.getApplicationProductDetailsByCustomer(agentCustomerId),
+        backOfficeService.getCustomerDocuments(agentCustomerId),
+      ]);
 
-      // 1. Primary: Fetch full aggregated 12-step application details
-      try {
-        rawPayload = await backOfficeService.getApplicationFullDetails(agentCustomerId);
-      } catch (fullErr) {
-        console.warn(
-          `[useVerificationWorkspace] FullDetails 404/error for ${agentCustomerId}, falling back to Customer master:`,
-          fullErr?.message
-        );
-      }
+      if (customerResult.status === 'rejected') throw customerResult.reason;
+      if (productResult.status === 'rejected') throw productResult.reason;
 
-      // 2. Fetch Customer Documents if available
-      try {
-        const docRes = await backOfficeService.getCustomerDocuments(agentCustomerId);
-        if (docRes) {
-          extraDocs = Array.isArray(docRes) ? docRes : (docRes?.data || docRes?.value || [docRes]);
-        }
-      } catch {
-        // Document fetch is non-blocking
-      }
+      const customerRecord = customerResult.value;
+      const productRecord = productResult.value;
+      const extraDocs = documentResult.status === 'fulfilled'
+        ? (Array.isArray(documentResult.value)
+          ? documentResult.value
+          : (documentResult.value?.data || documentResult.value?.value || documentResult.value?.result || [documentResult.value]).filter(Boolean))
+        : [];
+      const rawPayload = {
+        customer: customerRecord,
+        productDetails: productRecord,
+      };
 
-      // 3. Fallback: If full details was 404 or empty, retrieve base customer intake record
-      if (!rawPayload) {
-        const customerRecord = await backOfficeService.getCustomerById(agentCustomerId);
-        if (customerRecord) {
-          const cust = Array.isArray(customerRecord) ? customerRecord[0] : customerRecord;
-          rawPayload = { customer: cust };
-        }
-      }
-
-      if (rawPayload && isMountedRef.current) {
+      if (isMountedRef.current && requestVersion === requestVersionRef.current) {
         const mapped = mapApplicationFullDetails(rawPayload, extraDocs, {
           applicationProductDetailsId: requestedProductId || null,
         });
@@ -94,11 +84,11 @@ export function useVerificationWorkspace(agentCustomerId, selectedApplicationPro
         }
         setVerificationData(mapped);
         return mapped;
-      } else if (isMountedRef.current) {
+      } else if (isMountedRef.current && requestVersion === requestVersionRef.current) {
         setError(`No application records found for Customer ID: ${agentCustomerId}`);
       }
     } catch (err) {
-      if (isMountedRef.current) {
+      if (isMountedRef.current && requestVersion === requestVersionRef.current) {
         const msg =
           err?.response?.data?.message ||
           err?.message ||
@@ -118,6 +108,7 @@ export function useVerificationWorkspace(agentCustomerId, selectedApplicationPro
 
     return () => {
       isMountedRef.current = false;
+      requestVersionRef.current += 1;
     };
   }, [fetchApplication]);
 

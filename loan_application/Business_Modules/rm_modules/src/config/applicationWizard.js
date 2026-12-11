@@ -10,6 +10,7 @@ export const APPLICATION_WIZARD_STEPS = [
   { id: 'bank-existing-loans', label: 'Banking', route: ROUTES.BANK_EXISTING_LOANS },
   { id: 'references', label: 'Reference', route: ROUTES.REFERENCES },
   { id: 'collateral', label: 'Collateral', route: ROUTES.COLLATERAL },
+  { id: 'field-verification', label: 'Field Verification (Optional)', route: ROUTES.FIELD_VERIFICATION_FOR_APPLICATION },
   { id: 'schedule-charges', label: 'Charges', route: ROUTES.SCHEDULE_CHARGES },
   { id: 'document-checklist', label: 'Checklist', route: ROUTES.DOCUMENT_CHECKLIST },
   { id: 'declaration', label: 'Declaration', route: ROUTES.DECLARATION },

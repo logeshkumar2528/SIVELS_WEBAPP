@@ -12,7 +12,7 @@ import { getCreditManagerSessionKey, isCreditManagerAuthenticated } from '../aut
 import { mapAgent, mapRM } from '../../../back_office/src/back-office/mappers/hierarchyMapper';
 import {
   CM_STATUS,
-  isCreditManagerApprovedWorkflow,
+  isCreditManagerHistoricalApprovedWorkflow,
   isCreditManagerIncomingWorkflow,
   isCreditManagerPendingWorkflow,
   isCreditManagerReviewWorkflow,
@@ -33,12 +33,23 @@ function sortNewestFirst(a, b) {
   return (Number(b.agentCustomerId) || 0) - (Number(a.agentCustomerId) || 0);
 }
 
+function normalizeIdentityPart(value) {
+  const text = String(value ?? '').trim();
+  if (!text) return null;
+  return /^\d+$/.test(text) ? text.replace(/^0+(?=\d)/, '') : text;
+}
+
 function uniqueApplications(list) {
   const seen = new Set();
   return list.filter((app) => {
-    const id = app.agentCustomerId ?? app.id;
-    if (id === null || id === undefined) return true;
-    const key = String(id);
+    const customerId = normalizeIdentityPart(app.agentCustomerId ?? app.id);
+    const productId = normalizeIdentityPart(app.applicationProductDetailsId);
+
+    // An unresolved product identity must remain visible, but cannot be safely
+    // deduplicated against another unresolved product record.
+    if (!customerId || !productId) return true;
+
+    const key = `${customerId}:${productId}`;
     if (seen.has(key)) return false;
     seen.add(key);
     return true;
@@ -70,10 +81,11 @@ export function CreditApplicationsProvider({ children }) {
     setLoading(true);
     setError(null);
     try {
-      const [appResult, rmResult, agentResult] = await Promise.allSettled([
+      const [appResult, rmResult, agentResult, productResult] = await Promise.allSettled([
         creditManagerService.getAllApplications(),
         backOfficeService.getAllRMs(),
         backOfficeService.getAllAgents(),
+        backOfficeService.getApplicationProductDetails(),
       ]);
 
       if (appResult.status === 'rejected') {
@@ -88,18 +100,55 @@ export function CreditApplicationsProvider({ children }) {
 
       const rawRms = rmResult.status === 'fulfilled' ? unwrapList(rmResult.value) : [];
       const rawAgents = agentResult.status === 'fulfilled' ? unwrapList(agentResult.value) : [];
+      const rawProducts = productResult.status === 'fulfilled' ? unwrapList(productResult.value) : [];
 
       const rms = rawRms.map(mapRM).filter(Boolean);
       const agents = rawAgents.map(mapAgent).filter(Boolean);
 
       const rmById = new Map(rms.map((rm) => [String(rm.rmId || rm.id), rm]));
       const agentById = new Map(agents.map((agent) => [String(agent.agentId || agent.id), agent]));
+      const productsByCustomer = new Map();
+      rawProducts.forEach((product) => {
+        const customerId = product?.agentCustomerId ?? product?.AgentCustomerId;
+        const productId = product?.applicationProductDetailsId ?? product?.ApplicationProductDetailsId;
+        if (customerId == null || productId == null || !/^\d+$/.test(String(productId).trim()) || Number(productId) <= 0) return;
+        const key = String(customerId);
+        const candidates = productsByCustomer.get(key) || [];
+        candidates.push(product);
+        productsByCustomer.set(key, candidates);
+      });
 
       const mapped = uniqueApplications(raw
-        .map((app) => mapCreditApplication(app, agentById, rmById))
+        .map((app) => {
+          const mappedApp = mapCreditApplication(app, agentById, rmById);
+          if (!mappedApp) return null;
+          const customerId = mappedApp.agentCustomerId ?? mappedApp.id;
+          const candidates = productsByCustomer.get(String(customerId)) || [];
+          const candidateIds = Array.from(new Set(candidates.map((product) => String(
+            product.applicationProductDetailsId ?? product.ApplicationProductDetailsId ?? '',
+          ).trim()).filter(Boolean)));
+          const directProductCandidate = mappedApp.applicationProductDetailsId == null
+            ? ''
+            : String(mappedApp.applicationProductDetailsId).trim();
+          const directProductId = /^\d+$/.test(directProductCandidate) && Number(directProductCandidate) > 0
+            ? directProductCandidate
+            : '';
+          const resolvedProductId = directProductId || (candidateIds.length === 1 ? candidateIds[0] : null);
+          return {
+            ...mappedApp,
+            applicationProductDetailsId: resolvedProductId,
+            applicationProductCandidates: candidates.map((product) => ({
+              applicationProductDetailsId: product.applicationProductDetailsId ?? product.ApplicationProductDetailsId,
+              loanProductId: product.loanProductId ?? product.LoanProductId,
+              loanProductName: product.loanProductName ?? product.LoanProductName ?? product.productName ?? product.ProductName ?? '',
+            })),
+            isApplicationProductIdentityAmbiguous: !directProductId && candidateIds.length > 1,
+          };
+        })
         .filter((app) => {
           if (!app) return false;
-          const code = app.workflowStatusCode || extractWorkflowStatus(app).workflowStatusCode;
+          const extractedWorkflow = extractWorkflowStatus(app);
+          const code = app.workflowStatusCode || extractedWorkflow.workflowStatusCode || extractedWorkflow.operationsStatus;
           if (!code) return isCreditManagerStatus(app.status);
           return isCreditManagerWorkflowCode(code);
         })
@@ -137,9 +186,12 @@ export function CreditApplicationsProvider({ children }) {
     const pending = applications.filter((app) => (
       isCreditManagerReviewWorkflow(app.workflowStatusCode) && !app.pendingEscalation
     ));
-    const approved = applications.filter((app) => (
-      app.workflowStatusCode ? isCreditManagerApprovedWorkflow(app.workflowStatusCode) : app.status === CM_STATUS.APPROVED
-    ));
+    const approved = applications.filter((app) => {
+      const workflow = extractWorkflowStatus(app);
+      const code = app.workflowStatusCode || workflow.workflowStatusCode;
+      return isCreditManagerHistoricalApprovedWorkflow(code, workflow.operationsStatus)
+        || (!code && !workflow.operationsStatus && app.status === CM_STATUS.APPROVED);
+    });
     const rejected = applications.filter((app) => (
       app.workflowStatusCode ? isCreditManagerRejectedWorkflow(app.workflowStatusCode) : app.status === CM_STATUS.REJECTED
     ));

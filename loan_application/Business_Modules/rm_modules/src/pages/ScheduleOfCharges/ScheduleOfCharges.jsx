@@ -4,7 +4,7 @@ import { CheckCircle, CreditCard } from 'lucide-react';
 import iconMap from '../../config/iconMap';
 import Button from '../../components/Button/Button';
 import Modal from '../../components/Modal/Modal';
-import { ROUTES } from '../../config/routeConfig';
+import { ROUTES, buildApplicationRoute } from '../../config/routeConfig';
 import { APPLICATION_WIZARD_STEPS } from '../../config/applicationWizard';
 import { useApplicationDraftStore } from '../../state/ApplicationDraftContext';
 import WizardSectionLayout from '../../components/WizardSectionLayout/WizardSectionLayout';
@@ -43,6 +43,12 @@ export default function ScheduleOfCharges() {
   const appId = applicationId;
   const { getApplication, ensureApplication, saveApplication } = useApplicationDraftStore();
   const appData = getApplication(appId);
+  const applicationProductDetailsId = String(
+    searchParams.get('applicationProductDetailsId') ||
+    appData?.applicationProductDetailsId ||
+    appData?.ApplicationProductDetailsId ||
+    '',
+  ).trim();
   const ArrowLeftIcon = iconMap['ArrowLeft'];
 
   const form = buildChargeState(appData);
@@ -95,33 +101,46 @@ export default function ScheduleOfCharges() {
   };
 
   const handleContinue = () => {
-    if (isViewMode) {
-      navigate(`${ROUTES.DOCUMENT_CHECKLIST.replace(':applicationId', appId)}?mode=view`);
-      return;
+    if (!isViewMode) {
+      saveApplication(appId, buildSectionUpdate(appData, 'scheduleCharges', {
+        ...form,
+        adminFeePaid: isPaid,
+      }));
     }
-    saveApplication(appId, buildSectionUpdate(appData, 'scheduleCharges', {
-      ...form,
-      adminFeePaid: isPaid,
-    }));
-    navigate(ROUTES.DOCUMENT_CHECKLIST.replace(':applicationId', appId));
+    navigate(buildApplicationRoute(
+      ROUTES.DOCUMENT_CHECKLIST,
+      appId,
+      applicationProductDetailsId,
+      { mode: isViewMode ? 'view' : '', flow: 'wizard' },
+    ));
   };
 
   const handleBack = () => {
     if (isViewMode) {
-      navigate(`${ROUTES.COLLATERAL.replace(':applicationId', appId)}?mode=view`);
+      navigate(buildApplicationRoute(
+        ROUTES.COLLATERAL,
+        appId,
+        applicationProductDetailsId,
+        { mode: 'view', flow: 'wizard' },
+      ));
       return;
     }
     if (location.state?.fromReview || location.state?.returnTo) {
-      navigate(ROUTES.APPLICATION_PDF_VIEW.replace(':applicationId', appId), {
+      navigate(buildApplicationRoute(ROUTES.APPLICATION_PDF_VIEW, appId, applicationProductDetailsId, { flow: 'wizard' }), {
         state: {
-          returnTo: location.state?.collateralRoute || ROUTES.COLLATERAL.replace(':applicationId', appId),
-          closeTo: ROUTES.SCHEDULE_CHARGES.replace(':applicationId', appId),
+          returnTo: location.state?.collateralRoute || buildApplicationRoute(ROUTES.COLLATERAL, appId, applicationProductDetailsId, { flow: 'wizard' }),
+          closeTo: buildApplicationRoute(ROUTES.SCHEDULE_CHARGES, appId, applicationProductDetailsId, { flow: 'wizard' }),
           reviewMode: true,
         },
       });
       return;
     }
-    navigate(ROUTES.COLLATERAL.replace(':applicationId', appId));
+    navigate(buildApplicationRoute(
+      ROUTES.COLLATERAL,
+      appId,
+      applicationProductDetailsId,
+      { flow: 'wizard' },
+    ));
   };
 
   return (
@@ -129,14 +148,19 @@ export default function ScheduleOfCharges() {
       appId={appId}
       appData={appData}
       steps={APPLICATION_WIZARD_STEPS}
-      activeStep={9}
-      title="Step 9: Schedule of Charges"
+       activeStep={10}
+       title="Step 10: Schedule of Charges"
       subtitle="Read-only charge matrix aligned to the PDF structure."
       backLabel={location.state?.fromReview && !isViewMode ? 'Back to PDF Review' : 'Back to Collateral'}
       continueLabel={isViewMode ? 'Next' : 'Save & Continue'}
       onBack={handleBack}
       onContinue={handleContinue}
-      onStepClick={(step) => navigate(isViewMode ? `${step.route.replace(':applicationId', appId)}?mode=view` : step.route.replace(':applicationId', appId))}
+       onStepClick={(step) => navigate(buildApplicationRoute(
+         step.route,
+         appId,
+         applicationProductDetailsId,
+         { mode: isViewMode ? 'view' : '', flow: 'wizard' },
+       ))}
       headerAction={
         <Button
           variant="secondary"
