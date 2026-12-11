@@ -75,6 +75,12 @@ import { extractWorkflowStatus } from '../../../../Core/src/utils/applicationWor
 
 const FINAL_ACTION_STEP = '13';
 
+function normalizeIdentityPart(value) {
+  const text = String(value ?? '').trim();
+  if (!text) return null;
+  return /^\d+$/.test(text) ? text.replace(/^0+(?=\d)/, '') : text;
+}
+
 function formatRupees(amount) {
   const num = Number(amount);
   if (amount === null || amount === undefined || amount === '' || isNaN(num)) return '—';
@@ -616,6 +622,23 @@ export default function ApplicationReview() {
   const [searchParams, setSearchParams] = useSearchParams();
   const { applications, refetch: refetchQueue } = useCreditApplications();
   useCreditManagerActingIdentity();
+  const selectedApplicationProductDetailsId = searchParams.get('applicationProductDetailsId') || null;
+  const customerApplications = useMemo(
+    () => applications.filter((app) => String(app.agentCustomerId) === String(customerId)),
+    [applications, customerId]
+  );
+  const queueApp = useMemo(() => {
+    if (selectedApplicationProductDetailsId) {
+      const selectedProductId = normalizeIdentityPart(selectedApplicationProductDetailsId);
+      return customerApplications.find((app) => (
+        normalizeIdentityPart(app.applicationProductDetailsId) === selectedProductId
+      )) || null;
+    }
+
+    // Without an explicit product, only a single unambiguous customer record
+    // may be used. Never select the first product for a multi-product customer.
+    return customerApplications.length === 1 ? customerApplications[0] : null;
+  }, [customerApplications, selectedApplicationProductDetailsId]);
 
   const [showReport, setShowReport] = useState(false);
   const [activeAction, setActiveAction] = useState(null);
@@ -651,7 +674,10 @@ export default function ApplicationReview() {
   const review = useReviewSections(customerId, isUnsecured);
   const { flags: pendingFlags, setFlags: setPendingFlags, addFlag } = review;
 
-  const { verificationData } = useVerificationWorkspace(customerId);
+  const { verificationData } = useVerificationWorkspace(
+    customerId,
+    selectedApplicationProductDetailsId || queueApp?.applicationProductDetailsId || null,
+  );
   const coApplicants = useMemo(() => {
     const rawPersonal =
       verificationData?.raw?.personalInformation ||
@@ -742,15 +768,11 @@ export default function ApplicationReview() {
     loadApprovalState();
   }, [loadApprovalState]);
 
-  const queueApp = useMemo(
-    () => applications.find((app) => String(app.agentCustomerId) === String(customerId)),
-    [applications, customerId]
-  );
-
   const applicationProductDetailsId =
+    selectedApplicationProductDetailsId ||
     verificationData?.applicationProductDetailsId ||
     queueApp?.applicationProductDetailsId ||
-    resolveApplicationProductDetailsId(verificationData) ||
+    (customerApplications.length <= 1 ? resolveApplicationProductDetailsId(verificationData) : null) ||
     null;
 
   const isApproveOpen = activeAction?.key === 'APPROVE';

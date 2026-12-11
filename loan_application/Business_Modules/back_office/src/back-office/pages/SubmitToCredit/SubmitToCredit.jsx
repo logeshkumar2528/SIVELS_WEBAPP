@@ -40,7 +40,37 @@ const SUBMITTED_WORKFLOW_CODES = new Set([
   'CH_REVIEW_IN_PROGRESS',
   'CREDIT_APPROVED_MAKER_PENDING',
   'MAKER_VERIFICATION_IN_PROGRESS',
+  'SUBMITTED_TO_CHECKER',
+  'RESUBMITTED_TO_CHECKER',
+  'CHECKER_IN_PROGRESS',
+  'RETURNED_TO_MAKER',
+  'CHECKER_APPROVED',
+  'LOAN_ACTIVATED',
+  'LOAN_DISBURSEMENT',
 ]);
+
+function normalizeIdentityPart(value) {
+  const text = String(value ?? '').trim();
+  if (!text) return null;
+  return /^\d+$/.test(text) ? text.replace(/^0+(?=\d)/, '') : text;
+}
+
+function applicationIdentityKey(application, index) {
+  const customerId = normalizeIdentityPart(application?.agentCustomerId ?? application?.id);
+  const productId = normalizeIdentityPart(application?.applicationProductDetailsId);
+  // Keep unresolved product identities visible without inventing a product ID.
+  if (!customerId || !productId) return `UNRESOLVED:${index}`;
+  return `${customerId}:${productId}`;
+}
+
+function getCurrentWorkflowCode(application) {
+  return String(
+    application?.workflowStatusCode
+      || application?.workflowStatus?.workflowStatusCode
+      || application?.workflowStatus?.operationsStatus
+      || ''
+  ).trim().toUpperCase();
+}
 
 function getStatusInfo(status, workflowStatusCode, workflowStatusName) {
   const workflowCode = String(workflowStatusCode || '').trim().toUpperCase();
@@ -50,7 +80,7 @@ function getStatusInfo(status, workflowStatusCode, workflowStatusName) {
       : workflowCode.includes('APPROVED')
         ? 'stc-pill--verified'
         : 'stc-pill--progress';
-    return { label: workflowStatusName || 'Status unavailable', className };
+    return { label: workflowStatusName || workflowCode || 'Status unavailable', className };
   }
 
   if (status === null || status === undefined) {
@@ -99,6 +129,7 @@ export default function SubmitToCredit() {
   const [statusFilter, setStatusFilter] = useState('All');
   const [fromDate, setFromDate] = useState('');
   const [toDate, setToDate] = useState('');
+  const [identityError, setIdentityError] = useState('');
 
   // Pagination State
   const [currentPage, setCurrentPage] = useState(1);
@@ -118,7 +149,7 @@ export default function SubmitToCredit() {
   }, [customers]);
 
   const submittedCustomers = useMemo(() => (
-    allCustomers.filter((customer) => SUBMITTED_WORKFLOW_CODES.has(customer.workflowStatusCode))
+    allCustomers.filter((customer) => SUBMITTED_WORKFLOW_CODES.has(getCurrentWorkflowCode(customer)))
   ), [allCustomers]);
 
   const tableCustomers = useMemo(() => {
@@ -128,10 +159,11 @@ export default function SubmitToCredit() {
       ...submittedCustomers.map((customer) => ({ ...customer, isReadyForSubmission: false })),
     ];
 
-    queueCustomers.forEach((customer) => {
+    queueCustomers.forEach((customer, index) => {
       const customerId = customer.agentCustomerId || customer.id;
-      if (customerId != null && !customersById.has(String(customerId))) {
-        customersById.set(String(customerId), customer);
+      const identityKey = applicationIdentityKey(customer, index);
+      if (customerId != null && !customersById.has(identityKey)) {
+        customersById.set(identityKey, customer);
       }
     });
 
@@ -154,8 +186,9 @@ export default function SubmitToCredit() {
   const statusOptions = useMemo(() => {
     const options = new Map();
     tableCustomers.forEach((customer) => {
-      const value = customer.workflowStatusCode || STATUS_UNAVAILABLE_FILTER;
-      options.set(value, getStatusInfo(customer.status, customer.workflowStatusCode, customer.workflowStatusName).label);
+      const workflowCode = getCurrentWorkflowCode(customer);
+      const value = workflowCode || STATUS_UNAVAILABLE_FILTER;
+      options.set(value, getStatusInfo(customer.status, workflowCode, customer.workflowStatusName).label);
     });
     return [...options.entries()]
       .map(([value, label]) => ({ value, label }))
@@ -187,8 +220,8 @@ export default function SubmitToCredit() {
         const matchRM = rmFilter === 'All' || (c.rmName && c.rmName.toLowerCase() === rmFilter.toLowerCase());
         const matchAgent = agentFilter === 'All' || (c.agentName && c.agentName.toLowerCase() === agentFilter.toLowerCase());
         const matchStatus = statusFilter === 'All' || (
-          c.workflowStatusCode
-            ? c.workflowStatusCode === statusFilter
+            getCurrentWorkflowCode(c)
+              ? getCurrentWorkflowCode(c) === statusFilter
             : statusFilter === STATUS_UNAVAILABLE_FILTER
         );
 
@@ -227,17 +260,28 @@ export default function SubmitToCredit() {
 
   const handleReviewClick = (customer) => {
     const targetId = customer.agentCustomerId || customer.id;
-    if (targetId) {
-      navigate(buildRoute.submitToCreditDetail(targetId));
+    const productId = normalizeIdentityPart(customer.applicationProductDetailsId);
+    const hasValidProductIdentity = /^\d+$/.test(String(productId || '')) && Number(productId) > 0;
+    if (!targetId || !hasValidProductIdentity || customer.isApplicationProductIdentityAmbiguous) {
+      setIdentityError('This application has a missing or ambiguous loan product identity. Review was not opened to prevent selecting another product.');
+      return;
     }
+    setIdentityError('');
+    navigate(buildRoute.submitToCreditDetail(targetId, productId));
   };
 
   const handleViewClick = (customer) => {
     const targetId = customer.agentCustomerId || customer.id;
-    if (targetId) {
-      const readOnlyRoute = `${buildRoute.customerVerification(targetId)}?mode=view&step=1`;
-      navigate(readOnlyRoute, { state: { returnTo: readOnlyRoute } });
+    const productId = normalizeIdentityPart(customer.applicationProductDetailsId);
+    const hasValidProductIdentity = /^\d+$/.test(String(productId || '')) && Number(productId) > 0;
+    if (!targetId || !hasValidProductIdentity || customer.isApplicationProductIdentityAmbiguous) {
+      setIdentityError('This application has a missing or ambiguous loan product identity. The read-only workspace was not opened to prevent showing another product.');
+      return;
     }
+    setIdentityError('');
+    const route = buildRoute.customerVerification(targetId, productId);
+    const readOnlyRoute = `${route}${route.includes('?') ? '&' : '?'}mode=view&step=1`;
+    navigate(readOnlyRoute, { state: { returnTo: readOnlyRoute } });
   };
 
   return (
@@ -381,6 +425,23 @@ export default function SubmitToCredit() {
           </span>
         </div>
 
+        {identityError && (
+          <div
+            role="alert"
+            style={{
+              margin: '0 1rem 1rem',
+              padding: '0.75rem 1rem',
+              border: '1px solid #fecaca',
+              borderRadius: '6px',
+              background: '#fef2f2',
+              color: '#b91c1c',
+              fontSize: '0.875rem',
+            }}
+          >
+            {identityError}
+          </div>
+        )}
+
         {error && (
           <div style={{ padding: '2rem', textAlign: 'center', color: '#dc2626' }}>
             <p>Unable to load customer applications: {error}</p>
@@ -423,7 +484,7 @@ export default function SubmitToCredit() {
                     const custName = c.customerName || c.fullName || 'Customer';
                     const customerCode = c.customerCode || 'N/A';
                     const appliedDate = c.createdAt || c.appliedDate;
-                    const statusInfo = getStatusInfo(c.status, c.workflowStatusCode, c.workflowStatusName);
+                    const statusInfo = getStatusInfo(c.status, getCurrentWorkflowCode(c), c.workflowStatusName);
 
                     return (
                       <tr key={custId}>

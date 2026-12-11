@@ -19,6 +19,10 @@ export const ROUTES = {
   LOGOUT: '/logout',
 };
 
-export function buildApplicationReviewRoute(customerId) {
-  return ROUTES.APPLICATION_REVIEW.replace(':customerId', encodeURIComponent(customerId));
+export function buildApplicationReviewRoute(customerId, applicationProductDetailsId = '') {
+  const route = ROUTES.APPLICATION_REVIEW.replace(':customerId', encodeURIComponent(customerId));
+  const normalizedProductId = String(applicationProductDetailsId ?? '').trim();
+  return normalizedProductId
+    ? `${route}?applicationProductDetailsId=${encodeURIComponent(normalizedProductId)}`
+    : route;
 }

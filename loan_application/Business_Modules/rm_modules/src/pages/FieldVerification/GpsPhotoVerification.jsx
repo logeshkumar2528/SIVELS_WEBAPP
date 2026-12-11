@@ -432,8 +432,79 @@ function EditableStampField({ field, value, parsed, onChange, disabled, multilin
   );
 }
 
-function SavedVerification({ verification, unavailableImages, onImageError }) {
+function buildIndividualImagePayload(photo) {
+  return {
+    tempId: photo.tempId,
+    imageType: photo.imageType,
+    stampCityLine: photo.stampCityLine || null,
+    stampAddress: photo.stampAddress || null,
+    stampLatitude: photo.stampLatitude || null,
+    stampLongitude: photo.stampLongitude || null,
+    stampDateTimeText: photo.stampDateTimeText || null,
+    stampCapturedOn: photo.stampCapturedOn || photo.stampDateTimeText || null,
+    stampNote: photo.stampNote || null,
+    rawOcrText: photo.rawOcrText || null,
+    uploadLatitude: toNumberOrNull(photo.uploadLatitude),
+    uploadLongitude: toNumberOrNull(photo.uploadLongitude),
+    isManuallyEdited: Boolean(photo.isManuallyEdited),
+  };
+}
+
+function CorrectionDraft({ draft, onFileChange, onChange, onSave, onCancel, isBusy, error }) {
+  const photo = draft.photo;
+  return (
+    <div className="fv-gps-correction-draft">
+      <div className="fv-gps-correction-draft__header">
+        <strong>{draft.action === 'replace' ? 'Replace Photo' : 'Add Photo'}</strong>
+        <Button variant="secondary" size="sm" onClick={onCancel} disabled={isBusy}>Cancel</Button>
+      </div>
+      {!photo ? (
+        <label className="fv-gps-upload-button">
+          <Upload size={15} /> Select Photo
+          <input type="file" accept="image/jpeg,image/png,.jpg,.jpeg,.png" onChange={onFileChange} disabled={isBusy} />
+        </label>
+      ) : (
+        <>
+          <div className="fv-gps-correction-draft__topline">
+            <div className="fv-gps-thumbnail-wrap">
+              <img src={photo.previewUrl} alt={photo.originalFileName || 'Correction photo'} className="fv-gps-thumbnail" />
+            </div>
+            <div className="fv-gps-photo-heading">
+              <strong>{photo.originalFileName}</strong>
+              <span>{formatBytes(photo.fileSizeBytes)}</span>
+              {photo.status === 'extracting' && <span className="fv-gps-status fv-gps-status--loading"><RefreshCw size={13} className="fv-gps-spin" /> Extracting OCR...</span>}
+              {photo.status === 'ready' && <span className="fv-gps-status fv-gps-status--ready"><CheckCircle2 size={13} /> OCR ready</span>}
+              {photo.status === 'error' && <span className="fv-gps-status fv-gps-status--error"><AlertTriangle size={13} /> Extraction needs attention</span>}
+            </div>
+          </div>
+          {photo.extractError && <div className="fv-gps-feedback fv-gps-feedback--error"><AlertTriangle size={14} />{photo.extractError}</div>}
+          <div className="fv-gps-edit-grid">
+            <label className="fv-gps-field fv-gps-field--image-type">
+              <span>Image Type</span>
+              <Select value={photo.imageType} onChange={(value) => onChange('imageType', value)} options={IMAGE_TYPES.map((type) => ({ value: type, label: type }))} disabled={photo.status === 'extracting' || isBusy} />
+            </label>
+            <EditableStampField className="fv-gps-field--city-line" field="stampCityLine" value={photo.stampCityLine} parsed={photo.parsedFlags.stampCityLine} onChange={(value) => onChange('stampCityLine', value)} disabled={photo.status === 'extracting' || isBusy} />
+            <EditableStampField className="fv-gps-field--address" field="stampAddress" value={photo.stampAddress} parsed={photo.parsedFlags.stampAddress} onChange={(value) => onChange('stampAddress', value)} disabled={photo.status === 'extracting' || isBusy} multiline />
+            <EditableStampField className="fv-gps-field--latitude" field="stampLatitude" value={photo.stampLatitude} parsed={photo.parsedFlags.stampLatitude} onChange={(value) => onChange('stampLatitude', value)} disabled={photo.status === 'extracting' || isBusy} />
+            <EditableStampField className="fv-gps-field--longitude" field="stampLongitude" value={photo.stampLongitude} parsed={photo.parsedFlags.stampLongitude} onChange={(value) => onChange('stampLongitude', value)} disabled={photo.status === 'extracting' || isBusy} />
+            <EditableStampField className="fv-gps-field--captured" field="stampDateTimeText" value={photo.stampDateTimeText || photo.stampCapturedOn} parsed={photo.parsedFlags.stampDateTimeText} onChange={(value) => onChange('stampDateTimeText', value)} disabled={photo.status === 'extracting' || isBusy} />
+            <EditableStampField className="fv-gps-field--note" field="stampNote" value={photo.stampNote} parsed={photo.parsedFlags.stampNote} onChange={(value) => onChange('stampNote', value)} disabled={photo.status === 'extracting' || isBusy} multiline />
+          </div>
+          {photo.rawOcrText && <details className="fv-gps-raw-ocr"><summary>View raw OCR text</summary><pre>{photo.rawOcrText}</pre></details>}
+          <div className="fv-gps-correction-draft__actions">
+            <Button variant="primary" size="sm" onClick={onSave} disabled={isBusy || photo.status !== 'ready'}>{isBusy ? 'Saving...' : (draft.action === 'replace' ? 'Replace Photo' : 'Save Photo')}</Button>
+          </div>
+        </>
+      )}
+      {error && <div className="fv-gps-feedback fv-gps-feedback--error"><AlertTriangle size={14} />{error}</div>}
+    </div>
+  );
+}
+
+function SavedVerification({ verification, unavailableImages, onImageError, readOnly, correctionDraft, onAddPhoto, onReplacePhoto, onDeletePhoto, onCancelCorrection, onCorrectionFileChange, onCorrectionChange, onSaveCorrection, correctionBusy, correctionLocked, correctionError }) {
   const [selectedImage, setSelectedImage] = useState(null);
+  const hasCorrection = correctionDraft?.fieldVerificationId === String(verification.fieldVerificationId);
+  const canDelete = verification.images.length > 1;
 
   return (
     <div className="fv-gps-saved">
@@ -441,9 +512,27 @@ function SavedVerification({ verification, unavailableImages, onImageError }) {
         <div><span>Verified On</span><strong>{formatDisplayValue(formatVerificationTimestamp(verification.verifiedOn))}</strong></div>
         <div><span>Verified By</span><strong>{formatActor(verification.verifiedBy)}</strong></div>
         <div><span>Verification Type</span><strong>{formatDisplayValue(verification.fieldVerificationTypeName, 'Verification Type Not Available')}</strong></div>
-        <div><span>Active Photos</span><strong>{verification.images.length}</strong></div>
+        <div><span>Active Photos</span><strong>{verification.images.length}/{MAX_IMAGES}</strong></div>
         <div><span>Status</span><strong>{formatDisplayValue(verification.status, 'Saved')} <CheckCircle2 size={13} aria-hidden="true" /></strong></div>
       </div>
+
+      {!readOnly && !hasCorrection && (
+        <div className="fv-gps-saved-actions">
+          <Button variant="primary" size="sm" onClick={() => onAddPhoto(verification)} disabled={correctionLocked || verification.images.length >= MAX_IMAGES}><Upload size={14} /> Add Photo</Button>
+        </div>
+      )}
+      {!readOnly && verification.images.length >= MAX_IMAGES && !hasCorrection && <div className="fv-gps-helper">The maximum of {MAX_IMAGES} active photos has been reached.</div>}
+      {hasCorrection && (
+        <CorrectionDraft
+          draft={correctionDraft}
+          onFileChange={onCorrectionFileChange}
+          onChange={onCorrectionChange}
+          onSave={onSaveCorrection}
+          onCancel={onCancelCorrection}
+          isBusy={correctionBusy}
+          error={correctionError}
+        />
+      )}
 
       <div className="fv-gps-remarks-readonly">
         <strong>Verification Remarks</strong>
@@ -489,7 +578,13 @@ function SavedVerification({ verification, unavailableImages, onImageError }) {
               <div className="fv-gps-saved-details">
                 <div className="fv-gps-saved-card-heading">
                   <strong>Photo {index + 1}</strong>
-                  <span className="fv-gps-status fv-gps-status--saved">{formatDisplayValue(image.imageType, 'Other')}</span>
+                  <div className="fv-gps-saved-card-heading__actions">
+                    <span className="fv-gps-status fv-gps-status--saved">{formatDisplayValue(image.imageType, 'Other')}</span>
+                    {!readOnly && <>
+                      <Button variant="outline" size="sm" onClick={() => onReplacePhoto(verification, image)} disabled={correctionLocked}>Replace</Button>
+                      <Button variant="secondary" size="sm" onClick={() => onDeletePhoto(verification, image)} disabled={correctionLocked || !canDelete}>Delete</Button>
+                    </>}
+                  </div>
                 </div>
                 <SavedDetail label="City Line" value={image.stampCityLine} />
                 <SavedDetail label="Stamp Address" value={image.stampAddress} wide />
@@ -534,6 +629,7 @@ function SavedVerification({ verification, unavailableImages, onImageError }) {
       {verification.images.length === 0 && (
         <div className="fv-gps-empty">The saved verification has no active images.</div>
       )}
+      {!readOnly && verification.images.length === 1 && <div className="fv-gps-helper">The last remaining image cannot be deleted. Replace it instead.</div>}
 
       <Modal
         show={Boolean(selectedImage)}
@@ -577,12 +673,26 @@ export default function GpsPhotoVerification({
   const [isSaving, setIsSaving] = useState(false);
   const [saveSuccess, setSaveSuccess] = useState(false);
   const [unavailableImages, setUnavailableImages] = useState(() => new Set());
+  const [correctionDraft, setCorrectionDraft] = useState(null);
+  const [correctionBusy, setCorrectionBusy] = useState(false);
+  const [correctionError, setCorrectionError] = useState('');
+  const [correctionRefreshPending, setCorrectionRefreshPending] = useState(false);
+  const [deleteTarget, setDeleteTarget] = useState(null);
+  const [removingPhotoIds, setRemovingPhotoIds] = useState(() => new Set());
 
   const mountedRef = useRef(true);
   const contextVersionRef = useRef(0);
   const extractingRef = useRef(new Set());
   const photosRef = useRef([]);
   const dirtyRef = useRef(false);
+  const correctionActionRef = useRef(false);
+  const correctionDraftRef = useRef(null);
+  const tempCleanupRef = useRef(new Set());
+  const promotedTempIdsRef = useRef(new Set());
+
+  useEffect(() => {
+    correctionDraftRef.current = correctionDraft;
+  }, [correctionDraft]);
 
   useEffect(() => {
     photosRef.current = photos;
@@ -594,7 +704,28 @@ export default function GpsPhotoVerification({
     });
   }, []);
 
+  const cleanupTemporaryImage = useCallback(async (tempId) => {
+    const normalizedTempId = String(tempId || '').trim();
+    if (!normalizedTempId || promotedTempIdsRef.current.has(normalizedTempId)) return true;
+    if (tempCleanupRef.current.has(normalizedTempId)) return true;
+    tempCleanupRef.current.add(normalizedTempId);
+    try {
+      await fieldVerificationService.deleteTemporaryImage(normalizedTempId);
+      return true;
+    } catch (error) {
+      const message = error?.data?.message || error?.data?.Message || error?.message || '';
+      if (Number(error?.status || error?.response?.status) === 404 && /temporary image not found/i.test(message)) return true;
+      throw error;
+    } finally {
+      tempCleanupRef.current.delete(normalizedTempId);
+    }
+  }, []);
+
   const clearDraftState = useCallback((closeDraftForm = false) => {
+    const currentPhotos = photosRef.current;
+    currentPhotos.forEach((photo) => {
+      if (photo.tempId) cleanupTemporaryImage(photo.tempId).catch(() => {});
+    });
     setPhotos((current) => {
       revokePhotoUrls(current);
       return [];
@@ -608,7 +739,7 @@ export default function GpsPhotoVerification({
     setAwaitingRefresh(false);
     setDraftSaveBlocked(false);
     if (closeDraftForm) setIsAddingVerification(false);
-  }, [revokePhotoUrls]);
+  }, [cleanupTemporaryImage, revokePhotoUrls]);
 
   const fetchSavedVerifications = useCallback(async () => {
     const response = await fieldVerificationService.getVerification(applicationProductDetailsId);
@@ -690,6 +821,7 @@ export default function GpsPhotoVerification({
   useEffect(() => {
     mountedRef.current = true;
     const contextVersion = ++contextVersionRef.current;
+    correctionActionRef.current = false;
     revokePhotoUrls();
     photosRef.current = [];
     setPhotos([]);
@@ -703,6 +835,11 @@ export default function GpsPhotoVerification({
     setSaveSuccess(false);
     setAwaitingRefresh(false);
     setDraftSaveBlocked(false);
+    setCorrectionDraft(null);
+    setCorrectionBusy(false);
+    setCorrectionError('');
+    setCorrectionRefreshPending(false);
+    setDeleteTarget(null);
     setUnavailableImages(new Set());
     setIsLoadingSaved(true);
 
@@ -730,8 +867,13 @@ export default function GpsPhotoVerification({
       active = false;
       mountedRef.current = false;
       revokePhotoUrls();
+      photosRef.current.forEach((photo) => {
+        if (photo.tempId) cleanupTemporaryImage(photo.tempId).catch(() => {});
+      });
+      if (correctionDraftRef.current?.photo?.previewUrl) URL.revokeObjectURL(correctionDraftRef.current.photo.previewUrl);
+      if (correctionDraftRef.current?.photo?.tempId) cleanupTemporaryImage(correctionDraftRef.current.photo.tempId).catch(() => {});
     };
-  }, [applicationProductDetailsId, fetchSavedVerifications, revokePhotoUrls]);
+  }, [applicationProductDetailsId, cleanupTemporaryImage, fetchSavedVerifications, revokePhotoUrls]);
 
   const updatePhoto = useCallback((localId, updater) => {
     setPhotos((current) => current.map((photo) => (
@@ -800,9 +942,139 @@ export default function GpsPhotoVerification({
     extractingRef.current.delete(photo.localId);
   }, [updatePhoto]);
 
+  const runCorrectionExtraction = useCallback(async (photo, locationPromise, contextVersion) => {
+    const [extractResult, gpsResult] = await Promise.allSettled([
+      fieldVerificationService.extractImage(photo.file),
+      locationPromise,
+    ]);
+    if (!mountedRef.current || contextVersion !== contextVersionRef.current) return;
+    const gps = gpsResult.status === 'fulfilled'
+      ? gpsResult.value
+      : { status: 'unavailable', message: 'Browser location is unavailable.' };
+    const gpsFields = {
+      uploadLatitude: gps.status === 'captured' ? gps.latitude : null,
+      uploadLongitude: gps.status === 'captured' ? gps.longitude : null,
+      gpsStatus: gps.status,
+      gpsMessage: gps.message || '',
+    };
+    if (extractResult.status === 'rejected') {
+      setCorrectionDraft((current) => current?.photo?.localId === photo.localId
+        ? { ...current, photo: { ...current.photo, ...gpsFields, status: 'error', extractError: extractResult.reason?.message || 'OCR extraction failed. Retry the photo.' } }
+        : current);
+      return;
+    }
+    const normalized = normalizeImage(extractResult.value, { ...photo, ...gpsFields });
+    setCorrectionDraft((current) => current?.photo?.localId === photo.localId
+      ? {
+          ...current,
+          photo: {
+            ...current.photo,
+            ...normalized,
+            ...gpsFields,
+            status: normalized.tempId ? 'ready' : 'error',
+            extractError: normalized.tempId ? '' : 'OCR response did not contain a valid tempId.',
+            isManuallyEdited: false,
+          },
+        }
+      : current);
+  }, []);
+
+  const makeCorrectionPhoto = useCallback((file) => ({
+    localId: makeLocalId(),
+    file,
+    previewUrl: URL.createObjectURL(file),
+    originalFileName: file.name,
+    fileSizeBytes: file.size,
+    imageType: 'Other',
+    status: 'extracting',
+    gpsStatus: 'capturing',
+    gpsMessage: '',
+    tempId: '',
+    parsedFlags: {},
+    warnings: [],
+    isManuallyEdited: false,
+    extractError: '',
+    rawOcrText: '',
+    stampCityLine: '',
+    stampAddress: '',
+    stampLatitude: '',
+    stampLongitude: '',
+    stampDateTimeText: '',
+    stampCapturedOn: '',
+    stampNote: '',
+    uploadLatitude: null,
+    uploadLongitude: null,
+  }), []);
+
+  const startCorrection = useCallback((action, verification, image = null) => {
+    if (readOnly || correctionActionRef.current || correctionRefreshPending || correctionDraft) return;
+    if (!verification?.fieldVerificationId || (action === 'replace' && !image?.fieldVerificationImageId)) {
+      setCorrectionError('The saved photo identity is unavailable. Refresh the saved records before correcting it.');
+      return;
+    }
+    if (action === 'add' && verification.images.length >= MAX_IMAGES) return;
+    setCorrectionError('');
+    setCorrectionDraft({
+      action,
+      fieldVerificationId: String(verification.fieldVerificationId),
+      fieldVerificationImageId: image ? String(image.fieldVerificationImageId) : '',
+      photo: null,
+    });
+  }, [correctionDraft, correctionRefreshPending, readOnly]);
+
+  const handleCorrectionFileChange = useCallback((event) => {
+    const file = event.target.files?.[0];
+    event.target.value = '';
+    if (!file || !correctionDraft || correctionBusy) return;
+    const isImage = ['image/jpeg', 'image/png'].includes(file.type) || /\.(jpe?g|png)$/i.test(file.name);
+    if (!isImage) {
+      setCorrectionError('Only JPG, JPEG and PNG files are allowed.');
+      return;
+    }
+    if (file.size > MAX_FILE_SIZE) {
+      setCorrectionError('Maximum file size is 10 MB.');
+      return;
+    }
+    const photo = makeCorrectionPhoto(file);
+    setCorrectionError('');
+    setCorrectionDraft((current) => ({ ...current, photo }));
+    runCorrectionExtraction(photo, captureBrowserLocation(), contextVersionRef.current);
+  }, [correctionBusy, correctionDraft, makeCorrectionPhoto, runCorrectionExtraction]);
+
+  const handleCorrectionChange = useCallback((field, value) => {
+    setCorrectionDraft((current) => {
+      if (!current?.photo) return current;
+      const photo = { ...current.photo, [field]: value };
+      if (field === 'stampDateTimeText') photo.stampCapturedOn = value;
+      if (STAMP_FIELDS.includes(field)) photo.isManuallyEdited = true;
+      return { ...current, photo };
+    });
+  }, []);
+
+  const cancelCorrection = useCallback(async () => {
+    if (correctionBusy) return;
+    const draft = correctionDraft;
+    if (!draft) return;
+    if (draft.photo && typeof window !== 'undefined' && !window.confirm('Discard this photo correction?')) return;
+    if (draft.photo?.tempId) {
+      try {
+        await cleanupTemporaryImage(draft.photo.tempId);
+      } catch (error) {
+        setCorrectionError(error.message || 'Unable to clean up the temporary image. Try again.');
+        return;
+      }
+    }
+    if (draft.photo?.previewUrl) URL.revokeObjectURL(draft.photo.previewUrl);
+    setCorrectionDraft(null);
+    setCorrectionError('');
+  }, [cleanupTemporaryImage, correctionBusy, correctionDraft]);
+
   const handleFiles = useCallback((event) => {
     if (
       readOnly
+      || correctionActionRef.current
+      || correctionDraft
+      || correctionRefreshPending
       || (savedVerifications.length > 0 && !isAddingVerification)
       || draftSaveBlocked
       || awaitingRefresh
@@ -867,11 +1139,27 @@ export default function GpsPhotoVerification({
 
     setPhotos((current) => [...current, ...drafts]);
     drafts.forEach((photo) => runExtraction(photo, locationPromise, contextVersion));
-  }, [awaitingRefresh, draftSaveBlocked, isAddingVerification, readOnly, runExtraction, savedVerifications.length, selectedVerificationTypeId]);
+  }, [awaitingRefresh, correctionDraft, correctionRefreshPending, draftSaveBlocked, isAddingVerification, readOnly, runExtraction, savedVerifications.length, selectedVerificationTypeId]);
 
-  const removePhoto = useCallback((localId) => {
+  const removePhoto = useCallback(async (localId) => {
+    if (removingPhotoIds.has(localId) || isSaving || awaitingRefresh) return;
     const photo = photosRef.current.find((item) => item.localId === localId);
-    if (photo?.previewUrl) URL.revokeObjectURL(photo.previewUrl);
+    if (!photo) return;
+    if (photo.tempId) {
+      setRemovingPhotoIds((current) => new Set([...current, localId]));
+      try {
+        await cleanupTemporaryImage(photo.tempId);
+      } catch (error) {
+        if (mountedRef.current) setSelectionError(error.message || 'Unable to clean up the temporary image. Try again.');
+        setRemovingPhotoIds((current) => {
+          const next = new Set(current);
+          next.delete(localId);
+          return next;
+        });
+        return;
+      }
+    }
+    if (photo.previewUrl) URL.revokeObjectURL(photo.previewUrl);
     const nextPhotos = photosRef.current.filter((item) => item.localId !== localId);
     photosRef.current = nextPhotos;
     setPhotos(nextPhotos);
@@ -884,7 +1172,12 @@ export default function GpsPhotoVerification({
       delete next[localId];
       return next;
     });
-  }, [awaitingRefresh]);
+    setRemovingPhotoIds((current) => {
+      const next = new Set(current);
+      next.delete(localId);
+      return next;
+    });
+  }, [awaitingRefresh, cleanupTemporaryImage, isSaving, removingPhotoIds]);
 
   const retryPhoto = useCallback((localId) => {
     const photo = photosRef.current.find((item) => item.localId === localId);
@@ -897,8 +1190,9 @@ export default function GpsPhotoVerification({
           message: '',
         })
       : captureBrowserLocation();
-    runExtraction(photo, locationPromise, contextVersionRef.current);
-  }, [runExtraction]);
+    if (photo.tempId) cleanupTemporaryImage(photo.tempId).catch(() => {});
+    runExtraction({ ...photo, tempId: '' }, locationPromise, contextVersionRef.current);
+  }, [cleanupTemporaryImage, runExtraction]);
 
   const handleStampChange = useCallback((localId, field, value) => {
     updatePhoto(localId, (photo) => {
@@ -947,10 +1241,10 @@ export default function GpsPhotoVerification({
   }, [availableVerificationTypes, selectedVerificationType]);
 
   const handleAddVerification = useCallback(() => {
-    if (availableVerificationTypes.length === 0) return;
+    if (availableVerificationTypes.length === 0 || correctionActionRef.current || correctionDraft || correctionRefreshPending) return;
     clearDraftState(false);
     setIsAddingVerification(true);
-  }, [availableVerificationTypes.length, clearDraftState]);
+  }, [availableVerificationTypes.length, clearDraftState, correctionDraft, correctionRefreshPending]);
 
   const handleCancelDraft = useCallback(() => {
     const hasDraft = photosRef.current.length > 0 || remarks.trim() !== '';
@@ -962,6 +1256,125 @@ export default function GpsPhotoVerification({
 
     clearDraftState(true);
   }, [clearDraftState, remarks]);
+
+  const handleSaveCorrection = useCallback(async () => {
+    const draft = correctionDraft;
+    const photo = draft?.photo;
+    if (!draft || !photo || readOnly || correctionActionRef.current || correctionRefreshPending) return;
+    if (photo.status !== 'ready' || !photo.tempId) {
+      setCorrectionError('Complete image extraction before saving this photo.');
+      return;
+    }
+    const latitudeError = coordinateError(photo.stampLatitude, -90, 90, 'Stamp latitude');
+    const longitudeError = coordinateError(photo.stampLongitude, -180, 180, 'Stamp longitude');
+    if (latitudeError || longitudeError) {
+      setCorrectionError([latitudeError, longitudeError].filter(Boolean).join(' '));
+      return;
+    }
+    const verification = savedVerifications.find((item) => String(item.fieldVerificationId) === draft.fieldVerificationId);
+    if (!verification) {
+      setCorrectionError('The selected Field Verification record is no longer available. Refresh the saved records.');
+      return;
+    }
+    if (draft.action === 'add' && verification.images.length >= MAX_IMAGES) {
+      setCorrectionError(`A maximum of ${MAX_IMAGES} active photos is allowed for this verification.`);
+      return;
+    }
+    correctionActionRef.current = true;
+    setCorrectionBusy(true);
+    setCorrectionError('');
+    try {
+      const payload = buildIndividualImagePayload(photo);
+      if (draft.action === 'replace') {
+        await fieldVerificationService.replaceImage(draft.fieldVerificationImageId, payload);
+      } else {
+        await fieldVerificationService.addImage(draft.fieldVerificationId, payload);
+      }
+      promotedTempIdsRef.current.add(String(photo.tempId));
+      try {
+        const refreshed = await refreshSavedVerifications();
+        if (!refreshed) throw new Error('Saved records could not be refreshed.');
+        if (photo.previewUrl) URL.revokeObjectURL(photo.previewUrl);
+        setCorrectionDraft(null);
+        setCorrectionError('');
+      } catch (refreshErrorValue) {
+        setCorrectionRefreshPending(true);
+        setCorrectionError(`Photo correction succeeded, but saved records could not be refreshed. ${refreshErrorValue.message || 'Retry retrieval.'}`);
+      }
+    } catch (error) {
+      if (Number(error?.status || error?.response?.status) === 404 || Number(error?.status || error?.response?.status) === 409) {
+        try {
+          await refreshSavedVerifications();
+        } catch {
+          // Preserve the original backend message; the refresh failure is shown by the shared refresh state.
+        }
+      }
+      if (mountedRef.current) setCorrectionError(error.message || 'Unable to save the photo correction.');
+    } finally {
+      correctionActionRef.current = false;
+      if (mountedRef.current) setCorrectionBusy(false);
+    }
+  }, [correctionDraft, correctionRefreshPending, readOnly, refreshSavedVerifications, savedVerifications]);
+
+  const requestDeletePhoto = useCallback((verification, image) => {
+    if (readOnly || correctionActionRef.current || correctionRefreshPending || verification.images.length <= 1) return;
+    if (!verification?.fieldVerificationId || !image?.fieldVerificationImageId) {
+      setCorrectionError('The saved photo identity is unavailable. Refresh the saved records before removing it.');
+      return;
+    }
+    setDeleteTarget({ verificationId: String(verification.fieldVerificationId), imageId: String(image.fieldVerificationImageId) });
+    setCorrectionError('');
+  }, [correctionRefreshPending, readOnly]);
+
+  const confirmDeletePhoto = useCallback(async () => {
+    if (!deleteTarget || correctionActionRef.current || readOnly || correctionRefreshPending) return;
+    correctionActionRef.current = true;
+    setCorrectionBusy(true);
+    setCorrectionError('');
+    try {
+      await fieldVerificationService.deleteImage(deleteTarget.imageId);
+      try {
+        const refreshed = await refreshSavedVerifications();
+        if (!refreshed) throw new Error('Saved records could not be refreshed.');
+        setDeleteTarget(null);
+      } catch (refreshErrorValue) {
+        setCorrectionRefreshPending(true);
+        setCorrectionError(`Photo removal succeeded, but saved records could not be refreshed. ${refreshErrorValue.message || 'Retry retrieval.'}`);
+      }
+    } catch (error) {
+      if (Number(error?.status || error?.response?.status) === 404 || Number(error?.status || error?.response?.status) === 409) {
+        try {
+          await refreshSavedVerifications();
+        } catch {
+          // The authoritative refresh can be retried separately.
+        }
+      }
+      if (mountedRef.current) setCorrectionError(error.message || 'Unable to remove the saved photo.');
+    } finally {
+      correctionActionRef.current = false;
+      if (mountedRef.current) setCorrectionBusy(false);
+    }
+  }, [correctionRefreshPending, deleteTarget, readOnly, refreshSavedVerifications]);
+
+  const handleRetryCorrectionRefresh = useCallback(async () => {
+    if (correctionBusy) return;
+    setCorrectionBusy(true);
+    setCorrectionError('');
+    try {
+      const refreshed = await refreshSavedVerifications();
+      if (!refreshed) throw new Error('Saved records could not be refreshed.');
+      const promotedTempId = correctionDraft?.photo?.tempId;
+      if (promotedTempId) promotedTempIdsRef.current.delete(String(promotedTempId));
+      if (correctionDraft?.photo?.previewUrl) URL.revokeObjectURL(correctionDraft.photo.previewUrl);
+      setCorrectionDraft(null);
+      setDeleteTarget(null);
+      setCorrectionRefreshPending(false);
+    } catch (error) {
+      setCorrectionError(`Saved records could not be refreshed. ${error.message || 'Retry retrieval.'}`);
+    } finally {
+      if (mountedRef.current) setCorrectionBusy(false);
+    }
+  }, [correctionBusy, correctionDraft, refreshSavedVerifications]);
 
   const validatePhotos = useCallback(() => {
     const errors = {};
@@ -987,7 +1400,7 @@ export default function GpsPhotoVerification({
 
   const handleSave = useCallback(async () => {
     const draftFormOpen = savedVerifications.length === 0 || isAddingVerification;
-    if (isSaving || readOnly || !draftFormOpen || awaitingRefresh || draftSaveBlocked) return;
+    if (isSaving || readOnly || correctionActionRef.current || correctionDraft || correctionRefreshPending || !draftFormOpen || awaitingRefresh || draftSaveBlocked) return;
     setSaveError('');
     setSaveSuccess(false);
     const validation = validatePhotos();
@@ -1024,10 +1437,16 @@ export default function GpsPhotoVerification({
     setIsSaving(true);
     try {
       await fieldVerificationService.createVerification(payload);
+      photos.forEach((photo) => {
+        if (photo.tempId) promotedTempIdsRef.current.add(String(photo.tempId));
+      });
       setAwaitingRefresh(true);
       try {
         const refreshedRecords = await refreshSavedVerifications({ resetDraft: true });
         if (refreshedRecords === null) return;
+        photos.forEach((photo) => {
+          if (photo.tempId) promotedTempIdsRef.current.delete(String(photo.tempId));
+        });
         if (mountedRef.current) setSaveSuccess(true);
       } catch (refreshErrorValue) {
         if (mountedRef.current) {
@@ -1051,13 +1470,16 @@ export default function GpsPhotoVerification({
     } finally {
       if (mountedRef.current) setIsSaving(false);
     }
-  }, [agentCustomerId, applicationProductDetailsId, awaitingRefresh, draftSaveBlocked, isAddingVerification, isSaving, photos, readOnly, refreshSavedVerifications, remarks, savedVerifications.length, selectedVerificationTypeId, validatePhotos]);
+  }, [agentCustomerId, applicationProductDetailsId, awaitingRefresh, correctionDraft, correctionRefreshPending, draftSaveBlocked, isAddingVerification, isSaving, photos, readOnly, refreshSavedVerifications, remarks, savedVerifications.length, selectedVerificationTypeId, validatePhotos]);
 
   const handleRetrySavedRefresh = useCallback(async () => {
     setSaveError('');
     try {
       const refreshedRecords = await refreshSavedVerifications({ resetDraft: true });
       if (refreshedRecords === null) return;
+      photosRef.current.forEach((photo) => {
+        if (photo.tempId) promotedTempIdsRef.current.delete(String(photo.tempId));
+      });
       if (mountedRef.current) setSaveSuccess(true);
     } catch (error) {
       if (mountedRef.current) setSaveError(`Verification was saved, but the saved records could not be refreshed. ${error.message || 'Retry retrieval.'}`);
@@ -1098,10 +1520,22 @@ export default function GpsPhotoVerification({
             verification={verification}
             unavailableImages={unavailableImages}
             onImageError={markImageUnavailable}
+            readOnly={readOnly || correctionRefreshPending}
+            correctionDraft={correctionDraft}
+            onAddPhoto={(verification) => startCorrection('add', verification)}
+            onReplacePhoto={(verification, image) => startCorrection('replace', verification, image)}
+            onDeletePhoto={requestDeletePhoto}
+            onCancelCorrection={cancelCorrection}
+            onCorrectionFileChange={handleCorrectionFileChange}
+            onCorrectionChange={handleCorrectionChange}
+            onSaveCorrection={handleSaveCorrection}
+            correctionBusy={correctionBusy}
+            correctionLocked={correctionBusy || Boolean(correctionDraft) || correctionRefreshPending}
+            correctionError={correctionError}
           />
         ))}
 
-        {!isLoadingSaved && !savedError && !readOnly && savedVerifications.length > 0 && !isAddingVerification && (
+        {!isLoadingSaved && !savedError && !readOnly && !correctionRefreshPending && !correctionDraft && savedVerifications.length > 0 && !isAddingVerification && (
           <div className="fv-gps-verification-actions">
             {availableVerificationTypes.length > 0 ? (
               <Button variant="primary" size="sm" onClick={handleAddVerification}>
@@ -1112,6 +1546,16 @@ export default function GpsPhotoVerification({
             ) : (
               <span className="fv-gps-helper">No active Field Verification Types are available.</span>
             )}
+          </div>
+        )}
+
+        {correctionRefreshPending && (
+          <div className="fv-gps-feedback fv-gps-feedback--error">
+            <AlertTriangle size={14} />
+            <span>{correctionError || 'A photo correction completed, but saved records need to be refreshed before another action.'}</span>
+            <Button variant="outline" size="sm" onClick={handleRetryCorrectionRefresh} disabled={correctionBusy}>
+              {correctionBusy ? 'Refreshing...' : 'Retry Saved Records'}
+            </Button>
           </div>
         )}
 
@@ -1176,7 +1620,7 @@ export default function GpsPhotoVerification({
                     {photo.status === 'ready' && <span className="fv-gps-status fv-gps-status--ready"><CheckCircle2 size={13} /> OCR ready</span>}
                     {photo.status === 'error' && <span className="fv-gps-status fv-gps-status--error"><AlertTriangle size={13} /> Extraction needs attention</span>}
                   </div>
-                  <Button variant="secondary" size="sm" className="fv-gps-remove" onClick={() => removePhoto(photo.localId)} aria-label={`Remove ${photo.originalFileName}`}>
+                  <Button variant="secondary" size="sm" className="fv-gps-remove" onClick={() => removePhoto(photo.localId)} disabled={isSaving || awaitingRefresh || photo.status === 'extracting' || removingPhotoIds.has(photo.localId)} aria-label={`Remove ${photo.originalFileName}`}>
                     <X size={15} />
                   </Button>
                 </div>
@@ -1270,6 +1714,22 @@ export default function GpsPhotoVerification({
             </div>
           </>
         )}
+
+        <Modal
+          show={Boolean(deleteTarget)}
+          onHide={() => !correctionBusy && setDeleteTarget(null)}
+          title="Remove Photo"
+          size="sm"
+        >
+          <div className="fv-gps-delete-confirmation">
+            <p>Are you sure you want to remove this photo? Other verification photos will remain unchanged.</p>
+            {correctionError && <div className="fv-gps-feedback fv-gps-feedback--error"><AlertTriangle size={14} />{correctionError}</div>}
+            <div className="fv-gps-correction-draft__actions">
+              <Button variant="secondary" size="sm" onClick={() => setDeleteTarget(null)} disabled={correctionBusy}>Cancel</Button>
+              <Button variant="secondary" size="sm" onClick={confirmDeletePhoto} disabled={correctionBusy}>{correctionBusy ? 'Removing...' : 'Remove Photo'}</Button>
+            </div>
+          </div>
+        </Modal>
 
         {!isLoadingSaved && !savedError && savedVerifications.length === 0 && readOnly && (
           <div className="aw-inline-alert aw-inline-alert--amber">No saved GPS verification is available for this application product.</div>

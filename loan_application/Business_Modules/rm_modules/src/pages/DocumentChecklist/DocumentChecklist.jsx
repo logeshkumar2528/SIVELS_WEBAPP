@@ -5,7 +5,7 @@ import { useNavigate, useParams, useSearchParams } from 'react-router-dom';
 import { FileText, IndianRupee, IdCard, Briefcase, Landmark, Home, CheckCircle2, RefreshCw } from 'lucide-react';
 import iconMap from '../../config/iconMap';
 import Button from '../../components/Button/Button';
-import { ROUTES } from '../../config/routeConfig';
+import { ROUTES, buildApplicationRoute } from '../../config/routeConfig';
 import { APPLICATION_WIZARD_STEPS } from '../../config/applicationWizard';
 import { useApplicationDraftStore } from '../../state/ApplicationDraftContext';
 import WizardSectionLayout from '../../components/WizardSectionLayout/WizardSectionLayout';
@@ -188,6 +188,12 @@ export default function DocumentChecklist() {
   const appId = applicationId;
   const { getApplication, ensureApplication, saveApplication } = useApplicationDraftStore();
   const appData = getApplication(appId);
+  const applicationProductDetailsId = String(
+    searchParams.get('applicationProductDetailsId') ||
+    appData?.applicationProductDetailsId ||
+    appData?.ApplicationProductDetailsId ||
+    '',
+  ).trim();
   const ArrowLeftIcon = iconMap['ArrowLeft'];
 
   const [form, setForm] = useState(() => buildChecklistState(getApplication(appId)));
@@ -301,16 +307,24 @@ export default function DocumentChecklist() {
   };
 
   const handleContinue = () => {
-    if (isViewMode) {
-      navigate(`${ROUTES.DECLARATION.replace(':applicationId', appId)}?mode=view`);
-      return;
+    if (!isViewMode) {
+      saveApplication(appId, buildSectionUpdate(appData, 'documentChecklist', form));
     }
-    saveApplication(appId, buildSectionUpdate(appData, 'documentChecklist', form));
-    navigate(ROUTES.DECLARATION.replace(':applicationId', appId));
+    navigate(buildApplicationRoute(
+      ROUTES.DECLARATION,
+      appId,
+      applicationProductDetailsId,
+      { mode: isViewMode ? 'view' : '', flow: 'wizard' },
+    ));
   };
 
   const handleBack = () => {
-    navigate(isViewMode ? `${ROUTES.SCHEDULE_CHARGES.replace(':applicationId', appId)}?mode=view` : ROUTES.SCHEDULE_CHARGES.replace(':applicationId', appId));
+    navigate(buildApplicationRoute(
+      ROUTES.SCHEDULE_CHARGES,
+      appId,
+      applicationProductDetailsId,
+      { mode: isViewMode ? 'view' : '', flow: 'wizard' },
+    ));
   };
 
   return (
@@ -318,15 +332,20 @@ export default function DocumentChecklist() {
       appId={appId}
       appData={appData}
       steps={APPLICATION_WIZARD_STEPS}
-      activeStep={10}
+       activeStep={11}
       lockArea="documents"
-      title="Step 10: Document Checklist"
+       title="Step 11: Document Checklist"
       subtitle="Verify that all required documents have been collected."
       backLabel="Back to Schedule of Charges"
       continueLabel={isViewMode ? 'Next' : 'Save & Continue'}
       onBack={handleBack}
       onContinue={handleContinue}
-      onStepClick={(step) => navigate(isViewMode ? `${step.route.replace(':applicationId', appId)}?mode=view` : step.route.replace(':applicationId', appId))}
+       onStepClick={(step) => navigate(buildApplicationRoute(
+         step.route,
+         appId,
+         applicationProductDetailsId,
+         { mode: isViewMode ? 'view' : '', flow: 'wizard' },
+       ))}
       headerAction={
         <Button
           variant="secondary"

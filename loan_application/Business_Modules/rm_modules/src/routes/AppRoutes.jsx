@@ -92,6 +92,7 @@ function LegacyFieldVerificationStep2Redirect() {
     <Navigate
       to={buildFieldVerificationRoute(applicationId, applicationProductDetailsId, {
         mode: searchParams.get('mode') || '',
+        flow: searchParams.get('flow') || '',
       })}
       replace
       state={location.state}
@@ -225,7 +226,7 @@ export default function AppRoutes() {
         <Route
           path={ROUTES.APPLICATION_DETAILS}
           element={
-            <LayoutWrapper title="Application & Product Details" subtitle="Step 1 of 11">
+              <LayoutWrapper title="Application & Product Details" subtitle="Step 1 of 12">
               <RmWizardRoute><ApplicationDetails /></RmWizardRoute>
             </LayoutWrapper>
           }
@@ -234,7 +235,7 @@ export default function AppRoutes() {
         <Route
           path={ROUTES.PERSONAL_INFORMATION}
           element={
-            <LayoutWrapper title="Personal Information" subtitle="Step 3 of 11">
+              <LayoutWrapper title="Personal Information" subtitle="Step 3 of 12">
               <RmWizardRoute><CustomerRegistration /></RmWizardRoute>
             </LayoutWrapper>
           }
@@ -243,7 +244,7 @@ export default function AppRoutes() {
         <Route
           path={ROUTES.ADDRESS_DETAILS}
           element={
-            <LayoutWrapper title="Address Details" subtitle="Step 4 of 11">
+              <LayoutWrapper title="Address Details" subtitle="Step 4 of 12">
               <RmWizardRoute><AddressDetails /></RmWizardRoute>
             </LayoutWrapper>
           }
@@ -252,7 +253,7 @@ export default function AppRoutes() {
         <Route
           path={ROUTES.KYC_DOCUMENTS}
           element={
-            <LayoutWrapper title="KYC Documents" subtitle="Step 2 of 11">
+              <LayoutWrapper title="KYC Documents" subtitle="Step 2 of 12">
               <RmWizardRoute><KycDocuments /></RmWizardRoute>
             </LayoutWrapper>
           }
@@ -261,7 +262,7 @@ export default function AppRoutes() {
         <Route
           path={ROUTES.EMPLOYMENT_INCOME}
           element={
-            <LayoutWrapper title="Employment & Income Details" subtitle="Step 5 of 11">
+              <LayoutWrapper title="Employment & Income Details" subtitle="Step 5 of 12">
               <RmWizardRoute><EmploymentIncome /></RmWizardRoute>
             </LayoutWrapper>
           }
@@ -270,7 +271,7 @@ export default function AppRoutes() {
         <Route
           path={ROUTES.BANK_EXISTING_LOANS}
           element={
-            <LayoutWrapper title="Bank / Existing Loan Details" subtitle="Step 6 of 11">
+              <LayoutWrapper title="Bank / Existing Loan Details" subtitle="Step 6 of 12">
               <RmWizardRoute><BankExistingLoans /></RmWizardRoute>
             </LayoutWrapper>
           }
@@ -279,7 +280,7 @@ export default function AppRoutes() {
         <Route
           path={ROUTES.REFERENCES}
           element={
-            <LayoutWrapper title="Reference Details" subtitle="Step 7 of 11">
+              <LayoutWrapper title="Reference Details" subtitle="Step 7 of 12">
               <RmWizardRoute><ReferenceDetails /></RmWizardRoute>
             </LayoutWrapper>
           }
@@ -288,7 +289,7 @@ export default function AppRoutes() {
         <Route
           path={ROUTES.COLLATERAL}
           element={
-            <LayoutWrapper title="Collateral Details" subtitle="Step 8 of 11">
+              <LayoutWrapper title="Collateral Details" subtitle="Step 8 of 12">
               <RmWizardRoute><CollateralDetails /></RmWizardRoute>
             </LayoutWrapper>
           }
@@ -297,7 +298,7 @@ export default function AppRoutes() {
         <Route
           path={ROUTES.SCHEDULE_CHARGES}
           element={
-            <LayoutWrapper title="Schedule of Charges" subtitle="Step 9 of 11">
+              <LayoutWrapper title="Schedule of Charges" subtitle="Step 10 of 12">
               <RmWizardRoute><ScheduleOfCharges /></RmWizardRoute>
             </LayoutWrapper>
           }
@@ -306,7 +307,7 @@ export default function AppRoutes() {
         <Route
           path={ROUTES.DOCUMENT_CHECKLIST}
           element={
-            <LayoutWrapper title="Document Checklist" subtitle="Step 10 of 11">
+              <LayoutWrapper title="Document Checklist" subtitle="Step 11 of 12">
               <RmWizardRoute><DocumentChecklist /></RmWizardRoute>
             </LayoutWrapper>
           }
@@ -315,7 +316,7 @@ export default function AppRoutes() {
         <Route
           path={ROUTES.DECLARATION}
           element={
-            <LayoutWrapper title="Declaration" subtitle="Step 11 of 11">
+              <LayoutWrapper title="Declaration" subtitle="Step 12 of 12">
               <RmWizardRoute><Declaration /></RmWizardRoute>
             </LayoutWrapper>
           }

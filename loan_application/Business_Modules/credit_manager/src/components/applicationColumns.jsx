@@ -28,7 +28,7 @@ function ReviewButton({ app }) {
   const Icon = iconMap[isPending ? 'FileCheck' : 'Eye'];
 
   const openReviewWorkspace = () => {
-    navigate(buildApplicationReviewRoute(app.agentCustomerId), {
+    navigate(buildApplicationReviewRoute(app.agentCustomerId, app.applicationProductDetailsId), {
       state: { from: location.pathname },
     });
   };

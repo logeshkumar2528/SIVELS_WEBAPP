@@ -60,8 +60,10 @@ const enrichCustomers = async (rawCustomers, rawRms, rawAgents, rawProductDetail
       const custId = String(customer.customer.agentCustomerId || customer.customer.id);
       const productCandidates = prodByCustomerId.get(custId) || [];
       const explicitAppProdId =
-        customer.customer.applicationProductDetailsId ||
-        customer.customer.ApplicationProductDetailsId ||
+        customer.customer.applicationProductDetailsId ??
+        customer.customer.ApplicationProductDetailsId ??
+        customer.customer.raw?.applicationProductDetailsId ??
+        customer.customer.raw?.ApplicationProductDetailsId ??
         null;
       const explicitProduct = explicitAppProdId
         ? productCandidates.find((p) => String(p.applicationProductDetailsId ?? p.ApplicationProductDetailsId ?? '') === String(explicitAppProdId))
@@ -95,7 +97,7 @@ const enrichCustomers = async (rawCustomers, rawRms, rawAgents, rawProductDetail
           loanProductId: candidate.loanProductId ?? candidate.LoanProductId ?? null,
           loanProductName: candidate.loanProductName ?? candidate.LoanProductName ?? candidate.productName ?? candidate.ProductName ?? '',
         })),
-        isApplicationProductIdentityAmbiguous,
+        isApplicationProductIdentityAmbiguous: isProductIdentityAmbiguous,
         loanProductId,
         loanProductName,
         agentId: ownership.agentId,

@@ -2,8 +2,8 @@
  * verificationMapper.js
  * --------------------
  * Purpose:
- *   Transforms raw response from `GET /ApplicationFullDetails/:agentCustomerId`
- *   or individual RM application tables into the normalized 12-step verification data structure
+ *   Transforms composed customer/product responses and individual RM application tables
+ *   into the normalized 12-step verification data structure
  *   consumed by Back Office Customer Verification workspace and step modal.
  *
  * Rules:
@@ -24,6 +24,20 @@ export const firstItem = (value) => {
   return value || {};
 };
 
+function flattenProductCandidates(value) {
+  const records = Array.isArray(value) ? value : [value];
+  return records.filter(Boolean).flatMap((record) => {
+    const nested = record?.product
+      || record?.Product
+      || record?.applicationProduct
+      || record?.ApplicationProduct;
+    const nestedRecords = Array.isArray(nested) ? nested : (nested ? [nested] : []);
+    return nestedRecords.length > 0
+      ? nestedRecords.map((product) => ({ ...record, ...product }))
+      : [record];
+  });
+}
+
 /**
  * Calculates standard reducing balance monthly EMI.
  */
@@ -43,7 +57,7 @@ function calculateEmi(principal, annualRatePercent, tenureMonths) {
 /**
  * Normalizes full backend application payload into the 12-step Back Office verification shape.
  *
- * @param {object} response - Raw response from /ApplicationFullDetails/:id or composed payload
+ * @param {object} response - Composed customer/product payload or equivalent application payload
  * @param {Array} extraDocs - Optional documents list from /AgentCustomerDocument/bycustomer/:id
  * @param {object} identityOptions - Optional selected application-product identity
  * @returns {object|null} Standardized verification data object
@@ -67,25 +81,41 @@ export function mapApplicationFullDetails(response, extraDocs = [], identityOpti
     response.applicationProductDetails,
     response.ApplicationProductDetails,
   ].filter((value) => value !== null && value !== undefined);
-  const productCandidates = rawProductSources.flatMap((value) => (Array.isArray(value) ? value : [value])).filter(Boolean);
+  const rawProductCandidates = rawProductSources.flatMap(flattenProductCandidates).filter(Boolean);
+  const customerIdentity = getValue(
+    customer,
+    'agentCustomerId',
+    'AgentCustomerId',
+    'customerId',
+    'CustomerId',
+    'id',
+    'Id',
+  );
+  const productCandidates = rawProductCandidates.filter((product) => {
+    const productCustomerIdentity = getValue(product, 'agentCustomerId', 'AgentCustomerId', 'customerId', 'CustomerId');
+    return productCustomerIdentity == null
+      || customerIdentity == null
+      || String(productCustomerIdentity) === String(customerIdentity);
+  });
   const requestedProductId = identityOptions?.applicationProductDetailsId != null
     ? String(identityOptions.applicationProductDetailsId).trim()
     : '';
   const selectedProduct = requestedProductId
-    ? productCandidates.find((product) => String(getValue(product, 'applicationProductDetailsId', 'ApplicationProductDetailsId', 'id', 'Id') || '') === requestedProductId)
+    ? productCandidates.find((product) => String(getValue(product, 'applicationProductDetailsId', 'ApplicationProductDetailsId') || '') === requestedProductId)
     : null;
   const distinctProductIds = Array.from(new Set(
     productCandidates
-      .map((product) => String(getValue(product, 'applicationProductDetailsId', 'ApplicationProductDetailsId', 'id', 'Id') || '').trim())
+      .map((product) => String(getValue(product, 'applicationProductDetailsId', 'ApplicationProductDetailsId') || '').trim())
       .filter(Boolean),
   ));
-  const productIdentityAmbiguous = !requestedProductId && (
-    distinctProductIds.length > 1 || (distinctProductIds.length === 0 && productCandidates.length > 1)
-  );
+  const validProductCandidates = productCandidates.filter((product) => (
+    String(getValue(product, 'applicationProductDetailsId', 'ApplicationProductDetailsId') || '').trim()
+  ));
+  const productIdentityAmbiguous = !requestedProductId && distinctProductIds.length > 1;
   const productIdentityMismatch = Boolean(requestedProductId && !selectedProduct);
   const productDetails = requestedProductId
     ? (selectedProduct || {})
-    : (productIdentityAmbiguous ? {} : firstItem(rawProductSources[0]));
+    : (productIdentityAmbiguous ? {} : (validProductCandidates[0] || {}));
 
   const rawPersonal = response.personalInformation || response.PersonalInformation;
   const personalList = Array.isArray(rawPersonal) ? rawPersonal : (rawPersonal ? [rawPersonal] : []);
@@ -283,7 +313,7 @@ export function mapApplicationFullDetails(response, extraDocs = [], identityOpti
     raw: addressList,
   };
 
-  // STEP 4: KYC Documents (Authentic Customer Documents from AgentCustomerDocument / ApplicationFullDetails)
+  // STEP 4: KYC Documents (Authentic Customer Documents from AgentCustomerDocument or response data)
   const combinedDocs = [];
   const seenDocIds = new Set();
 
@@ -325,7 +355,7 @@ export function mapApplicationFullDetails(response, extraDocs = [], identityOpti
     });
   });
 
-  // 2. If no uploaded documents found, fallback to kycList metadata from ApplicationFullDetails
+  // 2. If no uploaded documents found, fallback to response metadata
   if (combinedDocs.length === 0 && Array.isArray(kycList) && kycList.length > 0) {
     kycList.forEach((doc, idx) => {
       const docId = String(getValue(doc, 'applicationKYCDocumentId', 'ApplicationKYCDocumentId') || `KYC_${idx + 1}`);
@@ -536,7 +566,7 @@ export function mapApplicationFullDetails(response, extraDocs = [], identityOpti
 
   const appProdId = productIdentityMismatch || productIdentityAmbiguous
     ? null
-    : getValue(productDetails, 'applicationProductDetailsId', 'ApplicationProductDetailsId', 'id', 'Id') ||
+    : getValue(productDetails, 'applicationProductDetailsId', 'ApplicationProductDetailsId') ||
       getValue(response, 'applicationProductDetailsId', 'ApplicationProductDetailsId') ||
       getValue(customer, 'applicationProductDetailsId', 'ApplicationProductDetailsId') ||
       null;

@@ -58,7 +58,11 @@ export const buildRoute = {
   },
   customerViewForm: (customerId) => `${BASE}/customers/${customerId}/view-form`,
   submitToCredit: () => ROUTES.SUBMIT_TO_CREDIT,
-  submitToCreditDetail: (customerId) => `${BASE}/submit-to-credit/${customerId}`,
+  submitToCreditDetail: (customerId, applicationProductDetailsId = '') => {
+    const route = `${BASE}/submit-to-credit/${customerId}`;
+    const normalizedProductId = String(applicationProductDetailsId ?? '').trim();
+    return normalizedProductId ? `${route}?applicationProductDetailsId=${encodeURIComponent(normalizedProductId)}` : route;
+  },
   returnedByCredit: () => ROUTES.RETURNED_BY_CREDIT,
   profile: () => ROUTES.PROFILE,
   logout: () => ROUTES.LOGOUT,

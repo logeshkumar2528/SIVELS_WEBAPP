@@ -7,7 +7,7 @@ import { CheckCircle, AlertCircle } from 'lucide-react';
 import jsPDF from 'jspdf';
 import html2canvas from 'html2canvas';
 import { useApplicationDraftStore } from '../../state/ApplicationDraftContext';
-import { ROUTES } from '../../config/routeConfig';
+import { ROUTES, buildApplicationRoute } from '../../config/routeConfig';
 import { getApplicantCount } from '../applicationWizard/flowUtils';
 import Button from '../../components/Button/Button';
 import Modal from '../../components/Modal/Modal';
@@ -25,6 +25,7 @@ import { extractApiErrorMessage } from '../../../../../Core/src/utils/apiErrorHa
 import { extractWorkflowStatus } from '../../../../../Core/src/utils/applicationWorkflowStatus';
 import { RM_WORKFLOW_CODES } from '../../utils/rmWorkflowStatus';
 import approvalDocumentService from '../../../../../Core/src/features/approval-documents/services/approvalDocumentService';
+import fieldVerificationService from '../../services/fieldVerificationService';
 import './PdfView.css';
 import LogoImage from '../../../../../Core/src/assets/branding/SivelsFinanceLogo.jpg';
 
@@ -36,6 +37,73 @@ function extractArray(raw) {
   if (Array.isArray(raw?.data)) return raw.data;
   if (Array.isArray(raw?.items)) return raw.items;
   return [];
+}
+
+function normalizeFieldVerificationRecords(payload, selectedProductId) {
+  const payloadValue = payload?.data ?? payload?.value ?? payload?.result ?? payload;
+  const records = Array.isArray(payloadValue)
+    ? payloadValue
+    : (Array.isArray(payloadValue?.items)
+      ? payloadValue.items
+      : (Array.isArray(payloadValue?.verifications) ? payloadValue.verifications : null));
+
+  if (!records) {
+    if (!payloadValue || typeof payloadValue !== 'object' || Object.keys(payloadValue).length === 0) return [];
+    const hasRecordIdentity = [
+      'fieldVerificationId',
+      'FieldVerificationId',
+      'applicationProductDetailsId',
+      'ApplicationProductDetailsId',
+      'fieldVerificationTypeId',
+      'FieldVerificationTypeId',
+      'images',
+      'Images',
+    ].some((key) => Object.prototype.hasOwnProperty.call(payloadValue, key));
+    if (!hasRecordIdentity) {
+      throw new Error('The Field Verification response had an unexpected format.');
+    }
+    return normalizeFieldVerificationRecords([payloadValue], selectedProductId);
+  }
+
+  if (records.some((record) => !record || typeof record !== 'object' || Array.isArray(record))) {
+    throw new Error('The Field Verification response contained an invalid record.');
+  }
+
+  return records
+    .filter((record) => {
+      const active = firstValue(record, 'isActive', 'IsActive');
+      const status = String(firstValue(record, 'status', 'Status') ?? '').trim().toLowerCase();
+      const activeText = String(active ?? '').trim().toLowerCase();
+      return active !== false && active !== 0 && activeText !== 'false' && activeText !== '0' && status !== 'inactive' && status !== 'deleted';
+    })
+    .map((record) => {
+      const returnedProductId = firstValue(record, 'applicationProductDetailsId', 'ApplicationProductDetailsId');
+      if (
+        returnedProductId !== undefined &&
+        returnedProductId !== null &&
+        String(returnedProductId).trim() !== '' &&
+        String(returnedProductId) !== String(selectedProductId)
+      ) {
+        throw new Error('The Field Verification response belongs to a different application product.');
+      }
+
+      return {
+        fieldVerificationTypeName: String(
+          firstValue(record, 'fieldVerificationTypeName', 'FieldVerificationTypeName') ?? ''
+        ).trim(),
+      };
+    });
+}
+
+function getFieldVerificationDisplayNames(records) {
+  const names = [];
+  records.forEach((record) => {
+    const name = String(record?.fieldVerificationTypeName || '').trim();
+    if (name && !names.some((existing) => existing.toLowerCase() === name.toLowerCase())) {
+      names.push(name);
+    }
+  });
+  return names;
 }
 
 function firstValue(row, ...keys) {
@@ -351,9 +419,15 @@ export default function PdfView() {
   const location = useLocation();
   const { applications, getApplication, loadApplicationFromBackend, saveApplication } = useApplicationDraftStore();
   const appData = applications[applicationId] || getApplication(applicationId) || {};
+  const requestedProductDetailsId = new URLSearchParams(location.search).get('applicationProductDetailsId') ||
+    appData?.applicationProductDetailsId ||
+    appData?.ApplicationProductDetailsId ||
+    '';
+  const fieldVerificationProductId = String(requestedProductDetailsId ?? '').trim();
   const applicationDisplayId = buildApplicationDisplayId(appData, applicationId);
   const pdfRef = useRef();
   const prepTokenRef = useRef(null);
+  const fieldVerificationRequestRef = useRef(0);
 
   // Status 6 (Returned to RM) resubmission state
   const [showResubmitModal, setShowResubmitModal] = useState(false);
@@ -384,6 +458,13 @@ export default function PdfView() {
   // Co-Applicant Address Proof images keyed by applicantSequence (1, 2, ...)
   const [coApplicantProofPhotos, setCoApplicantProofPhotos] = useState({});
   const [isProofPhotosDownloading, setIsProofPhotosDownloading] = useState(false);
+  const [fieldVerificationState, setFieldVerificationState] = useState({
+    status: 'loading',
+    productId: '',
+    records: [],
+    error: '',
+  });
+  const [fieldVerificationRetry, setFieldVerificationRetry] = useState(0);
   const [isMastersLoading, setIsMastersLoading] = useState(true);
   const [isMetadataLoading, setIsMetadataLoading] = useState(true);
   const [isDocsDownloading, setIsDocsDownloading] = useState(true);
@@ -456,6 +537,62 @@ export default function PdfView() {
   }, []);
 
   useEffect(() => {
+    const requestId = ++fieldVerificationRequestRef.current;
+    let active = true;
+
+    setFieldVerificationState({
+      status: 'loading',
+      productId: fieldVerificationProductId,
+      records: [],
+      error: '',
+    });
+
+    if (!fieldVerificationProductId) {
+      setFieldVerificationState({
+        status: 'error',
+        productId: fieldVerificationProductId,
+        records: [],
+        error: 'A valid selected application product is required to load Field Verification details.',
+      });
+      return () => {
+        active = false;
+      };
+    }
+
+    fieldVerificationService
+      .getVerification(fieldVerificationProductId)
+      .then((response) => {
+        if (!active || requestId !== fieldVerificationRequestRef.current) return;
+        const records = normalizeFieldVerificationRecords(response, fieldVerificationProductId);
+        setFieldVerificationState({
+          status: 'success',
+          productId: fieldVerificationProductId,
+          records,
+          error: '',
+        });
+      })
+      .catch((error) => {
+        if (!active || requestId !== fieldVerificationRequestRef.current) return;
+        const responseStatus = Number(error?.status ?? error?.response?.status);
+        const fallbackMessage = responseStatus === 401 || responseStatus === 403
+          ? 'You are not authorized to view Field Verification details for this application product.'
+          : 'Unable to load Field Verification details. Please retry before generating the PDF.';
+        setFieldVerificationState({
+          status: 'error',
+          productId: fieldVerificationProductId,
+          records: [],
+          error: responseStatus === 401 || responseStatus === 403
+            ? fallbackMessage
+            : extractApiErrorMessage(error, error?.message || fallbackMessage),
+        });
+      });
+
+    return () => {
+      active = false;
+    };
+  }, [fieldVerificationProductId, fieldVerificationRetry]);
+
+  useEffect(() => {
     let active = true;
 
     async function loadAllData() {
@@ -466,7 +603,7 @@ export default function PdfView() {
       try {
         // Hydrate full application data into draft context first (forceRefresh: true)
         try {
-          await loadApplicationFromBackend(applicationId, true);
+          await loadApplicationFromBackend(applicationId, true, requestedProductDetailsId);
         } catch (hErr) {
           console.warn('Hydration in PdfView:', hErr);
         }
@@ -537,10 +674,11 @@ export default function PdfView() {
                 String(p.agentCustomerId ?? p.AgentCustomerId) === String(applicationId)
             );
             const targetProdId =
-              matchedProduct?.applicationProductDetailsId ??
-              matchedProduct?.ApplicationProductDetailsId ??
-              fullDetailsRes?.value?.productDetails?.applicationProductDetailsId ??
-              fullDetailsRes?.value?.productDetails?.ApplicationProductDetailsId ??
+              requestedProductDetailsId ||
+              matchedProduct?.applicationProductDetailsId ||
+              matchedProduct?.ApplicationProductDetailsId ||
+              fullDetailsRes?.value?.productDetails?.applicationProductDetailsId ||
+              fullDetailsRes?.value?.productDetails?.ApplicationProductDetailsId ||
               appData.applicationProductDetailsId;
 
             const filteredKycs = rawKycList.filter((k) =>
@@ -1099,8 +1237,9 @@ export default function PdfView() {
                 String(p.agentCustomerId ?? p.AgentCustomerId) === String(applicationId)
             );
             const targetProdId =
-              matchedProduct?.applicationProductDetailsId ??
-              matchedProduct?.ApplicationProductDetailsId ??
+              requestedProductDetailsId ||
+              matchedProduct?.applicationProductDetailsId ||
+              matchedProduct?.ApplicationProductDetailsId ||
               appData.applicationProductDetailsId;
 
             // 2. Filter collateral records for this product
@@ -1140,9 +1279,10 @@ export default function PdfView() {
                 String(p.agentCustomerId ?? p.AgentCustomerId) === String(applicationId)
             );
             const proofProductId =
-              matchedProduct?.applicationProductDetailsId ??
-              matchedProduct?.ApplicationProductDetailsId ??
-              appData.applicationProductDetailsId ??
+              requestedProductDetailsId ||
+              matchedProduct?.applicationProductDetailsId ||
+              matchedProduct?.ApplicationProductDetailsId ||
+              appData.applicationProductDetailsId ||
               null;
             const mastersForProofs = await getMasterMapsPromise();
             const categoryMap = mastersForProofs?.documentTypes || masterMaps?.documentTypes || {};
@@ -1357,12 +1497,24 @@ export default function PdfView() {
     return () => {
       active = false;
     };
-  }, [applicationId]);
+  }, [applicationId, requestedProductDetailsId]);
 
   const [isGeneratingPdf, setIsGeneratingPdf] = useState(false);
   const [errorPopup, setErrorPopup] = useState(null);
 
-  const isPdfMediaReady =
+  const fieldVerificationDisplayNames = useMemo(
+    () => getFieldVerificationDisplayNames(fieldVerificationState.records),
+    [fieldVerificationState.records],
+  );
+  const hasLegacyFieldVerification =
+    fieldVerificationState.status === 'success' &&
+    fieldVerificationState.records.length > 0 &&
+    fieldVerificationDisplayNames.length === 0;
+  const isFieldVerificationReady =
+    fieldVerificationState.status === 'success' &&
+    fieldVerificationState.productId === fieldVerificationProductId;
+
+  const isBasePdfMediaReady =
     !isMastersLoading &&
     !isMetadataLoading &&
     !isDocsDownloading &&
@@ -1370,10 +1522,20 @@ export default function PdfView() {
     !isApplicantPhotoLoading &&
     customerProofsReady &&
     !isProofPhotosDownloading;
+  const isPdfMediaReady = isBasePdfMediaReady && isFieldVerificationReady;
+  const isPdfPreparationPending =
+    !isBasePdfMediaReady ||
+    fieldVerificationState.status === 'loading' ||
+    (fieldVerificationState.status === 'success' && !isFieldVerificationReady);
+  const pdfPreparationLabel = fieldVerificationState.status === 'loading'
+    ? 'Loading Field Verification...'
+    : fieldVerificationState.status === 'error'
+      ? 'Field Verification unavailable'
+      : 'Preparing documents...';
 
   // Global preparation loader lifecycle: displays existing Sivels global loader while documents/media prepare
   useEffect(() => {
-    if (!isPdfMediaReady) {
+    if (isPdfPreparationPending) {
       if (!prepTokenRef.current) {
         prepTokenRef.current = showLoader({
           message: 'Preparing application documents...',
@@ -1393,7 +1555,7 @@ export default function PdfView() {
         prepTokenRef.current = null;
       }
     };
-  }, [isPdfMediaReady, showLoader, hideLoader]);
+  }, [isPdfPreparationPending, showLoader, hideLoader]);
 
   // Shared helper to generate jsPDF instance from DOM
   const generatePdfInstance = async () => {
@@ -1486,12 +1648,13 @@ export default function PdfView() {
   // the hydrated application/KYC data instead of hardcoding it.
   const saveApplicationPdfToServer = async (pdf, fileName) => {
     const productId =
-      appData?.applicationProductDetailsId ??
-      appData?.ApplicationProductDetailsId ??
-      liveApplicantKyc?.applicationProductDetailsId ??
-      liveApplicantKyc?.ApplicationProductDetailsId ??
-      liveAllKycRecords?.find((row) => row?.applicationProductDetailsId ?? row?.ApplicationProductDetailsId)?.applicationProductDetailsId ??
-      liveAllKycRecords?.find((row) => row?.applicationProductDetailsId ?? row?.ApplicationProductDetailsId)?.ApplicationProductDetailsId;
+      requestedProductDetailsId ||
+      appData?.applicationProductDetailsId ||
+      appData?.ApplicationProductDetailsId ||
+      liveApplicantKyc?.applicationProductDetailsId ||
+      liveApplicantKyc?.ApplicationProductDetailsId ||
+      liveAllKycRecords?.find((row) => row?.applicationProductDetailsId || row?.ApplicationProductDetailsId)?.applicationProductDetailsId ||
+      liveAllKycRecords?.find((row) => row?.applicationProductDetailsId || row?.ApplicationProductDetailsId)?.ApplicationProductDetailsId;
     const customerId =
       liveCustomer?.agentCustomerId ??
       liveCustomer?.AgentCustomerId ??
@@ -2862,12 +3025,17 @@ export default function PdfView() {
   };
 
   const handleConfirmAndContinue = () => {
-    const nextRoute = location.state?.closeTo || ROUTES.SCHEDULE_CHARGES.replace(':applicationId', applicationId);
+    const nextRoute = location.state?.closeTo || buildApplicationRoute(
+      ROUTES.SCHEDULE_CHARGES,
+      applicationId,
+      requestedProductDetailsId,
+      { flow: 'wizard' },
+    );
     navigate(nextRoute, {
       state: {
         fromReview: true,
-        returnTo: ROUTES.APPLICATION_PDF_VIEW.replace(':applicationId', applicationId),
-        collateralRoute: ROUTES.COLLATERAL.replace(':applicationId', applicationId),
+        returnTo: buildApplicationRoute(ROUTES.APPLICATION_PDF_VIEW, applicationId, requestedProductDetailsId, { flow: 'wizard' }),
+        collateralRoute: location.state?.returnTo || buildApplicationRoute(ROUTES.COLLATERAL, applicationId, requestedProductDetailsId, { flow: 'wizard' }),
       },
     });
   };
@@ -3052,6 +3220,36 @@ export default function PdfView() {
         )}
       </Modal>
 
+      {fieldVerificationState.status === 'error' && fieldVerificationState.productId === fieldVerificationProductId && (
+        <div
+          data-cm-bypass-lock
+          role="alert"
+          style={{
+            display: 'flex',
+            alignItems: 'center',
+            justifyContent: 'space-between',
+            gap: '12px',
+            marginBottom: '12px',
+            padding: '9px 12px',
+            border: '1px solid #fecaca',
+            borderRadius: '6px',
+            background: '#fef2f2',
+            color: '#991b1b',
+            fontSize: '12px',
+          }}
+        >
+          <span>{fieldVerificationState.error}</span>
+          <Button
+            variant="secondary"
+            size="sm"
+            onClick={() => setFieldVerificationRetry((value) => value + 1)}
+            disabled={isGeneratingPdf}
+          >
+            Retry Field Verification
+          </Button>
+        </div>
+      )}
+
       <div className="pdf-controls" data-cm-bypass-lock>
         <Button
           variant="secondary"
@@ -3063,7 +3261,7 @@ export default function PdfView() {
           {isGeneratingPdf && !isPdfSaving
             ? 'Generating PDF...'
             : !isPdfMediaReady
-            ? 'Preparing documents...'
+            ? pdfPreparationLabel
             : 'Download PDF'}
         </Button>
         {!isBackOfficeView && (
@@ -3071,7 +3269,7 @@ export default function PdfView() {
             {isGeneratingPdf && isPdfSaving
               ? 'Saving...'
               : !isPdfMediaReady
-              ? 'Preparing documents...'
+              ? pdfPreparationLabel
               : 'Save'}
           </Button>
         )}
@@ -3096,7 +3294,7 @@ export default function PdfView() {
           <Button
             variant="primary"
             onClick={handleOpenResubmitModal}
-            disabled={isGeneratingPdf || !isPdfMediaReady}
+            disabled={isGeneratingPdf || !isBasePdfMediaReady}
           >
             Resubmit to Back Office
           </Button>
@@ -3104,7 +3302,7 @@ export default function PdfView() {
           <Button
             variant="primary"
             onClick={handleConfirmAndContinue}
-            disabled={isGeneratingPdf || !isPdfMediaReady}
+            disabled={isGeneratingPdf || !isBasePdfMediaReady}
           >
             Confirm & Continue to Charges
           </Button>
@@ -3853,6 +4051,43 @@ export default function PdfView() {
                 <tr>
                   <td className="pdf-row-header">Property Usage</td>
                   <td>N/A (Not Applicable)</td>
+                </tr>
+              </tbody>
+            </table>
+          )}
+
+          {/* STEP 9: FIELD VERIFICATION (saved type names only) */}
+          <div className="pdf-section-title">STEP 9: FIELD VERIFICATION</div>
+          {isFieldVerificationReady && fieldVerificationDisplayNames.length > 0 ? (
+            <table className="pdf-table">
+              <thead>
+                <tr>
+                  <th>S.No</th>
+                  <th>Field Verification Type</th>
+                </tr>
+              </thead>
+              <tbody>
+                {fieldVerificationDisplayNames.map((name, index) => (
+                  <tr key={`${name}-${index}`}>
+                    <td>{index + 1}</td>
+                    <td>{name}</td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          ) : (
+            <table className="pdf-table">
+              <tbody>
+                <tr>
+                  <td colSpan={2}>
+                    {isFieldVerificationReady
+                      ? (hasLegacyFieldVerification
+                        ? 'Verification Type Not Available'
+                        : 'No Field Verification Submitted')
+                      : fieldVerificationState.status === 'error'
+                        ? 'Field Verification details are unavailable. Retry before generating a new PDF.'
+                        : 'Loading Field Verification details...'}
+                  </td>
                 </tr>
               </tbody>
             </table>

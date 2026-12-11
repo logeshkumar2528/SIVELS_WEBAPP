@@ -12,7 +12,7 @@
  */
 
 import React, { useState, useEffect } from 'react';
-import { useParams, useNavigate } from 'react-router-dom';
+import { useParams, useNavigate, useSearchParams } from 'react-router-dom';
 import iconMap from '../../config/iconMap';
 import { buildRoute, ROUTES } from '../../config/routeConfig';
 import { useVerificationWorkspace } from '../../hooks/useVerificationWorkspace';
@@ -30,9 +30,14 @@ function formatCurrency(amount) {
 export default function SubmitToCreditDetail() {
   const { customerId } = useParams();
   const navigate = useNavigate();
+  const [searchParams] = useSearchParams();
+  const selectedApplicationProductDetailsId = searchParams.get('applicationProductDetailsId') || null;
 
   // Load real application details from backend via hook
-  const { verificationData, loading, error, refetch } = useVerificationWorkspace(customerId);
+  const { verificationData, loading, error, refetch } = useVerificationWorkspace(
+    customerId,
+    selectedApplicationProductDetailsId,
+  );
 
   // Modal view states for the two documents
   const [activeModalDoc, setActiveModalDoc] = useState(null); // 'APP_FORM' | 'VERIF_REPORT' | null

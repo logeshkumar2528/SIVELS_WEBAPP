@@ -57,6 +57,12 @@ function composeFullName(person = {}) {
     .join(' ');
 }
 
+function firstNonBlank(...values) {
+  return values.find(
+    (value) => typeof value === 'string' && value.trim().length > 0,
+  ) ?? '';
+}
+
 function createEmptyPerson(overrides = {}) {
   return {
     personalInformationId: overrides.personalInformationId || null,
@@ -613,7 +619,10 @@ export default function CustomerRegistration() {
   const [errors, setErrors] = useState({});
   const [errorPopup, setErrorPopup] = useState(null);
   const hasUserEditedRef = useRef(false);
-  const aadhaarPrefillLoadedRef = useRef('');
+  const aadhaarPrefillLoadedRef = useRef(new Set());
+  const aadhaarPrefillPendingRef = useRef(new Set());
+  const formRef = useRef(form);
+  formRef.current = form;
   const prevAppIdRef = useRef(appId);
 
   const [isLoadingMasters, setIsLoadingMasters] = useState(false);
@@ -727,35 +736,49 @@ export default function CustomerRegistration() {
   useEffect(() => {
     const kyc = appData?.sections?.kycDocuments?.applicant || appData?.kycDocuments?.applicant || {};
     const kycDocumentId = kyc.kycDocumentId || kyc.applicationKYCDocumentId || kyc.ApplicationKYCDocumentId;
-    if (!kycDocumentId || aadhaarPrefillLoadedRef.current === String(kycDocumentId)) return;
+    const prefillKey = `app:${kycDocumentId}`;
+    if (
+      !kycDocumentId ||
+      aadhaarPrefillLoadedRef.current.has(prefillKey) ||
+      aadhaarPrefillPendingRef.current.has(prefillKey)
+    ) return;
 
+    aadhaarPrefillPendingRef.current.add(prefillKey);
     let active = true;
     (async () => {
       try {
         const response = await rmCustomerService.getAadhaarPersonalPrefill(kycDocumentId);
         const data = response?.data?.data || response?.data?.value || response?.data || response?.value || response;
         const person = Array.isArray(data) ? data[0] : data;
-        if (!active || !person) return;
-        aadhaarPrefillLoadedRef.current = String(kycDocumentId);
+        if (!active) return;
+        aadhaarPrefillLoadedRef.current.add(prefillKey);
+        if (!person) return;
+        const latestForm = formRef.current;
         const next = {
-          ...form,
+          ...latestForm,
           applicant: {
-            ...form.applicant,
-            relationshipWithApplicant: person.relationshipId ?? person.RelationshipId ?? form.applicant.relationshipWithApplicant,
-            title: person.titleId ?? person.TitleId ?? form.applicant.title,
-            firstName: person.firstName ?? person.FirstName ?? form.applicant.firstName,
-            middleName: person.middleName ?? person.MiddleName ?? form.applicant.middleName,
-            lastName: person.lastName ?? person.LastName ?? form.applicant.lastName,
-            fatherOrSpouseName: person.fatherSpouseName ?? person.FatherSpouseName ?? form.applicant.fatherOrSpouseName,
-            dateOfBirth: person.dateOfBirth ?? person.DateOfBirth ?? form.applicant.dateOfBirth,
-            gender: person.genderId ?? person.GenderId ?? form.applicant.gender,
-            mobileNo: person.mobileNumber ?? person.MobileNumber ?? person.mobile ?? person.Mobile ?? person.aadhaarLinkedMobileNumber ?? person.AadhaarLinkedMobileNumber ?? form.applicant.mobileNo,
+            ...latestForm.applicant,
+            relationshipWithApplicant: person.relationshipId ?? person.RelationshipId ?? latestForm.applicant.relationshipWithApplicant,
+            title: person.titleId ?? person.TitleId ?? latestForm.applicant.title,
+            firstName: person.firstName ?? person.FirstName ?? latestForm.applicant.firstName,
+            middleName: person.middleName ?? person.MiddleName ?? latestForm.applicant.middleName,
+            lastName: person.lastName ?? person.LastName ?? latestForm.applicant.lastName,
+            fatherOrSpouseName: firstNonBlank(
+              latestForm.applicant.fatherOrSpouseName,
+              person.fatherSpouseName,
+              person.FatherSpouseName,
+            ),
+            dateOfBirth: person.dateOfBirth ?? person.DateOfBirth ?? latestForm.applicant.dateOfBirth,
+            gender: person.genderId ?? person.GenderId ?? latestForm.applicant.gender,
+            mobileNo: person.mobileNumber ?? person.MobileNumber ?? person.mobile ?? person.Mobile ?? person.aadhaarLinkedMobileNumber ?? person.AadhaarLinkedMobileNumber ?? latestForm.applicant.mobileNo,
           },
         };
         setForm(next);
         saveApplication(appId, buildRegistrationPayload(next, getApplication(appId), applicantHeaderName));
       } catch (error) {
         console.error('Unable to load Aadhaar personal prefill:', error);
+      } finally {
+        aadhaarPrefillPendingRef.current.delete(prefillKey);
       }
     })();
     return () => { active = false; };
@@ -772,7 +795,13 @@ export default function CustomerRegistration() {
     (async () => {
       const prefills = await Promise.all(kycApplicants.map(async (kyc, index) => {
         const kycDocumentId = kyc?.kycDocumentId || kyc?.applicationKYCDocumentId || kyc?.ApplicationKYCDocumentId;
-        if (!kycDocumentId || aadhaarPrefillLoadedRef.current === `co:${index}:${kycDocumentId}`) return null;
+        const prefillKey = `co:${index}:${kycDocumentId}`;
+        if (
+          !kycDocumentId ||
+          aadhaarPrefillLoadedRef.current.has(prefillKey) ||
+          aadhaarPrefillPendingRef.current.has(prefillKey)
+        ) return null;
+        aadhaarPrefillPendingRef.current.add(prefillKey);
         try {
           const response = await rmCustomerService.getAadhaarPersonalPrefill(kycDocumentId);
           const data = response?.data?.data || response?.data?.value || response?.data || response?.value || response;
@@ -781,6 +810,8 @@ export default function CustomerRegistration() {
         } catch (error) {
           console.error(`Unable to load Aadhaar personal prefill for co-applicant ${index + 1}:`, error);
           return null;
+        } finally {
+          aadhaarPrefillPendingRef.current.delete(prefillKey);
         }
       }));
 
@@ -788,13 +819,14 @@ export default function CustomerRegistration() {
       const validPrefills = prefills.filter(Boolean);
       if (validPrefills.length === 0) return;
 
+      const latestForm = formRef.current;
       const next = {
-        ...form,
-        coApplicants: form.coApplicants.map((coApplicant, index) => {
+        ...latestForm,
+        coApplicants: latestForm.coApplicants.map((coApplicant, index) => {
           const match = validPrefills.find((item) => item.index === index);
           if (!match) return coApplicant;
           const person = match.person;
-          aadhaarPrefillLoadedRef.current = `co:${index}:${match.kycDocumentId}`;
+          aadhaarPrefillLoadedRef.current.add(`co:${index}:${match.kycDocumentId}`);
           return {
             ...coApplicant,
             relationshipWithApplicant: person.relationshipId ?? person.RelationshipId ?? coApplicant.relationshipWithApplicant,
@@ -802,7 +834,11 @@ export default function CustomerRegistration() {
             firstName: person.firstName ?? person.FirstName ?? coApplicant.firstName,
             middleName: person.middleName ?? person.MiddleName ?? coApplicant.middleName,
             lastName: person.lastName ?? person.LastName ?? coApplicant.lastName,
-            fatherOrSpouseName: person.fatherSpouseName ?? person.FatherSpouseName ?? coApplicant.fatherOrSpouseName,
+            fatherOrSpouseName: firstNonBlank(
+              coApplicant.fatherOrSpouseName,
+              person.fatherSpouseName,
+              person.FatherSpouseName,
+            ),
             dateOfBirth: person.dateOfBirth ?? person.DateOfBirth ?? coApplicant.dateOfBirth,
             gender: person.genderId ?? person.GenderId ?? coApplicant.gender,
             mobileNo: person.mobileNumber ?? person.MobileNumber ?? person.mobile ?? person.Mobile ?? person.aadhaarLinkedMobileNumber ?? person.AadhaarLinkedMobileNumber ?? coApplicant.mobileNo,
@@ -1302,7 +1338,7 @@ export default function CustomerRegistration() {
             <div>
               <div className="ad-title-row">
                 <h1 className="ad-page-title">Step 3: Personal Information</h1>
-                <span className="ad-step-badge">Step 3 of 11</span>
+                <span className="ad-step-badge">Step 3 of {applicationSteps.length}</span>
               </div>
             </div>
           </div>
