@@ -29,6 +29,7 @@ import { apiFetch } from '../../../../../../Core/src/api/apiFetch';
 import { API_BASE_URL } from '../../../../../../Core/src/api/apiConfig';
 import { getAccessToken } from '../../../../../../Core/src/auth/tokenStore';
 import { needsAuthedFetch } from '../../../../../../Core/src/auth/useAuthedObjectUrl';
+import AuthImage from '../../../../../../Core/src/auth/AuthImage';
 import { hasPermission } from '../../../../../../Core/src/auth/permissions';
 import { getStoredRoleCode } from '../../../../../../Core/src/auth/session';
 import React, { useState, useMemo, useEffect, useRef, useCallback } from 'react';
@@ -78,6 +79,117 @@ const LandmarkIcon = iconMap['Landmark'];
 const UserIcon = iconMap['User'];
 const PlusIcon = iconMap['Plus'] || iconMap['FilePlus'];
 const XIcon = iconMap['X'];
+
+function getFieldVerificationValue(record, ...keys) {
+  for (const key of keys) {
+    if (record?.[key] !== undefined && record?.[key] !== null) return record[key];
+  }
+  return '';
+}
+
+function getFieldVerificationRecords(records, label) {
+  const target = String(label || '').toLowerCase();
+  return (Array.isArray(records) ? records : []).filter((record) => {
+    const name = String(getFieldVerificationValue(
+      record,
+      'fieldVerificationTypeName',
+      'FieldVerificationTypeName',
+      'fieldVerificationTypeCode',
+      'FieldVerificationTypeCode',
+    ) || '').toLowerCase();
+    return name.includes(target);
+  });
+}
+
+function FieldVerificationPanel({ records, label }) {
+  const [selectedImage, setSelectedImage] = useState(null);
+  const [downloadingImageId, setDownloadingImageId] = useState(null);
+  const matchedRecords = getFieldVerificationRecords(records, label);
+
+  const handleDownload = async (image) => {
+    const imageId = getFieldVerificationValue(image, 'fieldVerificationImageId', 'FieldVerificationImageId', 'id', 'Id');
+    if (!imageId) return;
+
+    const imageUrl = `${API_BASE}/field-verification/images/${encodeURIComponent(imageId)}/file`;
+    setDownloadingImageId(String(imageId));
+    try {
+      const response = await apiFetch(imageUrl);
+      if (!response.ok) throw new Error(`Image download failed (${response.status})`);
+      const blob = await response.blob();
+      const objectUrl = URL.createObjectURL(blob);
+      const anchor = document.createElement('a');
+      anchor.href = objectUrl;
+      anchor.download = getFieldVerificationValue(image, 'originalFileName', 'OriginalFileName', 'fileName', 'FileName') || `${label.toLowerCase()}-fi-${imageId}.jpg`;
+      document.body.appendChild(anchor);
+      anchor.click();
+      anchor.remove();
+      URL.revokeObjectURL(objectUrl);
+    } catch (error) {
+      console.error('Field Verification image download failed', error);
+    } finally {
+      setDownloadingImageId(null);
+    }
+  };
+
+  return (
+    <div className="bo-cv-field-verification-panel">
+      <div className="bo-cv-field-verification-heading">
+        <h3>{label} FI</h3>
+        <span>{matchedRecords.length ? `${matchedRecords.length} verification record${matchedRecords.length === 1 ? '' : 's'}` : 'No records found'}</span>
+      </div>
+
+      {!matchedRecords.length ? (
+        <p className="bo-cv-field-verification-empty">No {label.toLowerCase()} field verification has been submitted by the RM.</p>
+      ) : matchedRecords.map((record, recordIndex) => {
+        const imagesValue = getFieldVerificationValue(record, 'images', 'Images', 'fieldVerificationImages', 'FieldVerificationImages');
+        const images = Array.isArray(imagesValue) ? imagesValue : [];
+        const remarks = getFieldVerificationValue(record, 'remarks', 'Remarks');
+
+        return (
+          <div className="bo-cv-field-verification-record" key={String(getFieldVerificationValue(record, 'fieldVerificationId', 'FieldVerificationId') || recordIndex)}>
+            <div className="bo-cv-field-verification-meta">
+              <span>Remarks</span>
+              <strong>{remarks || 'Not provided'}</strong>
+            </div>
+            <div className="bo-cv-field-verification-photos">
+              {images.length ? images.map((image, imageIndex) => {
+                const imageId = getFieldVerificationValue(image, 'fieldVerificationImageId', 'FieldVerificationImageId', 'id', 'Id');
+                const imageType = getFieldVerificationValue(image, 'imageType', 'ImageType') || 'Other';
+                const address = getFieldVerificationValue(image, 'stampAddress', 'StampAddress');
+                const latitude = getFieldVerificationValue(image, 'stampLatitude', 'StampLatitude');
+                const longitude = getFieldVerificationValue(image, 'stampLongitude', 'StampLongitude');
+                const capturedOn = getFieldVerificationValue(image, 'stampDateTimeText', 'StampDateTimeText', 'stampCapturedOn', 'StampCapturedOn');
+                const imageUrl = imageId ? `${API_BASE}/field-verification/images/${encodeURIComponent(imageId)}/file` : '';
+
+                return (
+                  <div className="bo-cv-field-verification-photo" key={String(imageId || imageIndex)}>
+                    {imageUrl ? <button type="button" className="bo-cv-field-verification-image-button" onClick={() => setSelectedImage({ url: imageUrl, type: imageType })} title="Click to view image"><AuthImage src={imageUrl} alt={`${label} FI ${imageType}`} /></button> : <div className="bo-cv-field-verification-photo-missing">Photo unavailable</div>}
+                    <div className="bo-cv-field-verification-photo-details">
+                      <strong>{imageType}</strong>
+                      {address && <span>{address}</span>}
+                      {(latitude || longitude) && <span>GPS: {latitude || '—'}, {longitude || '—'}</span>}
+                      {capturedOn && <span>{capturedOn}</span>}
+                      {imageId && <button type="button" className="bo-cv-field-verification-download" onClick={() => handleDownload(image)} disabled={downloadingImageId === String(imageId)}>{downloadingImageId === String(imageId) ? 'Downloading…' : 'Download image'}</button>}
+                    </div>
+                  </div>
+                );
+              }) : <p className="bo-cv-field-verification-empty">No photos attached to this verification.</p>}
+            </div>
+          </div>
+        );
+      })}
+
+      {selectedImage && (
+        <div className="bo-cv-field-verification-modal" role="dialog" aria-modal="true" aria-label={`${label} FI image preview`} onClick={() => setSelectedImage(null)}>
+          <div className="bo-cv-field-verification-modal-content" onClick={(event) => event.stopPropagation()}>
+            <button type="button" className="bo-cv-field-verification-modal-close" onClick={() => setSelectedImage(null)} aria-label="Close image preview">×</button>
+            <AuthImage src={selectedImage.url} alt={`${label} FI ${selectedImage.type}`} />
+          </div>
+        </div>
+      )}
+    </div>
+  );
+}
 const RefreshCwIcon = iconMap['RefreshCw'];
 const SaveIcon = iconMap['Save'];
 const BadgeIndianRupeeIcon = iconMap['BadgeIndianRupee'];
@@ -13692,38 +13804,17 @@ export default function CustomerVerification({
               <div className="bo-cv-unified-section-content">
                 {/* ── STEP 03: PROPERTY FI ── */}
                 {effectiveActiveStep === 8 && !isUnsecured && (
-                  <div className="bo-cv-placeholder-panel">
-                    <div className="bo-cv-placeholder-icon">
-                      {BuildingIcon && <BuildingIcon size={40} />}
-                    </div>
-                    <span className="bo-cv-placeholder-badge">PENDING IMPLEMENTATION</span>
-                    <h3>Property FI — implementation pending</h3>
-                    <p>Property field investigation module integration is scheduled for future underwriting release.</p>
-                  </div>
+                  <FieldVerificationPanel records={verificationData?.fieldVerification} label="Property" />
                 )}
 
                 {/* ── STEP 04: OFFICE FI ── */}
                 {effectiveActiveStep === 9 && !isUnsecured && (
-                  <div className="bo-cv-placeholder-panel">
-                    <div className="bo-cv-placeholder-icon">
-                      {BuildingIcon && <BuildingIcon size={40} />}
-                    </div>
-                    <span className="bo-cv-placeholder-badge">PENDING IMPLEMENTATION</span>
-                    <h3>Office FI — implementation pending</h3>
-                    <p>Office field investigation module integration is scheduled for future underwriting release.</p>
-                  </div>
+                  <FieldVerificationPanel records={verificationData?.fieldVerification} label="Office" />
                 )}
 
                 {/* ── STEP 05: RESIDENCE FI ── */}
                 {effectiveActiveStep === 10 && !isUnsecured && (
-                  <div className="bo-cv-placeholder-panel">
-                    <div className="bo-cv-placeholder-icon">
-                      {BuildingIcon && <BuildingIcon size={40} />}
-                    </div>
-                    <span className="bo-cv-placeholder-badge">PENDING IMPLEMENTATION</span>
-                    <h3>Residence FI — implementation pending</h3>
-                    <p>Residence field investigation module integration is scheduled for future underwriting release.</p>
-                  </div>
+                  <FieldVerificationPanel records={verificationData?.fieldVerification} label="Residence" />
                 )}
 
                 {/* ── STEP 03: LEGAL REPORT (INTERNAL STEP 11) & TECHNICAL REPORT (INTERNAL STEP 12) ── */}

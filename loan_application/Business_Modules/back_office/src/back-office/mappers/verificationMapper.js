@@ -571,6 +571,11 @@ export function mapApplicationFullDetails(response, extraDocs = [], identityOpti
       getValue(customer, 'applicationProductDetailsId', 'ApplicationProductDetailsId') ||
       null;
 
+  const fieldVerificationValue = response.fieldVerification || response.FieldVerification;
+  const fieldVerification = Array.isArray(fieldVerificationValue)
+    ? fieldVerificationValue
+    : (fieldVerificationValue ? [fieldVerificationValue] : []);
+
   return {
     customerId: String(agentCustomerId),
     agentCustomerId: agentCustomerId ? Number(agentCustomerId) : null,
@@ -614,6 +619,7 @@ export function mapApplicationFullDetails(response, extraDocs = [], identityOpti
     scheduleCharges,
     documentChecklist,
     declaration,
+    fieldVerification,
 
     raw: response,
   };

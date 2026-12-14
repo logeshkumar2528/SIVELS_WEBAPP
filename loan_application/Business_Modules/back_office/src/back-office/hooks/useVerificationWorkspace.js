@@ -47,10 +47,13 @@ export function useVerificationWorkspace(agentCustomerId, selectedApplicationPro
     const requestVersion = ++requestVersionRef.current;
 
     try {
-      const [customerResult, productResult, documentResult] = await Promise.allSettled([
+      const [customerResult, productResult, documentResult, fieldVerificationResult] = await Promise.allSettled([
         backOfficeService.getCustomerById(agentCustomerId),
         backOfficeService.getApplicationProductDetailsByCustomer(agentCustomerId),
         backOfficeService.getCustomerDocuments(agentCustomerId),
+        requestedProductId
+          ? backOfficeService.getFieldVerificationByApplication(requestedProductId)
+          : Promise.resolve([]),
       ]);
 
       if (customerResult.status === 'rejected') throw customerResult.reason;
@@ -63,9 +66,13 @@ export function useVerificationWorkspace(agentCustomerId, selectedApplicationPro
           ? documentResult.value
           : (documentResult.value?.data || documentResult.value?.value || documentResult.value?.result || [documentResult.value]).filter(Boolean))
         : [];
+      const fieldVerification = fieldVerificationResult.status === 'fulfilled'
+        ? fieldVerificationResult.value
+        : [];
       const rawPayload = {
         customer: customerRecord,
         productDetails: productRecord,
+        fieldVerification,
       };
 
       if (isMountedRef.current && requestVersion === requestVersionRef.current) {
