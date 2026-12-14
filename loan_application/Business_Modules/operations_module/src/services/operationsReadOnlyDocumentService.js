@@ -1,4 +1,5 @@
 import axiosInstance from '../../../../Core/src/api/axiosInstance';
+import { apiFetch } from '../../../../Core/src/api/apiFetch';
 import {
   downloadAgentCustomerDocument,
   downloadCustomerDocumentProof,
@@ -236,6 +237,61 @@ function normalizeVerificationDocument(row, applicationProductDetailsId) {
   };
 }
 
+function normalizeFieldVerificationDocuments(response, applicationProductDetailsId) {
+  return toList(response).flatMap((record) => {
+    const verificationType = String(readValue(
+      record,
+      'fieldVerificationTypeName',
+      'FieldVerificationTypeName',
+      'fieldVerificationTypeCode',
+      'FieldVerificationTypeCode'
+    ) || 'Field Verification');
+    const remarks = readValue(record, 'remarks', 'Remarks') || '';
+    const images = toList(readValue(record, 'images', 'Images', 'fieldVerificationImages', 'FieldVerificationImages'));
+
+    return images.map((image) => {
+      const imageId = readValue(image, 'fieldVerificationImageId', 'FieldVerificationImageId', 'id', 'Id');
+      const imageType = readValue(image, 'imageType', 'ImageType') || 'Other';
+      const address = readValue(image, 'stampAddress', 'StampAddress') || '';
+      const latitude = readValue(image, 'stampLatitude', 'StampLatitude');
+      const longitude = readValue(image, 'stampLongitude', 'StampLongitude');
+      const capturedOn = readValue(image, 'stampDateTimeText', 'StampDateTimeText', 'stampCapturedOn', 'StampCapturedOn');
+      const fileName = readValue(image, 'originalFileName', 'OriginalFileName', 'fileName', 'FileName')
+        || `${verificationType.toLowerCase().replace(/\s+/g, '-')}-${imageType.toLowerCase()}-${imageId || 'image'}.jpg`;
+
+      return {
+        source: 'FieldVerification',
+        sourceLabel: `Field Verification · ${verificationType}`,
+        id: imageId,
+        applicationProductDetailsId,
+        applicantSequence: 0,
+        documentType: verificationType,
+        documentName: String(fileName),
+        fileName: String(fileName),
+        filePath: '',
+        contentType: readValue(image, 'contentType', 'ContentType') || 'image/jpeg',
+        createdAt: capturedOn,
+        remarks,
+        imageType,
+        stampAddress: address,
+        stampLatitude: latitude,
+        stampLongitude: longitude,
+        stampCapturedOn: capturedOn,
+        canView: imageId !== null,
+      };
+    }).filter((document) => document.id !== null);
+  });
+}
+
+async function downloadFieldVerificationImage(imageId) {
+  const response = await apiFetch(`/field-verification/images/${encodeURIComponent(imageId)}/file`);
+  if (!response.ok) throw new Error(`Field Verification image download failed (${response.status})`);
+  return {
+    blob: await response.blob(),
+    contentType: response.headers.get('content-type') || 'image/jpeg',
+  };
+}
+
 export const operationsReadOnlyDocumentService = {
   async loadAllDocuments(application) {
     const context = await resolveApplicationContext(application);
@@ -304,17 +360,27 @@ export const operationsReadOnlyDocumentService = {
     }
 
     try {
-      const response = await backOfficeService.getApplicationDocuments(context.applicationProductDetailsId);
-      const documents = toList(response)
+      const [applicationDocumentsResult, fieldVerificationResult] = await Promise.allSettled([
+        backOfficeService.getApplicationDocuments(context.applicationProductDetailsId),
+        backOfficeService.getFieldVerificationByApplication(context.applicationProductDetailsId),
+      ]);
+      if (applicationDocumentsResult.status === 'rejected') throw applicationDocumentsResult.reason;
+
+      const documents = toList(applicationDocumentsResult.value)
         .filter((row) => CONFIRMED_VERIFICATION_TYPES[String(
           readValue(row, 'documentType', 'DocumentType', 'documentTypeCode', 'DocumentTypeCode') || ''
         ).toUpperCase()])
         .map((row) => normalizeVerificationDocument(row, context.applicationProductDetailsId))
         .filter((document) => document.id !== null);
+      const fieldVerificationDocuments = fieldVerificationResult.status === 'fulfilled'
+        ? normalizeFieldVerificationDocuments(fieldVerificationResult.value, context.applicationProductDetailsId)
+        : [];
       return {
-        documents,
+        documents: dedupeDocuments([...documents, ...fieldVerificationDocuments], context.agentCustomerId, context.applicationProductDetailsId),
         applicationProductDetailsId: context.applicationProductDetailsId,
-        warning: '',
+        warning: fieldVerificationResult.status === 'rejected' && fieldVerificationResult.reason?.response?.status !== 404
+          ? 'Field Verification documents could not be loaded.'
+          : '',
         errors: [],
       };
     } catch (error) {
@@ -334,6 +400,9 @@ export const operationsReadOnlyDocumentService = {
     }
     if (document.source === 'ApplicationKYCDocuments') {
       return downloadDocumentByPath(document.filePath);
+    }
+    if (document.source === 'FieldVerification') {
+      return downloadFieldVerificationImage(document.id);
     }
     return backOfficeService.downloadApplicationDocument(document.id);
   },
