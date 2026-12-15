@@ -200,6 +200,7 @@ export function buildOperationsKfsData({
   paymentFrequencyPeriodMonths = null,
   paymentFrequencyLabel = '',
   postApprovalKfs = null,
+  apr = null,
 }) {
   const normalizedFees = fees && fees.header !== undefined && fees.lines !== undefined
     ? fees
@@ -254,8 +255,11 @@ export function buildOperationsKfsData({
     paymentFrequencyLabel: resolveFrequencyLabel(paymentFrequencyPeriodMonths, paymentFrequencyLabel),
     installmentCount: repaymentRows.length,
     cumulativeNetDisbursement,
-    aprVerified: postApprovalKfs?.aprVerified === true,
-    aprPercent: postApprovalKfs?.aprPercent ?? null,
+    aprVerified: postApprovalKfs?.aprVerified === true || Number.isFinite(Number(apr)),
+    apr: Number.isFinite(Number(apr)) ? Number(apr) : null,
+    aprPercent: Number.isFinite(Number(apr))
+      ? Number(apr) * 100
+      : postApprovalKfs?.aprPercent ?? null,
     isEligible: isOperationsKfsEligible({
       application,
       decision,
