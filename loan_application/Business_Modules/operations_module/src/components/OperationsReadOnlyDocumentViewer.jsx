@@ -63,6 +63,9 @@ function DocumentRow({ document, onView, loading }) {
         <div className="operations-readonly-documents-metadata">
           <span>{document.sourceLabel}</span>
           {formatDate(document.createdAt) && <span>{formatDate(document.createdAt)}</span>}
+          {document.remarks && <span>Remarks: {document.remarks}</span>}
+          {document.stampAddress && <span>Address: {document.stampAddress}</span>}
+          {(document.stampLatitude || document.stampLongitude) && <span>GPS: {document.stampLatitude || '—'}, {document.stampLongitude || '—'}</span>}
         </div>
       </td>
       <td>

@@ -14784,3 +14784,152 @@
     grid-column: span 1;
   }
 }
+.bo-cv-field-verification-panel {
+  padding: 20px;
+  background: #fff;
+  border: 1px solid #dbe3ec;
+  border-radius: 8px;
+}
+
+.bo-cv-field-verification-heading,
+.bo-cv-field-verification-meta {
+  display: flex;
+  justify-content: space-between;
+  gap: 16px;
+  align-items: flex-start;
+}
+
+.bo-cv-field-verification-heading h3 {
+  margin: 0;
+}
+
+.bo-cv-field-verification-heading span,
+.bo-cv-field-verification-meta span,
+.bo-cv-field-verification-photo-details span {
+  color: #64748b;
+  font-size: 12px;
+}
+
+.bo-cv-field-verification-record {
+  margin-top: 18px;
+  padding-top: 18px;
+  border-top: 1px solid #e5e7eb;
+}
+
+.bo-cv-field-verification-meta {
+  display: grid;
+  grid-template-columns: 90px 1fr;
+}
+
+.bo-cv-field-verification-photos {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(190px, 1fr));
+  gap: 14px;
+  margin-top: 16px;
+}
+
+.bo-cv-field-verification-photo {
+  overflow: hidden;
+  border: 1px solid #dbe3ec;
+  border-radius: 6px;
+  background: #f8fafc;
+}
+
+.bo-cv-field-verification-photo img,
+.bo-cv-field-verification-photo-missing {
+  display: block;
+  width: 100%;
+  height: 150px;
+  object-fit: cover;
+}
+
+.bo-cv-field-verification-image-button {
+  display: block;
+  width: 100%;
+  padding: 0;
+  border: 0;
+  background: transparent;
+  cursor: zoom-in;
+}
+
+.bo-cv-field-verification-image-button:focus-visible {
+  outline: 2px solid #2563eb;
+  outline-offset: -2px;
+}
+
+.bo-cv-field-verification-photo-missing {
+  display: grid;
+  place-items: center;
+  color: #64748b;
+  font-size: 12px;
+}
+
+.bo-cv-field-verification-photo-details {
+  display: grid;
+  gap: 4px;
+  padding: 10px;
+}
+
+.bo-cv-field-verification-download {
+  width: fit-content;
+  margin-top: 4px;
+  padding: 5px 9px;
+  border: 1px solid #2563eb;
+  border-radius: 4px;
+  color: #2563eb;
+  background: #fff;
+  cursor: pointer;
+  font-size: 12px;
+}
+
+.bo-cv-field-verification-download:disabled {
+  cursor: wait;
+  opacity: .65;
+}
+
+.bo-cv-field-verification-modal {
+  position: fixed;
+  z-index: 1000;
+  inset: 0;
+  display: grid;
+  place-items: center;
+  padding: 24px;
+  background: rgb(15 23 42 / 75%);
+}
+
+.bo-cv-field-verification-modal-content {
+  position: relative;
+  max-width: min(92vw, 1100px);
+  max-height: 92vh;
+  padding: 12px;
+  border-radius: 8px;
+  background: #fff;
+}
+
+.bo-cv-field-verification-modal-content img {
+  display: block;
+  max-width: 88vw;
+  max-height: 86vh;
+  object-fit: contain;
+}
+
+.bo-cv-field-verification-modal-close {
+  position: absolute;
+  z-index: 1;
+  top: -14px;
+  right: -14px;
+  width: 32px;
+  height: 32px;
+  border: 0;
+  border-radius: 50%;
+  color: #fff;
+  background: #0f172a;
+  cursor: pointer;
+  font-size: 22px;
+  line-height: 1;
+}
+
+.bo-cv-field-verification-empty {
+  margin: 16px 0 0;
+  color: #64748b;
+}

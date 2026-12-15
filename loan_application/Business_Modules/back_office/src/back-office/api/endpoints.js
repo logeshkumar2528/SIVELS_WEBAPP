@@ -67,6 +67,12 @@ export const BACK_OFFICE_ENDPOINTS = {
   DOCUMENT_DOWNLOAD: (documentId) =>
     `/AgentCustomerDocument/download/${encodeURIComponent(documentId)}`,
 
+  // RM Field Verification records and uploaded image files
+  FIELD_VERIFICATION_BY_APPLICATION: (applicationProductDetailsId) =>
+    `/field-verification/${encodeURIComponent(applicationProductDetailsId)}`,
+  FIELD_VERIFICATION_IMAGE_FILE: (fieldVerificationImageId) =>
+    `/field-verification/images/${encodeURIComponent(fieldVerificationImageId)}/file`,
+
   // Back Office Operator Master & Profile
   BACK_OFFICE_MASTER: '/BackOfficeMaster',
   BACK_OFFICE_BY_ID: (id) =>

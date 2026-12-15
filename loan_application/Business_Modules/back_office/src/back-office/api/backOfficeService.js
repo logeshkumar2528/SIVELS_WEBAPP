@@ -244,6 +244,18 @@ export const backOfficeService = {
     return unwrapResponse(response);
   },
 
+  /** Retrieve RM Field Verification records for one application product. */
+  getFieldVerificationByApplication: async (applicationProductDetailsId) => {
+    const response = await axiosInstance.get(
+      BACK_OFFICE_ENDPOINTS.FIELD_VERIFICATION_BY_APPLICATION(applicationProductDetailsId)
+    );
+    return unwrapResponse(response);
+  },
+
+  /** Build the authenticated API URL for an uploaded Field Verification image. */
+  getFieldVerificationImageUrl: (fieldVerificationImageId) =>
+    BACK_OFFICE_ENDPOINTS.FIELD_VERIFICATION_IMAGE_FILE(fieldVerificationImageId),
+
   /**
    * Download a specific document file by document ID (Blob stream).
    * @param {string|number} documentId - Document ID
