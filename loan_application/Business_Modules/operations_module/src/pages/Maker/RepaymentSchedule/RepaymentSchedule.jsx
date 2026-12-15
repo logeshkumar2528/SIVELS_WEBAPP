@@ -16,6 +16,7 @@ import OperationsDocumentViewer from '../../../components/OperationsDocumentView
 import { formatTenureMonths } from '../../../components/operationsDisplayUtils';
 import { mastersLookupService, resolveFrequencyPeriodMonths } from '../../../services/mastersLookupService';
 import operationsFeesService from '../../../services/operationsFeesService';
+import operationsAPRCalculationService from '../../../services/operationsAPRCalculationService';
 import operationsLoanBasicDetailsService from '../../../services/operationsLoanBasicDetailsService';
 import operationsRepaymentScheduleService, {
   getRepaymentScheduleApiErrorMessage,
@@ -149,6 +150,27 @@ function resolveOperationsUserId(profile) {
     || storedUser.staffId;
   const number = Number(value);
   return Number.isFinite(number) && number > 0 ? number : null;
+}
+
+function resolveApplicantSequence(application) {
+  const raw = application?.applicantSequence
+    ?? application?.ApplicantSequence
+    ?? application?.selectedApplicantSequence
+    ?? application?.SelectedApplicantSequence;
+  if (raw === null || raw === undefined || String(raw).trim() === '') return 0;
+  const value = Number(raw);
+  return Number.isInteger(value) && value >= 0 ? value : null;
+}
+
+function readAprValue(record) {
+  const value = readValue(record, 'apr', 'Apr', 'APR');
+  const numeric = Number(value);
+  return Number.isFinite(numeric) ? numeric : null;
+}
+
+function activePersistedEmiDetails(details) {
+  if (!Array.isArray(details)) return [];
+  return details.filter((detail) => readValue(detail, 'isActive', 'IsActive') === true);
 }
 
 function unwrapScheduleResponse(response) {
@@ -527,6 +549,7 @@ export function InitialRepaymentSchedule({ requestMode = false } = {}) {
     message: '',
     error: '',
   });
+  const [aprState, setAprState] = useState({ status: 'idle', value: null, error: '' });
   const [scheduleVerifiedForKfs, setScheduleVerifiedForKfs] = useState(false);
   const scheduleVerificationRef = useRef({ fingerprint: null });
   const [kfsModalOpen, setKfsModalOpen] = useState(false);
@@ -540,6 +563,7 @@ export function InitialRepaymentSchedule({ requestMode = false } = {}) {
   const requestSequenceRef = useRef(0);
   const historySequenceRef = useRef(0);
   const kfsRequestSequenceRef = useRef(0);
+  const aprRequestRef = useRef(false);
   const revisionSubmittingRef = useRef(false);
   const scheduleActionRef = useRef(null);
 
@@ -701,6 +725,7 @@ export function InitialRepaymentSchedule({ requestMode = false } = {}) {
         message: '',
         error: '',
       });
+      setAprState({ status: 'idle', value: null, error: '' });
 
       try {
         if (profileError) throw new Error(profileError);
@@ -1162,6 +1187,119 @@ export function InitialRepaymentSchedule({ requestMode = false } = {}) {
   }), [ids]);
 
   const totals = useMemo(() => aggregateScheduleTotals(savedState.details), [savedState.details]);
+  const applicantSequence = resolveApplicantSequence(application);
+  const loadLatestApr = useCallback(async () => {
+    if (!requestPayload.agentCustomerId || !requestPayload.applicationProductDetailsId || requestMode) return;
+    setAprState({ status: 'loading', value: null, error: '' });
+    try {
+      const response = await operationsAPRCalculationService.getLatest(
+        requestPayload.agentCustomerId,
+        requestPayload.applicationProductDetailsId,
+      );
+      const records = Array.isArray(response) ? response : response ? [response] : [];
+      const activeRecord = records
+        .filter((record) => readValue(record, 'isActive', 'IsActive') === true)
+        .sort((left, right) => String(readValue(right, 'calculatedAt', 'CalculatedAt') || '')
+          .localeCompare(String(readValue(left, 'calculatedAt', 'CalculatedAt') || '')))[0] || null;
+      setAprState({ status: activeRecord ? 'ready' : 'empty', value: activeRecord, error: '' });
+    } catch (error) {
+      setAprState({
+        status: 'error',
+        value: null,
+        error: getRepaymentScheduleApiErrorMessage(error, 'Unable to load the latest APR.'),
+      });
+    }
+  }, [requestMode, requestPayload.agentCustomerId, requestPayload.applicationProductDetailsId]);
+
+  const calculateApr = useCallback(async ({ scheduleValue = savedState.schedule, detailsValue = savedState.details } = {}) => {
+    if (requestMode || aprRequestRef.current) return;
+    if (!requestPayload.agentCustomerId || !requestPayload.applicationProductDetailsId) {
+      setAprState({ status: 'error', value: null, error: 'Application identity is unavailable for APR calculation.' });
+      return;
+    }
+    if (!makerStaffId) {
+      setAprState({ status: 'error', value: null, error: 'Unable to resolve the authenticated staff ID for APR calculation.' });
+      return;
+    }
+    if (!scheduleValue || readValue(scheduleValue, 'isActive', 'IsActive') !== true) {
+      setAprState({ status: 'error', value: null, error: 'An active persisted repayment schedule is required before APR calculation.' });
+      return;
+    }
+    const returnedCustomerId = readValue(scheduleValue, 'agentCustomerId', 'AgentCustomerId');
+    const returnedProductId = readValue(scheduleValue, 'applicationProductDetailsId', 'ApplicationProductDetailsId');
+    if (!sameIdentifier(returnedCustomerId, requestPayload.agentCustomerId)
+      || !sameIdentifier(returnedProductId, requestPayload.applicationProductDetailsId)) {
+      setAprState({ status: 'error', value: null, error: 'The persisted repayment schedule does not match the selected application product.' });
+      return;
+    }
+    if (applicantSequence === null) {
+      setAprState({ status: 'error', value: null, error: 'The applicant sequence could not be resolved for the proposed tenure.' });
+      return;
+    }
+    const activeDetails = activePersistedEmiDetails(detailsValue);
+    if (!activeDetails.length) {
+      setAprState({ status: 'error', value: null, error: 'No active persisted EMI records are available for APR calculation.' });
+      return;
+    }
+    const normalizedFees = kfsState.fees ? mapFeesResponse(kfsState.fees) : null;
+    const feeHeaderId = readValue(normalizedFees?.header, 'operationsFeeHeaderId', 'OperationsFeeHeaderId');
+    if (!feeHeaderId) {
+      setAprState({ status: 'error', value: null, error: 'Persisted fee details are required before APR calculation.' });
+      return;
+    }
+
+    aprRequestRef.current = true;
+    setAprState({ status: 'loading', value: null, error: '' });
+    try {
+      const proposedResponse = await backOfficeService.getProposedLoan(
+        requestPayload.applicationProductDetailsId,
+        applicantSequence,
+      );
+      const proposedRecords = Array.isArray(proposedResponse)
+        ? proposedResponse
+        : proposedResponse?.records || proposedResponse?.items || [proposedResponse];
+      const proposed = proposedRecords.find((record) => readValue(record, 'isActive', 'IsActive') === true)
+        || proposedRecords[0];
+      const proposedTenure = Number(readValue(proposed, 'proposedTenureMonths', 'ProposedTenureMonths'));
+      if (!Number.isInteger(proposedTenure) || proposedTenure <= 0) {
+        throw new Error('The authoritative proposed tenure is unavailable or invalid.');
+      }
+      if (activeDetails.length !== proposedTenure) {
+        throw new Error(`APR calculation is blocked because ${activeDetails.length} active EMI records do not match the proposed tenure of ${proposedTenure} months.`);
+      }
+
+      await operationsAPRCalculationService.calculate({
+        agentCustomerId: Number(requestPayload.agentCustomerId),
+        applicationProductDetailsId: Number(requestPayload.applicationProductDetailsId),
+        calculatedBy: Number(makerStaffId),
+      });
+      const latest = await operationsAPRCalculationService.getLatest(
+        requestPayload.agentCustomerId,
+        requestPayload.applicationProductDetailsId,
+      );
+      const latestRecords = Array.isArray(latest) ? latest : latest ? [latest] : [];
+      const activeRecord = latestRecords.find((record) => readValue(record, 'isActive', 'IsActive') === true) || null;
+      if (!activeRecord || readAprValue(activeRecord) === null) {
+        throw new Error('APR calculation completed, but no active APR record was returned.');
+      }
+      setAprState({ status: 'ready', value: activeRecord, error: '' });
+      toast.success('APR calculated successfully.');
+    } catch (error) {
+      setAprState({
+        status: 'error',
+        value: null,
+        error: error?.message || getRepaymentScheduleApiErrorMessage(error, 'Unable to calculate APR.'),
+      });
+    } finally {
+      aprRequestRef.current = false;
+    }
+  }, [applicantSequence, kfsState.fees, makerStaffId, requestMode, requestPayload.agentCustomerId, requestPayload.applicationProductDetailsId, savedState.details, savedState.schedule]);
+
+  useEffect(() => {
+    if (requestMode || savedState.status !== 'ready' || kfsState.status !== 'ready') return;
+    loadLatestApr();
+  }, [kfsState.status, loadLatestApr, requestMode, savedState.status, savedState.schedule?.operationsRepaymentScheduleId, savedState.schedule?.scheduleVersion]);
+
   const busy = savedState.status === 'loading' || verifyState.status === 'loading' || buildState.status === 'loading';
   const canModifySchedule = makerCanEdit || (checkerEditAllowed && checkerEditMode);
   const workflowLocked = workflowStatus !== 'ready' || !canModifySchedule;
@@ -1277,7 +1415,9 @@ export function InitialRepaymentSchedule({ requestMode = false } = {}) {
     paymentFrequencyPeriodMonths,
     paymentFrequencyLabel,
     postApprovalKfs,
+    apr: readAprValue(aprState.value),
   }), [
+    aprState.value,
     application,
     kfsState.decision,
     kfsState.fees,
@@ -1542,6 +1682,10 @@ export function InitialRepaymentSchedule({ requestMode = false } = {}) {
         );
         if (refreshed.valid) {
           setSavedState({ status: 'ready', schedule: refreshed.value.schedule, details: refreshed.value.details, rateChange: refreshed.value.rateChange, error: '' });
+          await calculateApr({
+            scheduleValue: refreshed.value.schedule,
+            detailsValue: refreshed.value.details,
+          });
         } else {
           setRefreshState((current) => ({ ...current, scheduleError: refreshed.error }));
         }
@@ -1815,6 +1959,12 @@ export function InitialRepaymentSchedule({ requestMode = false } = {}) {
       });
       setKfsState((current) => ({ ...current, kfsFreshnessInvalidated: true }));
       setBuildState({ status: 'ready', message: 'Repayment schedule generated and verified successfully.' });
+      if (kfsState.fees) {
+        await calculateApr({
+          scheduleValue: refreshed.value.schedule,
+          detailsValue: refreshed.value.details,
+        });
+      }
     } catch (error) {
       if (requestId !== requestSequenceRef.current) return;
       const message = generated
@@ -2161,6 +2311,27 @@ export function InitialRepaymentSchedule({ requestMode = false } = {}) {
                   : 'Schedule verified. Generate KFS.')
                 : 'Verify the repayment schedule before generating KFS.'}
             </p>
+          )}
+          {!requestMode && (
+            <div className="operations-repayment-apr" role="region" aria-label="Operations APR">
+              <div>
+                <span className="operations-repayment-apr__label">Annual Percentage Rate (APR)</span>
+                <strong className="operations-repayment-apr__value">
+                  {aprState.value && readAprValue(aprState.value) !== null
+                    ? `${(readAprValue(aprState.value) * 100).toFixed(2)}%`
+                    : aprState.status === 'loading' ? 'Loading…' : 'Not calculated'}
+                </strong>
+              </div>
+              {aprState.error && <p className="operations-repayment-kfs-status operations-repayment-kfs-status--error" role="alert">{aprState.error}</p>}
+              <button
+                type="button"
+                className="operations-repayment-button operations-repayment-button--secondary"
+                onClick={() => calculateApr()}
+                disabled={aprState.status === 'loading' || workflowLocked || savedState.status !== 'ready' || kfsState.status !== 'ready' || !kfsState.fees}
+              >
+                {aprState.status === 'loading' ? 'Calculating APR…' : aprState.value ? 'Recalculate APR' : 'Calculate APR'}
+              </button>
+            </div>
           )}
           <div className="operations-repayment-summary-grid">
             {showRequestPreview ? (

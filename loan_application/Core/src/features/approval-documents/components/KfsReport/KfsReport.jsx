@@ -396,7 +396,12 @@ export default function KfsReport({
     : principal > 0 && insurancePct > 0 ? principal * (insurancePct / 100) : null;
   const feesToLender = isOperationsMode ? operationsFeesToLender : (totals.processingFee || 0) + documentationFee;
   const netDisbursed = isOperationsMode ? operationsNetDisbursed : (principal > 0 ? principal - feesToLender : null);
-  const apr = isOperationsMode ? null : (totals.emi ? calcApr(netDisbursed, totals.emi, tenure) : null);
+  const operationsApr = toNumber(pick(operationsData, ['apr', 'Apr', 'APR']));
+  const apr = isOperationsMode
+    ? (operationsApr != null
+      ? operationsApr * 100
+      : toNumber(pick(operationsData, ['aprPercent', 'AprPercent'])))
+    : (totals.emi ? calcApr(netDisbursed, totals.emi, tenure) : null);
 
   const spread = !isOperationsMode && baseRate != null && finalRate != null ? finalRate - baseRate : null;
   // Shock impact must use the disclosed loan amount (sanctioned), not a partial schedule tranche.
