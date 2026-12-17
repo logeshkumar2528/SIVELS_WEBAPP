@@ -138,12 +138,25 @@ export async function resolveForeclosureLoanIdentity(agentCustomerId, applicatio
   };
 }
 
+function readBackendMessage(data) {
+  if (data == null) return '';
+  if (typeof data === 'string') return data.trim();
+  // Approve gate and other BE envelopes: { message: { message: "..." } }
+  const nested = data?.message?.message ?? data?.Message?.message ?? data?.Message?.Message;
+  if (typeof nested === 'string' && nested.trim()) return nested.trim();
+  const direct = data?.message ?? data?.Message ?? data?.title ?? data?.Title ?? data?.error ?? data?.Error;
+  if (typeof direct === 'string' && direct.trim()) return direct.trim();
+  if (direct && typeof direct === 'object') {
+    const inner = direct.message ?? direct.Message;
+    if (typeof inner === 'string' && inner.trim()) return inner.trim();
+  }
+  return '';
+}
+
 export function getForeclosureApiErrorMessage(error, fallback = 'Unable to complete the foreclosure request.') {
   const status = error?.response?.status;
   const data = error?.response?.data;
-  const backendMessage = typeof data === 'string'
-    ? data.trim()
-    : data?.message || data?.Message || data?.title || data?.Title || data?.error || data?.Error;
+  const backendMessage = readBackendMessage(data);
 
   if (status === 400) return backendMessage || 'Validation failed. Please check the foreclosure inputs.';
   if (status === 401) return backendMessage || 'Session expired. Please sign in again.';

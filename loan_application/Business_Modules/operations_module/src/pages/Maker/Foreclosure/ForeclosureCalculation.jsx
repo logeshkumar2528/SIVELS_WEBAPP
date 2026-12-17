@@ -1,10 +1,15 @@
-import { useEffect, useMemo, useRef, useState } from 'react';
-import { ArrowLeft, RefreshCw, Save, TriangleAlert } from 'lucide-react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { ArrowLeft, Eye, FileText, RefreshCw, Save, TriangleAlert } from 'lucide-react';
 import { useNavigate, useSearchParams } from 'react-router-dom';
 import toast from 'react-hot-toast';
 import OperationsLayout from '../../../layouts/OperationsLayout';
 import { ROUTES } from '../../../config/routeConfig';
 import operationsForeclosureService, { getForeclosureApiErrorMessage, resolveForeclosureLoanIdentity } from '../../../services/operationsForeclosureService';
+import {
+  downloadForeclosureBoundPdf,
+  generateAndSaveSoaPdf,
+  loadForeclosureBoundDocumentStatuses,
+} from '../../../services/operationsForeclosureDocumentsService';
 import { formatDate, formatDateTime, getIstCalendarDateString, getIstTodayDateString } from '../../../../../../Core/src/utils/dateHelper';
 import './Foreclosure.css';
 
@@ -103,11 +108,45 @@ export default function ForeclosureCalculation() {
   const [validationErrors, setValidationErrors] = useState({});
   const [previewRefreshKey, setPreviewRefreshKey] = useState(0);
   const [calculateState, setCalculateState] = useState('idle');
+  const [docStatus, setDocStatus] = useState({
+    status: 'idle',
+    soa: null,
+    letter: null,
+    error: '',
+  });
+  const [soaActionState, setSoaActionState] = useState({ status: 'idle', action: '', error: '' });
+  const [soaViewerUrl, setSoaViewerUrl] = useState('');
+  const soaInFlightRef = useRef(false);
+  const soaViewerUrlRef = useRef('');
 
   const previewKey = useMemo(
     () => `${agentCustomerId}:${applicationProductDetailsId}:${form.foreclosureDate}`,
     [agentCustomerId, applicationProductDetailsId, form.foreclosureDate],
   );
+
+  const refreshDocumentStatuses = useCallback(async (calculationId) => {
+    if (!applicationProductDetailsId || calculationId == null || String(calculationId).trim() === '') {
+      setDocStatus({ status: 'ready', soa: null, letter: null, error: '' });
+      return;
+    }
+    setDocStatus((current) => ({ ...current, status: 'loading', error: '' }));
+    try {
+      const statuses = await loadForeclosureBoundDocumentStatuses(applicationProductDetailsId, calculationId);
+      setDocStatus({
+        status: 'ready',
+        soa: statuses.soa,
+        letter: statuses.letter,
+        error: statuses.soa.loadError || statuses.letter.loadError || '',
+      });
+    } catch (error) {
+      setDocStatus({
+        status: 'error',
+        soa: null,
+        letter: null,
+        error: getForeclosureApiErrorMessage(error, 'Unable to load foreclosure document status.'),
+      });
+    }
+  }, [applicationProductDetailsId]);
 
   useEffect(() => {
     if (!agentCustomerId || !applicationProductDetailsId) {
@@ -138,12 +177,14 @@ export default function ForeclosureCalculation() {
 
       if (latestResult.status === 'rejected') {
         setSavedState({ status: 'error', data: null, error: getForeclosureApiErrorMessage(latestResult.reason, 'Unable to load the latest saved calculation.'), outdated: false });
+        setDocStatus({ status: 'ready', soa: null, letter: null, error: '' });
         return;
       }
 
       const latest = latestResult.value;
       if (!latest) {
         setSavedState({ status: 'ready', data: null, error: '', outdated: false });
+        setDocStatus({ status: 'ready', soa: null, letter: null, error: '' });
         return;
       }
 
@@ -168,10 +209,11 @@ export default function ForeclosureCalculation() {
           excessRefundable: readValue(mapped, 'excessRefundable') ?? current.excessRefundable,
         }));
       }
+      await refreshDocumentStatuses(mapped.operationsForeclosureCalculationId);
     });
 
     return () => { cancelled = true; };
-  }, [agentCustomerId, applicationProductDetailsId]);
+  }, [agentCustomerId, applicationProductDetailsId, refreshDocumentStatuses]);
 
   useEffect(() => {
     if (applicationState.status !== 'ready' || !agentCustomerId || !applicationProductDetailsId || !isValidDateInput(form.foreclosureDate)) return undefined;
@@ -201,11 +243,28 @@ export default function ForeclosureCalculation() {
 
   useEffect(() => () => { previewRequestRef.current += 1; }, []);
 
+  useEffect(() => () => {
+    if (soaViewerUrlRef.current) URL.revokeObjectURL(soaViewerUrlRef.current);
+  }, []);
+
   const updateField = (field, value) => {
     formTouchedRef.current = true;
     setForm((current) => ({ ...current, [field]: value }));
     setSavedState((current) => current.data ? { ...current, outdated: true } : current);
     setValidationErrors((current) => ({ ...current, [field]: '' }));
+  };
+
+  const closeSoaViewer = () => {
+    if (soaViewerUrlRef.current) URL.revokeObjectURL(soaViewerUrlRef.current);
+    soaViewerUrlRef.current = '';
+    setSoaViewerUrl('');
+  };
+
+  const openSoaViewer = (blob) => {
+    const nextUrl = URL.createObjectURL(blob);
+    if (soaViewerUrlRef.current) URL.revokeObjectURL(soaViewerUrlRef.current);
+    soaViewerUrlRef.current = nextUrl;
+    setSoaViewerUrl(nextUrl);
   };
 
   const handleDateChange = (event) => {
@@ -241,8 +300,10 @@ export default function ForeclosureCalculation() {
         interestForTheMonth: Number(form.interestForTheMonth),
         excessRefundable: Number(form.excessRefundable),
       });
-      setSavedState({ status: 'ready', data: calculationFields(saved), error: '', outdated: false });
-      toast.success('Foreclosure calculation saved.');
+      const mapped = calculationFields(saved);
+      setSavedState({ status: 'ready', data: mapped, error: '', outdated: false });
+      toast.success('Foreclosure calculation saved. Regenerate SOA and Foreclosure Letter if they are marked stale.');
+      await refreshDocumentStatuses(mapped.operationsForeclosureCalculationId);
     } catch (error) {
       toast.error(getForeclosureApiErrorMessage(error, 'Unable to save the foreclosure calculation.'));
     } finally {
@@ -254,6 +315,57 @@ export default function ForeclosureCalculation() {
   const application = applicationState.data;
   const preview = previewState.data;
   const saved = savedState.data;
+  const canSaveSoa = Boolean(
+    saved?.operationsForeclosureCalculationId
+    && !savedState.outdated
+    && applicationState.status === 'ready'
+    && application?.customerCode
+  );
+  const soaBusy = soaActionState.status === 'loading';
+  const soaRequiresRefresh = Boolean(docStatus.soa?.requiresRefresh);
+  const letterRequiresRefresh = Boolean(docStatus.letter?.requiresRefresh);
+
+  const handleSaveSoa = async () => {
+    const calcId = savedState.data?.operationsForeclosureCalculationId;
+    if (!calcId || savedState.outdated || soaInFlightRef.current) return;
+    soaInFlightRef.current = true;
+    setSoaActionState({ status: 'loading', action: 'save', error: '' });
+    try {
+      const { pdf, fileName } = await generateAndSaveSoaPdf({
+        agentCustomerId,
+        applicationProductDetailsId,
+        customerCode: applicationState.data?.customerCode,
+        operationsForeclosureCalculationId: calcId,
+      });
+      await refreshDocumentStatuses(calcId);
+      openSoaViewer(pdf.output('blob'));
+      setSoaActionState({ status: 'ready', action: '', error: '' });
+      toast.success(`SOA PDF saved (${fileName}).`);
+    } catch (error) {
+      const message = getForeclosureApiErrorMessage(error, 'Unable to generate and save the SOA PDF.');
+      setSoaActionState({ status: 'error', action: '', error: message });
+      toast.error(message);
+    } finally {
+      soaInFlightRef.current = false;
+    }
+  };
+
+  const handleViewSavedSoa = async () => {
+    const documentId = docStatus.soa?.documentId;
+    if (!documentId || soaInFlightRef.current) return;
+    soaInFlightRef.current = true;
+    setSoaActionState({ status: 'loading', action: 'view', error: '' });
+    try {
+      openSoaViewer(await downloadForeclosureBoundPdf(documentId));
+      setSoaActionState({ status: 'ready', action: '', error: '' });
+    } catch (error) {
+      const message = getForeclosureApiErrorMessage(error, 'Unable to open the saved SOA PDF.');
+      setSoaActionState({ status: 'error', action: '', error: message });
+      toast.error(message);
+    } finally {
+      soaInFlightRef.current = false;
+    }
+  };
 
   return (
     <OperationsLayout title="Foreclosure Calculation" subtitle="Operations Maker workspace">
@@ -383,6 +495,120 @@ export default function ForeclosureCalculation() {
           )}
           {!savedState.error && !saved && savedState.status === 'ready' && <div className="operations-foreclosure-empty">No saved foreclosure calculation exists for this loan.</div>}
         </section>
+
+        <section className="operations-foreclosure-card operations-foreclosure-documents-card" aria-labelledby="foreclosure-docs-heading">
+          <div className="operations-foreclosure-section-heading">
+            <div>
+              <p className="operations-foreclosure-eyebrow">FORECLOSURE DOCUMENTS</p>
+              <h2 id="foreclosure-docs-heading">SOA &amp; Foreclosure Letter</h2>
+            </div>
+            <button
+              type="button"
+              className="operations-foreclosure-secondary-button"
+              onClick={() => refreshDocumentStatuses(saved?.operationsForeclosureCalculationId)}
+              disabled={!saved?.operationsForeclosureCalculationId || docStatus.status === 'loading'}
+            >
+              <RefreshCw size={15} aria-hidden="true" /> Refresh status
+            </button>
+          </div>
+
+          {!saved?.operationsForeclosureCalculationId && (
+            <div className="operations-foreclosure-empty">Save a foreclosure calculation before generating SOA or Foreclosure Letter PDFs.</div>
+          )}
+
+          {saved?.operationsForeclosureCalculationId && (
+            <>
+              {(soaRequiresRefresh || letterRequiresRefresh) && (
+                <div className="operations-foreclosure-alert operations-foreclosure-alert--warn" role="status">
+                  <TriangleAlert size={17} aria-hidden="true" />
+                  <span>
+                    {soaRequiresRefresh && letterRequiresRefresh
+                      ? 'SOA and Foreclosure Letter are stale or unbound for this calculation. Re-generate and replace both before submit/approve.'
+                      : soaRequiresRefresh
+                        ? 'SOA requires refresh for the current foreclosure calculation. Re-generate and replace the SOA PDF before submit/approve.'
+                        : 'Foreclosure Letter requires refresh for the current foreclosure calculation. Re-generate and replace the letter before submit/approve.'}
+                  </span>
+                </div>
+              )}
+              {docStatus.error && (
+                <div className="operations-foreclosure-alert" role="alert">
+                  <TriangleAlert size={17} aria-hidden="true" />
+                  {docStatus.error}
+                </div>
+              )}
+              {savedState.outdated && (
+                <div className="operations-foreclosure-alert operations-foreclosure-alert--warn" role="status">
+                  <TriangleAlert size={17} aria-hidden="true" />
+                  Inputs changed after the last saved calculation. Re-calculate before replacing SOA or Foreclosure Letter.
+                </div>
+              )}
+
+              <div className="operations-foreclosure-doc-grid">
+                <div className="operations-foreclosure-doc-panel">
+                  <h3>Statement of Account (SOA)</h3>
+                  <p className="operations-foreclosure-doc-meta">
+                    Bound calc:&nbsp;
+                    {docStatus.soa?.calculationId || '—'}
+                    {soaRequiresRefresh ? ' · Needs refresh' : docStatus.soa?.documentId ? ' · Current' : ' · Not saved'}
+                  </p>
+                  <div className="operations-foreclosure-actions">
+                    <button
+                      type="button"
+                      className="operations-foreclosure-primary-button"
+                      onClick={handleSaveSoa}
+                      disabled={!canSaveSoa || soaBusy}
+                      title={docStatus.soa?.documentId ? 'Replace the saved SOA for this calculation' : 'Generate and save SOA for this calculation'}
+                    >
+                      <FileText size={15} aria-hidden="true" />
+                      {soaBusy && soaActionState.action === 'save'
+                        ? 'Saving SOA…'
+                        : docStatus.soa?.documentId
+                          ? 'Replace SOA'
+                          : 'Generate & Save SOA'}
+                    </button>
+                    <button
+                      type="button"
+                      className="operations-foreclosure-secondary-button"
+                      onClick={handleViewSavedSoa}
+                      disabled={!docStatus.soa?.documentId || soaBusy}
+                      title="View the saved SOA PDF"
+                    >
+                      <Eye size={15} aria-hidden="true" />
+                      {soaBusy && soaActionState.action === 'view' ? 'Opening…' : 'View SOA'}
+                    </button>
+                  </div>
+                  {soaActionState.error && (
+                    <div className="operations-foreclosure-field-error" role="alert">{soaActionState.error}</div>
+                  )}
+                </div>
+
+                <div className="operations-foreclosure-doc-panel">
+                  <h3>Foreclosure Letter</h3>
+                  <p className="operations-foreclosure-doc-meta">
+                    Bound calc:&nbsp;
+                    {docStatus.letter?.calculationId || '—'}
+                    {letterRequiresRefresh ? ' · Needs refresh' : docStatus.letter?.documentId ? ' · Current' : ' · Not saved'}
+                  </p>
+                  <p className="operations-foreclosure-doc-note">
+                    Uses the same <code>operationsForeclosureCalculationId</code> as SOA. Checker approve requires both documents bound to this calculation.
+                  </p>
+                </div>
+              </div>
+            </>
+          )}
+        </section>
+
+        {soaViewerUrl && (
+          <div className="operations-foreclosure-soa-viewer" role="dialog" aria-modal="true" aria-labelledby="foreclosure-soa-viewer-title">
+            <div className="operations-foreclosure-soa-viewer-panel">
+              <div className="operations-foreclosure-soa-viewer-header">
+                <h2 id="foreclosure-soa-viewer-title">Statement of Account</h2>
+                <button type="button" className="operations-foreclosure-secondary-button" onClick={closeSoaViewer}>Close</button>
+              </div>
+              <iframe title="SOA PDF preview" className="operations-foreclosure-soa-frame" src={soaViewerUrl} />
+            </div>
+          </div>
+        )}
 
       </div>
     </OperationsLayout>

@@ -211,6 +211,7 @@ export const approvalDocumentService = {
     operationsRepaymentScheduleId,
     scheduleVersion,
     operationsFurtherDisbursementRequestId,
+    operationsForeclosureCalculationId,
   }) => {
     const missing = [];
     if (!pdf) missing.push('PDF');
@@ -225,12 +226,19 @@ export const approvalDocumentService = {
     if (!uploaderId || uploaderId === '0') missing.push('uploadedBy');
     const hasScheduleBinding = operationsRepaymentScheduleId != null || scheduleVersion != null;
     const hasFurtherDisbursementBinding = operationsFurtherDisbursementRequestId != null;
+    const normalizedType = String(documentType || '').toUpperCase();
+    const requiresForeclosureCalc = normalizedType === 'SOA' || normalizedType === 'FORECLOSURE_LETTER';
+    const hasForeclosureCalcBinding = operationsForeclosureCalculationId != null
+      && String(operationsForeclosureCalculationId).trim() !== '';
     if (hasScheduleBinding) {
       if (operationsRepaymentScheduleId == null) missing.push('operationsRepaymentScheduleId');
       if (scheduleVersion == null) missing.push('scheduleVersion');
     }
     if (hasFurtherDisbursementBinding && !hasScheduleBinding) {
       missing.push('operationsRepaymentScheduleId', 'scheduleVersion');
+    }
+    if (requiresForeclosureCalc && !hasForeclosureCalcBinding) {
+      missing.push('operationsForeclosureCalculationId');
     }
     if (missing.length) {
       throw new Error(`Application document upload details are incomplete: ${missing.join(', ')}.`);
@@ -249,6 +257,9 @@ export const approvalDocumentService = {
     }
     if (hasFurtherDisbursementBinding) {
       formData.append('operationsFurtherDisbursementRequestId', String(operationsFurtherDisbursementRequestId));
+    }
+    if (hasForeclosureCalcBinding) {
+      formData.append('operationsForeclosureCalculationId', String(operationsForeclosureCalculationId));
     }
 
     const existingDocument = await approvalDocumentService.getApplicationDocument(

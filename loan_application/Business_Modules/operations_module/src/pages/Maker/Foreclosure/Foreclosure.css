@@ -432,12 +432,111 @@
   border: 0;
 }
 
+.operations-foreclosure-alert--warn {
+  color: #7c4a03;
+  background: #fffbeb;
+  border-color: #fde68a;
+}
+
+.operations-foreclosure-documents-card {
+  padding-bottom: 16px;
+}
+
+.operations-foreclosure-doc-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 14px;
+  margin: 0 20px 8px;
+}
+
+.operations-foreclosure-doc-panel {
+  display: grid;
+  gap: 10px;
+  padding: 14px;
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius-sm);
+  background: #f8faf9;
+}
+
+.operations-foreclosure-doc-panel h3 {
+  margin: 0;
+  font-size: 0.92rem;
+  color: var(--color-text-primary);
+}
+
+.operations-foreclosure-doc-meta,
+.operations-foreclosure-doc-note {
+  margin: 0;
+  font-size: 0.78rem;
+  line-height: 1.45;
+  color: var(--color-text-secondary);
+}
+
+.operations-foreclosure-doc-note code {
+  font-size: 0.74rem;
+}
+
+.operations-foreclosure-documents-card .operations-foreclosure-alert,
+.operations-foreclosure-documents-card .operations-foreclosure-empty {
+  margin: 0 20px 12px;
+}
+
+.operations-foreclosure-documents-card .operations-foreclosure-actions {
+  margin: 0;
+}
+
+.operations-foreclosure-soa-viewer {
+  position: fixed;
+  inset: 0;
+  z-index: 80;
+  display: grid;
+  place-items: center;
+  padding: 20px;
+  background: rgba(15, 23, 42, 0.45);
+}
+
+.operations-foreclosure-soa-viewer-panel {
+  display: flex;
+  flex-direction: column;
+  width: min(960px, 100%);
+  height: min(90vh, 900px);
+  overflow: hidden;
+  background: var(--color-surface);
+  border-radius: var(--radius-lg);
+  box-shadow: var(--shadow-lg);
+}
+
+.operations-foreclosure-soa-viewer-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 12px 16px;
+  border-bottom: 1px solid var(--color-border);
+}
+
+.operations-foreclosure-soa-viewer-header h2 {
+  margin: 0;
+  font-size: 1rem;
+}
+
+.operations-foreclosure-soa-frame {
+  flex: 1;
+  width: 100%;
+  border: 0;
+  background: #eef2f0;
+}
+
 @media (max-width: 820px) {
   .operations-foreclosure-summary-grid,
   .operations-foreclosure-results-grid,
   .operations-foreclosure-saved-meta,
   .operations-foreclosure-input-grid {
     grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+
+  .operations-foreclosure-doc-grid {
+    grid-template-columns: 1fr;
   }
 }
 
