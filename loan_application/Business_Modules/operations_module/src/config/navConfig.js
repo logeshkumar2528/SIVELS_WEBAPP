@@ -50,6 +50,16 @@ export const NAV_ITEMS = [
     showZeroBadge: true,
   },
   {
+    id: 'foreclosure',
+    label: 'Foreclosure',
+    route: ROUTES.MAKER_FORECLOSURE,
+    icon: 'Calculator',
+    section: 'OPERATIONS',
+    makerOnly: true,
+    badgeKey: 'foreclosureApplications',
+    showZeroBadge: true,
+  },
+  {
     id: 'checker-dashboard',
     label: 'Dashboard',
     route: ROUTES.CHECKER_DASHBOARD,

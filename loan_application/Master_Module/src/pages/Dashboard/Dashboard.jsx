@@ -2,12 +2,14 @@ import { apiFetch } from '../../../../Core/src/api/apiFetch';
 import { API_BASE_URL } from '../../../../Core/src/api/apiConfig';
 import { getAccessToken } from '../../../../Core/src/auth/tokenStore';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { createPortal } from 'react-dom';
 import { useLocation, useNavigate } from 'react-router-dom';
 import {
   ArrowUpRight,
   BriefcaseBusiness,
   Building2,
   Camera,
+  Coins,
   Eye,
   FileText,
   Landmark,
@@ -16,6 +18,8 @@ import {
   Plus,
   Search,
   ShieldCheck,
+  Settings2,
+  UserRound,
   Users,
   X,
 } from 'lucide-react';
@@ -29,7 +33,6 @@ import { getAllCreditHeads } from '../../api/creditHeadApi';
 import { getAllOperationsUsers } from '../../api/operationsUserApi';
 import { getProfileImageUrl, getDocumentUrl, buildFileUrl } from '../../utils/profileImageHelper';
 import { resolveApplicationOwnership } from '../../../../Core/src/utils/ownershipHelper';
-import sivelsLogo from '../../../../Core/src/assets/branding/SivelsFinanceLogo.jpg';
 import './Dashboard.css';
 import AuthImage from '../../../../Core/src/auth/AuthImage';
 import { useAuthedObjectUrl } from '../../../../Core/src/auth/useAuthedObjectUrl';
@@ -249,6 +252,13 @@ export function Dashboard() {
   const [previewDoc, setPreviewDoc] = useState(null);
   const previewSrc = useAuthedObjectUrl(previewDoc?.url);
   const [imageVersion, setImageVersion] = useState(() => Date.now());
+  const [navbarContainer, setNavbarContainer] = useState(null);
+
+  useEffect(() => {
+    document.body.classList.add('master-dashboard-active');
+    setNavbarContainer(document.querySelector('.top-navbar .navbar-container'));
+    return () => document.body.classList.remove('master-dashboard-active');
+  }, []);
 
   const loadDashboard = useCallback(async () => {
     setImageVersion(Date.now());
@@ -1043,49 +1053,37 @@ export function Dashboard() {
 
 
   return (
-    <div className="dashboard-page">
-      <section className="admin-unified-card dashboard-with-services">
-        <div className="admin-unified-header">
-          <div className="admin-unified-title-block">
-            <img
-              src={sivelsLogo}
-              alt="Sivels Finance"
-              className="admin-header-logo"
-            />
-            <div className="admin-title-text-wrap">
-              <span className="eyebrow">MASTER WORKSPACE</span>
-              <h1 className="dashboard-title">Admin Dashboard</h1>
+    <>
+      {navbarContainer && createPortal(
+        <button
+          type="button"
+          className="dashboard-create-user-nav"
+          onClick={() => navigate('/create-user')}
+        >
+          <Plus size={15} /> Create User
+        </button>,
+        navbarContainer,
+      )}
+      <div className="dashboard-page">
+        <section className="dashboard-with-services">
+          {error && <div className="dashboard-error" role="status">{error}</div>}
+
+          <div className="dashboard-section-card">
+            <div className="admin-unified-subheading">
+              <div className="admin-subheading-left">
+                <h2>User Management</h2>
+              </div>
+              <span className="admin-subheading-badge">{DIRECTORY_CARD_KEYS.length} Directories</span>
             </div>
-          </div>
-          <button
-            type="button"
-            className="primary-button admin-create-user-btn"
-            onClick={() => navigate('/create-user')}
-          >
-            <Plus size={16} /> Create User
-          </button>
-        </div>
 
-        {error && <div className="dashboard-error" role="status">{error}</div>}
-
-        <hr className="admin-unified-divider" />
-
-        <div className="admin-unified-subheading">
-          <div className="admin-subheading-left">
-            <span className="section-kicker">PEOPLE & ACCESS</span>
-            <h2>Manage Your Lending Team</h2>
-          </div>
-            <span className="admin-subheading-badge">{DIRECTORY_CARD_KEYS.length} Directories</span>
-        </div>
-
-        <div className="people-role-card-grid">
+            <div className="people-role-card-grid">
           {/* 1. AGENTS */}
           <button
             type="button"
-            className="people-role-card people-role-card-agent"
+            className="people-role-card"
             onClick={() => navigate('/agents')}
           >
-            <div className="people-role-icon blue">
+            <div className="people-role-icon">
               <BriefcaseBusiness size={20} />
             </div>
             <div className="people-role-info">
@@ -1101,10 +1099,10 @@ export function Dashboard() {
           {/* 2. RELATIONSHIP MANAGERS */}
           <button
             type="button"
-            className="people-role-card people-role-card-rm"
+            className="people-role-card"
             onClick={() => navigate('/relationship-managers')}
           >
-            <div className="people-role-icon green">
+            <div className="people-role-icon">
               <Users size={20} />
             </div>
             <div className="people-role-info">
@@ -1120,10 +1118,10 @@ export function Dashboard() {
           {/* 3. BACK OFFICE */}
           <button
             type="button"
-            className="people-role-card people-role-card-back-office"
+            className="people-role-card"
             onClick={() => navigate('/back-office')}
           >
-            <div className="people-role-icon teal">
+            <div className="people-role-icon">
               <Building2 size={20} />
             </div>
             <div className="people-role-info">
@@ -1139,10 +1137,10 @@ export function Dashboard() {
           {/* 4. AMS */}
           <button
             type="button"
-            className="people-role-card people-role-card-ams"
+            className="people-role-card"
             onClick={() => navigate('/ams')}
           >
-            <div className="people-role-icon purple">
+            <div className="people-role-icon">
               <ShieldCheck size={20} />
             </div>
             <div className="people-role-info">
@@ -1158,11 +1156,11 @@ export function Dashboard() {
           {/* 5. CREDIT MANAGERS */}
           <button
             type="button"
-            className="people-role-card people-role-card-credit-manager"
+            className="people-role-card"
             onClick={() => navigate('/credit-managers')}
           >
-            <div className="people-role-icon indigo">
-              <Landmark size={20} />
+            <div className="people-role-icon">
+              <Building2 size={20} />
             </div>
             <div className="people-role-info">
               <h3 className="people-role-title">Credit Managers</h3>
@@ -1177,10 +1175,10 @@ export function Dashboard() {
           {/* 6. CREDIT HEADS */}
           <button
             type="button"
-            className="people-role-card people-role-card-credit-head"
+            className="people-role-card"
             onClick={() => navigate('/credit-heads')}
           >
-            <div className="people-role-icon indigo">
+            <div className="people-role-icon">
               <Landmark size={20} />
             </div>
             <div className="people-role-info">
@@ -1196,11 +1194,11 @@ export function Dashboard() {
           {/* 7. CUSTOMERS */}
           <button
             type="button"
-            className="people-role-card people-role-card-customer"
+            className="people-role-card"
             onClick={() => navigate('/customers')}
           >
-            <div className="people-role-icon orange">
-              <FileText size={20} />
+            <div className="people-role-icon">
+              <UserRound size={20} />
             </div>
             <div className="people-role-info">
               <h3 className="people-role-title">Customers</h3>
@@ -1215,11 +1213,11 @@ export function Dashboard() {
           {/* 8. INVESTORS */}
           <button
             type="button"
-            className="people-role-card people-role-card-investor"
+            className="people-role-card"
             onClick={() => navigate('/investors')}
           >
-            <div className="people-role-icon green">
-              <Landmark size={20} />
+            <div className="people-role-icon">
+              <Coins size={20} />
             </div>
             <div className="people-role-info">
               <h3 className="people-role-title">Investors</h3>
@@ -1234,11 +1232,11 @@ export function Dashboard() {
           {/* 9. OPERATIONS USERS */}
           <button
             type="button"
-            className="people-role-card people-role-card-operations"
+            className="people-role-card"
             onClick={() => navigate('/operations-users')}
           >
-            <div className="people-role-icon teal">
-              <ShieldCheck size={20} />
+            <div className="people-role-icon">
+              <Settings2 size={20} />
             </div>
             <div className="people-role-info">
               <h3 className="people-role-title">Operations Users</h3>
@@ -1249,11 +1247,11 @@ export function Dashboard() {
               <ArrowUpRight size={16} className="people-role-arrow" />
             </div>
           </button>
-        </div>
+            </div>
+          </div>
 
         <div className="dashboard-services-section">
           <div className="admin-subheading-left">
-            <span className="section-kicker">VERIFICATION SERVICES</span>
             <h2>Verification Services</h2>
           </div>
           <div className="people-role-card-grid">
@@ -1262,7 +1260,7 @@ export function Dashboard() {
               className="people-role-card people-role-card-verification"
               onClick={() => { window.location.href = '/aadhaar-wallet'; }}
             >
-              <div className="people-role-icon teal">
+              <div className="people-role-icon">
                 <ShieldCheck size={20} />
               </div>
               <div className="people-role-info">
@@ -1975,6 +1973,7 @@ export function Dashboard() {
           </div>
         </div>
       )}
-    </div>
+      </div>
+    </>
   );
 }

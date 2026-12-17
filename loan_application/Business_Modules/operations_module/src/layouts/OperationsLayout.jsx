@@ -62,6 +62,7 @@ export default function OperationsLayout({ title, subtitle, children, profile = 
     checkerApprovedApplicationCount,
     checkerQueueStatus,
     makerCountStatus,
+    foreclosureApplicationCount,
   } = useOperationsApplication();
   const roleCode = getStoredRoleCode(['MAKER', 'CHECKER']);
   const storedUser = getStoredUser(['MAKER', 'CHECKER']);
@@ -139,6 +140,8 @@ export default function OperationsLayout({ title, subtitle, children, profile = 
             || pathname === ROUTES.MAKER_PENDING_APPLICATIONS
             || pathname === ROUTES.MAKER_SUBMITTED_TO_CHECKER
             || pathname === ROUTES.MAKER_RETURNED_APPLICATIONS
+            || pathname === ROUTES.MAKER_FORECLOSURE
+            || pathname === ROUTES.MAKER_FORECLOSURE_CALCULATION
             || pathname === ROUTES.MAKER_LOAN_BASIC_DETAILS
             || pathname === ROUTES.MAKER_FEES
             || pathname === ROUTES.MAKER_REPAYMENT_SCHEDULE
@@ -159,12 +162,13 @@ export default function OperationsLayout({ title, subtitle, children, profile = 
             ? pathname
             : ROUTES.ROOT
         }
-        badgeCounts={roleCode === 'MAKER' && makerCountStatus === 'ready'
+        badgeCounts={roleCode === 'MAKER'
           ? {
-            newApplications: newApplicationCount,
-            pendingApplications: pendingApplicationCount,
-            submittedToCheckerApplications: submittedToCheckerApplicationCount,
-            returnedApplications: returnedApplicationCount,
+            newApplications: makerCountStatus === 'ready' ? newApplicationCount : null,
+            pendingApplications: makerCountStatus === 'ready' ? pendingApplicationCount : null,
+            submittedToCheckerApplications: makerCountStatus === 'ready' ? submittedToCheckerApplicationCount : null,
+            returnedApplications: makerCountStatus === 'ready' ? returnedApplicationCount : null,
+            foreclosureApplications: foreclosureApplicationCount,
           }
           : roleCode === 'CHECKER' && checkerQueueStatus === 'ready'
             ? {

@@ -8,6 +8,8 @@ import NewApplications from '../pages/Maker/NewApplications/NewApplications';
 import PendingApplications from '../pages/Maker/PendingApplications/PendingApplications';
 import SubmittedToCheckerApplications from '../pages/Maker/SubmittedToCheckerApplications/SubmittedToCheckerApplications';
 import ReturnedApplications from '../pages/Maker/ReturnedApplications/ReturnedApplications';
+import Foreclosure from '../pages/Maker/Foreclosure/Foreclosure';
+import ForeclosureCalculation from '../pages/Maker/Foreclosure/ForeclosureCalculation';
 import LoanBasicDetails from '../pages/Maker/LoanBasicDetails/LoanBasicDetails';
 import LodDetails from '../pages/Maker/LodDetails/LodDetails';
 import RepaymentSchedule from '../pages/Maker/RepaymentSchedule/RepaymentSchedule';
@@ -99,6 +101,22 @@ export default function AppRoutes() {
           element={
             <OperationsGuard allowedRoles={['MAKER']}>
               <ReturnedApplications />
+            </OperationsGuard>
+          }
+        />
+        <Route
+          path={ROUTES.MAKER_FORECLOSURE}
+          element={
+            <OperationsGuard allowedRoles={['MAKER']}>
+              <Foreclosure />
+            </OperationsGuard>
+          }
+        />
+        <Route
+          path={ROUTES.MAKER_FORECLOSURE_CALCULATION}
+          element={
+            <OperationsGuard allowedRoles={['MAKER']}>
+              <ForeclosureCalculation />
             </OperationsGuard>
           }
         />

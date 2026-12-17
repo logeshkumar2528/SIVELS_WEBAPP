@@ -242,6 +242,12 @@ const EMPTY_QUEUE_STATE = {
   error: '',
 };
 
+const EMPTY_FORECLOSURE_QUEUE_STATE = {
+  status: 'idle',
+  applications: [],
+  error: '',
+};
+
 const EMPTY_CHECKER_QUEUE_STATE = {
   status: 'idle',
   newApplications: [],
@@ -528,6 +534,11 @@ export function OperationsApplicationProvider({ children }) {
   const customerDetailsCacheRef = useRef(new Map());
   const customerDetailsRequestsRef = useRef(new Map());
   const [queueState, setQueueState] = useState(EMPTY_QUEUE_STATE);
+  const foreclosureQueueRequestIdRef = useRef(0);
+  const foreclosureQueueRefreshPromiseRef = useRef(null);
+  const foreclosureQueueRefreshKeyRef = useRef(null);
+  const foreclosureQueueLoadedKeyRef = useRef(null);
+  const [foreclosureQueueState, setForeclosureQueueState] = useState(EMPTY_FORECLOSURE_QUEUE_STATE);
   const queueLoadedKeyRef = useRef(null);
   const identityLifecycleKeyRef = useRef(null);
   const [checkerQueueState, setCheckerQueueState] = useState(EMPTY_CHECKER_QUEUE_STATE);
@@ -693,6 +704,58 @@ export function OperationsApplicationProvider({ children }) {
       customerDetailsCacheRef.current.get(String(application.agentCustomerId ?? '').trim()),
     ));
   }, [getCustomerDetails]);
+
+  const refreshForeclosureQueue = useCallback((options = {}) => {
+    if (roleCode !== 'MAKER') {
+      foreclosureQueueRequestIdRef.current += 1;
+      foreclosureQueueRefreshPromiseRef.current = null;
+      foreclosureQueueRefreshKeyRef.current = null;
+      foreclosureQueueLoadedKeyRef.current = null;
+      setForeclosureQueueState(EMPTY_FORECLOSURE_QUEUE_STATE);
+      return Promise.resolve(null);
+    }
+
+    const force = options?.force === true;
+    if (foreclosureQueueRefreshPromiseRef.current && foreclosureQueueRefreshKeyRef.current === identityKey) {
+      return foreclosureQueueRefreshPromiseRef.current;
+    }
+    if (!force && foreclosureQueueLoadedKeyRef.current === identityKey) return Promise.resolve(null);
+
+    const requestId = ++foreclosureQueueRequestIdRef.current;
+    foreclosureQueueRefreshKeyRef.current = identityKey;
+    setForeclosureQueueState((current) => ({ ...current, status: 'loading', error: '' }));
+
+    let requestPromise;
+    requestPromise = getAllQueuePages('LOAN_DISBURSEMENT')
+      .then((queue) => {
+        if (requestId !== foreclosureQueueRequestIdRef.current) return null;
+        const applications = (queue?.items || [])
+          .map(normalizeQueueApplication)
+          .filter((application) => (
+            application
+            && application.agentCustomerId
+            && application.applicationProductDetailsId != null
+          ));
+        setForeclosureQueueState({ status: 'ready', applications, error: '' });
+        foreclosureQueueLoadedKeyRef.current = identityKey;
+        return applications;
+      })
+      .catch((error) => {
+        if (requestId === foreclosureQueueRequestIdRef.current) {
+          setForeclosureQueueState({ status: 'error', applications: [], error });
+        }
+        return null;
+      })
+      .finally(() => {
+        if (foreclosureQueueRefreshPromiseRef.current === requestPromise) {
+          foreclosureQueueRefreshPromiseRef.current = null;
+          foreclosureQueueRefreshKeyRef.current = null;
+        }
+      });
+
+    foreclosureQueueRefreshPromiseRef.current = requestPromise;
+    return requestPromise;
+  }, [identityKey, roleCode]);
 
   const refreshQueue = useCallback((options = {}) => {
     if (roleCode !== 'MAKER') {
@@ -1121,6 +1184,7 @@ export function OperationsApplicationProvider({ children }) {
 
     profileRequestIdRef.current += 1;
     queueRequestIdRef.current += 1;
+    foreclosureQueueRequestIdRef.current += 1;
     checkerQueueRequestIdRef.current += 1;
     profileRefreshPromiseRef.current = null;
     profileRefreshKeyRef.current = null;
@@ -1131,7 +1195,11 @@ export function OperationsApplicationProvider({ children }) {
     queueLoadedKeyRef.current = null;
     queueRefreshPromiseRef.current = null;
     queueRefreshKeyRef.current = null;
+    foreclosureQueueLoadedKeyRef.current = null;
+    foreclosureQueueRefreshPromiseRef.current = null;
+    foreclosureQueueRefreshKeyRef.current = null;
     setMakerCountState(EMPTY_MAKER_COUNT_STATE);
+    setForeclosureQueueState(roleCode === 'MAKER' ? { ...EMPTY_FORECLOSURE_QUEUE_STATE, status: 'loading' } : EMPTY_FORECLOSURE_QUEUE_STATE);
     setQueueState(roleCode === 'MAKER' ? { ...EMPTY_QUEUE_STATE, status: 'loading' } : EMPTY_QUEUE_STATE);
     setCheckerQueueState(roleCode === 'CHECKER' ? { ...EMPTY_CHECKER_QUEUE_STATE, status: 'loading' } : EMPTY_CHECKER_QUEUE_STATE);
     setDashboardState(roleCode === 'MAKER' || roleCode === 'CHECKER'
@@ -1141,6 +1209,7 @@ export function OperationsApplicationProvider({ children }) {
     if (!roleCode) {
       profileRequestIdRef.current += 1;
       queueRequestIdRef.current += 1;
+      foreclosureQueueRequestIdRef.current += 1;
       checkerQueueRequestIdRef.current += 1;
       return undefined;
     }
@@ -1149,12 +1218,17 @@ export function OperationsApplicationProvider({ children }) {
   }, [identityRevision, identityKey, roleCode, refreshCheckerQueue, refreshProfile]);
 
   useEffect(() => {
+    refreshForeclosureQueue();
+  }, [refreshForeclosureQueue]);
+
+  useEffect(() => {
     if (roleCode === 'MAKER') refreshQueue();
   }, [makerQueueScope, refreshQueue, roleCode]);
 
   useEffect(() => () => {
     profileRequestIdRef.current += 1;
     queueRequestIdRef.current += 1;
+    foreclosureQueueRequestIdRef.current += 1;
     checkerQueueRequestIdRef.current += 1;
     workflowRequestIdRef.current += 1;
     furtherDisbursementEligibilityRef.current += 1;
@@ -1163,6 +1237,9 @@ export function OperationsApplicationProvider({ children }) {
     profileRefreshKeyRef.current = null;
     queueRefreshKeyRef.current = null;
     queueLoadedKeyRef.current = null;
+    foreclosureQueueRefreshPromiseRef.current = null;
+    foreclosureQueueRefreshKeyRef.current = null;
+    foreclosureQueueLoadedKeyRef.current = null;
     checkerQueueRefreshPromiseRef.current = null;
     checkerQueueRefreshKeyRef.current = null;
   }, []);
@@ -1188,6 +1265,11 @@ export function OperationsApplicationProvider({ children }) {
     pendingApplications: queueState.pendingApplications,
     returnedApplications: queueState.returnedApplications,
     submittedToCheckerApplications: queueState.submittedToCheckerApplications,
+    foreclosureApplications: foreclosureQueueState.applications,
+    foreclosureQueueStatus: foreclosureQueueState.status,
+    foreclosureQueueError: foreclosureQueueState.error,
+    foreclosureApplicationCount: foreclosureQueueState.status === 'ready' ? foreclosureQueueState.applications.length : null,
+    refreshForeclosureQueue,
     makerCountStatus: makerCountState.status,
     makerCounts: {
       newApplications: makerCountState.newApplications,
@@ -1272,7 +1354,7 @@ export function OperationsApplicationProvider({ children }) {
     refreshFurtherDisbursementEligibility,
     furtherDisbursementOtcMutationAllowed,
     refreshQueue,
-  }), [applicationId, applicationProductDetailsId, checkerQueueState, dashboardState, furtherDisbursementEligibilityState, furtherDisbursementOtcMutationAllowed, furtherDisbursementState, isFurtherDisbursement, loadApplication, makerCountState, mode, profileState, queueState, refreshCheckerQueue, refreshFurtherDisbursementEligibility, refreshProfile, refreshQueue, refreshWorkflow, requestId, roleCode, state, workflowState]);
+  }), [applicationId, applicationProductDetailsId, checkerQueueState, dashboardState, foreclosureQueueState, furtherDisbursementEligibilityState, furtherDisbursementOtcMutationAllowed, furtherDisbursementState, isFurtherDisbursement, loadApplication, makerCountState, mode, profileState, queueState, refreshCheckerQueue, refreshForeclosureQueue, refreshFurtherDisbursementEligibility, refreshProfile, refreshQueue, refreshWorkflow, requestId, roleCode, state, workflowState]);
 
   return (
     <OperationsApplicationContext.Provider value={value}>

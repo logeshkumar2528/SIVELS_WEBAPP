@@ -5,10 +5,44 @@
   max-width: 1440px;
   margin: 0 auto;
   box-sizing: border-box;
-  padding: 18px max(24px, calc((100vw - 1440px) / 2 + 24px)) 18px;
+  padding: 8px max(24px, calc((100vw - 1440px) / 2 + 24px)) 8px;
   min-height: 520px;
   height: calc(100vh - 64px);
   height: calc(100dvh - 64px);
+}
+
+.master-dashboard-active .top-navbar .navbar-navigation {
+  order: 1;
+}
+
+.master-dashboard-active .top-navbar .dashboard-create-user-nav {
+  order: 2;
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  min-height: 34px;
+  margin-left: auto;
+  padding: 7px 12px;
+  border: 1px solid #b9d7bf;
+  border-radius: 8px;
+  color: #166534;
+  background: #eaf7ee;
+  font: inherit;
+  font-size: 12px;
+  font-weight: 700;
+  cursor: pointer;
+  white-space: nowrap;
+}
+
+.master-dashboard-active .top-navbar .dashboard-create-user-nav:hover {
+  border-color: #198038;
+  color: #ffffff;
+  background: #198038;
+}
+
+.master-dashboard-active .top-navbar .navbar-logout {
+  order: 3;
+  margin-left: 0;
 }
 
 .dashboard-header {
@@ -971,99 +1005,6 @@ td small {
   }
 }
 
-/* Unified Admin Dashboard Card */
-.admin-unified-card {
-  flex: 1;
-  display: flex;
-  flex-direction: column;
-  min-height: 0;
-  box-sizing: border-box;
-  padding: 22px 28px;
-  border: 1px solid #dce8df;
-  border-radius: 20px;
-  background:
-    radial-gradient(circle at top right, rgba(36, 161, 72, 0.12), transparent 30%),
-    linear-gradient(135deg, #ffffff 0%, #f6fbf7 60%, #f7fbff 100%);
-  box-shadow: 0 14px 34px rgba(15, 23, 42, 0.05);
-}
-
-.admin-unified-header {
-  display: flex;
-  justify-content: space-between;
-  align-items: center;
-  gap: 16px;
-  flex-shrink: 0;
-}
-
-.admin-unified-title-block {
-  display: flex;
-  align-items: center;
-  gap: 16px;
-  min-width: 0;
-}
-
-.admin-header-logo {
-  height: 44px;
-  max-width: 100px;
-  object-fit: contain;
-  display: block;
-  flex-shrink: 0;
-  border-radius: 6px;
-}
-
-.admin-title-text-wrap {
-  display: flex;
-  flex-direction: column;
-  min-width: 0;
-}
-
-.admin-unified-title-block .eyebrow {
-  display: block;
-  font-size: 11px;
-  letter-spacing: 1.5px;
-  font-weight: 700;
-  color: #24a148;
-}
-
-.admin-unified-title-block .dashboard-title {
-  margin: 4px 0 0;
-  font-size: 26px;
-  line-height: 1.2;
-  color: #161616;
-}
-
-.admin-create-user-btn {
-  flex-shrink: 0;
-  display: inline-flex;
-  align-items: center;
-  gap: 8px;
-  background: #24a148;
-  color: #ffffff;
-  padding: 10px 18px;
-  border-radius: 8px;
-  font-weight: 600;
-  font-size: 14px;
-  border: none;
-  cursor: pointer;
-  transition: background 0.18s ease;
-}
-
-.admin-create-user-btn:hover {
-  background: #198038;
-}
-
-.admin-unified-card .dashboard-error {
-  margin: 12px 0 6px;
-  flex-shrink: 0;
-}
-
-.admin-unified-divider {
-  border: none;
-  border-top: 1px solid #e4ebe6;
-  margin: 14px 0 14px;
-  flex-shrink: 0;
-}
-
 .admin-unified-subheading {
   display: flex;
   align-items: flex-end;
@@ -1099,7 +1040,7 @@ td small {
 }
 
 .admin-unified-subheading h2 {
-  margin: 4px 0 0;
+  margin: 0;
   color: #18251e;
   font-size: 20px;
   letter-spacing: -0.02em;
@@ -1532,33 +1473,53 @@ td small {
   min-height: 0;
 }
 
+.dashboard-section-card,
 .dashboard-services-section {
-  margin-top: 28px;
-  padding-top: 22px;
-  border-top: 1px solid #e4ebe6;
+  box-sizing: border-box;
+  padding: 20px;
+  background: #ffffff;
+  border: 1px solid #d5dfd8;
+  border-radius: 10px;
+}
+
+.dashboard-services-section {
+  margin-top: 16px;
+}
+
+.dashboard-section-card > .admin-unified-subheading,
+.dashboard-services-section > .admin-subheading-left {
+  padding-bottom: 12px;
+  margin-bottom: 16px;
+  border-bottom: 1px solid #e4ebe6;
 }
 
 .dashboard-services-section h2 {
-  margin: 4px 0 14px;
+  margin: 0;
   color: #18251e;
   font-size: 20px;
   letter-spacing: -0.02em;
 }
 
-/* This dashboard now contains content below the directory grid, so let the
-   card grow instead of distributing a fixed-height grid into the new section. */
-.admin-unified-card.dashboard-with-services {
-  flex: none;
-  min-height: calc(100dvh - 100px);
+.dashboard-with-services {
+  min-height: 0;
+  padding: 0;
 }
 
-.dashboard-with-services > .people-role-card-grid {
+.dashboard-section-card > .people-role-card-grid {
   flex: none;
-  grid-auto-rows: 72px;
+  grid-auto-rows: 78px;
+  gap: 16px;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
 }
 
 .dashboard-with-services .dashboard-services-section {
   flex: none;
+}
+
+.dashboard-services-section > .people-role-card-grid {
+  grid-template-columns: 1fr;
+  grid-auto-rows: 78px;
+  gap: 16px;
 }
 
 .people-role-card {
@@ -1567,25 +1528,25 @@ td small {
   align-items: center;
   justify-content: space-between;
   gap: 16px;
-  padding: 16px 22px;
+  padding: 10px 14px;
   height: 100%;
-  min-height: 72px;
+  min-width: 0;
+  min-height: 78px;
   box-sizing: border-box;
   background: #ffffff;
-  border: 1px solid #e5ece7;
-  border-radius: 14px;
+  border: 1px solid #d5dfd8;
+  border-radius: 10px;
   text-align: left;
   cursor: pointer;
-  transition: transform 0.18s ease, box-shadow 0.18s ease, border-color 0.18s ease;
+  transition: box-shadow 0.18s ease, border-color 0.18s ease;
   font-family: inherit;
   color: inherit;
-  box-shadow: 0 4px 14px rgba(15, 23, 42, 0.03);
+  box-shadow: none;
 }
 
 .people-role-card:hover {
-  transform: translateY(-2px);
   border-color: #24a148;
-  box-shadow: 0 8px 20px rgba(36, 161, 72, 0.12);
+  box-shadow: 0 2px 6px rgba(36, 161, 72, 0.06);
 }
 
 .people-role-card:focus-visible {
@@ -1603,20 +1564,25 @@ td small {
   grid-column: span 1;
 }
 
-.people-role-card-agent { border-top: 3px solid #0072c3; }
-.people-role-card-rm { border-top: 3px solid #24a148; }
-.people-role-card-back-office { border-top: 3px solid #0f7a4c; }
-.people-role-card-ams { border-top: 3px solid #8a3ffc; }
-.people-role-card-credit-manager { border-top: 3px solid #4f46e5; }
-.people-role-card-customer { border-top: 3px solid #a86400; }
-
 .people-role-icon {
-  width: 44px;
-  height: 44px;
+  width: 46px;
+  height: 46px;
   display: grid;
   place-items: center;
-  border-radius: 10px;
+  border-radius: 50%;
   flex-shrink: 0;
+  color: #166534;
+  background: #e4f1e8;
+}
+
+.dashboard-with-services .people-role-icon.blue,
+.dashboard-with-services .people-role-icon.green,
+.dashboard-with-services .people-role-icon.teal,
+.dashboard-with-services .people-role-icon.purple,
+.dashboard-with-services .people-role-icon.indigo,
+.dashboard-with-services .people-role-icon.orange {
+  color: #166534;
+  background: #e4f1e8;
 }
 
 .people-role-info {
@@ -1652,14 +1618,16 @@ td small {
 .people-role-metric {
   display: flex;
   align-items: center;
+  justify-content: flex-end;
   gap: 12px;
+  min-width: 52px;
   flex-shrink: 0;
 }
 
 .people-role-count {
-  font-size: 24px;
+  font-size: 25px;
   font-weight: 700;
-  color: #161616;
+  color: #166534;
   line-height: 1;
   min-width: 20px;
   text-align: right;
@@ -1684,11 +1652,6 @@ td small {
     padding: 16px 20px 24px;
   }
 
-  .admin-unified-card {
-    flex: none;
-    min-height: auto;
-  }
-
   .dashboard-main-grid,
   .bottom-grid,
   .role-card-grid {
@@ -1702,10 +1665,21 @@ td small {
     gap: 14px;
   }
 
+  .dashboard-section-card > .people-role-card-grid {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    grid-auto-rows: 78px;
+    gap: 16px;
+  }
+
+  .dashboard-section-card,
+  .dashboard-services-section {
+    padding: 16px;
+  }
+
   .people-role-card {
-    height: auto;
-    min-height: 72px;
-    padding: 14px 18px;
+    height: 100%;
+    min-height: 78px;
+    padding: 12px 16px;
   }
 
   .people-role-card-agent,
@@ -1722,30 +1696,6 @@ td small {
 @media (max-width: 600px) {
   .dashboard-page {
     padding: 12px 14px 20px;
-  }
-
-  .admin-unified-card {
-    padding: 18px 16px;
-  }
-
-  .admin-unified-header {
-    flex-direction: column;
-    align-items: flex-start;
-    gap: 12px;
-  }
-
-  .admin-create-user-btn {
-    width: 100%;
-    justify-content: center;
-  }
-
-  .admin-unified-title-block .dashboard-title {
-    font-size: 22px;
-  }
-
-  .admin-header-logo {
-    height: 38px;
-    max-width: 85px;
   }
 
   .admin-unified-subheading {
@@ -1783,8 +1733,16 @@ td small {
     gap: 10px;
   }
 
+  .dashboard-section-card > .people-role-card-grid,
+  .dashboard-services-section > .people-role-card-grid {
+    grid-template-columns: 1fr;
+    grid-auto-rows: 78px;
+    gap: 16px;
+  }
+
   .people-role-card {
-    min-height: 68px;
+    height: 100%;
+    min-height: 78px;
     padding: 12px 16px;
   }
 
