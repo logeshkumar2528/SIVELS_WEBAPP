@@ -1,0 +1,294 @@
+.agent-payout-backdrop {
+  position: fixed;
+  inset: 0;
+  background: rgba(9, 38, 21, 0.55);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  z-index: 1200;
+  padding: 20px;
+  box-sizing: border-box;
+}
+
+.agent-payout-modal {
+  width: min(860px, 100%);
+  max-height: min(84vh, 720px);
+  background: #f7faf8;
+  border: 1px solid #d5e3d8;
+  border-radius: 16px;
+  box-shadow: 0 24px 48px rgba(9, 38, 21, 0.28);
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
+}
+
+.agent-payout-modal--emi {
+  width: min(560px, 100%);
+}
+
+.agent-payout-header {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 16px 18px;
+  background: linear-gradient(165deg, #092615 0%, #0d381e 100%);
+  color: #ffffff;
+}
+
+.agent-payout-header h2 {
+  margin: 0 0 4px;
+  font-size: 16px;
+  font-weight: 700;
+}
+
+.agent-payout-header p {
+  margin: 0;
+  font-size: 12px;
+  color: #bbf7d0;
+}
+
+.agent-payout-close {
+  border: none;
+  background: rgba(255, 255, 255, 0.12);
+  color: #ffffff;
+  width: 32px;
+  height: 32px;
+  border-radius: 8px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  cursor: pointer;
+  flex-shrink: 0;
+}
+
+.agent-payout-close:hover {
+  background: rgba(255, 255, 255, 0.2);
+}
+
+.agent-payout-body {
+  padding: 16px 18px;
+  overflow: auto;
+  flex: 1;
+  min-height: 0;
+}
+
+.agent-payout-summary {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 12px 14px;
+  margin-bottom: 14px;
+  border-radius: 12px;
+  background: #eaf2eb;
+  border: 1px solid #d5e3d8;
+}
+
+.agent-payout-summary-label {
+  font-size: 11px;
+  font-weight: 700;
+  letter-spacing: 0.05em;
+  text-transform: uppercase;
+  color: #527964;
+}
+
+.agent-payout-summary-value {
+  font-size: 18px;
+  font-weight: 700;
+  color: #174a2f;
+}
+
+.agent-payout-table-wrap {
+  overflow: auto;
+  border: 1px solid #d5e3d8;
+  border-radius: 12px;
+  background: #ffffff;
+}
+
+.agent-payout-table {
+  width: 100%;
+  border-collapse: collapse;
+  min-width: 640px;
+}
+
+.agent-payout-table th,
+.agent-payout-table td {
+  padding: 10px 12px;
+  border-bottom: 1px solid #e4eee7;
+  text-align: left;
+  font-size: 13px;
+  color: #173b28;
+}
+
+.agent-payout-table th {
+  background: #d9e9de;
+  color: #174a2f;
+  font-size: 11px;
+  font-weight: 700;
+  text-transform: uppercase;
+  letter-spacing: 0.04em;
+  white-space: nowrap;
+}
+
+.agent-payout-table tbody tr:last-child td {
+  border-bottom: none;
+}
+
+.agent-payout-table td.num,
+.agent-payout-table th.num {
+  text-align: right;
+}
+
+.agent-payout-link {
+  border: none;
+  background: none;
+  color: #174a2f;
+  font-weight: 700;
+  font-size: 12px;
+  text-decoration: underline;
+  cursor: pointer;
+  padding: 0;
+}
+
+.agent-payout-link:hover {
+  color: #0d381e;
+}
+
+.agent-payout-empty,
+.agent-payout-loading,
+.agent-payout-error {
+  padding: 28px 16px;
+  text-align: center;
+  color: #527964;
+  font-size: 13px;
+}
+
+.agent-payout-error {
+  color: #991b1b;
+}
+
+.agent-payout-emi-header {
+  margin-bottom: 14px;
+  padding: 12px 14px;
+  border-radius: 12px;
+  background: #eaf2eb;
+  border: 1px solid #d5e3d8;
+}
+
+.agent-payout-emi-header strong {
+  display: block;
+  font-size: 15px;
+  color: #173b28;
+  margin-bottom: 4px;
+}
+
+.agent-payout-emi-header span {
+  font-size: 12px;
+  color: #527964;
+}
+
+.agent-payout-emi-list {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+.agent-payout-emi-card {
+  background: #ffffff;
+  border: 1px solid #d5e3d8;
+  border-radius: 12px;
+  padding: 12px 14px;
+  display: grid;
+  grid-template-columns: 1fr auto;
+  gap: 8px 12px;
+}
+
+.agent-payout-emi-period {
+  font-size: 13px;
+  font-weight: 700;
+  color: #173b28;
+}
+
+.agent-payout-emi-amount {
+  font-size: 14px;
+  font-weight: 700;
+  color: #174a2f;
+  text-align: right;
+}
+
+.agent-payout-emi-meta {
+  grid-column: 1 / -1;
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+.agent-payout-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  padding: 3px 8px;
+  border-radius: 999px;
+  font-size: 11px;
+  font-weight: 600;
+  background: #eaf2eb;
+  color: #174a2f;
+  border: 1px solid #d5e3d8;
+}
+
+.agent-payout-chip.is-paid {
+  background: rgba(34, 197, 94, 0.12);
+  color: #166534;
+  border-color: rgba(34, 197, 94, 0.35);
+}
+
+.agent-payout-chip.is-unpaid {
+  background: rgba(245, 158, 11, 0.12);
+  color: #92400e;
+  border-color: rgba(245, 158, 11, 0.35);
+}
+
+.agent-payout-footer {
+  padding: 12px 18px 16px;
+  border-top: 1px solid #d5e3d8;
+  display: flex;
+  justify-content: flex-end;
+  gap: 8px;
+  background: #f4f8f4;
+}
+
+.agent-payout-button {
+  border: none;
+  border-radius: 8px;
+  padding: 8px 14px;
+  font-size: 13px;
+  font-weight: 600;
+  cursor: pointer;
+}
+
+.agent-payout-button--primary {
+  background: #174a2f;
+  color: #ffffff;
+}
+
+.agent-payout-button--primary:hover {
+  background: #0d381e;
+}
+
+.agent-payout-button--secondary {
+  background: #eaf2eb;
+  color: #174a2f;
+  border: 1px solid #d5e3d8;
+}
+
+@media (max-width: 640px) {
+  .agent-payout-backdrop {
+    padding: 12px;
+  }
+
+  .agent-payout-summary {
+    flex-direction: column;
+    align-items: flex-start;
+  }
+}

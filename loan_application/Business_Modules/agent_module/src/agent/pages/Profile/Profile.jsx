@@ -1,24 +1,23 @@
 import { useState, useEffect, useMemo } from 'react';
 import {
-  Phone,
-  Mail,
   Calendar,
   Shield,
   User,
   Building2,
   MapPin,
-  X,
-  ChevronRight,
-  BadgeIndianRupee
-} from 'lucide-react'
-import { useAgentIdentity } from '../../hooks/useAgentIdentity'
-import { useAuth } from '../../../../../../Core/src/context/AuthContext'
-import { isCustomerOwnedByAgent } from '../../utils/agentOwnershipHelper'
-import { getProfileImageUrl, getInitials } from '../../utils/profileImageHelper'
-import { agentCustomerService } from '../../../../../../Core/src/services/agentCustomerService'
-import { formatDate } from '../../../../../../Core/src/utils/dateHelper'
-import './Profile.css'
+  BadgeIndianRupee,
+  Users,
+  Wallet,
+} from 'lucide-react';
+import { useAgentIdentity } from '../../hooks/useAgentIdentity';
+import { useAuth } from '../../../../../../Core/src/context/AuthContext';
+import { isCustomerOwnedByAgent } from '../../utils/agentOwnershipHelper';
+import { getProfileImageUrl, getInitials } from '../../utils/profileImageHelper';
+import { agentCustomerService } from '../../../../../../Core/src/services/agentCustomerService';
+import { formatDate } from '../../../../../../Core/src/utils/dateHelper';
 import AuthImage from '../../../../../../Core/src/auth/AuthImage';
+import PayoutBreakdownModal from '../../components/PayoutModals/PayoutBreakdownModal';
+import { formatPayoutAmount, getAgentPayoutSummary } from '../../services/agentPayoutService';
 import './Profile.css';
 
 function isAgentRole(role) {
@@ -83,12 +82,17 @@ function ProfileSkeleton() {
 
 export default function Profile() {
   const [imageError, setImageError] = useState(false);
-  const [imageVersion, setImageVersion] = useState(Date.now());
+  const [imageVersion] = useState(Date.now());
 
   const [customersCount, setCustomersCount] = useState('...');
+  const [payoutSummary, setPayoutSummary] = useState({ totalCommission: 0, customers: [] });
+  const [payoutLoading, setPayoutLoading] = useState(false);
+  const [payoutError, setPayoutError] = useState('');
+  const [payoutModalOpen, setPayoutModalOpen] = useState(false);
+  const [selectedPayoutCustomer, setSelectedPayoutCustomer] = useState(null);
 
   const { currentUser } = useAuth();
-  const { agentData, loadingAgent, agentId, isAgent, isUnauthorized, locations } = useAgentIdentity();
+  const { agentData, loadingAgent, agentId, isAgent, locations } = useAgentIdentity();
 
   // Authoritative numeric Agent ID (distinct from alphanumeric Agent Code)
   const resolvedAgentId =
@@ -103,7 +107,6 @@ export default function Profile() {
     () => (resolvedAgentId ? getProfileImageUrl('Agent', resolvedAgentId, imageVersion) : null),
     [resolvedAgentId, imageVersion]
   );
-
 
   useEffect(() => {
     setImageError(false);
@@ -125,6 +128,40 @@ export default function Profile() {
         setCustomersCount('0');
       });
   }, [resolvedAgentId, loadingAgent]);
+
+  useEffect(() => {
+    if (loadingAgent || !resolvedAgentId) return undefined;
+    let cancelled = false;
+    setPayoutLoading(true);
+    setPayoutError('');
+    getAgentPayoutSummary(resolvedAgentId)
+      .then((summary) => {
+        if (!cancelled) setPayoutSummary(summary);
+      })
+      .catch((err) => {
+        console.error('Failed to load agent payout summary', err);
+        if (!cancelled) {
+          setPayoutSummary({ totalCommission: 0, customers: [] });
+          setPayoutError('Unable to load payout details right now.');
+        }
+      })
+      .finally(() => {
+        if (!cancelled) setPayoutLoading(false);
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [resolvedAgentId, loadingAgent]);
+
+  const openPayoutModal = () => {
+    setSelectedPayoutCustomer(null);
+    setPayoutModalOpen(true);
+  };
+
+  const closePayoutModal = () => {
+    setPayoutModalOpen(false);
+    setSelectedPayoutCustomer(null);
+  };
 
   if (loadingAgent) {
     return <ProfileSkeleton />;
@@ -366,6 +403,32 @@ export default function Profile() {
                 <span className="agent-identity-meta-value">{agentDateJoined}</span>
               </div>
             </div>
+
+            <div className="agent-identity-meta-item">
+              <Users size={14} className="agent-identity-meta-icon" />
+              <div className="agent-identity-meta-content">
+                <span className="agent-identity-meta-label">Total Customers</span>
+                <span className="agent-identity-meta-value">{customersCount}</span>
+              </div>
+            </div>
+
+            <div className="agent-identity-meta-item agent-identity-meta-item--commission">
+              <Wallet size={14} className="agent-identity-meta-icon" />
+              <div className="agent-identity-meta-content">
+                <span className="agent-identity-meta-label">Total Commission</span>
+                <span className="agent-identity-meta-value">
+                  {payoutLoading ? '…' : formatPayoutAmount(payoutSummary.totalCommission)}
+                </span>
+              </div>
+            </div>
+
+            <button
+              type="button"
+              className="agent-identity-payout-btn"
+              onClick={openPayoutModal}
+            >
+              View Payout Detail
+            </button>
           </div>
         </aside>
 
@@ -476,8 +539,41 @@ export default function Profile() {
               </div>
             </div>
           </section>
+
+          {/* Section 4: Commission & Payout */}
+          <section className="agent-sage-section">
+            <div className="agent-sage-section-header">
+              <Wallet size={14} className="agent-sage-section-icon" />
+              <h3>Commission &amp; Payout</h3>
+            </div>
+            <div className="agent-sage-row agent-sage-row-alt-1">
+              <div className="agent-sage-field-item">
+                <span className="agent-sage-label">Total Commission</span>
+                <span className="agent-sage-value">
+                  {payoutLoading ? '…' : formatPayoutAmount(payoutSummary.totalCommission)}
+                </span>
+              </div>
+              <div className="agent-sage-field-item">
+                <span className="agent-sage-label">Payout Details</span>
+                <button type="button" className="agent-sage-payout-btn" onClick={openPayoutModal}>
+                  View Payout Detail
+                </button>
+              </div>
+            </div>
+          </section>
         </main>
       </div>
+
+      <PayoutBreakdownModal
+        open={payoutModalOpen}
+        onClose={closePayoutModal}
+        loading={payoutLoading}
+        error={payoutError}
+        summary={payoutSummary}
+        selectedCustomer={selectedPayoutCustomer}
+        onSelectCustomer={setSelectedPayoutCustomer}
+        onBackToBreakdown={() => setSelectedPayoutCustomer(null)}
+      />
     </div>
   );
 }

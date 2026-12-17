@@ -184,6 +184,46 @@
   text-overflow: ellipsis;
 }
 
+.agent-identity-meta-item--commission {
+  background: rgba(74, 222, 128, 0.1);
+  border-color: rgba(74, 222, 128, 0.28);
+}
+
+.agent-identity-payout-btn {
+  width: 100%;
+  margin-top: 4px;
+  border: 1px solid rgba(255, 255, 255, 0.25);
+  background: rgba(255, 255, 255, 0.12);
+  color: #bbf7d0;
+  border-radius: 8px;
+  padding: 8px 10px;
+  font-size: 12px;
+  font-weight: 700;
+  cursor: pointer;
+}
+
+.agent-identity-payout-btn:hover {
+  background: rgba(255, 255, 255, 0.2);
+  color: #ffffff;
+}
+
+.agent-sage-payout-btn {
+  align-self: flex-start;
+  margin-top: 4px;
+  border: 1px solid #d5e3d8;
+  background: #174a2f;
+  color: #ffffff;
+  border-radius: 8px;
+  padding: 8px 12px;
+  font-size: 12px;
+  font-weight: 700;
+  cursor: pointer;
+}
+
+.agent-sage-payout-btn:hover {
+  background: #0d381e;
+}
+
 /* RIGHT — Unified Sage-Green Information Panel (Design 4) */
 .agent-sage-panel {
   background-color: #EAF2EB;
