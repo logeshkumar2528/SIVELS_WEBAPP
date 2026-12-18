@@ -108,6 +108,16 @@ export const NAV_ITEMS = [
     showZeroBadge: true,
   },
   {
+    id: 'checker-foreclosure',
+    label: 'Foreclosure',
+    route: ROUTES.CHECKER_FORECLOSURE,
+    icon: 'Calculator',
+    section: 'OPERATIONS',
+    checkerOnly: true,
+    badgeKey: 'checkerForeclosureApplications',
+    showZeroBadge: true,
+  },
+  {
     id: 'profile',
     label: 'Profile',
     route: '/operations/profile',
