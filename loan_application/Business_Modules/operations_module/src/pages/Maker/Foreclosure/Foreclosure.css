@@ -1,6 +1,6 @@
 .operations-foreclosure-page {
   display: grid;
-  gap: 16px;
+  gap: 12px;
   width: 100%;
   min-width: 0;
 }
@@ -23,13 +23,74 @@
 .operations-new-applications-table--foreclosure th:nth-child(6),
 .operations-new-applications-table--foreclosure td:nth-child(6) { width: 13%; text-align: center; }
 
+.operations-foreclosure-workspace {
+  display: grid;
+  gap: 10px;
+  min-width: 0;
+}
+
+.operations-foreclosure-tabs {
+  display: flex;
+  gap: 4px;
+  min-width: 0;
+  overflow-x: auto;
+  border-bottom: 1px solid var(--color-border);
+}
+
+.operations-foreclosure-tab {
+  flex: 0 0 auto;
+  min-height: 38px;
+  padding: 0 13px;
+  color: var(--color-text-secondary);
+  background: transparent;
+  border: 0;
+  border-bottom: 2px solid transparent;
+  font: inherit;
+  font-size: 0.78rem;
+  font-weight: 700;
+  cursor: pointer;
+}
+
+.operations-foreclosure-tab:hover,
+.operations-foreclosure-tab--active {
+  color: var(--color-primary);
+}
+
+.operations-foreclosure-tab--active {
+  border-bottom-color: var(--color-primary);
+}
+
+.operations-foreclosure-request-table th:nth-child(1),
+.operations-foreclosure-request-table td:nth-child(1) { width: 5%; }
+
+.operations-foreclosure-request-table th:nth-child(2),
+.operations-foreclosure-request-table td:nth-child(2) { width: 15%; }
+
+.operations-foreclosure-request-table th:nth-child(3),
+.operations-foreclosure-request-table td:nth-child(3) { width: 20%; }
+
+.operations-foreclosure-request-table th:nth-child(4),
+.operations-foreclosure-request-table td:nth-child(4) { width: 14%; text-align: left; }
+
+.operations-foreclosure-request-table th:nth-child(5),
+.operations-foreclosure-request-table td:nth-child(5) { width: 12%; text-align: center; }
+
+.operations-foreclosure-request-table th:nth-child(6),
+.operations-foreclosure-request-table td:nth-child(6) { width: 15%; text-align: right; }
+
+.operations-foreclosure-request-table th:nth-child(7),
+.operations-foreclosure-request-table td:nth-child(7) { width: 11%; text-align: center; }
+
+.operations-foreclosure-request-table th:nth-child(8),
+.operations-foreclosure-request-table td:nth-child(8) { width: 8%; text-align: center; }
+
 .operations-foreclosure-card {
   min-width: 0;
   overflow: hidden;
   background: var(--color-surface);
   border: 1px solid var(--color-border);
-  border-radius: var(--radius-lg);
-  box-shadow: var(--shadow-sm);
+  border-radius: 8px;
+  box-shadow: 0 1px 2px rgba(15, 23, 42, 0.04);
 }
 
 .operations-foreclosure-interim-note,
@@ -108,6 +169,7 @@
 
 .operations-foreclosure-secondary-button,
 .operations-foreclosure-primary-button,
+.operations-foreclosure-danger-button,
 .operations-foreclosure-back-button,
 .operations-foreclosure-pagination button,
 .operations-foreclosure-state button {
@@ -138,8 +200,15 @@
   border: 1px solid var(--color-primary);
 }
 
+.operations-foreclosure-danger-button {
+  color: #b91c1c;
+  background: var(--color-surface);
+  border: 1px solid #fca5a5;
+}
+
 .operations-foreclosure-secondary-button:disabled,
 .operations-foreclosure-primary-button:disabled,
+.operations-foreclosure-danger-button:disabled,
 .operations-foreclosure-pagination button:disabled {
   cursor: not-allowed;
   opacity: 0.55;
@@ -244,7 +313,15 @@
 }
 
 .operations-foreclosure-back-button {
-  justify-self: start;
+  justify-self: end;
+}
+
+.operations-foreclosure-section-heading-actions {
+  display: flex;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 8px;
+  flex-wrap: wrap;
 }
 
 .operations-foreclosure-section-heading {
@@ -252,42 +329,42 @@
   align-items: flex-start;
   justify-content: space-between;
   gap: 16px;
-  padding: 18px 20px 12px;
+  padding: 16px;
 }
 
 .operations-foreclosure-section-heading h2 {
-  margin: 3px 0 0;
+  margin: 0;
   color: var(--color-text-primary);
   font-size: 1rem;
 }
 
-.operations-foreclosure-eyebrow {
-  margin: 0;
-  color: var(--color-primary);
-  font-size: 0.66rem;
-  font-weight: 800;
-  letter-spacing: 0.08em;
-}
-
-.operations-foreclosure-read-only-note {
-  color: var(--color-text-secondary);
-  font-size: 0.72rem;
-  text-align: right;
+.operations-foreclosure-section-heading-status {
+  display: flex;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 8px;
+  flex-wrap: wrap;
 }
 
 .operations-foreclosure-summary-grid,
 .operations-foreclosure-results-grid,
 .operations-foreclosure-saved-meta {
   display: grid;
-  grid-template-columns: repeat(3, minmax(0, 1fr));
-  gap: 12px;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 10px;
   margin: 0;
-  padding: 0 20px 20px;
+  padding: 0 16px 16px;
+}
+
+.operations-foreclosure-saved-meta {
+  grid-template-columns: repeat(3, minmax(0, 1fr));
 }
 
 .operations-foreclosure-field-value {
   min-width: 0;
-  padding: 11px 12px;
+  min-height: 54px;
+  box-sizing: border-box;
+  padding: 10px;
   background: #f8faf9;
   border: 1px solid var(--color-border);
   border-radius: var(--radius-sm);
@@ -300,7 +377,7 @@
 }
 
 .operations-foreclosure-field-value dd {
-  margin: 5px 0 0;
+  margin: 4px 0 0;
   color: var(--color-text-primary);
   font-size: 0.82rem;
   overflow-wrap: anywhere;
@@ -309,8 +386,8 @@
 .operations-foreclosure-input-grid {
   display: grid;
   grid-template-columns: repeat(3, minmax(0, 1fr));
-  gap: 14px;
-  padding: 0 20px 16px;
+  gap: 10px;
+  padding: 0 16px 12px;
 }
 
 .operations-foreclosure-input-grid label {
@@ -348,7 +425,7 @@
   display: flex;
   justify-content: flex-end;
   gap: 10px;
-  padding: 0 20px 20px;
+  padding: 0 16px 16px;
 }
 
 .operations-foreclosure-field-error {
@@ -359,7 +436,7 @@
 
 .operations-foreclosure-preview-error {
   display: block;
-  padding: 0 20px 16px;
+  padding: 0 16px 12px;
 }
 
 .operations-foreclosure-state-chip--idle,
@@ -387,15 +464,8 @@
   order: 3;
 }
 
-.operations-foreclosure-preview-notice {
-  margin: 0 20px 14px;
-  padding: 9px 11px;
-  color: var(--color-text-secondary);
-  background: #f8faf9;
-  border: 1px solid var(--color-border);
-  border-radius: var(--radius-sm);
-  font-size: 0.74rem;
-  line-height: 1.4;
+.operations-foreclosure-calculation-page .operations-foreclosure-request-actions-bar {
+  order: 4;
 }
 
 .operations-foreclosure-final-amount {
@@ -403,8 +473,10 @@
   align-items: center;
   justify-content: space-between;
   gap: 16px;
-  margin: 0 20px 20px;
-  padding: 14px 16px;
+  min-height: 52px;
+  box-sizing: border-box;
+  margin: 0 16px 16px;
+  padding: 10px 12px;
   color: #14532d;
   background: #f0fdf4;
   border: 1px solid #bbf7d0;
@@ -418,6 +490,455 @@
 
 .operations-foreclosure-final-amount strong {
   font-size: 1.1rem;
+}
+
+.operations-foreclosure-preview-final-amount {
+  color: var(--color-text-primary);
+  background: #f8faf9;
+  border-color: var(--color-border);
+}
+
+.operations-foreclosure-preview-final-amount strong {
+  color: var(--color-text-primary);
+}
+
+.operations-foreclosure-letter-actions {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  margin: 0 16px 16px;
+  padding: 10px 12px;
+  background: #f8faf9;
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius-sm);
+}
+
+.operations-foreclosure-letter-summary {
+  display: flex;
+  align-items: center;
+  min-width: 0;
+  gap: 8px;
+  color: var(--color-primary);
+}
+
+.operations-foreclosure-letter-summary > div {
+  display: grid;
+  gap: 3px;
+}
+
+.operations-foreclosure-letter-actions strong {
+  color: var(--color-text-primary);
+  font-size: 0.82rem;
+}
+
+.operations-foreclosure-letter-actions span {
+  color: var(--color-text-secondary);
+  font-size: 0.72rem;
+  line-height: 1.4;
+}
+
+.operations-foreclosure-letter-storage-state {
+  font-weight: 700;
+}
+
+.operations-foreclosure-letter-storage-state--saved {
+  color: #166534 !important;
+}
+
+.operations-foreclosure-letter-storage-state--generating,
+.operations-foreclosure-letter-storage-state--saving,
+.operations-foreclosure-letter-storage-state--updating,
+.operations-foreclosure-letter-storage-state--loading {
+  color: #1d4ed8 !important;
+}
+
+.operations-foreclosure-letter-storage-state--error,
+.operations-foreclosure-letter-storage-state--unavailable {
+  color: #b91c1c !important;
+}
+
+.operations-foreclosure-document-warning {
+  flex-basis: 100%;
+  color: #92400e;
+  font-size: 0.7rem;
+}
+
+.operations-foreclosure-letter-action-buttons,
+.operations-foreclosure-letter-viewer-actions {
+  display: flex;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+
+.operations-foreclosure-letter-actions > .operations-foreclosure-field-error {
+  flex-basis: 100%;
+}
+
+.operations-foreclosure-request-body {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+  gap: 12px;
+  padding: 0 16px 12px;
+}
+
+.operations-foreclosure-review-body > :only-child {
+  grid-column: 1 / -1;
+}
+
+.operations-foreclosure-request-remarks,
+.operations-foreclosure-request-remarks-readonly {
+  display: grid;
+  gap: 6px;
+  min-width: 0;
+  color: var(--color-text-secondary);
+  font-size: 0.72rem;
+  font-weight: 700;
+}
+
+.operations-foreclosure-request-remarks small {
+  font-size: 0.68rem;
+  font-weight: 400;
+}
+
+.operations-foreclosure-request-remarks textarea {
+  width: 100%;
+  min-height: 64px;
+  box-sizing: border-box;
+  padding: 9px 10px;
+  resize: vertical;
+  color: var(--color-text-primary);
+  background: var(--color-surface);
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius-sm);
+  font: inherit;
+  font-size: 0.8rem;
+  font-weight: 400;
+}
+
+.operations-foreclosure-request-remarks textarea:focus {
+  outline: none;
+  border-color: var(--color-primary);
+  box-shadow: 0 0 0 2px rgba(23, 74, 47, 0.12);
+}
+
+.operations-foreclosure-request-remarks textarea:disabled {
+  color: var(--color-text-secondary);
+  background: #f8faf9;
+  cursor: not-allowed;
+}
+
+.operations-foreclosure-request-remarks-readonly {
+  min-height: 64px;
+  padding: 9px 10px;
+  box-sizing: border-box;
+  background: #f8faf9;
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius-sm);
+}
+
+.operations-foreclosure-request-remarks-readonly p {
+  margin: 0;
+  color: var(--color-text-primary);
+  font-size: 0.8rem;
+  font-weight: 400;
+  line-height: 1.4;
+  overflow-wrap: anywhere;
+}
+
+.operations-foreclosure-request-actions {
+  padding-top: 0;
+}
+
+.operations-foreclosure-request-actions-bar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  min-width: 0;
+  padding: 10px 2px 2px;
+  border-top: 1px solid var(--color-border);
+}
+
+.operations-foreclosure-request-action-copy {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 8px;
+  min-width: 0;
+}
+
+.operations-foreclosure-request-action-copy small {
+  color: var(--color-text-secondary);
+  font-size: 0.72rem;
+  overflow-wrap: anywhere;
+}
+
+.operations-foreclosure-request-action-buttons {
+  display: flex;
+  flex: 0 0 auto;
+  justify-content: flex-end;
+  gap: 8px;
+}
+
+.operations-foreclosure-checker-actions {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  min-width: 0;
+  padding: 10px 2px 2px;
+  border-top: 1px solid var(--color-border);
+}
+
+.operations-foreclosure-checker-action-copy {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 8px;
+  min-width: 0;
+}
+
+.operations-foreclosure-checker-action-copy small {
+  color: var(--color-text-secondary);
+  font-size: 0.72rem;
+  overflow-wrap: anywhere;
+}
+
+.operations-foreclosure-checker-action-buttons {
+  display: flex;
+  flex: 0 0 auto;
+  justify-content: flex-end;
+  gap: 8px;
+}
+
+.operations-foreclosure-checker-modal-overlay {
+  position: fixed;
+  inset: 0;
+  z-index: 1100;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 20px;
+  background: rgba(15, 23, 42, 0.48);
+}
+
+.operations-foreclosure-checker-modal {
+  width: min(500px, 100%);
+  overflow: hidden;
+  background: var(--color-surface);
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius-lg);
+  box-shadow: 0 18px 42px rgba(15, 23, 42, 0.2);
+}
+
+.operations-foreclosure-checker-modal-header,
+.operations-foreclosure-checker-modal-actions {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 13px 16px;
+  border-bottom: 1px solid var(--color-border);
+}
+
+.operations-foreclosure-checker-modal-header h2 {
+  margin: 0;
+  color: var(--color-text-primary);
+  font-size: 0.98rem;
+}
+
+.operations-foreclosure-checker-modal-body {
+  display: grid;
+  gap: 14px;
+  padding: 16px;
+}
+
+.operations-foreclosure-checker-summary {
+  display: grid;
+  gap: 8px;
+  margin: 0;
+}
+
+.operations-foreclosure-checker-summary > div {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 8px 10px;
+  background: #f8faf9;
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius-sm);
+}
+
+.operations-foreclosure-checker-summary dt {
+  color: var(--color-text-secondary);
+  font-size: 0.72rem;
+  font-weight: 700;
+}
+
+.operations-foreclosure-checker-summary dd {
+  margin: 0;
+  color: var(--color-text-primary);
+  font-size: 0.8rem;
+  text-align: right;
+  overflow-wrap: anywhere;
+}
+
+.operations-foreclosure-checker-modal-actions {
+  justify-content: flex-end;
+  border-top: 1px solid var(--color-border);
+  border-bottom: 0;
+}
+
+.operations-foreclosure-submit-modal-overlay {
+  position: fixed;
+  inset: 0;
+  z-index: 1100;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 20px;
+  background: rgba(15, 23, 42, 0.48);
+}
+
+.operations-foreclosure-submit-modal {
+  width: min(460px, 100%);
+  overflow: hidden;
+  background: var(--color-surface);
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius-lg);
+  box-shadow: 0 18px 42px rgba(15, 23, 42, 0.2);
+}
+
+.operations-foreclosure-submit-modal-header,
+.operations-foreclosure-submit-modal-actions {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 13px 16px;
+  border-bottom: 1px solid var(--color-border);
+}
+
+.operations-foreclosure-submit-modal-header h2 {
+  margin: 0;
+  color: var(--color-text-primary);
+  font-size: 0.98rem;
+}
+
+.operations-foreclosure-submit-modal-body {
+  display: grid;
+  gap: 14px;
+  padding: 16px;
+}
+
+.operations-foreclosure-submit-summary {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 12px;
+  margin: 0;
+  padding: 10px 12px;
+  background: #f0fdf4;
+  border: 1px solid #bbf7d0;
+  border-radius: var(--radius-sm);
+}
+
+.operations-foreclosure-submit-summary dt {
+  color: #14532d;
+  font-size: 0.76rem;
+  font-weight: 700;
+}
+
+.operations-foreclosure-submit-summary dd {
+  margin: 0;
+  color: #14532d;
+  font-size: 1rem;
+  font-weight: 800;
+}
+
+.operations-foreclosure-submit-message {
+  margin: 0;
+  color: var(--color-text-secondary);
+  font-size: 0.78rem;
+  line-height: 1.45;
+}
+
+.operations-foreclosure-submit-modal-actions {
+  justify-content: flex-end;
+  border-top: 1px solid var(--color-border);
+  border-bottom: 0;
+}
+
+.operations-foreclosure-letter-viewer-overlay {
+  position: fixed;
+  inset: 0;
+  z-index: 1000;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 20px;
+  background: rgba(15, 23, 42, 0.48);
+}
+
+.operations-foreclosure-letter-viewer {
+  display: flex;
+  width: min(920px, 100%);
+  height: min(88vh, 820px);
+  flex-direction: column;
+  overflow: hidden;
+  background: var(--color-surface);
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius-lg);
+  box-shadow: 0 18px 42px rgba(15, 23, 42, 0.2);
+}
+
+.operations-foreclosure-letter-viewer-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 13px 16px;
+  border-bottom: 1px solid var(--color-border);
+}
+
+.operations-foreclosure-letter-viewer-header h2 {
+  margin: 0;
+  color: var(--color-text-primary);
+  font-size: 0.95rem;
+}
+
+.operations-foreclosure-letter-close {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 30px;
+  height: 30px;
+  color: var(--color-text-secondary);
+  background: transparent;
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius-sm);
+  cursor: pointer;
+}
+
+.operations-foreclosure-letter-frame {
+  width: 100%;
+  min-height: 0;
+  flex: 1;
+  border: 0;
+  background: #f8faf9;
+}
+
+.operations-foreclosure-letter-viewer-actions {
+  padding: 12px 16px;
+  border-top: 1px solid var(--color-border);
+}
+
+.operations-foreclosure-letter-viewer-actions a {
+  text-decoration: none;
 }
 
 .operations-foreclosure-sr-only {
@@ -542,26 +1063,69 @@
 
 @media (max-width: 560px) {
   .operations-foreclosure-section-heading,
-  .operations-foreclosure-final-amount {
+  .operations-foreclosure-final-amount,
+  .operations-foreclosure-letter-actions {
     align-items: flex-start;
     flex-direction: column;
+  }
+
+  .operations-foreclosure-section-heading-actions {
+    width: 100%;
+    justify-content: flex-end;
   }
 
   .operations-foreclosure-summary-grid,
   .operations-foreclosure-results-grid,
   .operations-foreclosure-saved-meta,
-  .operations-foreclosure-input-grid {
+  .operations-foreclosure-input-grid,
+  .operations-foreclosure-request-body {
     grid-template-columns: 1fr;
   }
 
   .operations-foreclosure-actions,
-  .operations-foreclosure-toolbar {
+  .operations-foreclosure-toolbar,
+  .operations-foreclosure-request-actions-bar,
+  .operations-foreclosure-request-action-buttons,
+  .operations-foreclosure-checker-actions,
+  .operations-foreclosure-checker-action-buttons,
+  .operations-foreclosure-letter-action-buttons,
+  .operations-foreclosure-letter-viewer-actions,
+  .operations-foreclosure-checker-modal-actions {
     align-items: stretch;
     flex-direction: column;
   }
 
   .operations-foreclosure-actions button,
-  .operations-foreclosure-toolbar button {
+  .operations-foreclosure-toolbar button,
+  .operations-foreclosure-request-action-buttons button,
+  .operations-foreclosure-checker-action-buttons button,
+  .operations-foreclosure-letter-action-buttons button,
+  .operations-foreclosure-letter-viewer-actions button,
+  .operations-foreclosure-letter-viewer-actions a,
+  .operations-foreclosure-checker-modal-actions button {
+    width: 100%;
+  }
+
+  .operations-foreclosure-letter-viewer-overlay {
+    padding: 10px;
+  }
+
+  .operations-foreclosure-submit-modal-overlay {
+    padding: 10px;
+  }
+
+  .operations-foreclosure-checker-modal-overlay {
+    padding: 10px;
+  }
+
+  .operations-foreclosure-submit-modal-actions,
+  .operations-foreclosure-checker-modal-actions {
+    align-items: stretch;
+    flex-direction: column-reverse;
+  }
+
+  .operations-foreclosure-submit-modal-actions button,
+  .operations-foreclosure-checker-modal-actions button {
     width: 100%;
   }
 }

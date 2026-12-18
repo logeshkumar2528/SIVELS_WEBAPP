@@ -58,6 +58,56 @@ function getCustomerRecord(value) {
   return source.application || source.Application || source.customer || source.Customer || source;
 }
 
+function formatAddressValue(value) {
+  if (value === null || value === undefined || String(value).trim() === '') return null;
+  if (typeof value !== 'object') return String(value);
+  const fullAddress = readValue(value, 'fullAddress', 'FullAddress');
+  if (fullAddress) return String(fullAddress);
+  const parts = [
+    readValue(value, 'addressLine1', 'AddressLine1', 'doorNo', 'DoorNo'),
+    readValue(value, 'addressLine2', 'AddressLine2', 'streetName', 'StreetName'),
+    readValue(value, 'landmark', 'Landmark'),
+    readValue(value, 'city', 'City', 'district', 'District'),
+    readValue(value, 'state', 'State'),
+    readValue(value, 'pincode', 'Pincode', 'pinCode', 'PinCode'),
+  ];
+  return parts.filter((part) => part !== null && part !== undefined && String(part).trim() !== '').join(', ') || null;
+}
+
+function getCustomerAddress(customer) {
+  const directAddress = readValue(
+    customer,
+    'registeredAddress',
+    'RegisteredAddress',
+    'customerAddress',
+    'CustomerAddress',
+    'address',
+    'Address',
+    'permanentAddress',
+    'PermanentAddress',
+    'currentAddress',
+    'CurrentAddress',
+  );
+  const formattedDirectAddress = formatAddressValue(directAddress);
+  if (formattedDirectAddress) return formattedDirectAddress;
+
+  const addresses = readValue(customer, 'addresses', 'Addresses');
+  if (Array.isArray(addresses) && addresses.length) {
+    const preferredAddress = addresses.find((address) => String(readValue(address, 'addressType', 'AddressType', 'type', 'Type') || '').toLowerCase().includes('permanent'))
+      || addresses.find((address) => String(readValue(address, 'addressType', 'AddressType', 'type', 'Type') || '').toLowerCase().includes('current'))
+      || addresses[0];
+    const formattedAddress = formatAddressValue(preferredAddress);
+    if (formattedAddress) return formattedAddress;
+  }
+
+  return [
+    formatAddressValue(readValue(customer, 'permanentAddress', 'PermanentAddress', 'currentAddress', 'CurrentAddress')),
+    readValue(customer, 'permanentCity', 'PermanentCity', 'currentCity', 'CurrentCity', 'city', 'City'),
+    readValue(customer, 'permanentState', 'PermanentState', 'currentState', 'CurrentState', 'state', 'State'),
+    readValue(customer, 'permanentPinCode', 'PermanentPinCode', 'currentPinCode', 'CurrentPinCode', 'pinCode', 'PinCode'),
+  ].filter((part) => part !== null && part !== undefined && String(part).trim() !== '').join(', ') || null;
+}
+
 /**
  * Resolve a queue row against the customer, product-details and loan-identifier
  * APIs. A calculation is allowed only when the customer and selected product
@@ -104,6 +154,22 @@ export async function resolveForeclosureLoanIdentity(agentCustomerId, applicatio
   ) || readValue(matchingProduct, 'loanAccountNumber', 'LoanAccountNumber') || readValue(identifier, 'loanAccountNumber', 'LoanAccountNumber');
   const customerName = readValue(customer, 'fullName', 'FullName', 'name', 'Name', 'customerName', 'CustomerName');
   const customerCode = readValue(customer, 'customerCode', 'CustomerCode');
+  const customerAddress = getCustomerAddress(customer);
+  const contactNumber = readValue(
+    customer,
+    'mobileNumber',
+    'MobileNumber',
+    'contactNumber',
+    'ContactNumber',
+    'phoneNumber',
+    'PhoneNumber',
+    'mobile',
+    'Mobile',
+    'phone',
+    'Phone',
+    'contactNo',
+    'ContactNo',
+  );
   const profileImagePath = readValue(customer, 'profileImagePath', 'ProfileImagePath');
   const loanProductName = getProductName(matchingProduct)
     || getProductName(matchingCustomerProduct)
@@ -130,6 +196,8 @@ export async function resolveForeclosureLoanIdentity(agentCustomerId, applicatio
     identityError,
     customerName,
     customerCode,
+    customerAddress,
+    contactNumber,
     profileImagePath,
     loanAccountNumber,
     loanProductName,
@@ -201,6 +269,14 @@ const operationsForeclosureService = {
 
   async calculate(payload) {
     const response = await axiosInstance.post(`${BASE_ENDPOINT}/calculate`, payload);
+    return unwrapRecord(response) || unwrap(response);
+  },
+
+  async update(operationsForeclosureCalculationId, payload) {
+    const response = await axiosInstance.put(
+      `${BASE_ENDPOINT}/${encodeURIComponent(operationsForeclosureCalculationId)}`,
+      payload,
+    );
     return unwrapRecord(response) || unwrap(response);
   },
 

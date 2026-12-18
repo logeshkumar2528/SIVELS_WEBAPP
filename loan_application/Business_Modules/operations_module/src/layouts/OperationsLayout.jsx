@@ -63,6 +63,8 @@ export default function OperationsLayout({ title, subtitle, children, profile = 
     checkerQueueStatus,
     makerCountStatus,
     foreclosureApplicationCount,
+    checkerForeclosureQueueStatus,
+    checkerForeclosureApplicationCount,
   } = useOperationsApplication();
   const roleCode = getStoredRoleCode(['MAKER', 'CHECKER']);
   const storedUser = getStoredUser(['MAKER', 'CHECKER']);
@@ -153,6 +155,7 @@ export default function OperationsLayout({ title, subtitle, children, profile = 
             || pathname === ROUTES.CHECKER_PENDING_APPLICATIONS
             || pathname === ROUTES.CHECKER_RETURNED_APPLICATIONS
             || pathname === ROUTES.CHECKER_APPROVED_APPLICATIONS
+            || pathname === ROUTES.CHECKER_FORECLOSURE
             || pathname === ROUTES.CHECKER_LOAN_BASIC_DETAILS
             || pathname === ROUTES.CHECKER_FEES
             || pathname === ROUTES.CHECKER_REPAYMENT_SCHEDULE
@@ -170,12 +173,13 @@ export default function OperationsLayout({ title, subtitle, children, profile = 
             returnedApplications: makerCountStatus === 'ready' ? returnedApplicationCount : null,
             foreclosureApplications: foreclosureApplicationCount,
           }
-          : roleCode === 'CHECKER' && checkerQueueStatus === 'ready'
+          : roleCode === 'CHECKER'
             ? {
-              checkerNewApplications: checkerNewApplicationCount,
-              checkerPendingApplications: checkerPendingApplicationCount,
-              checkerReturnedApplications: checkerReturnedApplicationCount,
-              checkerApprovedApplications: checkerApprovedApplicationCount,
+              checkerNewApplications: checkerQueueStatus === 'ready' ? checkerNewApplicationCount : null,
+              checkerPendingApplications: checkerQueueStatus === 'ready' ? checkerPendingApplicationCount : null,
+              checkerReturnedApplications: checkerQueueStatus === 'ready' ? checkerReturnedApplicationCount : null,
+              checkerApprovedApplications: checkerQueueStatus === 'ready' ? checkerApprovedApplicationCount : null,
+              checkerForeclosureApplications: checkerForeclosureQueueStatus === 'ready' ? checkerForeclosureApplicationCount : null,
             }
             : {}}
         isOpen={sidebarOpen}
