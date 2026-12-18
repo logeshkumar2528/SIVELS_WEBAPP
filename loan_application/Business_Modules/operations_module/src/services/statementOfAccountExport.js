@@ -1,5 +1,6 @@
 import jsPDF from 'jspdf';
 import LogoImage from '../../../../Core/src/assets/branding/SivelsFinanceLogo.jpg';
+import axiosInstance from '../../../../Core/src/api/axiosInstance';
 import { getSchedulePaymentStatus } from '../components/RepaymentSchedule/ContinuousRepaymentSchedule';
 import { mastersLookupService } from './mastersLookupService';
 import approvalDocumentService from '../../../../Core/src/features/approval-documents/services/approvalDocumentService';
@@ -313,6 +314,279 @@ function previousInstallmentAmount(details = []) {
   return toNumber(readValue(last, 'emiAmount', 'EmiAmount'));
 }
 
+function unwrapList(payload) {
+  const raw = payload?.data ?? payload?.value ?? payload?.result ?? payload;
+  if (Array.isArray(raw)) return raw;
+  if (Array.isArray(raw?.value)) return raw.value;
+  if (Array.isArray(raw?.data)) return raw.data;
+  if (Array.isArray(raw?.items)) return raw.items;
+  return [];
+}
+
+function sameId(left, right) {
+  if (left === undefined || left === null || right === undefined || right === null) return false;
+  return String(left).trim() === String(right).trim();
+}
+
+function formatApplicationAddress(addr) {
+  if (!addr || typeof addr !== 'object') return '-';
+  const direct = readValue(
+    addr,
+    'fullAddress',
+    'FullAddress',
+    'currentAddress',
+    'CurrentAddress',
+    'presentAddress',
+    'PresentAddress',
+    'permanentAddress',
+    'PermanentAddress',
+  );
+  const line1 = readValue(addr, 'addressLine1', 'AddressLine1', 'currentAddressLine1', 'CurrentAddressLine1', 'houseNo', 'HouseNo', 'doorNo', 'DoorNo');
+  const line2 = readValue(addr, 'addressLine2', 'AddressLine2', 'currentAddressLine2', 'CurrentAddressLine2', 'street', 'Street', 'streetName', 'StreetName');
+  const landmark = readValue(addr, 'landmark', 'Landmark');
+  const city = readValue(addr, 'cityName', 'CityName', 'city', 'City', 'districtName', 'DistrictName', 'district', 'District', 'currentCity', 'CurrentCity');
+  const state = readValue(addr, 'stateName', 'StateName', 'state', 'State', 'currentState', 'CurrentState');
+  const pincode = readValue(addr, 'pincode', 'Pincode', 'pinCode', 'PinCode', 'postalCode', 'PostalCode', 'currentPincode', 'CurrentPincode');
+
+  const parts = [
+    direct || [line1, line2, landmark].filter(Boolean).join(', '),
+    city,
+    state,
+    pincode,
+  ].filter((part) => part && String(part).trim());
+  if (!parts.length) return '-';
+  parts.push('INDIA');
+  return parts.join(', ');
+}
+
+function toList(value) {
+  if (Array.isArray(value)) return value;
+  if (value && typeof value === 'object') {
+    if (Array.isArray(value.items)) return value.items;
+    if (Array.isArray(value.value)) return value.value;
+    return [value];
+  }
+  return [];
+}
+
+function pickSection(source, ...keys) {
+  for (const key of keys) {
+    if (source?.[key] !== undefined && source?.[key] !== null) return toList(source[key]);
+  }
+  return [];
+}
+
+function countLoansByStatus(loans) {
+  let activeCount = 0;
+  let closedCount = 0;
+  loans.forEach((loan) => {
+    const status = String(readValue(loan, 'status', 'Status', 'loanStatus', 'LoanStatus', 'statusName', 'StatusName') || '')
+      .trim()
+      .toLowerCase();
+    if (status.includes('closed')) closedCount += 1;
+    else activeCount += 1;
+  });
+  return {
+    activeLoans: String(activeCount),
+    closedLoans: String(closedCount),
+    totalLoans: String(activeCount + closedCount),
+  };
+}
+
+function pickPrimaryAddress(addresses) {
+  return addresses.find((row) => toNumber(readValue(row, 'applicantSequence', 'ApplicantSequence')) === 0)
+    || addresses.find((row) => readValue(row, 'mailingAsCurrent', 'MailingAsCurrent') === true)
+    || addresses[0]
+    || null;
+}
+
+/** Address + loan counts from the aggregated application payload (single customer-scoped call). */
+function readAddressAndLoansFromFullDetails(fullDetails) {
+  if (!fullDetails || typeof fullDetails !== 'object') return null;
+
+  const addresses = pickSection(
+    fullDetails,
+    'addressDetails',
+    'AddressDetails',
+    'applicationAddressDetails',
+    'ApplicationAddressDetails',
+  );
+  const bankHeaders = pickSection(
+    fullDetails,
+    'bankExistingLoans',
+    'BankExistingLoans',
+    'applicationBankExistingLoanDetails',
+    'ApplicationBankExistingLoanDetails',
+  );
+  const topLevelLoans = pickSection(
+    fullDetails,
+    'bankActiveLoans',
+    'BankActiveLoans',
+    'activeLoans',
+    'ActiveLoans',
+    'applicationBankActiveLoanDetails',
+    'ApplicationBankActiveLoanDetails',
+  );
+  const nestedLoans = bankHeaders.flatMap((header) => pickSection(
+    header,
+    'activeLoansDetails',
+    'ActiveLoansDetails',
+    'activeLoans',
+    'ActiveLoans',
+    'applicationBankActiveLoanDetails',
+    'ApplicationBankActiveLoanDetails',
+  ));
+  const loans = topLevelLoans.length ? topLevelLoans : nestedLoans;
+
+  const address = formatApplicationAddress(pickPrimaryAddress(addresses));
+  if (loans.length) return { address, ...countLoansByStatus(loans) };
+
+  if (bankHeaders.length) {
+    const declaredActive = bankHeaders.reduce(
+      (sum, header) => sum + (toNumber(readValue(header, 'noOfActiveLoans', 'NoOfActiveLoans')) || 0),
+      0,
+    );
+    return {
+      address,
+      activeLoans: String(declaredActive),
+      closedLoans: '0',
+      totalLoans: String(declaredActive),
+    };
+  }
+
+  return { address, activeLoans: null, closedLoans: null, totalLoans: null };
+}
+
+async function fetchSoaAddressAndLoans(agentCustomerId) {
+  if (!agentCustomerId) {
+    return { address: '-', activeLoans: '-', closedLoans: '-', totalLoans: '-' };
+  }
+
+  let fromFull = null;
+  try {
+    const response = await axiosInstance.get(
+      `/ApplicationFullDetails/${encodeURIComponent(agentCustomerId)}`,
+      { skipForbiddenToast: true },
+    );
+    fromFull = readAddressAndLoansFromFullDetails(unwrap(response.data));
+  } catch (error) {
+    if (error?.response?.status && ![403, 404].includes(error.response.status)) {
+      console.warn('[SOA] ApplicationFullDetails failed:', error?.message || error);
+    }
+  }
+
+  if (fromFull && fromFull.address !== '-' && fromFull.totalLoans != null) {
+    return fromFull;
+  }
+
+  const fallback = await fetchSoaAddressAndLoansFromLists(agentCustomerId);
+  return {
+    address: fromFull && fromFull.address !== '-' ? fromFull.address : fallback.address,
+    activeLoans: fromFull?.activeLoans ?? fallback.activeLoans,
+    closedLoans: fromFull?.closedLoans ?? fallback.closedLoans,
+    totalLoans: fromFull?.totalLoans ?? fallback.totalLoans,
+  };
+}
+
+async function fetchSoaAddressAndLoansFromLists(agentCustomerId) {
+  const [addrRes, empRes, bankRes, activeLoanRes] = await Promise.allSettled([
+    axiosInstance.get('/ApplicationAddressDetails', { skipForbiddenToast: true }),
+    axiosInstance.get('/ApplicationEmploymentIncomeDetails', { skipForbiddenToast: true }),
+    axiosInstance.get('/ApplicationBankExistingLoanDetails', { skipForbiddenToast: true }),
+    axiosInstance.get('/ApplicationBankActiveLoanDetails', { skipForbiddenToast: true }),
+  ]);
+
+  const allAddresses = addrRes.status === 'fulfilled' ? unwrapList(addrRes.value) : [];
+  const allEmployment = empRes.status === 'fulfilled' ? unwrapList(empRes.value) : [];
+  const allBankHeaders = bankRes.status === 'fulfilled' ? unwrapList(bankRes.value) : [];
+  const allActiveLoans = activeLoanRes.status === 'fulfilled' ? unwrapList(activeLoanRes.value) : [];
+
+  const customerAddresses = allAddresses.filter((row) =>
+    sameId(readValue(row, 'agentCustomerId', 'AgentCustomerId', 'customerId', 'CustomerId'), agentCustomerId)
+  );
+  const primaryAddress = customerAddresses.find((row) => {
+    const seq = toNumber(readValue(row, 'applicantSequence', 'ApplicantSequence'));
+    return seq === 0 || readValue(row, 'mailingAsCurrent', 'MailingAsCurrent') === true;
+  }) || customerAddresses[0] || null;
+  const address = formatApplicationAddress(primaryAddress);
+
+  const addressIds = new Set(
+    customerAddresses
+      .map((row) => readValue(row, 'applicationAddressDetailsId', 'ApplicationAddressDetailsId', 'addressDetailsId', 'AddressDetailsId', 'id', 'Id'))
+      .filter((id) => id != null)
+      .map((id) => String(id).trim())
+  );
+
+  const customerEmployment = allEmployment.filter((row) => {
+    const rowCustId = readValue(row, 'agentCustomerId', 'AgentCustomerId', 'customerId', 'CustomerId');
+    const rowAddrId = readValue(row, 'applicationAddressDetailsId', 'ApplicationAddressDetailsId', 'addressDetailsId', 'AddressDetailsId');
+    return sameId(rowCustId, agentCustomerId) || (rowAddrId != null && addressIds.has(String(rowAddrId).trim()));
+  });
+  const empIds = new Set(
+    customerEmployment
+      .map((row) => readValue(row, 'applicationEmploymentIncomeDetailsId', 'ApplicationEmploymentIncomeDetailsId', 'employmentIncomeDetailsId', 'EmploymentIncomeDetailsId', 'id', 'Id'))
+      .filter((id) => id != null)
+      .map((id) => String(id).trim())
+  );
+
+  const customerBankHeaders = allBankHeaders.filter((row) => {
+    const rowCustId = readValue(row, 'agentCustomerId', 'AgentCustomerId', 'customerId', 'CustomerId');
+    const rowEmpId = readValue(row, 'applicationEmploymentIncomeDetailsId', 'ApplicationEmploymentIncomeDetailsId', 'employmentIncomeDetailsId', 'EmploymentIncomeDetailsId');
+    return sameId(rowCustId, agentCustomerId) || (rowEmpId != null && empIds.has(String(rowEmpId).trim()));
+  });
+  const bankHeaderIds = new Set(
+    customerBankHeaders
+      .map((row) => readValue(row, 'applicationBankExistingLoanDetailsId', 'ApplicationBankExistingLoanDetailsId', 'id', 'Id'))
+      .filter((id) => id != null)
+      .map((id) => String(id).trim())
+  );
+
+  const matchedLoans = allActiveLoans.filter((row) => {
+    const rowCustId = readValue(row, 'agentCustomerId', 'AgentCustomerId', 'customerId', 'CustomerId');
+    const rowBankId = readValue(row, 'applicationBankExistingLoanDetailsId', 'ApplicationBankExistingLoanDetailsId', 'applicationBankDetailsId', 'ApplicationBankDetailsId');
+    return sameId(rowCustId, agentCustomerId) || (rowBankId != null && bankHeaderIds.has(String(rowBankId).trim()));
+  });
+
+  if (matchedLoans.length > 0) {
+    let activeCount = 0;
+    let closedCount = 0;
+    matchedLoans.forEach((loan) => {
+      const status = String(readValue(loan, 'status', 'Status', 'loanStatus', 'LoanStatus') || '').trim().toLowerCase();
+      if (status.includes('closed')) {
+        closedCount += 1;
+      } else {
+        activeCount += 1;
+      }
+    });
+    return {
+      address,
+      activeLoans: String(activeCount),
+      closedLoans: String(closedCount),
+      totalLoans: String(activeCount + closedCount),
+    };
+  }
+
+  if (customerBankHeaders.length > 0) {
+    const declaredActive = customerBankHeaders.reduce(
+      (sum, header) => sum + (toNumber(readValue(header, 'noOfActiveLoans', 'NoOfActiveLoans')) || 0),
+      0
+    );
+    return {
+      address,
+      activeLoans: String(declaredActive),
+      closedLoans: '0',
+      totalLoans: String(declaredActive),
+    };
+  }
+
+  return {
+    address,
+    activeLoans: activeLoanRes.status === 'fulfilled' ? '0' : '-',
+    closedLoans: activeLoanRes.status === 'fulfilled' ? '0' : '-',
+    totalLoans: activeLoanRes.status === 'fulfilled' ? '0' : '-',
+  };
+}
+
 /**
  * Builds Statement of Account model — field set matches the sample SOA exactly.
  */
@@ -324,8 +598,9 @@ export async function buildStatementOfAccountModel({
   details,
   disbursements = [],
 } = {}) {
-  const [contact, branchName, interestRateType, loanIdentifier] = await Promise.all([
+  const [contact, addressAndLoans, branchName, interestRateType, loanIdentifier] = await Promise.all([
     fetchSoaCustomerContact(agentCustomerId, application),
+    fetchSoaAddressAndLoans(agentCustomerId),
     resolveBranchName(loanBasic),
     resolveInterestRateTypeName(loanBasic),
     agentCustomerId
@@ -364,13 +639,15 @@ export async function buildStatementOfAccountModel({
       branch: branchName,
       product: display(readValue(application, 'loanProductName', 'LoanProductName', 'productName', 'ProductName')),
       linkedAgreementNumber: loanAccountNumber,
-      totalLoans: contact.applicationCount != null ? String(contact.applicationCount) : '-',
-      activeLoans: '-',
-      closedLoans: '-',
+      totalLoans: addressAndLoans.totalLoans !== '-'
+        ? addressAndLoans.totalLoans
+        : (contact.applicationCount != null ? String(contact.applicationCount) : '-'),
+      activeLoans: addressAndLoans.activeLoans,
+      closedLoans: addressAndLoans.closedLoans,
       mobileNumber: contact.mobileNumber,
       email: contact.email,
       closedLinkedAgreementNumber: '-',
-      address: contact.address,
+      address: addressAndLoans.address !== '-' ? addressAndLoans.address : contact.address,
     },
     loan: {
       loanAmount: formatAmount(loanAmount),
