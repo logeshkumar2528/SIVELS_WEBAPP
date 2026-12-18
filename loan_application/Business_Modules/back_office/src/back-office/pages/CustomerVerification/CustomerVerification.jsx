@@ -30,7 +30,7 @@ import { API_BASE_URL } from '../../../../../../Core/src/api/apiConfig';
 import { getAccessToken } from '../../../../../../Core/src/auth/tokenStore';
 import { needsAuthedFetch } from '../../../../../../Core/src/auth/useAuthedObjectUrl';
 import AuthImage from '../../../../../../Core/src/auth/AuthImage';
-import { hasPermission } from '../../../../../../Core/src/auth/permissions';
+import { usePermissions } from '../../../../../../Core/src/auth/permissions';
 import { getStoredRoleCode } from '../../../../../../Core/src/auth/session';
 import React, { useState, useMemo, useEffect, useRef, useCallback } from 'react';
 import { useParams, useNavigate, useSearchParams, useLocation } from 'react-router-dom';
@@ -1474,6 +1474,7 @@ export default function CustomerVerification({
   const { customerId } = useParams();
   const navigate = useNavigate();
   const location = useLocation();
+  const { can: canPermission, permissions: currentPermissions } = usePermissions();
   const [searchParams, setSearchParams] = useSearchParams();
   const isReadOnlyView = searchParams.get('mode') === 'view';
   const selectedApplicationProductDetailsId = searchParams.get('applicationProductDetailsId') || null;
@@ -10373,7 +10374,9 @@ export default function CustomerVerification({
   const creditReturnPanelRef = useRef(null);
   const scrollToReturnPanelRef = useRef(false);
   const canSendToCreditManager = step13Readiness.isReady && openCreditReturnCount === 0;
-  const canApproveVerification = hasPermission('VERIFICATION.APPROVE');
+  const permissionsLoading = currentPermissions === null;
+  const finalActionDataLoading = loading || !verificationData || !workflowStatusCode || !currentRoleCode;
+  const canApproveVerification = !permissionsLoading && canPermission('VERIFICATION.APPROVE');
 
   const openCreditReturnSection = useCallback(
     (stepId) => {
@@ -20088,6 +20091,10 @@ export default function CustomerVerification({
               {/* Dual Action Cards (Credit Manager view renders its own decision panel instead) */}
               {!isReadOnlyView && (isCreditManagerView ? (
                 <div style={{ marginBottom: '20px' }}>{finalActionsSlot}</div>
+              ) : permissionsLoading || finalActionDataLoading ? (
+                <p className="bo-cv-action-card-desc" style={{ marginBottom: '20px' }}>
+                  Checking application workflow permissions...
+                </p>
               ) : !canApproveVerification ? (
                 <p className="bo-cv-action-card-desc" style={{ marginBottom: '20px' }}>
                   Your role can review this application but can&apos;t return it to the RM or send it to the Credit Manager.
