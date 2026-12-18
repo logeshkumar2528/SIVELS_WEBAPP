@@ -10377,6 +10377,11 @@ export default function CustomerVerification({
   const permissionsLoading = currentPermissions === null;
   const finalActionDataLoading = loading || !verificationData || !workflowStatusCode || !currentRoleCode;
   const canApproveVerification = !permissionsLoading && canPermission('VERIFICATION.APPROVE');
+  const canRenderBackOfficeWorkflowActions = isBackOfficeEditable && [
+    'BO_VERIFICATION_PENDING',
+    'BO_VERIFICATION_IN_PROGRESS',
+    'RETURNED_TO_BO_CORRECTION_PENDING',
+  ].includes(workflowStatusCode);
 
   const openCreditReturnSection = useCallback(
     (stepId) => {
@@ -20065,7 +20070,7 @@ export default function CustomerVerification({
                 </div>
               )}
 
-              {isBackOffice && !isReadOnlyView && ['BO_VERIFICATION_PENDING', 'RETURNED_TO_BO_CORRECTION_PENDING'].includes(workflowStatusCode) && (
+              {isBackOfficeEditable && ['BO_VERIFICATION_PENDING', 'RETURNED_TO_BO_CORRECTION_PENDING'].includes(workflowStatusCode) && (
                 <div className="bo-cv-action-feedback-banner bo-cv-action-feedback-banner--info" style={{ marginBottom: '20px' }}>
                   <span>
                     {workflowStatusName || 'Back Office verification is pending.'}
@@ -20095,7 +20100,8 @@ export default function CustomerVerification({
                 <p className="bo-cv-action-card-desc" style={{ marginBottom: '20px' }}>
                   Checking application workflow permissions...
                 </p>
-              ) : !canApproveVerification ? (
+              ) : !canRenderBackOfficeWorkflowActions ? null
+              : !canApproveVerification ? (
                 <p className="bo-cv-action-card-desc" style={{ marginBottom: '20px' }}>
                   Your role can review this application but can&apos;t return it to the RM or send it to the Credit Manager.
                 </p>
