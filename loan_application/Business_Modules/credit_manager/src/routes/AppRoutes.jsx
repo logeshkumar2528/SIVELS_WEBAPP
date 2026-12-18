@@ -6,29 +6,50 @@
  * a dedicated logout route, and root/fallback redirects.
  */
 
-import React from 'react';
-import { Routes, Route, Navigate } from 'react-router-dom';
+import React, { lazy, Suspense } from 'react';
+import { Routes, Route, Navigate, Outlet, useNavigate } from 'react-router-dom';
 import ErrorBoundary from '../../../back_office/src/back-office/components/ErrorBoundary/ErrorBoundary';
-import MainLayout from '../layouts/MainLayout';
+import MainLayout, { MainLayoutMetadataContext } from '../layouts/MainLayout';
 import ProtectedRoute from '../auth/ProtectedRoute';
 import { logout } from '../../../../Core/src/auth/session';
 import { ROUTES } from '../config/routeConfig';
 
 import Dashboard from '../pages/Dashboard';
-import ReceivedApplications from '../pages/ReceivedApplications';
-import PendingReview from '../pages/PendingReview';
-import EscalatedApplications from '../pages/EscalatedApplications';
-import WaitingApplications from '../pages/WaitingApplications';
-import ApprovedApplications from '../pages/ApprovedApplications';
-import RejectedApplications from '../pages/RejectedApplications';
-import Reports from '../pages/Reports';
-import ApplicationReview from '../pages/ApplicationReview';
-import MyProfile from '../pages/MyProfile';
+const ReceivedApplications = lazy(() => import('../pages/ReceivedApplications'));
+const PendingReview = lazy(() => import('../pages/PendingReview'));
+const EscalatedApplications = lazy(() => import('../pages/EscalatedApplications'));
+const WaitingApplications = lazy(() => import('../pages/WaitingApplications'));
+const ApprovedApplications = lazy(() => import('../pages/ApprovedApplications'));
+const RejectedApplications = lazy(() => import('../pages/RejectedApplications'));
+const Reports = lazy(() => import('../pages/Reports'));
+const ApplicationReview = lazy(() => import('../pages/ApplicationReview'));
+const MyProfile = lazy(() => import('../pages/MyProfile'));
+const PageLoading = () => <div role="status" aria-live="polite">Loading…</div>;
 
 function LayoutWrapper({ children, title, subtitle }) {
   return (
     <MainLayout title={title} subtitle={subtitle}>
-      {children}
+      <Suspense fallback={<PageLoading />}>
+        {children}
+      </Suspense>
+    </MainLayout>
+  );
+}
+
+function PersistentCreditManagerLayout() {
+  const [metadata, setMetadata] = React.useState({ title: '', subtitle: '' });
+  const navigate = useNavigate();
+
+  return (
+    <MainLayout
+      title={metadata.title}
+      subtitle={metadata.subtitle}
+      onUserMenuClick={() => navigate(ROUTES.PROFILE)}
+      onNotificationsClick={() => {}}
+    >
+      <MainLayoutMetadataContext.Provider value={setMetadata}>
+        <Outlet />
+      </MainLayoutMetadataContext.Provider>
     </MainLayout>
   );
 }
@@ -108,19 +129,21 @@ export default function AppRoutes() {
       <Routes>
         <Route path="/" element={<Navigate to={ROUTES.DASHBOARD} replace />} />
 
-        {PAGES.map(({ path, title, subtitle, element }) => (
-          <Route
-            key={path}
-            path={path}
-            element={
-              <ProtectedRoute>
-                <LayoutWrapper title={title} subtitle={subtitle}>
-                  {element}
-                </LayoutWrapper>
-              </ProtectedRoute>
-            }
-          />
-        ))}
+        <Route element={<ProtectedRoute><PersistentCreditManagerLayout /></ProtectedRoute>}>
+          {PAGES.map(({ path, title, subtitle, element }) => (
+            <Route
+              key={path}
+              path={path}
+              element={
+                <ProtectedRoute>
+                  <LayoutWrapper title={title} subtitle={subtitle}>
+                    {element}
+                  </LayoutWrapper>
+                </ProtectedRoute>
+              }
+            />
+          ))}
+        </Route>
 
         {/* Full-screen workspace, same as the Back Office Customer Verification route */}
         <Route

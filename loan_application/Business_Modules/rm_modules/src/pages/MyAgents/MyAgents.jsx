@@ -12,6 +12,7 @@ import Pagination from '../../components/Pagination/Pagination';
 import { formatDate } from '../../utils/dateHelper';
 import { getProfileImageUrl, getInitials } from '../../utils/profileImageHelper';
 import { getCurrentRMContext, resolveApiArray } from '../../utils/rmContext';
+import { fetchRmSharedJson } from '../../services/rmSharedDataService';
 import './MyAgents.css';
 import AuthImage from '../../../../../Core/src/auth/AuthImage';
 
@@ -203,18 +204,18 @@ export default function MyAgents() {
       try {
         const authHeaders = getAuthHeaders();
         const [rmResponse, agentsResponse, customerResponse] = await Promise.all([
-          apiFetch(`${API_BASE}/RMMaster/my`, { headers: authHeaders }),
-          apiFetch(`${API_BASE}/AgentMaster/my`, { headers: authHeaders }),
-          apiFetch(`${API_BASE}/AgentAddCustomer/my`, { headers: authHeaders }),
+          fetchRmSharedJson('/RMMaster/my'),
+          fetchRmSharedJson('/AgentMaster/my'),
+          fetchRmSharedJson('/AgentAddCustomer/my'),
         ]);
 
         if (!rmResponse.ok) throw new Error(`Failed to load RM data (${rmResponse.status})`);
         if (!agentsResponse.ok) throw new Error(`Failed to load agents (${agentsResponse.status})`);
         if (!customerResponse.ok) throw new Error(`Failed to load customers (${customerResponse.status})`);
 
-        const rmData = await rmResponse.json();
-        const agentsData = await agentsResponse.json();
-        const customersData = await customerResponse.json();
+        const rmData = rmResponse.data;
+        const agentsData = agentsResponse.data;
+        const customersData = customerResponse.data;
 
         const rmRows = resolveApiArray(rmData);
         const agentRowsRaw = resolveApiArray(agentsData);

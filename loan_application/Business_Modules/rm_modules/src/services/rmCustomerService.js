@@ -1,4 +1,5 @@
 import axiosInstance from '../../../../Core/src/api/axiosInstance';
+import { fetchRmSharedJson } from './rmSharedDataService';
 
 /**
  * Normalizes RM customer responses at the service boundary.
@@ -50,7 +51,10 @@ export const rmCustomerService = {
   },
 
   getAllCustomers: async () => {
-    const response = await axiosInstance.get('/AgentAddCustomer/my');
+    const response = await fetchRmSharedJson('/AgentAddCustomer/my');
+    if (!response.ok) {
+      throw new Error(`Failed to load customers (${response.status})`);
+    }
     return normalizeCustomerResponse(response.data);
   },
 

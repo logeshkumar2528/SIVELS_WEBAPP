@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useState } from 'react';
+import { createContext, useCallback, useContext, useEffect, useMemo, useState } from 'react';
 import { useLocation, useNavigate } from 'react-router-dom';
 import Header from '../../../back_office/src/back-office/components/Header/Header';
 import { API_BASE_URL } from '../../../../Core/src/api/apiConfig';
@@ -9,6 +9,8 @@ import { ROUTES } from '../config/routeConfig';
 import OperationsSidebar from '../components/OperationsSidebar';
 import { useOperationsApplication } from '../context/OperationsApplicationContext';
 import './OperationsLayout.css';
+
+export const OperationsLayoutMetadataContext = createContext(null);
 
 function displayName(user) {
   return user?.fullName || user?.name || user?.displayName || 'Operations User';
@@ -44,7 +46,21 @@ function getOperationsUserId(profile, storedUser) {
     || null;
 }
 
-export default function OperationsLayout({ title, subtitle, children, profile = null }) {
+function EmbeddedOperationsLayout({ title, subtitle, children, profile = null, setMetadata }) {
+  useEffect(() => {
+    setMetadata({ title, subtitle, profile });
+  }, [profile, setMetadata, subtitle, title]);
+
+  return children;
+}
+
+export default function OperationsLayout(props) {
+  const setMetadata = useContext(OperationsLayoutMetadataContext);
+  if (setMetadata) return <EmbeddedOperationsLayout {...props} setMetadata={setMetadata} />;
+  return <OperationsLayoutFrame {...props} />;
+}
+
+function OperationsLayoutFrame({ title, subtitle, children, profile = null }) {
   const [sidebarOpen, setSidebarOpen] = useState(false);
   const [imageVersion, setImageVersion] = useState(null);
   const navigate = useNavigate();

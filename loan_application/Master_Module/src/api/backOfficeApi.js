@@ -1,7 +1,9 @@
 import axiosInstance from './axiosInstance';
+import { invalidateMasterDashboardData } from '../services/masterDashboardDataService';
 
 export const createBackOffice = async (payload) => {
   const response = await axiosInstance.post('/BackOfficeMaster', payload);
+  invalidateMasterDashboardData();
   return response.data;
 };
 
@@ -17,11 +19,13 @@ export const getBackOfficeById = async (id) => {
 
 export const updateBackOffice = async (id, payload) => {
   const response = await axiosInstance.put(`/BackOfficeMaster/${encodeURIComponent(id)}`, payload);
+  invalidateMasterDashboardData();
   return response.data;
 };
 
 export const deactivateBackOffice = async (id) => {
   await axiosInstance.delete(`/BackOfficeMaster/${encodeURIComponent(id)}`);
+  invalidateMasterDashboardData();
 };
 
 export const uploadBackOfficeAadhaar = async (backOfficeId, file) => {

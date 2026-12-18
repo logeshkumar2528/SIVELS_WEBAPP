@@ -1,19 +1,35 @@
-import { useEffect } from 'react';
-import { Routes, Route, Navigate } from 'react-router-dom';
+import { lazy, Suspense, useEffect, useState } from 'react';
+import { Routes, Route, Navigate, Outlet } from 'react-router-dom';
 import ErrorBoundary from '../components/ErrorBoundary/ErrorBoundary';
-import MainLayout from '../layouts/MainLayout/MainLayout';
+import MainLayout, { MainLayoutMetadataContext } from '../layouts/MainLayout/MainLayout';
 import { ROUTES } from '../config/routeConfig';
 import Dashboard from '../pages/Dashboard/Dashboard';
-import NewInvestment from '../pages/NewInvestment/NewInvestment';
-import CustomerAllocations from '../pages/CustomerAllocations/CustomerAllocations';
-import Profile from '../pages/Profile/Profile';
 import { logout } from '../../../../../Core/src/auth/session';
+
+const NewInvestment = lazy(() => import('../pages/NewInvestment/NewInvestment'));
+const CustomerAllocations = lazy(() => import('../pages/CustomerAllocations/CustomerAllocations'));
+const Profile = lazy(() => import('../pages/Profile/Profile'));
+const PageLoading = () => <div role="status" aria-live="polite">Loading…</div>;
 
 function LogoutRoute() {
   useEffect(() => {
     logout();
   }, []);
   return null;
+}
+
+function PersistentInvestorLayout() {
+  const [metadata, setMetadata] = useState({ title: '', subtitle: '' });
+
+  return (
+    <MainLayout title={metadata.title} subtitle={metadata.subtitle}>
+      <MainLayoutMetadataContext.Provider value={setMetadata}>
+        <Suspense fallback={<PageLoading />}>
+          <Outlet />
+        </Suspense>
+      </MainLayoutMetadataContext.Provider>
+    </MainLayout>
+  );
 }
 
 export default function AppRoutes() {
@@ -23,6 +39,7 @@ export default function AppRoutes() {
         {/* Root redirects directly to Dashboard */}
         <Route path="/" element={<Navigate to={ROUTES.DASHBOARD} replace />} />
 
+        <Route element={<PersistentInvestorLayout />}>
         <Route
           path={ROUTES.DASHBOARD}
           element={
@@ -58,6 +75,8 @@ export default function AppRoutes() {
             </MainLayout>
           }
         />
+
+        </Route>
 
         <Route path={ROUTES.LOGOUT} element={<LogoutRoute />} />
 

@@ -1,4 +1,4 @@
-import { useState, useCallback, useEffect } from 'react';
+import { createContext, useState, useCallback, useContext, useEffect } from 'react';
 import { useNavigate, useLocation } from 'react-router-dom';
 
 import Sidebar from '../../components/Sidebar/Sidebar';
@@ -8,6 +8,8 @@ import './MainLayout.css';
 import { getStoredUser } from '../../../../../../Core/src/auth/session';
 import { API_BASE_URL } from '../../../../../../Core/src/api/apiConfig';
 
+export const MainLayoutMetadataContext = createContext(null);
+
 function formatHeaderDate(date) {
   return date.toLocaleDateString('en-IN', {
     day: '2-digit',
@@ -16,7 +18,21 @@ function formatHeaderDate(date) {
   });
 }
 
-export default function MainLayout({
+function EmbeddedMainLayout({ title, subtitle, children, setMetadata }) {
+  useEffect(() => {
+    setMetadata({ title, subtitle });
+  }, [setMetadata, subtitle, title]);
+
+  return children;
+}
+
+function MainLayout(props) {
+  const setMetadata = useContext(MainLayoutMetadataContext);
+  if (setMetadata) return <EmbeddedMainLayout {...props} setMetadata={setMetadata} />;
+  return <MainLayoutFrame {...props} />;
+}
+
+function MainLayoutFrame({
   title = 'Investor Portal',
   subtitle = 'Overview of your investments and earnings',
   badgeCounts = { customers: 10 },
@@ -93,3 +109,5 @@ export default function MainLayout({
     </div>
   );
 }
+
+export default MainLayout;

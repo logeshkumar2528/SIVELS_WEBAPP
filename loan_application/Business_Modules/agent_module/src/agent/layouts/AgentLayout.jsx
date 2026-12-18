@@ -1,4 +1,4 @@
-import { useState, useEffect } from 'react'
+import { Suspense, useState, useEffect } from 'react'
 import { Outlet } from 'react-router-dom'
 import Sidebar from '../components/Sidebar/Sidebar'
 import Header from '../components/Header/Header'
@@ -54,7 +54,9 @@ function AgentLayout() {
       <div className="agent-main-wrapper">
         <Header />
         <main className="agent-content">
-          <Outlet />
+          <Suspense fallback={<div role="status" aria-live="polite">Loading…</div>}>
+            <Outlet />
+          </Suspense>
         </main>
       </div>
     </div>

@@ -1,4 +1,11 @@
 import axiosInstance from '../../../../Core/src/api/axiosInstance';
+import { getAccessToken } from '../../../../Core/src/auth/tokenStore';
+
+const inFlightApplicationRequests = new Map();
+
+function applicationRequestKey(agentCustomerId) {
+  return `${getAccessToken() || ''}:${String(agentCustomerId ?? '').trim()}`;
+}
 
 const OPERATIONS_APPLICATION_ENDPOINTS = {
   MY_APPLICATIONS: '/AgentAddCustomer/my',
@@ -88,10 +95,23 @@ export const operationsApplicationService = {
   },
 
   async getApplicationById(agentCustomerId) {
-    const response = await axiosInstance.get(
+    const requestKey = applicationRequestKey(agentCustomerId);
+    const existingRequest = inFlightApplicationRequests.get(requestKey);
+    if (existingRequest) return existingRequest;
+
+    let request;
+    request = axiosInstance.get(
       OPERATIONS_APPLICATION_ENDPOINTS.APPLICATION_BY_ID(agentCustomerId)
-    );
-    return unwrapValue(response);
+    )
+      .then((response) => unwrapValue(response))
+      .finally(() => {
+        if (inFlightApplicationRequests.get(requestKey) === request) {
+          inFlightApplicationRequests.delete(requestKey);
+        }
+      });
+
+    inFlightApplicationRequests.set(requestKey, request);
+    return request;
   },
 
   async verifyNow(agentCustomerId, remarks = 'Started Operations verification') {

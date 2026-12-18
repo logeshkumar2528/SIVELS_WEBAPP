@@ -3,7 +3,7 @@ import { API_BASE_URL } from '../../../../Core/src/api/apiConfig';
 import { getAccessToken } from '../../../../Core/src/auth/tokenStore';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
-import { useLocation, useNavigate } from 'react-router-dom';
+import { useNavigate } from 'react-router-dom';
 import {
   ArrowUpRight,
   BriefcaseBusiness,
@@ -36,6 +36,10 @@ import { resolveApplicationOwnership } from '../../../../Core/src/utils/ownershi
 import './Dashboard.css';
 import AuthImage from '../../../../Core/src/auth/AuthImage';
 import { useAuthedObjectUrl } from '../../../../Core/src/auth/useAuthedObjectUrl';
+import {
+  loadMasterDashboardSnapshot,
+  MASTER_DASHBOARD_DATA_CHANGED_EVENT,
+} from '../../services/masterDashboardDataService';
 
 const API_BASE = API_BASE_URL;
 const DIRECTORY_CARD_KEYS = [
@@ -229,7 +233,7 @@ const authHeaders = () => {
 
 export function Dashboard() {
   const navigate = useNavigate();
-  const location = useLocation();
+  const dashboardRequestRef = useRef(0);
   const [agents, setAgents] = useState([]);
   const [applications, setApplications] = useState([]);
   const [rms, setRms] = useState([]);
@@ -260,33 +264,44 @@ export function Dashboard() {
     return () => document.body.classList.remove('master-dashboard-active');
   }, []);
 
-  const loadDashboard = useCallback(async () => {
+  const loadDashboard = useCallback(async ({ force = false } = {}) => {
+    const requestId = ++dashboardRequestRef.current;
     setImageVersion(Date.now());
     setLoading(true);
     setError('');
     try {
-      const headers = authHeaders();
-      const [agentResult, applicationResult, rmResult, amsResult, backOfficeResult, cmResult, chResult, investorResult, operationsUsersResult] = await Promise.allSettled([
-        apiFetch(`${API_BASE}/AgentMaster`, { headers }).then((response) => response.ok ? response.json() : Promise.reject(new Error('Agents request failed'))),
-        apiFetch(`${API_BASE}/AgentAddCustomer`, { headers }).then((response) => response.ok ? response.json() : Promise.reject(new Error('Applications request failed'))),
-        apiFetch(`${API_BASE}/RMMaster`, { headers }).then((response) => response.ok ? response.json() : Promise.reject(new Error('RM request failed'))),
-        apiFetch(`${API_BASE}/AMSMaster`, { headers }).then((response) => response.ok ? response.json() : Promise.reject(new Error('AMS request failed'))),
-        getAllBackOffice(),
-        getAllCreditManagers(),
-        getAllCreditHeads(),
-        apiFetch(`${API_BASE}/InvestorsMaster`, { headers }).then((response) => response.ok ? response.json() : Promise.reject(new Error('Investors request failed'))),
-        getAllOperationsUsers(),
-      ]);
+      const results = await loadMasterDashboardSnapshot(() => {
+        const headers = authHeaders();
+        return Promise.allSettled([
+          apiFetch(`${API_BASE}/AgentMaster`, { headers }).then((response) => response.ok ? response.json() : Promise.reject(new Error('Agents request failed'))),
+          apiFetch(`${API_BASE}/AgentAddCustomer`, { headers }).then((response) => response.ok ? response.json() : Promise.reject(new Error('Applications request failed'))),
+          apiFetch(`${API_BASE}/RMMaster`, { headers }).then((response) => response.ok ? response.json() : Promise.reject(new Error('RM request failed'))),
+          apiFetch(`${API_BASE}/AMSMaster`, { headers }).then((response) => response.ok ? response.json() : Promise.reject(new Error('AMS request failed'))),
+          getAllBackOffice(),
+          getAllCreditManagers(),
+          getAllCreditHeads(),
+          apiFetch(`${API_BASE}/InvestorsMaster`, { headers }).then((response) => response.ok ? response.json() : Promise.reject(new Error('Investors request failed'))),
+          getAllOperationsUsers(),
+        ]);
+      }, { force });
 
-      if ([agentResult, applicationResult, rmResult, amsResult, backOfficeResult, cmResult, chResult, investorResult, operationsUsersResult].some((result) => result.status === 'rejected')) {
+      if (requestId !== dashboardRequestRef.current) return;
+
+      const [agentResult, applicationResult, rmResult, amsResult, backOfficeResult, cmResult, chResult, investorResult, operationsUsersResult] = results;
+
+      const hasRejectedResult = [agentResult, applicationResult, rmResult, amsResult, backOfficeResult, cmResult, chResult, investorResult, operationsUsersResult]
+        .some((result) => result.status === 'rejected');
+      if (hasRejectedResult) {
         setError('Some live records could not be loaded. Available data is shown below.');
       }
 
       const rmRows = rmResult.status === 'fulfilled' ? unwrap(rmResult.value) : [];
       const investorRows = investorResult.status === 'fulfilled' ? unwrap(investorResult.value) : [];
       const operationsUserRows = operationsUsersResult.status === 'fulfilled' ? operationsUsersResult.value : [];
-      setInvestors(investorRows);
-      setOperationsUsers(Array.isArray(operationsUserRows) ? operationsUserRows : unwrap(operationsUserRows));
+      setInvestors((current) => investorResult.status === 'fulfilled' ? investorRows : current);
+      setOperationsUsers((current) => operationsUsersResult.status === 'fulfilled'
+        ? (Array.isArray(operationsUserRows) ? operationsUserRows : unwrap(operationsUserRows))
+        : current);
       const liveRms = rmRows.map((rm) => {
         const id = read(rm, ['rmId', 'RMId', 'id', 'Id']);
         const rmName = read(rm, ['fullName', 'FullName', 'rmName', 'RMName', 'name', 'Name']) || `${read(rm, ['firstName', 'FirstName'], '')} ${read(rm, ['lastName', 'LastName'], '')}`.trim() || 'Unnamed RM';
@@ -496,31 +511,38 @@ export function Dashboard() {
         };
       }).filter((item) => item.id || item.name);
 
-      setAgents(liveAgents);
-      setApplications(liveApplications);
-      setRms(liveRms);
-      setAmsList(liveAms);
-      setBackOfficeList(liveBackOffice);
-      setCreditManagers(liveCreditManagers);
-      setCreditHeads(liveCreditHeads);
-      setUpdatedAt(new Date());
+      setAgents((current) => agentResult.status === 'fulfilled' ? liveAgents : current);
+      setApplications((current) => applicationResult.status === 'fulfilled' ? liveApplications : current);
+      setRms((current) => rmResult.status === 'fulfilled' ? liveRms : current);
+      setAmsList((current) => amsResult.status === 'fulfilled' ? liveAms : current);
+      setBackOfficeList((current) => backOfficeResult.status === 'fulfilled' ? liveBackOffice : current);
+      setCreditManagers((current) => cmResult.status === 'fulfilled' ? liveCreditManagers : current);
+      setCreditHeads((current) => chResult.status === 'fulfilled' ? liveCreditHeads : current);
+      if (!hasRejectedResult) {
+        setUpdatedAt(new Date());
+      }
     } catch {
+      if (requestId !== dashboardRequestRef.current) return;
       setError('Live dashboard data is unavailable. Check your connection and try again.');
-      setAgents([]);
-      setApplications([]);
-      setRms([]);
-      setAmsList([]);
-      setBackOfficeList([]);
-      setCreditManagers([]);
-      setCreditHeads([]);
     } finally {
-      setLoading(false);
+      if (requestId === dashboardRequestRef.current) {
+        setLoading(false);
+      }
     }
   }, []);
 
   useEffect(() => {
     loadDashboard();
-  }, [loadDashboard, location.key, location.pathname]);
+    return () => {
+      dashboardRequestRef.current += 1;
+    };
+  }, [loadDashboard]);
+
+  useEffect(() => {
+    const handleDashboardDataChanged = () => loadDashboard({ force: true });
+    window.addEventListener(MASTER_DASHBOARD_DATA_CHANGED_EVENT, handleDashboardDataChanged);
+    return () => window.removeEventListener(MASTER_DASHBOARD_DATA_CHANGED_EVENT, handleDashboardDataChanged);
+  }, [loadDashboard]);
 
   const filteredAgents = useMemo(
     () => agents.filter((agent) => `${agent.name} ${agent.email} ${agent.rm}`.toLowerCase().includes(query.toLowerCase())),

@@ -1,4 +1,5 @@
 import axiosInstance from './axiosInstance';
+import { invalidateMasterDashboardData } from '../services/masterDashboardDataService';
 
 /**
  * Credit Head API Service (Master Module)
@@ -20,18 +21,21 @@ export const getCreditHeadById = async (id) => {
 // 3. POST CREATE
 export const createCreditHead = async (payload) => {
   const response = await axiosInstance.post('/CreditHeadMaster', payload);
+  invalidateMasterDashboardData();
   return response.data;
 };
 
 // 4. PUT UPDATE
 export const updateCreditHead = async (id, payload) => {
   const response = await axiosInstance.put(`/CreditHeadMaster/${encodeURIComponent(id)}`, payload);
+  invalidateMasterDashboardData();
   return response.data;
 };
 
 // 5. DELETE BY ID (soft deactivate)
 export const deleteCreditHead = async (id) => {
   await axiosInstance.delete(`/CreditHeadMaster/${encodeURIComponent(id)}`);
+  invalidateMasterDashboardData();
 };
 
 export const deactivateCreditHead = deleteCreditHead;

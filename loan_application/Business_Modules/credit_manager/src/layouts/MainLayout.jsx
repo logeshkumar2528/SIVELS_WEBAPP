@@ -4,7 +4,7 @@
  * Credit Manager layout built on the shared Back Office Sidebar, Header and layout styles.
  */
 
-import { useState, useCallback, useEffect, useMemo } from 'react';
+import { createContext, useState, useCallback, useContext, useEffect, useMemo } from 'react';
 import { useNavigate, useLocation } from 'react-router-dom';
 import Sidebar from '../../../back_office/src/back-office/components/Sidebar/Sidebar';
 import Header from '../../../back_office/src/back-office/components/Header/Header';
@@ -15,6 +15,16 @@ import { getCreditManagerAuth } from '../auth/authStorage';
 import { useCreditApplications } from '../context/CreditApplicationsContext';
 import { usePermissions } from '../../../../Core/src/auth/permissions';
 
+export const MainLayoutMetadataContext = createContext(null);
+
+function EmbeddedMainLayout({ title, subtitle, children, setMetadata }) {
+  useEffect(() => {
+    setMetadata({ title, subtitle });
+  }, [setMetadata, subtitle, title]);
+
+  return children;
+}
+
 function formatHeaderDate(date) {
   return date.toLocaleDateString('en-IN', {
     day:   '2-digit',
@@ -23,7 +33,11 @@ function formatHeaderDate(date) {
   });
 }
 
-function MainLayout({ title = '', subtitle = '', children }) {
+function MainLayout(props) {
+  const setMetadata = useContext(MainLayoutMetadataContext);
+  if (setMetadata) return <EmbeddedMainLayout {...props} setMetadata={setMetadata} />;
+
+  const { title = '', subtitle = '', children } = props;
   const [sidebarOpen, setSidebarOpen] = useState(false);
   const navigate = useNavigate();
   const { pathname } = useLocation();

@@ -1,4 +1,4 @@
-import { useState, useCallback, useEffect } from 'react';
+import { createContext, useState, useCallback, useContext, useEffect } from 'react';
 import { useNavigate, useLocation } from 'react-router-dom';
 
 import Sidebar from '../../components/Sidebar/Sidebar';
@@ -10,6 +10,8 @@ import '../../styles/variables.css';
 import '../../styles/listingPages.css';
 import './MainLayout.css';
 
+export const MainLayoutMetadataContext = createContext(null);
+
 function formatHeaderDate(date) {
   return date.toLocaleDateString('en-IN', {
     day:   '2-digit',
@@ -18,7 +20,21 @@ function formatHeaderDate(date) {
   });
 }
 
-function MainLayout({
+function EmbeddedMainLayout({ title, subtitle, children, setMetadata }) {
+  useEffect(() => {
+    setMetadata({ title, subtitle });
+  }, [setMetadata, subtitle, title]);
+
+  return children;
+}
+
+function MainLayout(props) {
+  const setMetadata = useContext(MainLayoutMetadataContext);
+  if (setMetadata) return <EmbeddedMainLayout {...props} setMetadata={setMetadata} />;
+  return <MainLayoutFrame {...props} />;
+}
+
+function MainLayoutFrame({
   title = '',
   subtitle = '',
   user = { name: 'Rajesh Kumar', role: 'Relationship Manager' },

@@ -1,4 +1,5 @@
 import axiosInstance from './axiosInstance';
+import { invalidateMasterDashboardData } from '../services/masterDashboardDataService';
 
 const unwrapList = (payload) => {
   if (Array.isArray(payload)) return payload;
@@ -29,6 +30,7 @@ export const getOperationsUserById = async (operationsUserId) => {
 
 export const createOperationsUser = async (payload) => {
   const response = await axiosInstance.post('/OperationsUsers', payload);
+  invalidateMasterDashboardData();
   return response.data;
 };
 
@@ -37,6 +39,7 @@ export const updateOperationsUser = async (operationsUserId, payload) => {
     `/OperationsUsers/${encodeURIComponent(operationsUserId)}`,
     payload,
   );
+  invalidateMasterDashboardData();
   return response.data;
 };
 
@@ -44,6 +47,7 @@ export const updateOperationsUser = async (operationsUserId, payload) => {
 // a status action and refreshes the server list after the confirmed response.
 export const deactivateOperationsUser = async (operationsUserId) => {
   const response = await axiosInstance.delete(`/OperationsUsers/${encodeURIComponent(operationsUserId)}`);
+  invalidateMasterDashboardData();
   return response.data;
 };
 

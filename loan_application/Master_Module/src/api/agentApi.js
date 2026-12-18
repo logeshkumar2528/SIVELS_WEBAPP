@@ -1,4 +1,5 @@
 import axiosInstance from './axiosInstance';
+import { invalidateMasterDashboardData } from '../services/masterDashboardDataService';
 
 export const getAllAgents = async () => {
   const response = await axiosInstance.get('/AgentMaster');
@@ -12,16 +13,19 @@ export const getAgentById = async (id) => {
 
 export const createAgent = async (payload) => {
   const response = await axiosInstance.post('/AgentMaster', payload);
+  invalidateMasterDashboardData();
   return response.data;
 };
 
 export const updateAgent = async (id, payload) => {
   const response = await axiosInstance.put(`/AgentMaster/${encodeURIComponent(id)}`, payload);
+  invalidateMasterDashboardData();
   return response.data;
 };
 
 export const deactivateAgent = async (id) => {
   await axiosInstance.delete(`/AgentMaster/${encodeURIComponent(id)}`);
+  invalidateMasterDashboardData();
 };
 
 export const uploadAgentAadhaar = async (agentId, file) => {

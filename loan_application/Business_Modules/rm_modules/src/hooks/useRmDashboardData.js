@@ -1,6 +1,3 @@
-import { apiFetch } from '../../../../Core/src/api/apiFetch';
-import { API_BASE_URL } from '../../../../Core/src/api/apiConfig';
-import { getAccessToken } from '../../../../Core/src/auth/tokenStore';
 import { useEffect, useMemo, useState } from 'react';
 import { formatDate } from '../utils/dateHelper';
 import {
@@ -13,8 +10,7 @@ import { extractWorkflowStatus } from '../../../../Core/src/utils/applicationWor
 import { RM_WORKFLOW_CODES, isRmDownstreamStatus } from '../utils/rmWorkflowStatus';
 import { resolveApplicationOwnership } from '../utils/ownershipHelper';
 import { buildApplicationDisplayId } from '../pages/applicationWizard/flowUtils';
-
-const API_BASE = API_BASE_URL;
+import { fetchRmSharedJson } from '../services/rmSharedDataService';
 
 const EMPTY_DASHBOARD = {
   badgeCounts: {
@@ -167,31 +163,24 @@ export function useRmDashboardData() {
           throw new Error('No RM context found in session.');
         }
 
-        const token = getAccessToken();
-        const authHeaders = {};
-        if (token) authHeaders['Authorization'] = `Bearer ${token}`;
-
         const [agentRes, customerRes, rmRes, rejectionsRes, appProdRes] = await Promise.all([
-          apiFetch(`${API_BASE}/AgentMaster/my`, { headers: authHeaders }),
-          apiFetch(`${API_BASE}/AgentAddCustomer/my`, { headers: authHeaders }),
-          apiFetch(`${API_BASE}/RMMaster/my`, { headers: authHeaders }).catch(() => null),
-          apiFetch(`${API_BASE}/BackOfficeDocumentRejection/rm/${rmContext.rmId}/returned`, { headers: authHeaders }).catch(() => null),
-          apiFetch(`${API_BASE}/ApplicationProductDetails/my`, { headers: authHeaders }).catch(() => null),
+          fetchRmSharedJson('/AgentMaster/my'),
+          fetchRmSharedJson('/AgentAddCustomer/my'),
+          fetchRmSharedJson('/RMMaster/my').catch(() => null),
+          fetchRmSharedJson(`/BackOfficeDocumentRejection/rm/${rmContext.rmId}/returned`).catch(() => null),
+          fetchRmSharedJson('/ApplicationProductDetails/my').catch(() => null),
         ]);
 
         if (!agentRes.ok) throw new Error(`Failed to load agents (${agentRes.status})`);
         if (!customerRes.ok) throw new Error(`Failed to load applications (${customerRes.status})`);
 
-        const [agentsData, customersData] = await Promise.all([
-          agentRes.json(),
-          customerRes.json(),
-        ]);
+        const agentsData = agentRes.data;
+        const customersData = customerRes.data;
 
         let rmsData = [];
         if (rmRes && rmRes.ok) {
           try {
-            const rData = await rmRes.json();
-            rmsData = resolveApiArray(rData);
+            rmsData = resolveApiArray(rmRes.data);
           } catch {
             rmsData = [];
           }
@@ -205,8 +194,7 @@ export function useRmDashboardData() {
         let returnedRejections = [];
         if (rejectionsRes && rejectionsRes.ok) {
           try {
-            const rejData = await rejectionsRes.json();
-            returnedRejections = resolveApiArray(rejData);
+            returnedRejections = resolveApiArray(rejectionsRes.data);
           } catch {
             returnedRejections = [];
           }
@@ -215,8 +203,7 @@ export function useRmDashboardData() {
         let appProdList = [];
         if (appProdRes && appProdRes.ok) {
           try {
-            const pData = await appProdRes.json();
-            appProdList = resolveApiArray(pData);
+            appProdList = resolveApiArray(appProdRes.data);
           } catch {
             appProdList = [];
           }

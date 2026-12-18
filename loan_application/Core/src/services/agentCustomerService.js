@@ -1,4 +1,12 @@
 import axiosInstance from '../api/axiosInstance';
+import { getAccessToken } from '../auth/tokenStore';
+
+let allCustomersRequest = null;
+let allCustomersRequestKey = '';
+
+function getCustomerListSessionKey() {
+  return getAccessToken() || '';
+}
 
 export const agentCustomerService = {
   createCustomer: async (customerData) => {
@@ -7,8 +15,24 @@ export const agentCustomerService = {
   },
 
   getAllCustomers: async () => {
-    const response = await axiosInstance.get('/AgentAddCustomer/my');
-    return response.data;
+    const requestKey = getCustomerListSessionKey();
+    if (allCustomersRequest && allCustomersRequestKey === requestKey) {
+      return allCustomersRequest;
+    }
+
+    let request;
+    request = axiosInstance.get('/AgentAddCustomer/my')
+      .then((response) => response.data)
+      .finally(() => {
+        if (allCustomersRequest === request) {
+          allCustomersRequest = null;
+          allCustomersRequestKey = '';
+        }
+      });
+
+    allCustomersRequestKey = requestKey;
+    allCustomersRequest = request;
+    return request;
   },
 
   getCustomerById: async (id) => {

@@ -1,4 +1,5 @@
 import axiosInstance from './axiosInstance';
+import { invalidateMasterDashboardData } from '../services/masterDashboardDataService';
 
 export const getAllAMS = async () => {
   const response = await axiosInstance.get('/AMSMaster');
@@ -7,6 +8,7 @@ export const getAllAMS = async () => {
 
 export const createAMS = async (payload) => {
   const response = await axiosInstance.post('/AMSMaster', payload);
+  invalidateMasterDashboardData();
   return response.data;
 };
 
@@ -27,16 +29,19 @@ export const saveAMSDistrictMapping = async (amsId, districtIds) => {
     amsId: Number(amsId),
     districtIds: ids,
   });
+  invalidateMasterDashboardData();
   return response.data;
 };
 
 export const updateAMS = async (id, data) => {
   const response = await axiosInstance.put(`/AMSMaster/${id}`, data);
+  invalidateMasterDashboardData();
   return response.data;
 };
 
 export const deactivateAMS = async (id) => {
   await axiosInstance.delete(`/AMSMaster/${encodeURIComponent(id)}`);
+  invalidateMasterDashboardData();
 };
 
 export const uploadAMSPAN = async (amsId, file) => {

@@ -15,7 +15,7 @@ import ErrorPopup from '../../components/ErrorPopup/ErrorPopup';
 import { useLoading } from '../../../../../Core/src/context/LoadingContext';
 import { usePermissions } from '../../../../../Core/src/auth/permissions';
 import { getStoredRoleCode } from '../../../../../Core/src/auth/session';
-import { formatDateTime, toIstDateInput } from '../../utils/dateHelper';
+import { toIstDateInput } from '../../utils/dateHelper';
 import { buildApplicationDisplayId } from '../applicationWizard/flowUtils';
 import { isApplicantDocumentTuple } from '../KycDocuments/kycDocumentState';
 import { resolveApplicationOwnership } from '../../utils/ownershipHelper';
@@ -2434,12 +2434,6 @@ export default function PdfView() {
 
   const resolvedSourceType = isAgentCreated ? 'Field Agent' : 'RM';
 
-  // Resolved Applicant Signature & Date (Uses real backend identity)
-  const resolvedApplicantSignature = customerDisplayName || '-';
-
-  const resolvedApplicantDate =
-    (!isObsoleteMock(declarationData.applicantDate) && declarationData.applicantDate) || '-';
-
   // Resolved RM Signature & Date
   const resolvedRMSignature = resolvedRMName || appData.rmName || '-';
 
@@ -3417,11 +3411,6 @@ export default function PdfView() {
                   )}
                   <div className="pdf-photo-timestamp">Applicant</div>
                 </div>
-                <div className="pdf-geo-details">
-                  Lat: 13.0827, Long: 80.2707
-                  <br />
-                  {formatDateTime(new Date())}
-                </div>
               </div>
 
               {hasCoApplicants &&
@@ -3448,11 +3437,6 @@ export default function PdfView() {
                           </div>
                         )}
                         <div className="pdf-photo-timestamp">Co-Applicant {i + 1}</div>
-                      </div>
-                      <div className="pdf-geo-details">
-                        Lat: 13.0827, Long: 80.2707
-                        <br />
-                        {formatDateTime(new Date())}
                       </div>
                     </div>
                   );
@@ -4164,37 +4148,17 @@ export default function PdfView() {
           >
             <div>
               <div style={{ fontWeight: '700', marginBottom: '4px', fontSize: '11px' }}>Applicant Signature:</div>
-              <div style={{ fontSize: '13px', color: '#0F7A4C', fontWeight: '700' }}>
-                {resolvedApplicantSignature}
-              </div>
-              <div style={{ fontSize: '9.5px', color: '#64748b', marginTop: '3px' }}>
-                Date: {resolvedApplicantDate}
-              </div>
+              <div aria-hidden="true" style={{ height: '36px', minWidth: '150px' }} />
             </div>
 
             {hasCoApplicants &&
-              coApplicants.map((co, i) => {
-                const coFullName =
-                  composeFullName(co) ||
-                  co.firstName ||
-                  (co.lastName ? `${co.lastName}` : '') ||
-                  '-';
-                const coSig = coFullName;
-                const coDate =
-                  (!isObsoleteMock(declarationData.coApplicants?.[i]?.date) && declarationData.coApplicants?.[i]?.date) ||
-                  (i === 0 && !isObsoleteMock(declarationData.coApplicantDate) && declarationData.coApplicantDate) ||
-                  '-';
+              coApplicants.map((_, i) => {
                 return (
                   <div key={i}>
                     <div style={{ fontWeight: '700', marginBottom: '4px', fontSize: '11px' }}>
                       Co-Applicant {i + 1} Signature:
                     </div>
-                    <div style={{ fontSize: '13px', color: '#0F7A4C', fontWeight: '700' }}>
-                      {coSig}
-                    </div>
-                    <div style={{ fontSize: '9.5px', color: '#64748b', marginTop: '3px' }}>
-                      Date: {coDate}
-                    </div>
+                    <div aria-hidden="true" style={{ height: '36px', minWidth: '150px' }} />
                   </div>
                 );
               })}
