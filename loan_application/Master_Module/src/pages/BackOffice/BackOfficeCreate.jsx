@@ -20,6 +20,7 @@ import { getProfileImageUrl } from '../../utils/profileImageHelper';
 import { getFileUrl, isPdfFile, getAadhaarPath, getPanPath, getProfilePath, getDocumentUrl } from '../Dashboard/Dashboard';
 import { StaffRoleSelect, toRoleId } from '../../components/StaffRoleSelect/StaffRoleSelect';
 import { getCountries } from '../../api/masters/countryApi';
+import BackOfficeRmMappingSection from './BackOfficeRmMappingSection';
 import '../RelationshipManager/RelationshipManagerCreate.css';
 
 const createInitialForm = () => ({
@@ -781,6 +782,12 @@ export default function BackOfficeCreate({ onSuccessRedirect = '/dashboard' } = 
             </button>
           </div>
         </form>
+      )}
+
+      {isEditMode && !loadingRecord && (
+        <div className="rm-form">
+          <BackOfficeRmMappingSection backOfficeId={editBackOfficeId} />
+        </div>
       )}
 
       <DocumentPreviewModal

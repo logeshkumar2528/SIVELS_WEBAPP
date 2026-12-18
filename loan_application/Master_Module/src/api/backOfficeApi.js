@@ -69,6 +69,30 @@ export const getBackOfficeProfileImageBlob = async (backOfficeId) => {
   return response.data;
 };
 
+export const getBackOfficeRmMappings = async (backOfficeId) => {
+  const response = await axiosInstance.get(
+    `/BackOfficeRMMapping/backoffice/${encodeURIComponent(backOfficeId)}`
+  );
+  return response.data;
+};
+
+export const createBackOfficeRmMapping = async (payload) => {
+  const response = await axiosInstance.post('/BackOfficeRMMapping', payload);
+  return response.data;
+};
+
+export const updateBackOfficeRmMapping = async (id, payload) => {
+  const response = await axiosInstance.put(
+    `/BackOfficeRMMapping/${encodeURIComponent(id)}`,
+    payload
+  );
+  return response.data;
+};
+
+export const deleteBackOfficeRmMapping = async (id) => {
+  await axiosInstance.delete(`/BackOfficeRMMapping/${encodeURIComponent(id)}`);
+};
+
 export const extractBackOfficeId = (response) => {
   if (!response) return null;
   if (typeof response === 'number') return response;
