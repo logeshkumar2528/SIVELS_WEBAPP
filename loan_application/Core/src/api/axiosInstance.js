@@ -86,7 +86,9 @@ axiosInstance.interceptors.response.use(
         }
 
         case 403:
-          notifyForbiddenResponse(error.response.data);
+          if (!config?.skipForbiddenToast) {
+            notifyForbiddenResponse(error.response.data);
+          }
           break;
 
         case 409:
