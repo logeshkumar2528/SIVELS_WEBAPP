@@ -1,5 +1,12 @@
 import { apiFetch } from '../../../../../Core/src/api/apiFetch';
 import { API_BASE_URL } from '../../../../../Core/src/api/apiConfig';
+import {
+  getAccessToken,
+  getTabRole,
+  LOGOUT_EVENT_KEY,
+  TAB_USER_KEY,
+} from '../../../../../Core/src/auth/tokenStore';
+import { PERMISSIONS_CHANGED_EVENT } from '../../../../../Core/src/auth/permissions';
 export const KNOWN_DB_ID_FIELDS = [
   'personalInformationId',
   'PersonalInformationId',
@@ -483,11 +490,74 @@ export function isAadhaarDoc(doc) {
   return typeName.includes('aadhaar') || typeName.includes('aadhar');
 }
 
-// In-memory session caches to prevent duplicate requests and infinite lookup loops
-// (Not persisted to localStorage/sessionStorage)
-const tupleLookupCache = new Map(); // key = `${prodDetailsId}:${seq}:${docTypeId}`
-const rawBlobCache = new Map(); // key = url -> Promise<{ blob: Blob, isPdf: boolean, mimeType: string }>
-const agentCustDocsCache = new Map(); // key = custId
+// In-memory session caches to prevent duplicate requests and infinite lookup loops.
+// These caches are never persisted to localStorage/sessionStorage.
+const tupleLookupCache = new Map(); // key = `${session}:${prodDetailsId}:${seq}:${docTypeId}`
+const rawBlobCache = new Map(); // key = `${session}:${url}` -> Promise<{ blob: Blob, isPdf: boolean, mimeType: string }>
+const agentCustDocsCache = new Map(); // key = `${session}:${custId}`
+let activeDocumentSessionKey = null;
+let documentSessionRevision = 0;
+
+function readSessionUser() {
+  try {
+    const tabUser = typeof sessionStorage !== 'undefined' ? sessionStorage.getItem(TAB_USER_KEY) : null;
+    const raw = tabUser || (typeof localStorage !== 'undefined' ? localStorage.getItem('sivels_currentUser') : null);
+    const user = raw ? JSON.parse(raw) : null;
+    return user && typeof user === 'object' ? user : {};
+  } catch {
+    return {};
+  }
+}
+
+function fingerprint(value) {
+  let hash = 0;
+  for (let index = 0; index < value.length; index += 1) {
+    hash = ((hash << 5) - hash + value.charCodeAt(index)) | 0;
+  }
+  return String(hash >>> 0);
+}
+
+function getDocumentSessionKey() {
+  const token = getAccessToken() || '';
+  const user = readSessionUser();
+  const role = String(user.roleCode || user.role || getTabRole() || '').trim().toUpperCase();
+  const identity = user.rmId ?? user.RmId ?? user.userId ?? user.id ?? user.legacyId ?? '';
+  const nextKey = token ? `${role}:${identity}:${fingerprint(token)}` : 'anonymous';
+
+  if (activeDocumentSessionKey !== nextKey) {
+    tupleLookupCache.clear();
+    rawBlobCache.clear();
+    agentCustDocsCache.clear();
+    activeDocumentSessionKey = nextKey;
+    documentSessionRevision += 1;
+  }
+
+  return nextKey;
+}
+
+function clearDocumentCaches() {
+  tupleLookupCache.clear();
+  rawBlobCache.clear();
+  agentCustDocsCache.clear();
+  activeDocumentSessionKey = null;
+  documentSessionRevision += 1;
+}
+
+if (typeof window !== 'undefined') {
+  window.addEventListener(PERMISSIONS_CHANGED_EVENT, clearDocumentCaches);
+  window.addEventListener('storage', (event) => {
+    if (
+      event.key === null ||
+      event.key === LOGOUT_EVENT_KEY ||
+      event.key === TAB_USER_KEY ||
+      event.key === 'sivels_currentUser' ||
+      event.key === 'authToken' ||
+      event.key === 'refreshToken'
+    ) {
+      clearDocumentCaches();
+    }
+  });
+}
 
 /**
  * Downloads a document as a Blob from a given URL and converts it into a browser Object URL.
@@ -503,9 +573,13 @@ export async function fetchDocumentBlobAsUrl(url, headers = {}, fallbackFileName
  * Treats 404 silently as an expected empty state and caches in-memory.
  */
 export async function fetchApplicantDocumentTuple(finalBaseUrl, prodDetailsId, seq, docTypeId, headers = {}) {
-  const cacheKey = `${prodDetailsId}:${seq}:${docTypeId}`;
+  const sessionKey = getDocumentSessionKey();
+  const sessionRevision = documentSessionRevision;
+  const cacheKey = `${sessionKey}:${prodDetailsId}:${seq}:${docTypeId}`;
   if (tupleLookupCache.has(cacheKey)) {
-    return tupleLookupCache.get(cacheKey);
+    const cachedMeta = await tupleLookupCache.get(cacheKey);
+    if (documentSessionRevision !== sessionRevision || getDocumentSessionKey() !== sessionKey || !cachedMeta?.blob) return null;
+    return URL.createObjectURL(new Blob([cachedMeta.blob], { type: cachedMeta.mimeType }));
   }
 
   const lookupPromise = (async () => {
@@ -525,14 +599,18 @@ export async function fetchApplicantDocumentTuple(finalBaseUrl, prodDetailsId, s
           const docPath = tupleDoc?.documentPath || tupleDoc?.DocumentPath || tupleDoc?.filePath || tupleDoc?.FilePath;
           if (docPath) {
             const cleanPath = String(docPath).replace(/^[\\/]+/, '').replace(/\\/g, '/');
-            const url = await fetchDocumentBlobAsUrl(`${finalBaseUrl}/ApplicationKYCDocuments/download?path=${encodeURIComponent(cleanPath)}`, headers, docPath);
-            if (url) return url;
+            return loadRawDocumentMeta(
+              `${finalBaseUrl}/ApplicationKYCDocuments/download?path=${encodeURIComponent(cleanPath)}`,
+              headers,
+              docPath,
+              sessionKey,
+              sessionRevision,
+            );
           }
         } else {
           const blob = await tupleRes.blob();
           if (blob && blob.size > 0) {
-            const typedBlob = new Blob([blob], { type: blob.type || 'image/jpeg' });
-            return URL.createObjectURL(typedBlob);
+            return { blob, mimeType: blob.type || 'image/jpeg' };
           }
         }
       }
@@ -543,7 +621,9 @@ export async function fetchApplicantDocumentTuple(finalBaseUrl, prodDetailsId, s
   })();
 
   tupleLookupCache.set(cacheKey, lookupPromise);
-  return lookupPromise;
+  const meta = await lookupPromise;
+  if (documentSessionRevision !== sessionRevision || getDocumentSessionKey() !== sessionKey || !meta?.blob) return null;
+  return URL.createObjectURL(new Blob([meta.blob], { type: meta.mimeType }));
 }
 
 /**
@@ -708,7 +788,25 @@ export const loadCoApplicantAadhaarUrl = resolveLatestCoApplicantAadhaar;
  */
 export async function fetchDocumentBlobWithMeta(url, headers = {}, fallbackFileName = '') {
   if (!url) return null;
-  const cacheKey = url;
+  const sessionKey = getDocumentSessionKey();
+  const sessionRevision = documentSessionRevision;
+  const meta = await loadRawDocumentMeta(url, headers, fallbackFileName, sessionKey, sessionRevision);
+  if (documentSessionRevision !== sessionRevision || getDocumentSessionKey() !== sessionKey || !meta?.blob) return null;
+
+  const typedBlob = new Blob([meta.blob], { type: meta.mimeType });
+  const objectUrl = URL.createObjectURL(typedBlob);
+  return { url: objectUrl, isPdf: meta.isPdf, mimeType: meta.mimeType };
+}
+
+async function loadRawDocumentMeta(
+  url,
+  headers = {},
+  fallbackFileName = '',
+  sessionKey = getDocumentSessionKey(),
+  sessionRevision = documentSessionRevision,
+) {
+  if (!url) return null;
+  const cacheKey = `${sessionKey}:${url}`;
   if (!rawBlobCache.has(cacheKey)) {
     const fetchPromise = (async () => {
       try {
@@ -737,11 +835,7 @@ export async function fetchDocumentBlobWithMeta(url, headers = {}, fallbackFileN
   }
 
   const meta = await rawBlobCache.get(cacheKey);
-  if (!meta || !meta.blob) return null;
-
-  const typedBlob = new Blob([meta.blob], { type: meta.mimeType });
-  const objectUrl = URL.createObjectURL(typedBlob);
-  return { url: objectUrl, isPdf: meta.isPdf, mimeType: meta.mimeType };
+  return documentSessionRevision === sessionRevision && getDocumentSessionKey() === sessionKey ? meta : null;
 }
 
 /**
@@ -769,6 +863,8 @@ export async function resolveFinancialDocument({
 }) {
   const finalBaseUrl = (baseUrl || API_BASE_URL).replace(/\/$/, '');
   const seq = Number(sequence) || 0;
+  const sessionKey = getDocumentSessionKey();
+  const sessionRevision = documentSessionRevision;
 
   const prodDetailsId =
     applicationProductDetailsId ||
@@ -835,17 +931,21 @@ export async function resolveFinancialDocument({
 
   if (customerId) {
     try {
-      let custDocs = agentCustDocsCache.get(String(customerId));
+      const customerCacheKey = `${sessionKey}:${String(customerId)}`;
+      let custDocs = agentCustDocsCache.get(customerCacheKey);
       if (!custDocs) {
         const agentDocRes = await apiFetch(`${finalBaseUrl}/AgentCustomerDocument/bycustomer/${encodeURIComponent(customerId)}`, { headers });
         if (agentDocRes.ok) {
           const data = await agentDocRes.json();
           custDocs = Array.isArray(data) ? data : (data?.value ?? data?.data ?? []);
-          agentCustDocsCache.set(String(customerId), custDocs);
+          if (documentSessionRevision !== sessionRevision || getDocumentSessionKey() !== sessionKey) return null;
+          agentCustDocsCache.set(customerCacheKey, custDocs);
         } else {
           custDocs = [];
         }
       }
+
+      if (documentSessionRevision !== sessionRevision || getDocumentSessionKey() !== sessionKey) return null;
 
       if (Array.isArray(custDocs) && custDocs.length > 0) {
         const normalizedCategory = String(documentCategory || '').trim().toLowerCase();

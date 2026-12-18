@@ -1,24 +1,32 @@
-import React, { Suspense } from 'react';
+import React, { lazy, Suspense } from 'react';
 import { Navigate, Outlet, Route, Routes } from 'react-router-dom';
 import AuthLayout from '../components/layout/AuthLayout/AuthLayout';
 import CustomerLayout from '../components/layout/CustomerLayout/CustomerLayout';
-import CreateUser from '../pages/Users/CreateUser';
-import CustomerLoanOffer from '../pages/CustomerLoanOffer/CustomerLoanOffer';
-import CustomerProfile from '../pages/CustomerProfile/CustomerProfile';
-import CustomerVerification from '../pages/CustomerVerification/CustomerVerification';
-import EditGroup from '../pages/Groups/EditGroup';
-import GroupPermissions from '../pages/Groups/GroupPermissions';
-import Groups from '../pages/Groups/Groups';
 import OTPVerification from '../pages/VerifyOTP/VerifyOTP';
-import RoleForm from '../pages/Roles/RoleForm';
-import Roles from '../pages/Roles/Roles';
 import Login from '../pages/Login/Login';
-import UserEffectivePermissions from '../pages/Users/UserEffectivePermissions';
-import UserGroupAssignments from '../pages/Users/UserGroupAssignments';
-import Users from '../pages/Users/Users';
-import CustomerApp from '../../../Business_Modules/customer_module/src/App';
-import EmploymentTypeDocumentMapping from '../pages/EmploymentTypeDocumentMapping/EmploymentTypeDocumentMapping';
 import RequireAuth from '../auth/RequireAuth';
+
+const CreateUser = lazy(() => import('../pages/Users/CreateUser'));
+const CustomerLoanOffer = lazy(() => import('../pages/CustomerLoanOffer/CustomerLoanOffer'));
+const CustomerProfile = lazy(() => import('../pages/CustomerProfile/CustomerProfile'));
+const CustomerVerification = lazy(() => import('../pages/CustomerVerification/CustomerVerification'));
+const EditGroup = lazy(() => import('../pages/Groups/EditGroup'));
+const GroupPermissions = lazy(() => import('../pages/Groups/GroupPermissions'));
+const Groups = lazy(() => import('../pages/Groups/Groups'));
+const RoleForm = lazy(() => import('../pages/Roles/RoleForm'));
+const Roles = lazy(() => import('../pages/Roles/Roles'));
+const UserEffectivePermissions = lazy(() => import('../pages/Users/UserEffectivePermissions'));
+const UserGroupAssignments = lazy(() => import('../pages/Users/UserGroupAssignments'));
+const Users = lazy(() => import('../pages/Users/Users'));
+const EmploymentTypeDocumentMapping = lazy(() => import('../pages/EmploymentTypeDocumentMapping/EmploymentTypeDocumentMapping'));
+const CustomerApp = lazy(() => import('../../../Business_Modules/customer_module/src/App'));
+
+const PageLoading = () => <div role="status" aria-live="polite">Loading…</div>;
+const SuspendedPage = ({ children }) => (
+  <Suspense fallback={<PageLoading />}>
+    {children}
+  </Suspense>
+);
 
 // ─── Placeholder for dashboard pages not yet implemented in Core ───────────
 const PlaceholderPage = ({ title }) => (
@@ -40,9 +48,9 @@ const InvestorApp        = () => <PlaceholderPage title="Investor App" />;
 const customerRoutes = [
   { index: true, element: <Navigate to="profile" replace /> },
   { path: 'dashboard', element: <CustomerDashboard /> },
-  { path: 'profile',   element: <CustomerProfile /> },
-  { path: 'verification', element: <CustomerVerification /> },
-  { path: 'loan-offer',   element: <CustomerLoanOffer /> },
+  { path: 'profile',   element: <SuspendedPage><CustomerProfile /></SuspendedPage> },
+  { path: 'verification', element: <SuspendedPage><CustomerVerification /></SuspendedPage> },
+  { path: 'loan-offer',   element: <SuspendedPage><CustomerLoanOffer /></SuspendedPage> },
   { path: 'apply-loan',   element: <PlaceholderPage title="Apply Loan" /> },
   { path: 'applications', element: <PlaceholderPage title="My Applications" /> },
 ];
@@ -73,7 +81,8 @@ const managementRoutes = [
 
 const AppRoutes = () => {
   return (
-    <Routes>
+    <Suspense fallback={<PageLoading />}>
+      <Routes>
       {/* Root → Common Login */}
       <Route path="/" element={<Navigate to="/login" replace />} />
 
@@ -138,7 +147,8 @@ const AppRoutes = () => {
       <Route path="/client/*"   element={<CustomerApp />} />
       <Route path="/customer/*" element={<Navigate to="/client" replace />} />
       <Route path="*" element={<Navigate to="/login" replace />} />
-    </Routes>
+      </Routes>
+    </Suspense>
   );
 };
 

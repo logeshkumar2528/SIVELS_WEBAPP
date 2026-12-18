@@ -1,4 +1,4 @@
-import React from 'react';
+import React, { Suspense } from 'react';
 import { Outlet } from 'react-router-dom';
 import CustomerSidebar from './CustomerSidebar';
 import CustomerHeader from './CustomerHeader';
@@ -11,7 +11,9 @@ export default function CustomerLayout() {
       <div className="customer-main-area">
         <CustomerHeader />
         <div className="customer-content">
-          <Outlet />
+          <Suspense fallback={<div role="status" aria-live="polite">Loading…</div>}>
+            <Outlet />
+          </Suspense>
         </div>
       </div>
     </div>

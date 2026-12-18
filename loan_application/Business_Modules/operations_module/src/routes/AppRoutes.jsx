@@ -1,27 +1,45 @@
-import { Navigate, Route, Routes, useLocation } from 'react-router-dom';
+import { lazy, Suspense, useState } from 'react';
+import { Navigate, Outlet, Route, Routes, useLocation } from 'react-router-dom';
 import ErrorBoundary from '../../../back_office/src/back-office/components/ErrorBoundary/ErrorBoundary';
 import { getStoredLandingPath, getStoredRoleCode } from '../../../../Core/src/auth/session';
 import OperationsDashboard from '../components/OperationsDashboard';
 import OperationsGuard from '../auth/OperationsGuard';
-import CheckerApplications from '../pages/Checker/CheckerApplications/CheckerApplications';
-import CheckerForeclosure from '../pages/Checker/Foreclosure/CheckerForeclosure';
-import NewApplications from '../pages/Maker/NewApplications/NewApplications';
-import PendingApplications from '../pages/Maker/PendingApplications/PendingApplications';
-import SubmittedToCheckerApplications from '../pages/Maker/SubmittedToCheckerApplications/SubmittedToCheckerApplications';
-import ReturnedApplications from '../pages/Maker/ReturnedApplications/ReturnedApplications';
-import Foreclosure from '../pages/Maker/Foreclosure/Foreclosure';
-import ForeclosureCalculation from '../pages/Maker/Foreclosure/ForeclosureCalculation';
-import LoanBasicDetails from '../pages/Maker/LoanBasicDetails/LoanBasicDetails';
-import LodDetails from '../pages/Maker/LodDetails/LodDetails';
-import RepaymentSchedule from '../pages/Maker/RepaymentSchedule/RepaymentSchedule';
-import Fees from '../pages/Maker/Fees/Fees';
-import Covenants from '../pages/Maker/Covenants/Covenants';
-import MandateDetails from '../pages/Maker/MandateDetails/MandateDetails';
-import ChequeDetails from '../pages/Maker/ChequeDetails/ChequeDetails';
-import Profile from '../pages/Profile/Profile';
 import { ROUTES } from '../config/routeConfig';
 import { OperationsApplicationProvider } from '../context/OperationsApplicationContext';
 import OperationsApplicationGate from '../components/OperationsApplicationGate';
+import OperationsLayout, { OperationsLayoutMetadataContext } from '../layouts/OperationsLayout';
+
+const CheckerApplications = lazy(() => import('../pages/Checker/CheckerApplications/CheckerApplications'));
+const CheckerForeclosure = lazy(() => import('../pages/Checker/Foreclosure/CheckerForeclosure'));
+const NewApplications = lazy(() => import('../pages/Maker/NewApplications/NewApplications'));
+const PendingApplications = lazy(() => import('../pages/Maker/PendingApplications/PendingApplications'));
+const SubmittedToCheckerApplications = lazy(() => import('../pages/Maker/SubmittedToCheckerApplications/SubmittedToCheckerApplications'));
+const ReturnedApplications = lazy(() => import('../pages/Maker/ReturnedApplications/ReturnedApplications'));
+const Foreclosure = lazy(() => import('../pages/Maker/Foreclosure/Foreclosure'));
+const ForeclosureCalculation = lazy(() => import('../pages/Maker/Foreclosure/ForeclosureCalculation'));
+const LoanBasicDetails = lazy(() => import('../pages/Maker/LoanBasicDetails/LoanBasicDetails'));
+const LodDetails = lazy(() => import('../pages/Maker/LodDetails/LodDetails'));
+const RepaymentSchedule = lazy(() => import('../pages/Maker/RepaymentSchedule/RepaymentSchedule'));
+const Fees = lazy(() => import('../pages/Maker/Fees/Fees'));
+const Covenants = lazy(() => import('../pages/Maker/Covenants/Covenants'));
+const MandateDetails = lazy(() => import('../pages/Maker/MandateDetails/MandateDetails'));
+const ChequeDetails = lazy(() => import('../pages/Maker/ChequeDetails/ChequeDetails'));
+const Profile = lazy(() => import('../pages/Profile/Profile'));
+const PageLoading = () => <div role="status" aria-live="polite">Loading…</div>;
+
+function PersistentOperationsLayout() {
+  const [metadata, setMetadata] = useState({ title: '', subtitle: '', profile: null });
+
+  return (
+    <OperationsLayout title={metadata.title} subtitle={metadata.subtitle} profile={metadata.profile}>
+      <OperationsLayoutMetadataContext.Provider value={setMetadata}>
+        <Suspense fallback={<PageLoading />}>
+          <Outlet />
+        </Suspense>
+      </OperationsLayoutMetadataContext.Provider>
+    </OperationsLayout>
+  );
+}
 
 function OperationsRoot() {
   const roleCode = getStoredRoleCode(['MAKER', 'CHECKER']);
@@ -57,6 +75,7 @@ export default function AppRoutes() {
             </OperationsGuard>
           }
         />
+        <Route element={<PersistentOperationsLayout />}>
         <Route
           path={ROUTES.MAKER_DASHBOARD}
           element={
@@ -318,6 +337,7 @@ export default function AppRoutes() {
           }
         />
         <Route path="*" element={<Navigate to={ROUTES.ROOT} replace />} />
+        </Route>
         </Routes>
       </OperationsApplicationProvider>
     </ErrorBoundary>

@@ -1,6 +1,11 @@
 import axiosInstance from './axiosInstance';
+import { invalidateMasterDashboardData } from '../services/masterDashboardDataService';
 
-export const createRelationshipManager = (data) => axiosInstance.post('/RMMaster', data);
+export const createRelationshipManager = async (data) => {
+  const response = await axiosInstance.post('/RMMaster', data);
+  invalidateMasterDashboardData();
+  return response;
+};
 
 export const getRelationshipManager = (rmId) => axiosInstance.get(`/RMMaster/${rmId}`);
 
@@ -9,10 +14,15 @@ export const getAllRelationshipManagers = async () => {
   return response.data;
 };
 
-export const updateRelationshipManager = (rmId, data) => axiosInstance.put(`/RMMaster/${rmId}`, data);
+export const updateRelationshipManager = async (rmId, data) => {
+  const response = await axiosInstance.put(`/RMMaster/${rmId}`, data);
+  invalidateMasterDashboardData();
+  return response;
+};
 
 export const deactivateRelationshipManager = async (rmId) => {
   await axiosInstance.delete(`/RMMaster/${encodeURIComponent(rmId)}`);
+  invalidateMasterDashboardData();
 };
 
 export const uploadRMAadhaar = async (rmId, file) => {

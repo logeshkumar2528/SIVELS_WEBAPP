@@ -13,32 +13,33 @@
  *   - Redirect root and fallback paths smoothly.
  */
 
-import React from 'react';
-import { Routes, Route, Navigate, useNavigate } from 'react-router-dom';
+import React, { lazy, Suspense } from 'react';
+import { Routes, Route, Navigate, Outlet, useNavigate } from 'react-router-dom';
 import ErrorBoundary from '../components/ErrorBoundary/ErrorBoundary';
-import MainLayout from '../layouts/MainLayout/MainLayout';
+import MainLayout, { MainLayoutMetadataContext } from '../layouts/MainLayout/MainLayout';
 import ProtectedRoute from '../auth/ProtectedRoute';
 import { logout } from '../../../../../Core/src/auth/session';
 import { ROUTES } from '../config/routeConfig';
 
 // Global Monitoring Pages
 import Dashboard from '../pages/Dashboard/Dashboard';
-import DistrictOverview from '../pages/DistrictOverview/DistrictOverview';
-import RMMonitoring from '../pages/RMMonitoring/RMMonitoring';
-import AgentMonitoring from '../pages/AgentMonitoring/AgentMonitoring';
-import CustomerMonitoring from '../pages/CustomerMonitoring/CustomerMonitoring';
-import CustomerVerification from '../pages/CustomerVerification/CustomerVerification';
-import SubmitToCredit from '../pages/SubmitToCredit/SubmitToCredit';
-import SubmitToCreditDetail from '../pages/SubmitToCredit/SubmitToCreditDetail';
-import ReturnedByCredit from '../pages/ReturnedByCredit/ReturnedByCredit';
-import Profile from '../pages/Profile/Profile';
-import PdfView from '../../../../rm_modules/src/pages/PdfView/PdfView';
-import { ApplicationDraftProvider } from '../../../../rm_modules/src/state/ApplicationDraftContext';
 
 // Hierarchical Drill-Down Detail Pages
-import DistrictDetail from '../pages/DistrictDetail/DistrictDetail';
-import RMDetail from '../pages/RMDetail/RMDetail';
-import AgentDetail from '../pages/AgentDetail/AgentDetail';
+const DistrictOverview = lazy(() => import('../pages/DistrictOverview/DistrictOverview'));
+const RMMonitoring = lazy(() => import('../pages/RMMonitoring/RMMonitoring'));
+const AgentMonitoring = lazy(() => import('../pages/AgentMonitoring/AgentMonitoring'));
+const CustomerMonitoring = lazy(() => import('../pages/CustomerMonitoring/CustomerMonitoring'));
+const CustomerVerification = lazy(() => import('../pages/CustomerVerification/CustomerVerification'));
+const SubmitToCredit = lazy(() => import('../pages/SubmitToCredit/SubmitToCredit'));
+const SubmitToCreditDetail = lazy(() => import('../pages/SubmitToCredit/SubmitToCreditDetail'));
+const ReturnedByCredit = lazy(() => import('../pages/ReturnedByCredit/ReturnedByCredit'));
+const Profile = lazy(() => import('../pages/Profile/Profile'));
+const PdfView = lazy(() => import('../../../../rm_modules/src/pages/PdfView/PdfView'));
+const ApplicationDraftProvider = lazy(() => import('../../../../rm_modules/src/state/ApplicationDraftContext').then((module) => ({ default: module.ApplicationDraftProvider })));
+const DistrictDetail = lazy(() => import('../pages/DistrictDetail/DistrictDetail'));
+const RMDetail = lazy(() => import('../pages/RMDetail/RMDetail'));
+const AgentDetail = lazy(() => import('../pages/AgentDetail/AgentDetail'));
+const PageLoading = () => <div role="status" aria-live="polite">Loading…</div>;
 
 /**
  * LayoutWrapper
@@ -53,7 +54,27 @@ function LayoutWrapper({ children, title, subtitle }) {
       onUserMenuClick={() => navigate(ROUTES.PROFILE)}
       onNotificationsClick={() => {}}
     >
-      {children}
+      <Suspense fallback={<PageLoading />}>
+        {children}
+      </Suspense>
+    </MainLayout>
+  );
+}
+
+function PersistentBackOfficeLayout() {
+  const [metadata, setMetadata] = React.useState({ title: '', subtitle: '' });
+  const navigate = useNavigate();
+
+  return (
+    <MainLayout
+      title={metadata.title}
+      subtitle={metadata.subtitle}
+      onUserMenuClick={() => navigate(ROUTES.PROFILE)}
+      onNotificationsClick={() => {}}
+    >
+      <MainLayoutMetadataContext.Provider value={setMetadata}>
+        <Outlet />
+      </MainLayoutMetadataContext.Provider>
     </MainLayout>
   );
 }
@@ -78,6 +99,13 @@ export default function AppRoutes() {
         <Route path="/" element={<Navigate to={ROUTES.DASHBOARD} replace />} />
         <Route path="/backoffice" element={<Navigate to={ROUTES.DASHBOARD} replace />} />
 
+        <Route
+          element={(
+            <ProtectedRoute>
+              <PersistentBackOfficeLayout />
+            </ProtectedRoute>
+          )}
+        >
         {/* ---- Back Office Dashboard (Protected) ---- */}
         <Route
           path={ROUTES.DASHBOARD}
@@ -198,12 +226,16 @@ export default function AppRoutes() {
           }
         />
 
+        </Route>
+
         {/* ---- Customer Verification Workspace (Dedicated Full-Page Layout - Protected) ---- */}
         <Route
           path={ROUTES.CUSTOMER_VERIFICATION}
           element={
             <ProtectedRoute>
-              <CustomerVerification />
+              <Suspense fallback={<PageLoading />}>
+                <CustomerVerification />
+              </Suspense>
             </ProtectedRoute>
           }
         />
@@ -213,12 +245,22 @@ export default function AppRoutes() {
           path={ROUTES.CUSTOMER_VIEW_FORM}
           element={
             <ProtectedRoute>
-              <ApplicationDraftProvider>
-                <PdfView />
-              </ApplicationDraftProvider>
+              <Suspense fallback={<PageLoading />}>
+                <ApplicationDraftProvider>
+                  <PdfView />
+                </ApplicationDraftProvider>
+              </Suspense>
             </ProtectedRoute>
           }
         />
+
+        <Route
+          element={(
+            <ProtectedRoute>
+              <PersistentBackOfficeLayout />
+            </ProtectedRoute>
+          )}
+        >
 
         {/* ---- Submit to Credit Manager (Queue - Protected) ---- */}
         <Route
@@ -279,6 +321,8 @@ export default function AppRoutes() {
             </ProtectedRoute>
           }
         />
+
+        </Route>
 
         {/* ---- Logout Handler Route ---- */}
         <Route

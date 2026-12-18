@@ -31,7 +31,7 @@
  *   - useNavigate and useLocation are used here (layout infrastructure only).
  */
 
-import { useState, useCallback, useEffect, useMemo } from 'react';
+import { createContext, useState, useCallback, useContext, useEffect, useMemo } from 'react';
 import { useNavigate, useLocation } from 'react-router-dom';
 
 import Sidebar from '../../components/Sidebar/Sidebar';
@@ -42,6 +42,8 @@ import { useCreditReturns } from '../../hooks/useCreditReturns';
 import { removeBackOfficeAuth } from '../../auth/authStorage';
 import { usePermissions } from '../../../../../../Core/src/auth/permissions';
 import './MainLayout.css';
+
+export const MainLayoutMetadataContext = createContext(null);
 
 /* ==========================================
    DATE HELPER
@@ -59,7 +61,21 @@ function formatHeaderDate(date) {
 /* ==========================================
    MAINLAYOUT
 ========================================== */
-function MainLayout({
+function EmbeddedMainLayout({ title, subtitle, children, setMetadata }) {
+  useEffect(() => {
+    setMetadata({ title, subtitle });
+  }, [setMetadata, subtitle, title]);
+
+  return children;
+}
+
+function MainLayout(props) {
+  const setMetadata = useContext(MainLayoutMetadataContext);
+  if (setMetadata) return <EmbeddedMainLayout {...props} setMetadata={setMetadata} />;
+  return <MainLayoutFrame {...props} />;
+}
+
+function MainLayoutFrame({
   title                = '',
   subtitle             = '',
   badgeCounts          = {},

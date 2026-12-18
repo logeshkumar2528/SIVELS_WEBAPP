@@ -6,10 +6,11 @@ import { resolveApiUrl } from '../../../../../../Core/src/api/apiConfig';
 import { formatDate } from '../../../../../../Core/src/utils/dateHelper';
 import OperationsDateFilters from '../../../components/OperationsDateFilters';
 import { getOperationsDateInfo } from '../../../components/operationsDateUtils';
+import { useOperationsApplication } from '../../../context/OperationsApplicationContext';
 import OperationsLayout from '../../../layouts/OperationsLayout';
 import { buildOperationsRoute, ROUTES } from '../../../config/routeConfig';
-import operationsForeclosureService, { getForeclosureApiErrorMessage, resolveForeclosureLoanIdentity } from '../../../services/operationsForeclosureService';
-import operationsForeclosureRequestService, {
+import { getForeclosureApiErrorMessage } from '../../../services/operationsForeclosureService';
+import {
   FORECLOSURE_ELIGIBILITY_EXCLUSION_STATUSES,
   getForeclosureRequestIdentityKey,
   getForeclosureRequestStatusLabel,
@@ -67,23 +68,6 @@ function formatAmount(value) {
   return Number.isFinite(amount)
     ? `₹${amount.toLocaleString('en-IN', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`
     : String(value);
-}
-
-function recordRows(value) {
-  if (Array.isArray(value)) return value;
-  if (!value || typeof value !== 'object') return [];
-  const nested = value.items
-    ?? value.Items
-    ?? value.requests
-    ?? value.Requests
-    ?? value.eligibleLoans
-    ?? value.EligibleLoans
-    ?? value.loans
-    ?? value.Loans
-    ?? value.value
-    ?? value.data
-    ?? value.result;
-  return Array.isArray(nested) ? nested : nested && typeof nested === 'object' ? [nested] : [value];
 }
 
 function requestRecord(value) {
@@ -151,24 +135,12 @@ function ProfileImage({ application }) {
   return <img className="operations-new-applications-avatar" src={authenticatedImageUrl} alt="" onError={() => setHasError(true)} />;
 }
 
-async function enrichLoanRows(loans) {
-  const disbursementDateCache = new Map();
-  const getDisbursementDate = (agentCustomerId, applicationProductDetailsId) => {
-    if (!agentCustomerId || applicationProductDetailsId == null) return null;
-    const cacheKey = `${agentCustomerId}:${applicationProductDetailsId}`;
-    if (!disbursementDateCache.has(cacheKey)) {
-      disbursementDateCache.set(cacheKey, operationsForeclosureService
-        .getDisbursementDate(agentCustomerId, applicationProductDetailsId)
-        .catch(() => null));
-    }
-    return disbursementDateCache.get(cacheKey);
-  };
-
+async function enrichLoanRows(loans, resolveIdentity, getDisbursementDate) {
   return Promise.all(loans.map(async (loan) => {
     const agentCustomerId = readValue(loan, 'agentCustomerId', 'AgentCustomerId', 'customerId', 'CustomerId');
     const applicationProductDetailsId = readValue(loan, 'applicationProductDetailsId', 'ApplicationProductDetailsId');
     const [identity, disbursementDate] = await Promise.all([
-      resolveForeclosureLoanIdentity(agentCustomerId, applicationProductDetailsId),
+      resolveIdentity(agentCustomerId, applicationProductDetailsId),
       readValue(loan, 'disbursementDate', 'DisbursementDate') || getDisbursementDate(agentCustomerId, applicationProductDetailsId),
     ]);
     return {
@@ -186,16 +158,7 @@ async function enrichLoanRows(loans) {
   }));
 }
 
-async function enrichRequestRows(rows) {
-  const identityCache = new Map();
-  const loadIdentity = async (agentCustomerId, applicationProductDetailsId) => {
-    const cacheKey = `${agentCustomerId}:${applicationProductDetailsId}`;
-    if (!identityCache.has(cacheKey)) {
-      identityCache.set(cacheKey, resolveForeclosureLoanIdentity(agentCustomerId, applicationProductDetailsId).catch(() => null));
-    }
-    return identityCache.get(cacheKey);
-  };
-
+async function enrichRequestRows(rows, resolveIdentity) {
   return Promise.all(rows.map(async (record) => {
     const request = requestRecord(record);
     const calculation = readValue(request, 'calculation', 'Calculation', 'foreclosureCalculation', 'ForeclosureCalculation') || {};
@@ -206,7 +169,7 @@ async function enrichRequestRows(rows) {
     const applicationProductDetailsId = readValue(request, 'applicationProductDetailsId', 'ApplicationProductDetailsId')
       ?? readValue(calculation, 'applicationProductDetailsId', 'ApplicationProductDetailsId');
     const identity = agentCustomerId != null && applicationProductDetailsId != null
-      ? await loadIdentity(agentCustomerId, applicationProductDetailsId)
+      ? await resolveIdentity(agentCustomerId, applicationProductDetailsId).catch(() => null)
       : null;
     const resolvedStatus = requestStatus(request) || requestStatus(workflow);
     return {
@@ -247,51 +210,62 @@ export default function Foreclosure() {
   const [fromDate, setFromDate] = useState('');
   const [toDate, setToDate] = useState('');
   const [page, setPage] = useState(1);
+  const {
+    refreshForeclosureQueue,
+    getForeclosureRequestRows,
+    resolveForeclosureIdentity,
+    getForeclosureDisbursementDate,
+  } = useOperationsApplication();
 
-  const loadList = useCallback(async () => {
+  const loadList = useCallback(async ({ force = false } = {}) => {
     const requestId = requestRef.current + 1;
     requestRef.current = requestId;
-    setListState((current) => ({ ...current, status: 'loading', error: '' }));
+    setListState((current) => ({
+      ...current,
+      status: current.items.length > 0 ? 'refreshing' : 'loading',
+      error: '',
+    }));
     try {
       if (activeTab === TAB_KEYS.ELIGIBLE) {
-        const [eligibleResponse, ...activeResponses] = await Promise.all([
-          operationsForeclosureRequestService.getEligible(),
-          ...FORECLOSURE_ELIGIBILITY_EXCLUSION_STATUSES.map((status) => operationsForeclosureRequestService.getRequests(status)),
-        ]);
+        const eligibleRows = await refreshForeclosureQueue({ force });
+        const activeRequestsByStatus = await getForeclosureRequestRows(FORECLOSURE_ELIGIBILITY_EXCLUSION_STATUSES);
         const activeKeys = new Set(
-          activeResponses
-            .flatMap((response) => recordRows(response).map(requestRecord))
+          FORECLOSURE_ELIGIBILITY_EXCLUSION_STATUSES
+            .flatMap((status) => activeRequestsByStatus[status] || [])
             .map(getForeclosureRequestIdentityKey)
             .filter(Boolean),
         );
         const eligibleKeys = new Set();
-        const eligibleRows = recordRows(eligibleResponse)
-          .map(requestRecord)
+        const filteredEligibleRows = (eligibleRows || [])
           .filter((loan) => {
             const identityKey = getForeclosureRequestIdentityKey(loan);
             if (!identityKey || activeKeys.has(identityKey) || eligibleKeys.has(identityKey)) return false;
             eligibleKeys.add(identityKey);
             return true;
           });
-        const items = await enrichLoanRows(eligibleRows);
+        const items = await enrichLoanRows(filteredEligibleRows, resolveForeclosureIdentity, getForeclosureDisbursementDate);
         if (requestRef.current === requestId) setListState({ status: 'ready', items, error: '' });
         return;
       }
 
       const statuses = REQUEST_STATUS_GROUPS[activeTab] || [];
-      const responses = await Promise.all(statuses.map((status) => operationsForeclosureRequestService.getRequests(status)));
-      const rows = mergeRequestRows(responses.flatMap((response) => recordRows(response).map(requestRecord)));
-      const items = (await enrichRequestRows(rows)).filter((item) => statuses.includes(item.requestStatus));
+      const requestsByStatus = await getForeclosureRequestRows(statuses, { force });
+      const rows = mergeRequestRows(statuses.flatMap((status) => requestsByStatus[status] || []));
+      const items = (await enrichRequestRows(rows, resolveForeclosureIdentity)).filter((item) => statuses.includes(item.requestStatus));
       if (requestRef.current === requestId) setListState({ status: 'ready', items, error: '' });
     } catch (error) {
       if (requestRef.current === requestId) {
         const fallback = activeTab === TAB_KEYS.ELIGIBLE
           ? 'Unable to load eligible foreclosure loans.'
           : 'Unable to load foreclosure requests.';
-        setListState({ status: 'error', items: [], error: getForeclosureApiErrorMessage(error, fallback) });
+        setListState((current) => ({
+          status: current.items.length > 0 ? 'ready' : 'error',
+          items: current.items,
+          error: getForeclosureApiErrorMessage(error, fallback),
+        }));
       }
     }
-  }, [activeTab]);
+  }, [activeTab, getForeclosureDisbursementDate, getForeclosureRequestRows, refreshForeclosureQueue, resolveForeclosureIdentity]);
 
   useEffect(() => {
     loadList();
@@ -300,7 +274,7 @@ export default function Foreclosure() {
 
   useEffect(() => {
     const refresh = () => {
-      if (document.visibilityState === 'visible') loadList();
+      if (document.visibilityState === 'visible') loadList({ force: true });
     };
     window.addEventListener('focus', refresh);
     document.addEventListener('visibilitychange', refresh);
@@ -414,13 +388,13 @@ export default function Foreclosure() {
           </div>
 
           {listState.status === 'loading' && <div className="operations-new-applications-state" role="status">Loading foreclosure records…</div>}
-          {listState.status === 'error' && (
+          {(listState.status === 'error' || listState.error) && (
             <div className="operations-new-applications-state operations-new-applications-state--error" role="alert">
               <span>{listState.error}</span>
-              <button type="button" onClick={loadList} disabled={listState.status === 'loading'}>Retry</button>
+              <button type="button" onClick={() => loadList({ force: true })} disabled={listState.status === 'loading'}>Retry</button>
             </div>
           )}
-          {listState.status === 'ready' && (
+          {['ready', 'refreshing'].includes(listState.status) && (
             <div className="operations-new-applications-table-wrap">
               {isEligibleTab ? (
                 <table className="operations-new-applications-table operations-new-applications-table--foreclosure">
@@ -535,7 +509,7 @@ export default function Foreclosure() {
             </div>
           )}
 
-          {listState.status === 'ready' && filteredItems.length > 0 && (
+          {['ready', 'refreshing'].includes(listState.status) && filteredItems.length > 0 && (
             <div className="operations-new-applications-pagination" aria-label="Foreclosure pagination">
               <button type="button" onClick={() => setPage((value) => Math.max(1, value - 1))} disabled={currentPage === 1}>Previous</button>
               <span>Page {currentPage} of {totalPages}</span>

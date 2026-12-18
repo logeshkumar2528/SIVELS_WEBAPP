@@ -1,4 +1,5 @@
 import axiosInstance from './axiosInstance';
+import { invalidateMasterDashboardData } from '../services/masterDashboardDataService';
 
 export const getAllCreditManagers = async () => {
   const response = await axiosInstance.get('/CreditManagerMaster');
@@ -12,16 +13,19 @@ export const getCreditManagerById = async (id) => {
 
 export const createCreditManager = async (payload) => {
   const response = await axiosInstance.post('/CreditManagerMaster', payload);
+  invalidateMasterDashboardData();
   return response.data;
 };
 
 export const updateCreditManager = async (id, payload) => {
   const response = await axiosInstance.put(`/CreditManagerMaster/${encodeURIComponent(id)}`, payload);
+  invalidateMasterDashboardData();
   return response.data;
 };
 
 export const deactivateCreditManager = async (id) => {
   await axiosInstance.delete(`/CreditManagerMaster/${encodeURIComponent(id)}`);
+  invalidateMasterDashboardData();
 };
 
 export const uploadCreditManagerAadhaar = async (id, file, isReplace = false) => {

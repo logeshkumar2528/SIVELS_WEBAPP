@@ -48,11 +48,13 @@ import {
   generateRepaymentSchedulePdf,
   repaymentScheduleFileName,
 } from '../../../services/repaymentScheduleExport';
-import operationsForeclosureService, { getForeclosureApiErrorMessage } from '../../../services/operationsForeclosureService';
+import { getForeclosureApiErrorMessage } from '../../../services/operationsForeclosureService';
 import {
   downloadForeclosureBoundPdf,
   generateAndSaveSoaPdf,
   getForeclosureBoundDocument,
+  readBoundScheduleId,
+  readBoundScheduleVersion,
   readDocumentId,
 } from '../../../services/operationsForeclosureDocumentsService';
 import { OPERATIONS_DOCUMENT_TYPES } from '../../../services/operationsApplicationService';
@@ -509,6 +511,7 @@ export function InitialRepaymentSchedule({ requestMode = false } = {}) {
     checkerCanEdit,
     roleCode,
     workflowStatus,
+    operationsStatus,
     requestId: furtherDisbursementRequestId,
   } = useOperationsApplication();
   const { can: hasPermission } = usePermissions();
@@ -568,6 +571,7 @@ export function InitialRepaymentSchedule({ requestMode = false } = {}) {
   const [soaPreviewUrl, setSoaPreviewUrl] = useState('');
   const [soaPreviewFileName, setSoaPreviewFileName] = useState('Statement_Of_Account.pdf');
   const [soaSavedDocumentId, setSoaSavedDocumentId] = useState(null);
+  const [soaDocumentBinding, setSoaDocumentBinding] = useState({ status: 'unknown', scheduleId: null, scheduleVersion: null });
   const [submissionValidationError, setSubmissionValidationError] = useState(null);
   const [submissionValidationState, setSubmissionValidationState] = useState('idle');
   const exportInFlightRef = useRef(false);
@@ -1316,6 +1320,9 @@ export function InitialRepaymentSchedule({ requestMode = false } = {}) {
 
   const busy = savedState.status === 'loading' || verifyState.status === 'loading' || buildState.status === 'loading';
   const canModifySchedule = makerCanEdit || (checkerEditAllowed && checkerEditMode);
+  const soaGenerationAllowed = workflowStatus === 'ready'
+    && canModifySchedule
+    && !isFinalOperationsStatus(operationsStatus);
   const workflowLocked = workflowStatus !== 'ready' || !canModifySchedule;
   const actionsDisabled = busy
     || revisionState.status === 'loading'
@@ -2022,6 +2029,29 @@ export function InitialRepaymentSchedule({ requestMode = false } = {}) {
   }, [furtherDisbursementRequestId, requestPreview, showRequestPreview]);
   const displayedDetails = showRequestPreview ? requestPreviewRows : details;
   const displayedBoundaries = boundaryState.items;
+  const soaScheduleId = readValue(
+    schedule,
+    'operationsRepaymentScheduleId',
+    'OperationsRepaymentScheduleId',
+    'repaymentScheduleId',
+    'RepaymentScheduleId',
+    'id',
+    'Id',
+  );
+  const soaScheduleVersion = readValue(schedule, 'scheduleVersion', 'ScheduleVersion', 'version', 'Version');
+  const updateSoaDocumentBinding = useCallback((document) => {
+    const storedScheduleId = readBoundScheduleId(document);
+    const storedScheduleVersion = readBoundScheduleVersion(document);
+    const status = !document
+      ? 'missing'
+      : storedScheduleId != null
+        && storedScheduleVersion != null
+        && sameIdentifier(storedScheduleId, soaScheduleId)
+        && sameIdentifier(storedScheduleVersion, soaScheduleVersion)
+        ? 'current'
+        : 'mismatch';
+    setSoaDocumentBinding({ status, scheduleId: storedScheduleId, scheduleVersion: storedScheduleVersion });
+  }, [soaScheduleId, soaScheduleVersion]);
   const exportModel = useMemo(() => buildRepaymentScheduleExportModel({
     details: displayedDetails,
     boundaries: displayedBoundaries,
@@ -2052,11 +2082,14 @@ export function InitialRepaymentSchedule({ requestMode = false } = {}) {
   const exportDisabled = !exportModel.complete || busy || exportState.status === 'loading';
   const exportValidationMessage = exportModel.validationError || '';
   const soaGenerateDisabled = busy
+    || !soaGenerationAllowed
     || soaState.status === 'loading'
     || !agentCustomerId
     || !Array.isArray(displayedDetails)
     || displayedDetails.length === 0
-    || loanBasicState.status !== 'ready';
+    || loanBasicState.status !== 'ready'
+    || soaScheduleId == null
+    || soaScheduleVersion == null;
   const soaViewDisabled = busy
     || soaState.status === 'loading'
     || !soaSavedDocumentId;
@@ -2084,6 +2117,7 @@ export function InitialRepaymentSchedule({ requestMode = false } = {}) {
     const productId = ids.applicationProductDetailsId || contextProductId;
     if (!productId) {
       setSoaSavedDocumentId(null);
+      updateSoaDocumentBinding(null);
       return undefined;
     }
     let cancelled = false;
@@ -2091,16 +2125,20 @@ export function InitialRepaymentSchedule({ requestMode = false } = {}) {
       .then((document) => {
         if (cancelled) return;
         setSoaSavedDocumentId(readDocumentId(document));
+        updateSoaDocumentBinding(document);
       })
       .catch(() => {
-        if (!cancelled) setSoaSavedDocumentId(null);
+        if (!cancelled) {
+          setSoaSavedDocumentId(null);
+          updateSoaDocumentBinding(null);
+        }
       });
     return () => { cancelled = true; };
-  }, [contextProductId, ids.applicationProductDetailsId]);
+  }, [contextProductId, ids.applicationProductDetailsId, updateSoaDocumentBinding]);
 
   const handleSoaAction = useCallback(async (action) => {
     if (soaInFlightRef.current) return;
-    if (action === 'generate' && soaGenerateDisabled) return;
+    if (action === 'generate' && (!soaGenerationAllowed || soaGenerateDisabled)) return;
     if (action === 'view' && soaViewDisabled) return;
 
     soaInFlightRef.current = true;
@@ -2112,31 +2150,21 @@ export function InitialRepaymentSchedule({ requestMode = false } = {}) {
         if (!productId || !customerCode) {
           throw new Error('Application product and customer code are required to generate the SOA.');
         }
-        const latestCalc = await operationsForeclosureService.getByCustomer(agentCustomerId, productId);
-        const calcId = readValue(
-          latestCalc,
-          'operationsForeclosureCalculationId',
-          'OperationsForeclosureCalculationId',
-          'foreclosureCalculationId',
-          'id',
-        );
-        if (calcId == null) {
-          throw new Error('Save a foreclosure calculation first, then generate the SOA.');
-        }
-        const { pdf, fileName, result } = await generateAndSaveSoaPdf({
+        const { fileName, result } = await generateAndSaveSoaPdf({
           agentCustomerId,
           applicationProductDetailsId: productId,
           customerCode,
-          operationsForeclosureCalculationId: calcId,
+          operationsRepaymentScheduleId: soaScheduleId,
+          scheduleVersion: soaScheduleVersion,
           uploadedBy: resolveUploadedBy(application) || ids.operationsUserId,
         });
-        const savedId = readDocumentId(result)
-          || readDocumentId(await getForeclosureBoundDocument(productId, OPERATIONS_DOCUMENT_TYPES.SOA));
+        const confirmedDocument = await getForeclosureBoundDocument(productId, OPERATIONS_DOCUMENT_TYPES.SOA);
+        const savedId = readDocumentId(confirmedDocument) || readDocumentId(result);
         setSoaSavedDocumentId(savedId);
-        pdf.save(fileName);
+        updateSoaDocumentBinding(confirmedDocument || result);
         setSoaPreviewFileName(fileName);
         setSoaState({ status: 'ready', error: '', action: '' });
-        toast.success('SOA generated, saved, and downloaded.');
+        toast.success('SOA generated and saved.');
         return;
       }
 
@@ -2163,8 +2191,12 @@ export function InitialRepaymentSchedule({ requestMode = false } = {}) {
     ids.operationsUserId,
     openSoaBlob,
     soaGenerateDisabled,
+    soaGenerationAllowed,
     soaPreviewFileName,
     soaSavedDocumentId,
+    updateSoaDocumentBinding,
+    soaScheduleId,
+    soaScheduleVersion,
     soaViewDisabled,
   ]);
 
@@ -2424,7 +2456,7 @@ export function InitialRepaymentSchedule({ requestMode = false } = {}) {
                 disabled={soaGenerateDisabled}
                 title={soaGenerateDisabled
                   ? 'A saved Loan Basic record and repayment schedule details are required for SOA.'
-                  : 'Generate, save, and download the Statement of Account PDF'}
+                  : 'Generate and save the Statement of Account PDF'}
               >
                 <FileText size={15} aria-hidden="true" />
                 {soaState.status === 'loading' && soaState.action === 'generate' ? 'Generating SOA…' : 'Generate SOA'}
@@ -2435,7 +2467,9 @@ export function InitialRepaymentSchedule({ requestMode = false } = {}) {
                 onClick={() => handleSoaAction('view')}
                 disabled={soaViewDisabled}
                 title={soaViewDisabled
-                  ? 'Generate SOA first to enable viewing the saved Statement of Account.'
+                  ? (soaDocumentBinding.status === 'mismatch'
+                    ? 'The saved SOA references a different repayment schedule. Regenerate the SOA.'
+                    : 'Generate SOA first to enable viewing the saved Statement of Account.')
                   : 'View the saved Statement of Account PDF'}
               >
                 <Eye size={15} aria-hidden="true" />
@@ -2446,6 +2480,11 @@ export function InitialRepaymentSchedule({ requestMode = false } = {}) {
           {exportValidationMessage && <p className="operations-repayment-kfs-status operations-repayment-kfs-status--error" role="alert">{exportValidationMessage}</p>}
           {exportState.error && <p className="operations-repayment-kfs-status operations-repayment-kfs-status--error" role="alert">{exportState.error}</p>}
           {soaState.error && <p className="operations-repayment-kfs-status operations-repayment-kfs-status--error" role="alert">{soaState.error}</p>}
+          {soaDocumentBinding.status === 'mismatch' && (
+            <p className="operations-repayment-kfs-status operations-repayment-kfs-status--error" role="alert">
+              The saved SOA references a different repayment schedule. Regenerate it after confirming the current schedule.
+            </p>
+          )}
           {isPartialSim && (
             <p className="operations-repayment-revision-helper" role="note">
               Interest Rate Revision is unavailable for partial SIM.

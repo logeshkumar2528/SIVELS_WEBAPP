@@ -65,6 +65,18 @@ export function readBoundCalculationId(document) {
   );
 }
 
+export function readBoundScheduleId(document) {
+  return readValue(
+    document,
+    'operationsRepaymentScheduleId',
+    'OperationsRepaymentScheduleId',
+  );
+}
+
+export function readBoundScheduleVersion(document) {
+  return readValue(document, 'scheduleVersion', 'ScheduleVersion');
+}
+
 export function readRequiresRefresh(document, flagKeys = []) {
   for (const key of flagKeys) {
     if (document?.[key] === true) return true;
@@ -84,12 +96,23 @@ export function isForeclosureBoundDocumentStale(document, expectedCalculationId,
   return !sameIdentifier(boundId, expectedCalculationId);
 }
 
+export function isSoaScheduleBindingMismatch(document, expectedScheduleId, expectedScheduleVersion) {
+  if (!document || expectedScheduleId == null || expectedScheduleVersion == null) return false;
+  return !sameIdentifier(readBoundScheduleId(document), expectedScheduleId)
+    || !sameIdentifier(readBoundScheduleVersion(document), expectedScheduleVersion);
+}
+
 export async function getForeclosureBoundDocument(applicationProductDetailsId, documentType) {
   if (!applicationProductDetailsId || !documentType) return null;
   return approvalDocumentService.getApplicationDocument(applicationProductDetailsId, documentType);
 }
 
-export async function loadForeclosureBoundDocumentStatuses(applicationProductDetailsId, expectedCalculationId) {
+export async function loadForeclosureBoundDocumentStatuses(
+  applicationProductDetailsId,
+  expectedCalculationId,
+  expectedScheduleId = null,
+  expectedScheduleVersion = null,
+) {
   const [soaResult, letterResult] = await Promise.allSettled([
     getForeclosureBoundDocument(applicationProductDetailsId, OPERATIONS_DOCUMENT_TYPES.SOA),
     getForeclosureBoundDocument(applicationProductDetailsId, OPERATIONS_DOCUMENT_TYPES.FORECLOSURE_LETTER),
@@ -102,11 +125,12 @@ export async function loadForeclosureBoundDocumentStatuses(applicationProductDet
     soa: {
       document: soaDocument,
       documentId: readDocumentId(soaDocument),
-      calculationId: readBoundCalculationId(soaDocument),
-      requiresRefresh: isForeclosureBoundDocumentStale(
+      scheduleId: readBoundScheduleId(soaDocument),
+      scheduleVersion: readBoundScheduleVersion(soaDocument),
+      scheduleBindingMismatch: isSoaScheduleBindingMismatch(
         soaDocument,
-        expectedCalculationId,
-        ['soaRequiresRefresh', 'SoaRequiresRefresh'],
+        expectedScheduleId,
+        expectedScheduleVersion,
       ),
       loadError: soaResult.status === 'rejected'
         ? getForeclosureApiErrorMessage(soaResult.reason, 'Unable to load SOA document status.')
@@ -181,14 +205,10 @@ export async function generateAndSaveSoaPdf({
   agentCustomerId,
   applicationProductDetailsId,
   customerCode,
-  operationsForeclosureCalculationId,
+  operationsRepaymentScheduleId,
+  scheduleVersion,
   uploadedBy: uploadedByOverride,
 }) {
-  const calcId = operationsForeclosureCalculationId;
-  if (calcId == null || String(calcId).trim() === '') {
-    throw new Error('A saved foreclosure calculation is required before saving the SOA.');
-  }
-
   const uploadedBy = uploadedByOverride || getCreatedByUserId();
   const code = String(customerCode || '').trim();
   if (!agentCustomerId || !applicationProductDetailsId || !code || !uploadedBy) {
@@ -199,6 +219,32 @@ export async function generateAndSaveSoaPdf({
     agentCustomerId,
     applicationProductDetailsId,
   );
+
+  const authoritativeScheduleId = readValue(
+    schedule,
+    'operationsRepaymentScheduleId',
+    'OperationsRepaymentScheduleId',
+    'repaymentScheduleId',
+    'RepaymentScheduleId',
+    'id',
+    'Id',
+  );
+  const authoritativeScheduleVersion = readValue(
+    schedule,
+    'scheduleVersion',
+    'ScheduleVersion',
+    'version',
+    'Version',
+  );
+  if (authoritativeScheduleId == null || authoritativeScheduleVersion == null) {
+    throw new Error('The authoritative repayment schedule ID and version are required before saving the SOA. Refresh the repayment schedule and try again.');
+  }
+  if (operationsRepaymentScheduleId != null && !sameIdentifier(operationsRepaymentScheduleId, authoritativeScheduleId)) {
+    throw new Error('The repayment schedule changed before the SOA was saved. Refresh the schedule and try again.');
+  }
+  if (scheduleVersion != null && !sameIdentifier(scheduleVersion, authoritativeScheduleVersion)) {
+    throw new Error('The repayment schedule version changed before the SOA was saved. Refresh the schedule and try again.');
+  }
 
   const model = await buildStatementOfAccountModel({
     agentCustomerId,
@@ -219,10 +265,18 @@ export async function generateAndSaveSoaPdf({
     customerCode: code,
     documentType: OPERATIONS_DOCUMENT_TYPES.SOA,
     uploadedBy,
-    operationsForeclosureCalculationId: calcId,
+    operationsRepaymentScheduleId: authoritativeScheduleId,
+    scheduleVersion: authoritativeScheduleVersion,
   });
 
-  return { result, pdf, fileName, model };
+  return {
+    result,
+    pdf,
+    fileName,
+    model,
+    operationsRepaymentScheduleId: authoritativeScheduleId,
+    scheduleVersion: authoritativeScheduleVersion,
+  };
 }
 
 export async function downloadForeclosureBoundPdf(documentId) {
@@ -238,7 +292,10 @@ export default {
   OPERATIONS_DOCUMENT_TYPES,
   readDocumentId,
   readBoundCalculationId,
+  readBoundScheduleId,
+  readBoundScheduleVersion,
   isForeclosureBoundDocumentStale,
+  isSoaScheduleBindingMismatch,
   getForeclosureBoundDocument,
   loadForeclosureBoundDocumentStatuses,
   loadSoaSourceData,

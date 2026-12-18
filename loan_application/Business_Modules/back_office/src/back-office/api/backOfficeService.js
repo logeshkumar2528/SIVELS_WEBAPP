@@ -11,7 +11,14 @@
  */
 
 import axiosInstance from '../../../../../Core/src/api/axiosInstance';
+import { getAccessToken } from '../../../../../Core/src/auth/tokenStore';
 import { BACK_OFFICE_ENDPOINTS } from './endpoints';
+
+const inFlightReadinessRequests = new Map();
+
+function readinessRequestKey(agentCustomerId) {
+  return `${getAccessToken() || ''}:${String(agentCustomerId ?? '').trim()}`;
+}
 
 /**
  * Safely unwrap data from various backend response envelope structures.
@@ -1412,10 +1419,23 @@ export const backOfficeService = {
    * @param {string|number} agentCustomerId
    */
   getApplicationReadiness: async (agentCustomerId) => {
-    const response = await axiosInstance.get(
+    const requestKey = readinessRequestKey(agentCustomerId);
+    const existingRequest = inFlightReadinessRequests.get(requestKey);
+    if (existingRequest) return existingRequest;
+
+    let request;
+    request = axiosInstance.get(
       BACK_OFFICE_ENDPOINTS.APPLICATION_WORKFLOW_READINESS(agentCustomerId)
-    );
-    return unwrapResponse(response);
+    )
+      .then((response) => unwrapResponse(response))
+      .finally(() => {
+        if (inFlightReadinessRequests.get(requestKey) === request) {
+          inFlightReadinessRequests.delete(requestKey);
+        }
+      });
+
+    inFlightReadinessRequests.set(requestKey, request);
+    return request;
   },
 
   /**

@@ -22,6 +22,7 @@ import {
   resolveApiArray,
 } from '../../utils/rmContext';
 import { resolveApplicationOwnership } from '../../utils/ownershipHelper';
+import { fetchRmSharedJson } from '../../services/rmSharedDataService';
 import { clearLockForcedView } from '../../utils/lockForcedView';
 import rmCustomerService from '../../services/rmCustomerService';
 import './NewApplications.css';
@@ -551,17 +552,13 @@ export default function NewApplications({ initialFilter = 'All', fieldVerificati
     setIsLoading(true);
 
     try {
-      const token = getAccessToken();
-      const authHeaders = {};
-      if (token) authHeaders['Authorization'] = `Bearer ${token}`;
-
       const [agentRes, customerRes, rmRes, rejectionsRes, appProdRes, loanProductsRes] = await Promise.all([
-        apiFetch(`${API_BASE}/AgentMaster/my`, { headers: authHeaders }),
-        apiFetch(`${API_BASE}/AgentAddCustomer/my`, { headers: authHeaders }),
-        apiFetch(`${API_BASE}/RMMaster/my`, { headers: authHeaders }).catch(() => null),
-        apiFetch(`${API_BASE}/BackOfficeDocumentRejection/rm/${rmContext.rmId}/returned`, { headers: authHeaders }).catch(() => null),
-        apiFetch(`${API_BASE}/ApplicationProductDetails/my`, { headers: authHeaders }).catch(() => null),
-        apiFetch(`${API_BASE}/LoanProductMaster`, { headers: authHeaders }).catch(() => null),
+        fetchRmSharedJson('/AgentMaster/my'),
+        fetchRmSharedJson('/AgentAddCustomer/my'),
+        fetchRmSharedJson('/RMMaster/my').catch(() => null),
+        fetchRmSharedJson(`/BackOfficeDocumentRejection/rm/${rmContext.rmId}/returned`).catch(() => null),
+        fetchRmSharedJson('/ApplicationProductDetails/my').catch(() => null),
+        fetchRmSharedJson('/LoanProductMaster').catch(() => null),
       ]);
 
       if (!agentRes.ok) {
@@ -571,16 +568,13 @@ export default function NewApplications({ initialFilter = 'All', fieldVerificati
         throw new Error(`Failed to load applications (${customerRes.status})`);
       }
 
-      const [agentsData, customersData] = await Promise.all([
-        agentRes.json(),
-        customerRes.json(),
-      ]);
+      const agentsData = agentRes.data;
+      const customersData = customerRes.data;
 
       let rmsData = [];
       if (rmRes && rmRes.ok) {
         try {
-          const rData = await rmRes.json();
-          rmsData = resolveApiArray(rData);
+          rmsData = resolveApiArray(rmRes.data);
         } catch {
           rmsData = [];
         }
@@ -594,8 +588,7 @@ export default function NewApplications({ initialFilter = 'All', fieldVerificati
       let returnedRejections = [];
       if (rejectionsRes && rejectionsRes.ok) {
         try {
-          const rejData = await rejectionsRes.json();
-          returnedRejections = resolveApiArray(rejData);
+          returnedRejections = resolveApiArray(rejectionsRes.data);
         } catch {
           returnedRejections = [];
         }
@@ -604,8 +597,7 @@ export default function NewApplications({ initialFilter = 'All', fieldVerificati
       let appProdList = [];
       if (appProdRes && appProdRes.ok) {
         try {
-          const pData = await appProdRes.json();
-          appProdList = resolveApiArray(pData);
+          appProdList = resolveApiArray(appProdRes.data);
         } catch {
           appProdList = [];
         }
@@ -614,8 +606,7 @@ export default function NewApplications({ initialFilter = 'All', fieldVerificati
       let loanProductsList = [];
       if (loanProductsRes && loanProductsRes.ok) {
         try {
-          const lpData = await loanProductsRes.json();
-          loanProductsList = resolveApiArray(lpData);
+          loanProductsList = resolveApiArray(loanProductsRes.data);
         } catch {
           loanProductsList = [];
         }

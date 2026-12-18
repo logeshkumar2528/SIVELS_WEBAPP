@@ -8,10 +8,11 @@ import { resolveApiUrl } from '../../../../../../Core/src/api/apiConfig';
 import { formatDate } from '../../../../../../Core/src/utils/dateHelper';
 import OperationsDateFilters from '../../../components/OperationsDateFilters';
 import { getOperationsDateInfo } from '../../../components/operationsDateUtils';
+import { useOperationsApplication } from '../../../context/OperationsApplicationContext';
 import OperationsLayout from '../../../layouts/OperationsLayout';
 import { buildOperationsRoute, ROUTES } from '../../../config/routeConfig';
 import ForeclosureCalculation from '../../Maker/Foreclosure/ForeclosureCalculation';
-import { getForeclosureApiErrorMessage, resolveForeclosureLoanIdentity } from '../../../services/operationsForeclosureService';
+import { getForeclosureApiErrorMessage } from '../../../services/operationsForeclosureService';
 import operationsForeclosureRequestService, { getForeclosureRequestStatusLabel } from '../../../services/operationsForeclosureRequestService';
 import '../../Maker/NewApplications/NewApplications.css';
 import '../../Maker/Foreclosure/Foreclosure.css';
@@ -20,16 +21,19 @@ const PAGE_SIZE = 10;
 const TAB_KEYS = Object.freeze({
   PENDING: 'pending',
   IN_PROGRESS: 'in-progress',
+  RETURNED: 'returned',
   APPROVED: 'approved',
 });
 const TAB_DEFINITIONS = Object.freeze([
   { key: TAB_KEYS.PENDING, label: 'Pending Review' },
   { key: TAB_KEYS.IN_PROGRESS, label: 'In Progress' },
+  { key: TAB_KEYS.RETURNED, label: 'Returned' },
   { key: TAB_KEYS.APPROVED, label: 'Approved' },
 ]);
 const STATUS_GROUPS = Object.freeze({
   [TAB_KEYS.PENDING]: ['SUBMITTED'],
   [TAB_KEYS.IN_PROGRESS]: ['CHECKER_IN_PROGRESS'],
+  [TAB_KEYS.RETURNED]: ['RETURNED'],
   [TAB_KEYS.APPROVED]: ['SETTLEMENT_PENDING', 'SETTLEMENT_RECORDED', 'SETTLEMENT_VERIFIED', 'CLOSED'],
 });
 
@@ -119,6 +123,8 @@ function normalizeRequest(value) {
       ?? readValue(calculation, 'loanAccountNumber', 'LoanAccountNumber'),
     loanProductName: readValue(request, 'loanProductName', 'LoanProductName'),
     profileImagePath: readValue(request, 'profileImagePath', 'ProfileImagePath'),
+    checkerRemarks: readValue(request, 'checkerRemarks', 'CheckerRemarks', 'returnRemarks', 'ReturnRemarks')
+      ?? readValue(workflow, 'checkerRemarks', 'CheckerRemarks', 'returnRemarks', 'ReturnRemarks'),
     foreclosureDate: readValue(request, 'foreclosureDate', 'ForeclosureDate')
       ?? readValue(calculation, 'foreclosureDate', 'ForeclosureDate'),
     finalForeclosureAmount: readValue(request, 'finalForeclosureAmount', 'FinalForeclosureAmount')
@@ -150,20 +156,11 @@ function ProfileImage({ application }) {
   return <img className="operations-new-applications-avatar" src={authenticatedImageUrl} alt="" onError={() => setHasError(true)} />;
 }
 
-async function enrichRequests(rows) {
-  const identityCache = new Map();
-  const loadIdentity = (agentCustomerId, applicationProductDetailsId) => {
-    const key = `${agentCustomerId}:${applicationProductDetailsId}`;
-    if (!identityCache.has(key)) {
-      identityCache.set(key, resolveForeclosureLoanIdentity(agentCustomerId, applicationProductDetailsId).catch(() => null));
-    }
-    return identityCache.get(key);
-  };
-
+async function enrichRequests(rows, resolveIdentity) {
   return Promise.all(rows.map(async (row) => {
     const request = normalizeRequest(row);
     const identity = request.agentCustomerId != null && request.applicationProductDetailsId != null
-      ? await loadIdentity(request.agentCustomerId, request.applicationProductDetailsId)
+      ? await resolveIdentity(request.agentCustomerId, request.applicationProductDetailsId).catch(() => null)
       : null;
     return {
       ...request,
@@ -202,22 +199,32 @@ function CheckerForeclosureList() {
   const [page, setPage] = useState(1);
   const [actionKey, setActionKey] = useState(null);
   const [actionError, setActionError] = useState('');
+  const { getForeclosureRequestRows, resolveForeclosureIdentity } = useOperationsApplication();
 
-  const loadList = useCallback(async () => {
+  const loadList = useCallback(async ({ force = false } = {}) => {
     const currentRequest = requestRef.current + 1;
     requestRef.current = currentRequest;
-    setListState((current) => ({ ...current, status: 'loading', error: '' }));
+    setListState((current) => ({
+      ...current,
+      status: current.items.length > 0 ? 'refreshing' : 'loading',
+      error: '',
+    }));
     try {
-      const responses = await Promise.all((STATUS_GROUPS[activeTab] || []).map((status) => operationsForeclosureRequestService.getRequests(status)));
-      const rows = mergeRequests(responses);
-      const items = (await enrichRequests(rows)).filter((request) => (STATUS_GROUPS[activeTab] || []).includes(request.requestStatus));
+      const statuses = STATUS_GROUPS[activeTab] || [];
+      const requestsByStatus = await getForeclosureRequestRows(statuses, { force });
+      const rows = mergeRequests(statuses.flatMap((status) => requestsByStatus[status] || []));
+      const items = (await enrichRequests(rows, resolveForeclosureIdentity)).filter((request) => statuses.includes(request.requestStatus));
       if (requestRef.current === currentRequest) setListState({ status: 'ready', items, error: '' });
     } catch (error) {
       if (requestRef.current === currentRequest) {
-        setListState({ status: 'error', items: [], error: getForeclosureApiErrorMessage(error, 'Unable to load Checker foreclosure requests.') });
+        setListState((current) => ({
+          status: current.items.length > 0 ? 'ready' : 'error',
+          items: current.items,
+          error: getForeclosureApiErrorMessage(error, 'Unable to load Checker foreclosure requests.'),
+        }));
       }
     }
-  }, [activeTab]);
+  }, [activeTab, getForeclosureRequestRows, resolveForeclosureIdentity]);
 
   useEffect(() => {
     loadList();
@@ -226,7 +233,7 @@ function CheckerForeclosureList() {
 
   useEffect(() => {
     const refresh = () => {
-      if (document.visibilityState === 'visible') loadList();
+      if (document.visibilityState === 'visible') loadList({ force: true });
     };
     window.addEventListener('focus', refresh);
     document.addEventListener('visibilitychange', refresh);
@@ -234,6 +241,12 @@ function CheckerForeclosureList() {
       window.removeEventListener('focus', refresh);
       document.removeEventListener('visibilitychange', refresh);
     };
+  }, [loadList]);
+
+  useEffect(() => {
+    const refresh = () => loadList({ force: true });
+    window.addEventListener('foreclosure-workflow-changed', refresh);
+    return () => window.removeEventListener('foreclosure-workflow-changed', refresh);
   }, [loadList]);
 
   const filteredItems = useMemo(() => {
@@ -246,6 +259,7 @@ function CheckerForeclosureList() {
         request.loanAccountNumber,
         request.loanProductName,
         request.requestStatus,
+        request.checkerRemarks,
       ].some((value) => String(value ?? '').toLowerCase().includes(query)))
     ));
   }, [fromDate, listState.items, searchTerm, toDate]);
@@ -306,7 +320,6 @@ function CheckerForeclosureList() {
         throw new Error('The backend did not confirm Checker review in progress. Refresh and retry.');
       }
 
-      await loadList();
       toast.success('Foreclosure review started.');
       window.dispatchEvent(new CustomEvent('foreclosure-workflow-changed'));
       navigate(buildOperationsRoute(ROUTES.CHECKER_FORECLOSURE, {
@@ -366,15 +379,15 @@ function CheckerForeclosureList() {
           {actionError && <div className="operations-foreclosure-alert" role="alert">{actionError}</div>}
 
           {listState.status === 'loading' && <div className="operations-new-applications-state" role="status">Loading Checker foreclosure requests…</div>}
-          {listState.status === 'error' && (
+          {(listState.status === 'error' || listState.error) && (
             <div className="operations-new-applications-state operations-new-applications-state--error" role="alert">
               <span>{listState.error}</span>
-              <button type="button" onClick={loadList} disabled={listState.status === 'loading'}>Retry</button>
+              <button type="button" onClick={() => loadList({ force: true })} disabled={listState.status === 'loading'}>Retry</button>
             </div>
           )}
-          {listState.status === 'ready' && (
+          {['ready', 'refreshing'].includes(listState.status) && (
             <div className="operations-new-applications-table-wrap">
-              <table className="operations-new-applications-table operations-new-applications-table--foreclosure operations-foreclosure-request-table">
+              <table className={`operations-new-applications-table operations-new-applications-table--foreclosure operations-foreclosure-request-table${activeTab === TAB_KEYS.RETURNED ? ' operations-foreclosure-request-table--returned' : ''}`}>
                 <thead>
                   <tr>
                     <th scope="col">S.No</th>
@@ -384,6 +397,7 @@ function CheckerForeclosureList() {
                     <th scope="col">Foreclosure Date</th>
                     <th scope="col">Final Foreclosure Amount</th>
                     <th scope="col">Status</th>
+                    {activeTab === TAB_KEYS.RETURNED && <th scope="col">Checker Remarks</th>}
                     <th scope="col">Action</th>
                   </tr>
                 </thead>
@@ -405,6 +419,7 @@ function CheckerForeclosureList() {
                       <td>{request.foreclosureDate ? formatDate(request.foreclosureDate) : '—'}</td>
                       <td>{formatAmount(request.finalForeclosureAmount)}</td>
                           <td><span className="operations-new-applications-status"><span className="operations-new-applications-status-chip">{getForeclosureRequestStatusLabel(request.requestStatus)}</span></span></td>
+                      {activeTab === TAB_KEYS.RETURNED && <td title={displayValue(request.checkerRemarks)}>{displayValue(request.checkerRemarks)}</td>}
                       <td>
                         {(() => {
                           const requestIdentifier = request.operationsForeclosureRequestId;
@@ -428,13 +443,13 @@ function CheckerForeclosureList() {
                       </td>
                     </tr>
                   ))}
-                  {visibleItems.length === 0 && <tr><td colSpan={8} className="operations-new-applications-empty">No Checker foreclosure requests match your search.</td></tr>}
+                  {visibleItems.length === 0 && <tr><td colSpan={activeTab === TAB_KEYS.RETURNED ? 9 : 8} className="operations-new-applications-empty">No Checker foreclosure requests match your search.</td></tr>}
                 </tbody>
               </table>
             </div>
           )}
 
-          {listState.status === 'ready' && filteredItems.length > 0 && (
+          {['ready', 'refreshing'].includes(listState.status) && filteredItems.length > 0 && (
             <div className="operations-new-applications-pagination" aria-label="Checker foreclosure pagination">
               <button type="button" onClick={() => setPage((value) => Math.max(1, value - 1))} disabled={currentPage === 1}>Previous</button>
               <span>Page {currentPage} of {totalPages}</span>

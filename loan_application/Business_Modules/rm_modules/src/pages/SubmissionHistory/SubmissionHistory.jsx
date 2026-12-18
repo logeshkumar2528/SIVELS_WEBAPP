@@ -1,6 +1,3 @@
-import { apiFetch } from '../../../../../Core/src/api/apiFetch';
-import { API_BASE_URL } from '../../../../../Core/src/api/apiConfig';
-import { getAccessToken } from '../../../../../Core/src/auth/tokenStore';
 import { useEffect, useMemo, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { Eye, Pencil, Calendar } from 'lucide-react';
@@ -21,9 +18,8 @@ import { extractWorkflowStatus } from '../../../../../Core/src/utils/application
 import { getRmWorkflowStatusLabel } from '../../utils/rmWorkflowStatus';
 import { resolveApplicationOwnership } from '../../utils/ownershipHelper';
 import { buildApplicationDisplayId } from '../applicationWizard/flowUtils';
+import { fetchRmSharedJson } from '../../services/rmSharedDataService';
 import './SubmissionHistory.css';
-
-const API_BASE = API_BASE_URL;
 
 function getInitials(name = '') {
   const parts = String(name).trim().split(/\s+/).filter(Boolean);
@@ -92,25 +88,21 @@ export default function SubmissionHistory() {
           throw new Error('No RM context found in session. Please sign in again.');
         }
 
-        const token = getAccessToken();
-        const authHeaders = {};
-        if (token) authHeaders['Authorization'] = `Bearer ${token}`;
-
         const [customersResponse, agentsResponse, rmsResponse, appProdResponse] = await Promise.all([
-          apiFetch(`${API_BASE}/AgentAddCustomer/my`, { headers: authHeaders }),
-          apiFetch(`${API_BASE}/AgentMaster/my`, { headers: authHeaders }),
-          apiFetch(`${API_BASE}/RMMaster/my`, { headers: authHeaders }).catch(() => null),
-          apiFetch(`${API_BASE}/ApplicationProductDetails/my`, { headers: authHeaders }).catch(() => null),
+          fetchRmSharedJson('/AgentAddCustomer/my'),
+          fetchRmSharedJson('/AgentMaster/my'),
+          fetchRmSharedJson('/RMMaster/my').catch(() => null),
+          fetchRmSharedJson('/ApplicationProductDetails/my').catch(() => null),
         ]);
         if (!customersResponse.ok) throw new Error(`Failed to load submissions (${customersResponse.status})`);
         if (!agentsResponse.ok) throw new Error(`Failed to load agents (${agentsResponse.status})`);
-        const [customersData, agentsData] = await Promise.all([customersResponse.json(), agentsResponse.json()]);
+        const customersData = customersResponse.data;
+        const agentsData = agentsResponse.data;
 
         let rmsData = [];
         if (rmsResponse && rmsResponse.ok) {
           try {
-            const rData = await rmsResponse.json();
-            rmsData = resolveApiArray(rData);
+            rmsData = resolveApiArray(rmsResponse.data);
           } catch {
             rmsData = [];
           }
@@ -124,8 +116,7 @@ export default function SubmissionHistory() {
         let appProdList = [];
         if (appProdResponse && appProdResponse.ok) {
           try {
-            const pData = await appProdResponse.json();
-            appProdList = resolveApiArray(pData);
+            appProdList = resolveApiArray(appProdResponse.data);
           } catch {
             appProdList = [];
           }

@@ -1,15 +1,19 @@
+import { lazy, Suspense } from 'react'
 import { Routes, Route, Navigate } from 'react-router-dom'
 import AgentLayout from './agent/layouts/AgentLayout'
 import Dashboard from './agent/pages/Dashboard/Dashboard'
-import AddCustomer from './agent/pages/AddCustomer/AddCustomer'
-import SubmissionHistory from './agent/pages/SubmissionHistory/SubmissionHistory'
-import Profile from './agent/pages/Profile/Profile'
-import CustomerOnboarding from './agent/pages/CustomerOnboarding/CustomerOnboarding'
 import './index.css'
+
+const AddCustomer = lazy(() => import('./agent/pages/AddCustomer/AddCustomer'))
+const SubmissionHistory = lazy(() => import('./agent/pages/SubmissionHistory/SubmissionHistory'))
+const Profile = lazy(() => import('./agent/pages/Profile/Profile'))
+
+const PageLoading = () => <div role="status" aria-live="polite">Loading…</div>
 
 function App() {
   return (
-    <Routes>
+    <Suspense fallback={<PageLoading />}>
+      <Routes>
       <Route path="/" element={<Navigate to="/Agent/dashboard" replace />} />
       <Route path="/Agent" element={<Navigate to="/Agent/dashboard" replace />} />
 
@@ -24,7 +28,8 @@ function App() {
 
       {/* Fallback wildcard redirect */}
       <Route path="*" element={<Navigate to="/Agent/dashboard" replace />} />
-    </Routes>
+      </Routes>
+    </Suspense>
   )
 }
 

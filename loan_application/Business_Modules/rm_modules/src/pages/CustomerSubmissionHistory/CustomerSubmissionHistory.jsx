@@ -21,6 +21,7 @@ import Select from '../../components/Select/Select';
 import DatePicker from '../../components/DatePicker/DatePicker';
 import ViewCustomerDrawer from './ViewCustomerDrawer';
 import { rmCustomerService } from '../../services/rmCustomerService';
+import { fetchRmSharedJson } from '../../services/rmSharedDataService';
 import { masterService } from '../../../../../Core/src/services/masterService';
 import axiosInstance from '../../../../../Core/src/api/axiosInstance';
 import { getCurrentRMContext } from '../../utils/rmContext';
@@ -297,7 +298,7 @@ export default function CustomerSubmissionHistory() {
         axiosInstance.get('/InterestTypeMaster').then((r) => r.data).catch(() => []),
         axiosInstance.get('/RateOfInterestMaster').then((r) => r.data).catch(() => []),
         axiosInstance.get('/VerificationMaster').then((r) => r.data).catch(() => []),
-        axiosInstance.get('/ApplicationProductDetails/my').then((r) => r.data).catch(() => []),
+        fetchRmSharedJson('/ApplicationProductDetails/my').then((response) => response.ok ? response.data : []).catch(() => []),
       ]);
 
       const allCustomers = extractArray(customersRes);

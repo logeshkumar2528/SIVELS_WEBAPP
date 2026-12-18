@@ -221,6 +221,7 @@ export const approvalDocumentService = {
     scheduleVersion,
     operationsFurtherDisbursementRequestId,
     operationsForeclosureCalculationId,
+    existingDocumentId,
   }) => {
     const missing = [];
     if (!pdf) missing.push('PDF');
@@ -233,11 +234,13 @@ export const approvalDocumentService = {
       ? String(uploadedBy).trim()
       : '';
     if (!uploaderId || uploaderId === '0') missing.push('uploadedBy');
-    const hasScheduleBinding = operationsRepaymentScheduleId != null || scheduleVersion != null;
-    const hasFurtherDisbursementBinding = operationsFurtherDisbursementRequestId != null;
     const normalizedType = String(documentType || '').toUpperCase();
-    const requiresForeclosureCalc = normalizedType === 'SOA' || normalizedType === 'FORECLOSURE_LETTER';
-    const hasForeclosureCalcBinding = operationsForeclosureCalculationId != null
+    const isSoa = normalizedType === 'SOA';
+    const hasScheduleBinding = operationsRepaymentScheduleId != null || scheduleVersion != null;
+    const hasFurtherDisbursementBinding = !isSoa && operationsFurtherDisbursementRequestId != null;
+    const requiresForeclosureCalc = normalizedType === 'FORECLOSURE_LETTER';
+    const hasForeclosureCalcBinding = !isSoa
+      && operationsForeclosureCalculationId != null
       && String(operationsForeclosureCalculationId).trim() !== '';
     if (hasScheduleBinding) {
       if (operationsRepaymentScheduleId == null) missing.push('operationsRepaymentScheduleId');
@@ -287,17 +290,16 @@ export const approvalDocumentService = {
         `/ApplicationDocuments/${encodeURIComponent(documentId)}/application-pdf`,
         formData
       );
-      return unwrapResponse(response);
+      const updated = unwrapResponse(response);
+      return await approvalDocumentService.getApplicationDocument(applicationProductDetailsId, documentType)
+        || updated;
     }
 
-    // POST is only the creation path. The backend may return an existing row
-    // without replacing its file, so confirm the row and PUT the generated PDF
-    // against the authoritative document id before reporting success.
     const createdResponse = await axiosInstance.post('/ApplicationDocuments/application-pdf', formData);
     const created = unwrapResponse(createdResponse);
     const confirmed = await approvalDocumentService.getApplicationDocument(
       applicationProductDetailsId,
-      documentType
+      documentType,
     );
     const confirmedDocumentId = confirmed?.documentId
       ?? confirmed?.DocumentId
@@ -307,13 +309,27 @@ export const approvalDocumentService = {
       ?? created?.DocumentId
       ?? created?.applicationDocumentId
       ?? created?.ApplicationDocumentId;
-    if (!confirmedDocumentId) return created;
 
-    const replacementResponse = await axiosInstance.put(
-      `/ApplicationDocuments/${encodeURIComponent(confirmedDocumentId)}/application-pdf`,
-      formData
-    );
-    return unwrapResponse(replacementResponse) || confirmed || created;
+    if (!confirmedDocumentId) {
+      throw new Error('Application document upload completed without a saved ApplicationDocuments record. Refresh the document status before retrying.');
+    }
+
+    // A 200 POST means the backend returned the existing active row without
+    // replacing its file. Replace that row with the generated PDF, while a
+    // successful create is confirmed through metadata only.
+    if (createdResponse?.status === 200) {
+      const replacementResponse = await axiosInstance.put(
+        `/ApplicationDocuments/${encodeURIComponent(confirmedDocumentId)}/application-pdf`,
+        formData,
+      );
+      const replaced = unwrapResponse(replacementResponse);
+      return await approvalDocumentService.getApplicationDocument(applicationProductDetailsId, documentType)
+        || replaced
+        || confirmed
+        || created;
+    }
+
+    return confirmed || created;
   },
 
   /**

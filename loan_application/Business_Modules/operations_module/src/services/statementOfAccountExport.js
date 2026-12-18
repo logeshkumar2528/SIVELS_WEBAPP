@@ -1,9 +1,9 @@
 import jsPDF from 'jspdf';
 import LogoImage from '../../../../Core/src/assets/branding/SivelsFinanceLogo.jpg';
-import axiosInstance from '../../../../Core/src/api/axiosInstance';
 import { getSchedulePaymentStatus } from '../components/RepaymentSchedule/ContinuousRepaymentSchedule';
 import { mastersLookupService } from './mastersLookupService';
 import approvalDocumentService from '../../../../Core/src/features/approval-documents/services/approvalDocumentService';
+import operationsApplicationService from './operationsApplicationService';
 
 const PAGE = Object.freeze({ width: 210, height: 297, margin: 10 });
 
@@ -69,6 +69,16 @@ function unwrap(payload) {
   return raw && typeof raw === 'object' ? raw : null;
 }
 
+function getCustomerRecord(value) {
+  const source = unwrap(value);
+  if (!source || typeof source !== 'object') return null;
+  return source.application
+    || source.Application
+    || source.customer
+    || source.Customer
+    || source;
+}
+
 function formatAddressFromProfile(profile) {
   if (!profile) return '-';
   const addresses = Array.isArray(profile.addresses) ? profile.addresses : [];
@@ -86,6 +96,34 @@ function formatAddressFromProfile(profile) {
   return display(readValue(profile, 'address', 'Address', 'fullAddress', 'FullAddress'));
 }
 
+function contactFromApplication(value) {
+  const customer = getCustomerRecord(value);
+  if (!customer) return null;
+  const rawAddresses = customer.addresses ?? customer.Addresses;
+  const addresses = Array.isArray(rawAddresses) ? rawAddresses : [];
+  return {
+    customerName: display(readValue(customer, 'fullName', 'FullName', 'customerName', 'CustomerName', 'name', 'Name')),
+    customerCode: display(readValue(customer, 'customerCode', 'CustomerCode')),
+    mobileNumber: display(readValue(customer, 'mobileNumber', 'MobileNumber', 'mobile', 'Mobile', 'phone', 'Phone', 'contactNumber', 'ContactNumber')),
+    email: display(readValue(customer, 'emailAddress', 'EmailAddress', 'email', 'Email')),
+    address: formatAddressFromProfile({
+      addresses: addresses.map((address) => ({
+        addressLine1: readValue(address, 'addressLine1', 'AddressLine1', 'doorNo', 'DoorNo') || '',
+        addressLine2: readValue(address, 'addressLine2', 'AddressLine2', 'streetName', 'StreetName') || '',
+        landmark: readValue(address, 'landmark', 'Landmark') || '',
+        city: readValue(address, 'city', 'City') || '',
+        district: readValue(address, 'district', 'District') || '',
+        state: readValue(address, 'state', 'State') || '',
+        pincode: readValue(address, 'pincode', 'Pincode', 'pinCode', 'PinCode') || '',
+        mailingAsCurrent: Boolean(readValue(address, 'mailingAsCurrent', 'MailingAsCurrent')),
+        fullAddress: readValue(address, 'fullAddress', 'FullAddress') || '',
+      })),
+      address: readValue(customer, 'address', 'Address', 'residentialAddress', 'ResidentialAddress'),
+    }),
+    applicationCount: toNumber(readValue(customer, 'applicationCount', 'ApplicationCount')),
+  };
+}
+
 export async function fetchSoaCustomerContact(agentCustomerId, application = null) {
   const fallback = {
     mobileNumber: display(readValue(application, 'mobileNumber', 'MobileNumber', 'mobile', 'Mobile', 'phone', 'Phone')),
@@ -94,45 +132,24 @@ export async function fetchSoaCustomerContact(agentCustomerId, application = nul
     applicationCount: null,
   };
 
+  const applicationContact = contactFromApplication(application);
+  const hasApplicationContact = applicationContact
+    && (applicationContact.mobileNumber !== '-'
+      || applicationContact.email !== '-'
+      || applicationContact.address !== '-');
+  if (hasApplicationContact) return { ...fallback, ...applicationContact };
+
   if (!agentCustomerId) return fallback;
 
-  const paths = [
-    `/CustomerProfile/by-customer/${encodeURIComponent(agentCustomerId)}`,
-    `/CustomerProfile/${encodeURIComponent(agentCustomerId)}`,
-  ];
-
-  for (const path of paths) {
-    try {
-      const response = await axiosInstance.get(path);
-      const raw = unwrap(response.data);
-      if (!raw) continue;
-      const addresses = Array.isArray(raw.addresses ?? raw.Addresses) ? (raw.addresses ?? raw.Addresses) : [];
-      const normalized = {
-        mobileNumber: display(readValue(raw, 'mobileNumber', 'MobileNumber', 'mobile', 'Mobile')),
-        email: display(readValue(raw, 'email', 'Email', 'emailAddress', 'EmailAddress')),
-        address: formatAddressFromProfile({
-          addresses: addresses.map((addr) => ({
-            addressLine1: readValue(addr, 'addressLine1', 'AddressLine1') || '',
-            addressLine2: readValue(addr, 'addressLine2', 'AddressLine2') || '',
-            landmark: readValue(addr, 'landmark', 'Landmark') || '',
-            city: readValue(addr, 'city', 'City') || '',
-            district: readValue(addr, 'district', 'District') || '',
-            state: readValue(addr, 'state', 'State') || '',
-            pincode: readValue(addr, 'pincode', 'Pincode', 'pinCode', 'PinCode') || '',
-            mailingAsCurrent: Boolean(readValue(addr, 'mailingAsCurrent', 'MailingAsCurrent')),
-            fullAddress: '',
-          })),
-          address: readValue(raw, 'address', 'Address'),
-        }),
-        applicationCount: toNumber(readValue(raw, 'applicationCount', 'ApplicationCount')),
-      };
-      if (normalized.mobileNumber !== '-' || normalized.email !== '-' || normalized.address !== '-') {
-        return { ...fallback, ...normalized };
-      }
-    } catch (error) {
-      if (error?.response?.status && error.response.status !== 404) {
-        console.warn(`[SOA] ${path} failed:`, error?.message || error);
-      }
+  try {
+    const response = await operationsApplicationService.getApplicationById(agentCustomerId);
+    const normalized = contactFromApplication(response);
+    if (normalized && (normalized.mobileNumber !== '-' || normalized.email !== '-' || normalized.address !== '-')) {
+      return { ...fallback, ...normalized };
+    }
+  } catch (error) {
+    if (error?.response?.status && error.response.status !== 404) {
+      console.warn(`[SOA] /AgentAddCustomer/${agentCustomerId} failed:`, error?.message || error);
     }
   }
 
@@ -457,223 +474,285 @@ export async function generateStatementOfAccountPdf(model) {
   const logo = await loadLogoImage();
   const margin = PAGE.margin;
   const contentWidth = PAGE.width - margin * 2;
-  const pageBottom = PAGE.height - margin;
+  const footerReserve = 12;
+  const contentBottom = PAGE.height - margin - footerReserve;
   let y = margin;
 
-  // ── Header (sample) ───────────────────────────────────────────────────
-  const logoH = 14;
+  const logoH = 15;
   const logoW = logo ? logoH * (logo.naturalWidth / logo.naturalHeight) : 0;
   if (logo) pdf.addImage(logo, 'JPEG', margin, y, logoW, logoH);
 
   const right = PAGE.width - margin;
   drawText(pdf, 'Statement Of Account', right, y + 5, {
-    fontSize: 16,
+    fontSize: 15,
     fontStyle: 'bold',
     color: COLORS.primary,
     align: 'right',
   });
   drawText(pdf, `Loan Reference No. : ${model.loanReferenceNo}`, right, y + 10, {
-    fontSize: 8,
-    fontStyle: 'normal',
+    fontSize: 7.8,
     align: 'right',
   });
-  drawText(pdf, `Customer CIF Id : ${model.customerCifId}`, right, y + 13.8, {
-    fontSize: 8,
-    fontStyle: 'normal',
+  drawText(pdf, `Customer CIF Id : ${model.customerCifId}`, right, y + 13.7, {
+    fontSize: 7.8,
     align: 'right',
   });
-  drawText(pdf, `Customer Name : ${model.customerName}`, right, y + 17.6, {
-    fontSize: 8,
-    fontStyle: 'normal',
+  drawText(pdf, `Customer Name : ${model.customerName}`, right, y + 17.4, {
+    fontSize: 7.8,
     align: 'right',
   });
-  y = Math.max(y + logoH, y + 19) + 2;
+  y = Math.max(y + logoH, y + 19) + 4;
 
-  // Exact sample field lists
-  const leftFields = [
-    ['Branch', model.customer.branch],
-    ['Product', model.customer.product],
-    ['Linked Agreement Number', model.customer.linkedAgreementNumber],
-    ['Total Loans', model.customer.totalLoans],
-    ['No. Of Active Loans', model.customer.activeLoans],
-    ['No. Of Closed Loans', model.customer.closedLoans],
-    ['Mobile Number', model.customer.mobileNumber],
-    ['Email Address', model.customer.email],
-    ['Closed Linked Agreement Number', model.customer.closedLinkedAgreementNumber],
-    ['Customer Address', model.customer.address],
+  const halfWidth = contentWidth / 2;
+  const labelWidth = 42;
+  const valueWidth = halfWidth - labelWidth - 4;
+  const sectionHeadingH = 8;
+  const rowMinH = 6.2;
+  const labelFontSize = 7.1;
+  const valueFontSize = 7.8;
+
+  const customerRows = [
+    [
+      ['Customer Name', model.customerName],
+      ['Customer CIF ID', model.customerCifId],
+    ],
+    [
+      ['Loan Reference No.', model.loanReferenceNo],
+      ['Branch', model.customer.branch],
+    ],
+    [
+      ['Product', model.customer.product],
+      ['Linked Agreement Number', model.customer.linkedAgreementNumber],
+    ],
+    [
+      ['Total Loans', model.customer.totalLoans],
+      ['No. Of Active Loans', model.customer.activeLoans],
+    ],
+    [
+      ['No. Of Closed Loans', model.customer.closedLoans],
+      ['Mobile Number', model.customer.mobileNumber],
+    ],
+    [
+      ['Email Address', model.customer.email],
+      ['Closed Linked Agreement Number', model.customer.closedLinkedAgreementNumber],
+    ],
   ];
 
-  // Exact sample right-column rows (combined labels match Avanse SOA)
-  const rightFields = [
-    ['Loan Amount', model.loan.loanAmount],
-    ['PLR Rate', model.loan.plrRate],
-    ['ROI', model.loan.roi],
-    ['Tenure', model.loan.tenure],
-    ['EMI Received', model.loan.emiReceived],
-    ['Previous Instalment Amount', model.loan.previousInstalmentAmount],
-    ['Interest Rate Type', model.loan.interestRateType],
-    ['Floating Till Date / Fixed Till Date', model.loan.floatingTillDate],
-    ['Last Disbursal Date', model.loan.lastDisbursalDate],
-    ['First Due Date', model.loan.firstDueDate],
-    ['End Installment Date', model.loan.endInstallmentDate],
-    ['Advance Instl. Amount/Number', `${model.loan.advanceInstlAmount} / ${model.loan.advanceInstlNumber}`],
-    ['Advance Interest Amount/Number', `${model.loan.advanceInterestAmount} / ${model.loan.advanceInterestNumber}`],
-    ['DSRA Available Balance', model.loan.dsraAvailableBalance],
-    ['Subvention Amount', model.loan.subventionAmount],
-    ['Status', model.loan.status],
-    ['Future Instalment Amount', model.loan.futureInstalmentAmount],
-    ['Future Instalment Number', model.loan.futureInstalmentNumber],
-    ['Future Principal Component', model.loan.futurePrincipalComponent],
-    ['Future Interest Component', model.loan.futureInterestComponent],
-    ['Charge collected from', model.loan.chargeCollectedFrom],
-    ['Upfront interest from', model.loan.upfrontInterestFrom],
-    ['Pre EMI Interest Paid', model.loan.preEmiInterestPaid],
-    ['Closure Date', model.loan.closureDate],
+  const loanRows = [
+    [['Loan Amount', model.loan.loanAmount], ['PLR Rate', model.loan.plrRate]],
+    [['ROI', model.loan.roi], ['Tenure', model.loan.tenure]],
+    [['EMI Received', model.loan.emiReceived], ['Previous Instalment Amount', model.loan.previousInstalmentAmount]],
+    [['Interest Rate Type', model.loan.interestRateType], ['Floating Till Date / Fixed Till Date', `${model.loan.floatingTillDate} / ${model.loan.fixedTillDate}`]],
+    [['Last Disbursal Date', model.loan.lastDisbursalDate], ['First Due Date', model.loan.firstDueDate]],
+    [['End Installment Date', model.loan.endInstallmentDate], ['Advance Instl. Amount/Number', `${model.loan.advanceInstlAmount} / ${model.loan.advanceInstlNumber}`]],
+    [['Advance Interest Amount/Number', `${model.loan.advanceInterestAmount} / ${model.loan.advanceInterestNumber}`], ['DSRA Available Balance', model.loan.dsraAvailableBalance]],
+    [['Subvention Amount', model.loan.subventionAmount], ['Status', model.loan.status]],
+    [['Future Instalment Amount', model.loan.futureInstalmentAmount], ['Future Instalment Number', model.loan.futureInstalmentNumber]],
+    [['Future Principal Component', model.loan.futurePrincipalComponent], ['Future Interest Component', model.loan.futureInterestComponent]],
+    [['Charge collected from', model.loan.chargeCollectedFrom], ['Upfront interest from', model.loan.upfrontInterestFrom]],
+    [['Pre EMI Interest Paid', model.loan.preEmiInterestPaid], ['Closure Date', model.loan.closureDate]],
   ];
 
-  const bannerH = 6.5;
-  const lineH = 4.35;
-  const colGap = 3;
-  const colW = (contentWidth - colGap) / 2;
-  const leftX = margin;
-  const rightX = margin + colW + colGap;
-  const valueMaxW = colW - 2;
-
-  // Measure wrapped address / long values for left column height
-  const measureFieldBlock = (fields, x) => {
-    let height = 0;
+  const measureCell = ([label, value]) => {
     pdf.setFont('helvetica', 'normal');
-    pdf.setFontSize(7.6);
-    fields.forEach(([label, value]) => {
-      const line = `${label} : ${display(value)}`;
-      const lines = pdf.splitTextToSize(line, valueMaxW);
-      height += Math.max(lineH, lines.length * 3.5);
-    });
-    return height;
+    pdf.setFontSize(valueFontSize);
+    const valueLines = pdf.splitTextToSize(display(value), Math.max(14, valueWidth));
+    pdf.setFontSize(labelFontSize);
+    const labelLines = pdf.splitTextToSize(`${label} :`, Math.max(14, labelWidth - 4));
+    return {
+      label,
+      value,
+      valueLines,
+      labelLines,
+      height: Math.max(rowMinH, Math.max(valueLines.length, labelLines.length) * 3.45 + 2.2),
+    };
   };
 
-  const leftBodyH = measureFieldBlock(leftFields, leftX);
-  const rightBodyH = measureFieldBlock(rightFields, rightX);
-  const bodyH = Math.max(leftBodyH, rightBodyH) + 2;
-  const blockTop = y;
-  const blockH = bannerH + bodyH;
+  const drawSectionHeading = (title) => {
+    setDrawColor(pdf, COLORS.primary);
+    pdf.setLineWidth(0.35);
+    pdf.line(margin, y, PAGE.width - margin, y);
+    drawText(pdf, title, margin + 2, y + 5.7, {
+      fontSize: 8.8,
+      fontStyle: 'bold',
+      color: COLORS.primary,
+    });
+    y += sectionHeadingH;
+  };
 
-  // Continuous full-width banner (sample)
-  setFillColor(pdf, COLORS.banner);
-  setDrawColor(pdf, COLORS.border);
-  pdf.setLineWidth(0.3);
-  pdf.rect(margin, blockTop, contentWidth, bannerH, 'FD');
-  pdf.line(margin + contentWidth / 2, blockTop, margin + contentWidth / 2, blockTop + bannerH);
-  drawText(pdf, 'Customer Level Details', leftX + 2, blockTop + 4.4, {
-    fontSize: 8.5,
-    fontStyle: 'bold',
-    color: COLORS.text,
-  });
-  drawText(pdf, 'Loan Details', rightX + 2, blockTop + 4.4, {
-    fontSize: 8.5,
-    fontStyle: 'bold',
-    color: COLORS.text,
-  });
+  const drawPairCell = (cell, x, top) => {
+    drawText(pdf, `${cell.label} :`, x + 2, top + 4.05, {
+      fontSize: labelFontSize,
+      color: COLORS.label,
+      maxWidth: labelWidth - 4,
+    });
+    pdf.setFont('helvetica', 'bold');
+    pdf.setFontSize(valueFontSize);
+    setTextColor(pdf, COLORS.text);
+    pdf.text(cell.valueLines, x + labelWidth + 2, top + 4.05);
+  };
 
-  // Body background + border
-  setDrawColor(pdf, COLORS.border);
-  pdf.setLineWidth(0.3);
-  pdf.rect(margin, blockTop, contentWidth, blockH, 'S');
-  pdf.line(margin + contentWidth / 2, blockTop, margin + contentWidth / 2, blockTop + blockH);
-
-  const drawColumn = (fields, x, startY) => {
-    let cursor = startY;
-    fields.forEach(([label, value]) => {
-      const line = `${label} : ${display(value)}`;
-      pdf.setFont('helvetica', 'normal');
-      pdf.setFontSize(7.6);
-      setTextColor(pdf, COLORS.text);
-      const lines = pdf.splitTextToSize(line, valueMaxW);
-      pdf.text(lines, x + 2, cursor + 3.1);
-      cursor += Math.max(lineH, lines.length * 3.5);
+  const drawPairRows = (rows, sectionTitle) => {
+    rows.forEach((pair, index) => {
+      const cells = pair.map(measureCell);
+      const rowHeight = Math.max(cells[0].height, cells[1].height);
+      if (y + rowHeight > contentBottom) {
+        pdf.addPage();
+        y = margin;
+        drawSectionHeading(`${sectionTitle} (continued)`);
+      }
+      if (index % 2 === 0) {
+        setFillColor(pdf, COLORS.rowAlt);
+        pdf.rect(margin, y, contentWidth, rowHeight, 'F');
+      }
+      setDrawColor(pdf, COLORS.border);
+      pdf.setLineWidth(0.2);
+      pdf.line(margin, y + rowHeight, PAGE.width - margin, y + rowHeight);
+      pdf.line(PAGE.width / 2, y, PAGE.width / 2, y + rowHeight);
+      drawPairCell(cells[0], margin, y);
+      drawPairCell(cells[1], PAGE.width / 2, y);
+      y += rowHeight;
     });
   };
 
-  drawColumn(leftFields, leftX, blockTop + bannerH + 1);
-  drawColumn(rightFields, rightX, blockTop + bannerH + 1);
+  const drawSingleRow = (label, value) => {
+    pdf.setFont('helvetica', 'normal');
+    pdf.setFontSize(valueFontSize);
+    const valueLines = pdf.splitTextToSize(display(value), Math.max(18, contentWidth - labelWidth - 4));
+    pdf.setFontSize(labelFontSize);
+    const labelLines = pdf.splitTextToSize(`${label} :`, Math.max(14, labelWidth - 4));
+    const cell = {
+      labelLines,
+      valueLines,
+      height: Math.max(rowMinH, Math.max(valueLines.length, labelLines.length) * 3.45 + 2.2),
+    };
+    if (y + cell.height > contentBottom) {
+      pdf.addPage();
+      y = margin;
+      drawSectionHeading('Customer Level Details (continued)');
+    }
+    setFillColor(pdf, COLORS.rowAlt);
+    pdf.rect(margin, y, contentWidth, cell.height, 'F');
+    setDrawColor(pdf, COLORS.border);
+    pdf.setLineWidth(0.2);
+    pdf.line(margin, y + cell.height, PAGE.width - margin, y + cell.height);
+    drawText(pdf, `${label} :`, margin + 2, y + 4.05, {
+      fontSize: labelFontSize,
+      color: COLORS.label,
+      maxWidth: labelWidth - 4,
+    });
+    pdf.setFont('helvetica', 'bold');
+    pdf.setFontSize(valueFontSize);
+    setTextColor(pdf, COLORS.text);
+    pdf.text(cell.valueLines, margin + labelWidth + 2, y + 4.05);
+    y += cell.height;
+  };
 
-  y = blockTop + blockH + 4;
+  drawSectionHeading('Customer Level Details');
+  drawPairRows(customerRows, 'Customer Level Details');
+  drawSingleRow('Customer Address', model.customer.address);
+  y += 4;
 
-  // ── Loan Financial Summary (sample table) ─────────────────────────────
+  drawSectionHeading('Loan Details');
+  drawPairRows(loanRows, 'Loan Details');
+  y += 5;
+
   const components = model.financialSummary?.components || [];
-  const summaryBannerH = 6.5;
-  const summaryRowH = 5.8;
-  const summaryRows = 1 + components.length + 1;
-  const needed = summaryBannerH + summaryRows * summaryRowH + 6;
-  if (y + needed > pageBottom) {
-    // Keep summary compact if page is tight
-  }
-
-  setFillColor(pdf, COLORS.banner);
-  setDrawColor(pdf, COLORS.border);
-  pdf.setLineWidth(0.3);
-  pdf.rect(margin, y, contentWidth, summaryBannerH, 'FD');
-  drawText(
-    pdf,
-    `Loan Financial Summary As On ${model.financialSummary.asOnDate}`,
-    margin + 2,
-    y + 4.4,
-    { fontSize: 8.5, fontStyle: 'bold', color: COLORS.text }
-  );
-  y += summaryBannerH;
-
+  const summaryBannerH = 8;
+  const summaryRowH = 6.5;
   const cols = [
-    { w: contentWidth * 0.40, align: 'left' },
-    { w: contentWidth * 0.20, align: 'right' },
-    { w: contentWidth * 0.20, align: 'right' },
+    { w: contentWidth * 0.42, align: 'left' },
+    { w: contentWidth * 0.19, align: 'right' },
+    { w: contentWidth * 0.19, align: 'right' },
     { w: contentWidth * 0.20, align: 'right' },
   ];
 
-  const drawRow = (cells, { fill = null, bold = false, color = COLORS.text } = {}) => {
+  const drawSummaryHeading = () => {
+    if (y + summaryBannerH + summaryRowH > contentBottom) {
+      pdf.addPage();
+      y = margin;
+    }
+    setFillColor(pdf, COLORS.primary);
+    pdf.rect(margin, y, contentWidth, summaryBannerH, 'F');
+    drawText(pdf, `Loan Financial Summary As On ${model.financialSummary.asOnDate}`, margin + 2, y + 5.2, {
+      fontSize: 8.8,
+      fontStyle: 'bold',
+      color: COLORS.white,
+    });
+    y += summaryBannerH;
+  };
+
+  const drawSummaryRow = (cells, { fill = null, bold = false, color = COLORS.text } = {}) => {
+    if (y + summaryRowH > contentBottom) {
+      pdf.addPage();
+      y = margin;
+      drawSummaryHeading();
+      drawSummaryRow(['Component', 'Due', 'Receipt', 'OverDue'], {
+        fill: COLORS.primary,
+        bold: true,
+        color: COLORS.white,
+      });
+    }
     if (fill) {
       setFillColor(pdf, fill);
       pdf.rect(margin, y, contentWidth, summaryRowH, 'F');
     }
     setDrawColor(pdf, COLORS.border);
-    pdf.setLineWidth(0.25);
+    pdf.setLineWidth(0.2);
     let x = margin;
-    cells.forEach((cell, i) => {
-      pdf.rect(x, y, cols[i].w, summaryRowH, 'S');
-      const text = cell == null ? '-' : String(cell);
+    cells.forEach((cell, index) => {
+      const column = cols[index];
+      pdf.line(x, y, x, y + summaryRowH);
       pdf.setFont('helvetica', bold ? 'bold' : 'normal');
-      pdf.setFontSize(7.5);
+      pdf.setFontSize(7.6);
       setTextColor(pdf, color);
-      const tx = cols[i].align === 'right' ? x + cols[i].w - 1.5 : x + 1.5;
-      pdf.text(text, tx, y + 3.9, { align: cols[i].align });
-      x += cols[i].w;
+      const text = cell == null ? '-' : String(cell);
+      const tx = column.align === 'right' ? x + column.w - 2 : x + 2;
+      pdf.text(text, tx, y + 4.25, { align: column.align });
+      x += column.w;
     });
+    pdf.line(margin, y + summaryRowH, PAGE.width - margin, y + summaryRowH);
+    pdf.line(PAGE.width - margin, y, PAGE.width - margin, y + summaryRowH);
     y += summaryRowH;
   };
 
-  drawRow(['Component', 'Due', 'Receipt', 'OverDue'], { fill: COLORS.primaryLight, bold: true, color: COLORS.primary });
-
+  drawSummaryHeading();
+  drawSummaryRow(['Component', 'Due', 'Receipt', 'OverDue'], {
+    fill: COLORS.primary,
+    bold: true,
+    color: COLORS.white,
+  });
   components.forEach((row, index) => {
-    drawRow(
-      [
-        row.label,
-        formatAmount(row.due),
-        row.receipt == null ? '-' : formatAmount(row.receipt),
-        row.overdue == null ? '-' : formatAmount(row.overdue),
-      ],
-      { fill: index % 2 === 1 ? COLORS.rowAlt : null }
-    );
+    drawSummaryRow([
+      row.label,
+      formatAmount(row.due),
+      row.receipt == null ? '-' : formatAmount(row.receipt),
+      row.overdue == null ? '-' : formatAmount(row.overdue),
+    ], { fill: index % 2 === 0 ? COLORS.white : COLORS.primaryLight });
   });
 
-  // Net Receivable bar (sample)
-  setFillColor(pdf, COLORS.banner);
-  pdf.rect(margin, y, contentWidth, summaryRowH, 'F');
-  setDrawColor(pdf, COLORS.border);
-  pdf.rect(margin, y, contentWidth, summaryRowH, 'S');
-  pdf.setFont('helvetica', 'bold');
-  pdf.setFontSize(8);
-  setTextColor(pdf, COLORS.text);
-  pdf.text('Net Receivable', margin + 2, y + 3.9);
-  pdf.text(formatAmount(model.financialSummary.netReceivable), PAGE.width - margin - 2, y + 3.9, { align: 'right' });
+  drawSummaryRow(['Net Receivable', '', '', formatAmount(model.financialSummary.netReceivable)], {
+    fill: [216, 235, 223],
+    bold: true,
+    color: COLORS.text,
+  });
+
+  const totalPages = pdf.getNumberOfPages();
+  for (let page = 1; page <= totalPages; page += 1) {
+    pdf.setPage(page);
+    setDrawColor(pdf, COLORS.border);
+    pdf.setLineWidth(0.25);
+    pdf.line(margin, PAGE.height - margin - 5, PAGE.width - margin, PAGE.height - margin - 5);
+    drawText(pdf, 'Sivels Finance  |  Statement of Account', margin, PAGE.height - margin, {
+      fontSize: 7,
+      color: COLORS.label,
+    });
+    drawText(pdf, `Page ${page} of ${totalPages}`, PAGE.width - margin, PAGE.height - margin, {
+      fontSize: 7,
+      color: COLORS.label,
+      align: 'right',
+    });
+  }
 
   return pdf;
 }

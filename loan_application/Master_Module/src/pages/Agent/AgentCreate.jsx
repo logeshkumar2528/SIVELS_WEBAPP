@@ -41,6 +41,7 @@ import { getCountries } from '../../api/masters/countryApi';
 import { getStates } from '../../api/masters/stateApi';
 import { getDistricts } from '../../api/masters/districtApi';
 import { getCities } from '../../api/masters/cityApi';
+import { invalidateMasterDashboardData } from '../../services/masterDashboardDataService';
 
 const API_BASE = API_BASE_URL;
 
@@ -644,6 +645,7 @@ export default function AgentCreate({ onSuccessRedirect, agentId: agentIdProp } 
         }
       }
 
+      invalidateMasterDashboardData();
       setConfirmModalOpen(false);
       setSubmittedSuccess(true);
       setTimeout(() => {

@@ -4,9 +4,78 @@ import {
 } from '../../../../Core/src/utils/applicationWorkflowStatus';
 import { resolveApplicationOwnership } from '../../../../Core/src/utils/ownershipHelper';
 import { RM_WORKFLOW_CODES } from './rmWorkflowStatus';
+import {
+  getAccessToken,
+  getTabRole,
+  LOGOUT_EVENT_KEY,
+  TAB_USER_KEY,
+} from '../../../../Core/src/auth/tokenStore';
+import { PERMISSIONS_CHANGED_EVENT } from '../../../../Core/src/auth/permissions';
 
 const workflowCache = new Map();
+const workflowRequests = new Map();
 const WORKFLOW_CACHE_TTL_MS = 15_000;
+let activeSessionKey = null;
+let workflowSessionRevision = 0;
+
+function readSessionUser() {
+  try {
+    const tabUser = typeof sessionStorage !== 'undefined' ? sessionStorage.getItem(TAB_USER_KEY) : null;
+    const raw = tabUser || (typeof localStorage !== 'undefined' ? localStorage.getItem('sivels_currentUser') : null);
+    const user = raw ? JSON.parse(raw) : null;
+    return user && typeof user === 'object' ? user : {};
+  } catch {
+    return {};
+  }
+}
+
+function fingerprint(value) {
+  let hash = 0;
+  for (let index = 0; index < value.length; index += 1) {
+    hash = ((hash << 5) - hash + value.charCodeAt(index)) | 0;
+  }
+  return String(hash >>> 0);
+}
+
+function getSessionKey() {
+  const token = getAccessToken() || '';
+  const user = readSessionUser();
+  const role = String(user.roleCode || user.role || getTabRole() || '').trim().toUpperCase();
+  const identity = user.rmId ?? user.RmId ?? user.userId ?? user.id ?? user.legacyId ?? '';
+  const nextKey = token ? `${role}:${identity}:${fingerprint(token)}` : 'anonymous';
+
+  if (activeSessionKey !== nextKey) {
+    workflowCache.clear();
+    workflowRequests.clear();
+    activeSessionKey = nextKey;
+    workflowSessionRevision += 1;
+  }
+
+  return nextKey;
+}
+
+function clearSessionScopedWorkflowCache() {
+  workflowCache.clear();
+  workflowRequests.clear();
+  activeSessionKey = null;
+  workflowSessionRevision += 1;
+}
+
+if (typeof window !== 'undefined') {
+  window.addEventListener(PERMISSIONS_CHANGED_EVENT, clearSessionScopedWorkflowCache);
+  window.addEventListener('storage', (event) => {
+    if (
+      event.key === null ||
+      event.key === LOGOUT_EVENT_KEY ||
+      event.key === TAB_USER_KEY ||
+      event.key === 'sivels_currentUser' ||
+      event.key === 'authToken' ||
+      event.key === 'refreshToken'
+    ) {
+      clearSessionScopedWorkflowCache();
+    }
+  });
+}
 
 function unwrapCustomerResponse(response) {
   if (Array.isArray(response)) return response[0] || null;
@@ -148,42 +217,76 @@ export function getDeclarationSubmissionState(recordOrStatus) {
   };
 }
 
-export async function fetchCachedWorkflowRecord({ applicationId, fetcher, apiBase }) {
+export async function fetchCachedWorkflowRecord({ applicationId, applicationProductDetailsId = '', fetcher, apiBase }) {
   const key = String(applicationId || '').trim();
+  const productKey = String(applicationProductDetailsId || '').trim();
   const hasValidApplicationId = /^\d+$/.test(key) && Number(key) > 0;
   if (!hasValidApplicationId || typeof fetcher !== 'function') {
     throw new Error('A valid application ID and workflow fetcher are required.');
   }
 
-  const cached = workflowCache.get(key);
+  const sessionKey = getSessionKey();
+  const sessionRevision = workflowSessionRevision;
+  const cacheKey = `${sessionKey}:${key}:${productKey}`;
+  const cached = workflowCache.get(cacheKey);
   if (cached && Date.now() - cached.createdAt < WORKFLOW_CACHE_TTL_MS) {
     return cached.record;
   }
 
-  const response = await fetcher(`${apiBase}/AgentAddCustomer/${encodeURIComponent(key)}`);
-  if (!response?.ok) {
-    throw new Error(`Unable to verify application workflow (${response?.status || 'unknown'}).`);
+  let requestEntry = workflowRequests.get(cacheKey);
+  if (!requestEntry) {
+    const requestPromise = (async () => {
+      const response = await fetcher(`${apiBase}/AgentAddCustomer/${encodeURIComponent(key)}`);
+      if (!response?.ok) {
+        throw new Error(`Unable to verify application workflow (${response?.status || 'unknown'}).`);
+      }
+
+      const payload = await response.json();
+      const record = unwrapCustomerResponse(payload);
+      if (!record || typeof record !== 'object') {
+        throw new Error('The application workflow response was empty.');
+      }
+
+      if (workflowSessionRevision !== sessionRevision || getSessionKey() !== sessionKey) {
+        throw new Error('The authenticated session changed while verifying application workflow.');
+      }
+
+      workflowCache.set(cacheKey, { record, createdAt: Date.now() });
+      return record;
+    })();
+    requestEntry = { promise: requestPromise };
+    workflowRequests.set(cacheKey, requestEntry);
   }
 
-  const payload = await response.json();
-  const record = unwrapCustomerResponse(payload);
-  if (!record || typeof record !== 'object') {
-    throw new Error('The application workflow response was empty.');
+  try {
+    return await requestEntry.promise;
+  } finally {
+    if (workflowRequests.get(cacheKey) === requestEntry) {
+      workflowRequests.delete(cacheKey);
+    }
   }
-
-  workflowCache.set(key, { record, createdAt: Date.now() });
-  return record;
 }
 
-export function cacheWorkflowRecord(applicationId, record) {
+export function cacheWorkflowRecord(applicationId, record, applicationProductDetailsId = '') {
   if (!applicationId || !record) return;
-  workflowCache.set(String(applicationId), { record, createdAt: Date.now() });
+  const sessionKey = getSessionKey();
+  const cacheKey = `${sessionKey}:${String(applicationId)}:${String(applicationProductDetailsId || '').trim()}`;
+  workflowCache.set(cacheKey, { record, createdAt: Date.now() });
 }
 
-export function clearWorkflowRecord(applicationId) {
-  if (applicationId) workflowCache.delete(String(applicationId));
+export function clearWorkflowRecord(applicationId, applicationProductDetailsId = '') {
+  if (!applicationId) return;
+  const sessionKey = getSessionKey();
+  const applicationPrefix = `${sessionKey}:${String(applicationId)}:`;
+  if (applicationProductDetailsId !== '') {
+    workflowCache.delete(`${applicationPrefix}${String(applicationProductDetailsId).trim()}`);
+    return;
+  }
+  [...workflowCache.keys()].forEach((key) => {
+    if (key.startsWith(applicationPrefix)) workflowCache.delete(key);
+  });
 }
 
 export function clearWorkflowRecordCache() {
-  workflowCache.clear();
+  clearSessionScopedWorkflowCache();
 }

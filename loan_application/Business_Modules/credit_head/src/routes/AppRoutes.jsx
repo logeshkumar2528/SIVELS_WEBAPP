@@ -5,21 +5,42 @@
  * Protected routes wrapped in MainLayout, dedicated logout route, and fallback redirects.
  */
 
-import React from 'react';
-import { Routes, Route, Navigate } from 'react-router-dom';
+import React, { lazy, Suspense } from 'react';
+import { Routes, Route, Navigate, Outlet, useNavigate } from 'react-router-dom';
 import ErrorBoundary from '../../../back_office/src/back-office/components/ErrorBoundary/ErrorBoundary';
-import MainLayout from '../layouts/MainLayout';
+import MainLayout, { MainLayoutMetadataContext } from '../layouts/MainLayout';
 import ProtectedRoute from '../auth/ProtectedRoute';
 import { removeCreditHeadAuth } from '../auth/authStorage';
 import { ROUTES } from '../config/routeConfig';
 
 import Dashboard from '../pages/Dashboard';
-import MyProfile from '../pages/MyProfile';
+const MyProfile = lazy(() => import('../pages/MyProfile'));
+const PageLoading = () => <div role="status" aria-live="polite">Loading…</div>;
 
 function LayoutWrapper({ children, title, subtitle }) {
   return (
     <MainLayout title={title} subtitle={subtitle}>
-      {children}
+      <Suspense fallback={<PageLoading />}>
+        {children}
+      </Suspense>
+    </MainLayout>
+  );
+}
+
+function PersistentCreditHeadLayout() {
+  const [metadata, setMetadata] = React.useState({ title: '', subtitle: '' });
+  const navigate = useNavigate();
+
+  return (
+    <MainLayout
+      title={metadata.title}
+      subtitle={metadata.subtitle}
+      onUserMenuClick={() => navigate(ROUTES.PROFILE)}
+      onNotificationsClick={() => {}}
+    >
+      <MainLayoutMetadataContext.Provider value={setMetadata}>
+        <Outlet />
+      </MainLayoutMetadataContext.Provider>
     </MainLayout>
   );
 }
@@ -58,19 +79,21 @@ export default function AppRoutes() {
       <Routes>
         <Route path="/" element={<Navigate to={ROUTES.DASHBOARD} replace />} />
 
-        {PAGES.map(({ path, title, subtitle, element }) => (
-          <Route
-            key={path}
-            path={path}
-            element={
-              <ProtectedRoute>
-                <LayoutWrapper title={title} subtitle={subtitle}>
-                  {element}
-                </LayoutWrapper>
-              </ProtectedRoute>
-            }
-          />
-        ))}
+        <Route element={<ProtectedRoute><PersistentCreditHeadLayout /></ProtectedRoute>}>
+          {PAGES.map(({ path, title, subtitle, element }) => (
+            <Route
+              key={path}
+              path={path}
+              element={
+                <ProtectedRoute>
+                  <LayoutWrapper title={title} subtitle={subtitle}>
+                    {element}
+                  </LayoutWrapper>
+                </ProtectedRoute>
+              }
+            />
+          ))}
+        </Route>
 
         <Route path={ROUTES.LOGOUT} element={<LogoutHandler />} />
 

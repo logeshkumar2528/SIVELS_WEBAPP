@@ -1,34 +1,36 @@
-import { useEffect } from 'react';
-import { Routes, Route, Navigate, useLocation, useNavigate, useParams, useSearchParams } from 'react-router-dom';
+import { lazy, Suspense, useEffect, useState } from 'react';
+import { Routes, Route, Navigate, Outlet, useLocation, useNavigate, useParams, useSearchParams } from 'react-router-dom';
 import ErrorBoundary from '../components/ErrorBoundary/ErrorBoundary';
-import MainLayout from '../layouts/MainLayout/MainLayout';
+import MainLayout, { MainLayoutMetadataContext } from '../layouts/MainLayout/MainLayout';
 import { ROUTES, buildFieldVerificationRoute } from '../config/routeConfig';
 import { logout } from '../../../../Core/src/auth/session';
 import { LOGIN_PATH, navigation } from '../../../../Core/src/auth/authEvents';
 
 import Dashboard from '../pages/Dashboard/Dashboard';
-import NewApplications from '../pages/NewApplications/NewApplications';
-import ApplicationDetails from '../pages/ApplicationDetails/ApplicationDetails';
-import CustomerRegistration from '../pages/CustomerRegistration/CustomerRegistration';
-import AddressDetails from '../pages/AddressDetails/AddressDetails';
-import KycDocuments from '../pages/KycDocuments/KycDocuments';
-import EmploymentIncome from '../pages/EmploymentIncome/EmploymentIncome';
-import BankExistingLoans from '../pages/BankExistingLoans/BankExistingLoans';
-import CollateralDetails from '../pages/CollateralDetails/CollateralDetails';
-import ReferenceDetails from '../pages/ReferenceDetails/ReferenceDetails';
-import ScheduleOfCharges from '../pages/ScheduleOfCharges/ScheduleOfCharges';
-import DocumentChecklist from '../pages/DocumentChecklist/DocumentChecklist';
-import Declaration from '../pages/Declaration/Declaration';
-import MyAgents from '../pages/MyAgents/MyAgents';
-import RmProfile from '../pages/RmProfile/RmProfile';
-import AddCustomer from '../pages/AddCustomer/AddCustomer';
-import CustomerSubmissionHistory from '../pages/CustomerSubmissionHistory/CustomerSubmissionHistory';
-import SubmissionHistory from '../pages/SubmissionHistory/SubmissionHistory';
-import PdfView from '../pages/PdfView/PdfView';
-import FieldVerification from '../pages/FieldVerification/FieldVerification';
-import FieldVerificationApplications from '../pages/FieldVerification/FieldVerificationApplications';
 import { ApplicationDraftProvider } from '../state/ApplicationDraftContext';
 import RmWorkflowGuard from '../components/RmWorkflowGuard/RmWorkflowGuard';
+
+const NewApplications = lazy(() => import('../pages/NewApplications/NewApplications'));
+const ApplicationDetails = lazy(() => import('../pages/ApplicationDetails/ApplicationDetails'));
+const CustomerRegistration = lazy(() => import('../pages/CustomerRegistration/CustomerRegistration'));
+const AddressDetails = lazy(() => import('../pages/AddressDetails/AddressDetails'));
+const KycDocuments = lazy(() => import('../pages/KycDocuments/KycDocuments'));
+const EmploymentIncome = lazy(() => import('../pages/EmploymentIncome/EmploymentIncome'));
+const BankExistingLoans = lazy(() => import('../pages/BankExistingLoans/BankExistingLoans'));
+const CollateralDetails = lazy(() => import('../pages/CollateralDetails/CollateralDetails'));
+const ReferenceDetails = lazy(() => import('../pages/ReferenceDetails/ReferenceDetails'));
+const ScheduleOfCharges = lazy(() => import('../pages/ScheduleOfCharges/ScheduleOfCharges'));
+const DocumentChecklist = lazy(() => import('../pages/DocumentChecklist/DocumentChecklist'));
+const Declaration = lazy(() => import('../pages/Declaration/Declaration'));
+const MyAgents = lazy(() => import('../pages/MyAgents/MyAgents'));
+const RmProfile = lazy(() => import('../pages/RmProfile/RmProfile'));
+const AddCustomer = lazy(() => import('../pages/AddCustomer/AddCustomer'));
+const CustomerSubmissionHistory = lazy(() => import('../pages/CustomerSubmissionHistory/CustomerSubmissionHistory'));
+const SubmissionHistory = lazy(() => import('../pages/SubmissionHistory/SubmissionHistory'));
+const PdfView = lazy(() => import('../pages/PdfView/PdfView'));
+const FieldVerification = lazy(() => import('../pages/FieldVerification/FieldVerification'));
+const FieldVerificationApplications = lazy(() => import('../pages/FieldVerification/FieldVerificationApplications'));
+const PageLoading = () => <div role="status" aria-live="polite">Loading…</div>;
 
 function LayoutWrapper({ children, title, subtitle }) {
   const navigate = useNavigate();
@@ -39,7 +41,27 @@ function LayoutWrapper({ children, title, subtitle }) {
       onUserMenuClick={() => navigate(ROUTES.PROFILE)}
       onNotificationsClick={() => {}}
     >
-      {children}
+      <Suspense fallback={<PageLoading />}>
+        {children}
+      </Suspense>
+    </MainLayout>
+  );
+}
+
+function PersistentRmLayout() {
+  const [metadata, setMetadata] = useState({ title: '', subtitle: '' });
+  const navigate = useNavigate();
+
+  return (
+    <MainLayout
+      title={metadata.title}
+      subtitle={metadata.subtitle}
+      onUserMenuClick={() => navigate(ROUTES.PROFILE)}
+      onNotificationsClick={() => {}}
+    >
+      <MainLayoutMetadataContext.Provider value={setMetadata}>
+        <Outlet />
+      </MainLayoutMetadataContext.Provider>
     </MainLayout>
   );
 }
@@ -108,6 +130,7 @@ export default function AppRoutes() {
         <Route path="/" element={<Navigate to={ROUTES.DASHBOARD} replace />} />
         <Route path={ROUTES.LOGIN} element={<LoginRedirect />} />
 
+        <Route element={<PersistentRmLayout />}>
         <Route
           path={ROUTES.DASHBOARD}
           element={
@@ -339,6 +362,8 @@ export default function AppRoutes() {
             </LayoutWrapper>
           }
         />
+
+        </Route>
 
         <Route path={ROUTES.LOGOUT} element={<LogoutRoute />} />
 
