@@ -1,7 +1,7 @@
 /**
  * approvalDocumentService.js
  * ----------------------------
- * Dedicated API service layer for shared approval documents (Sanction Letter, KFS).
+ * Dedicated API service layer for shared application PDF documents (Sanction Letter, KFS, LOD, foreclosure letter).
  *
  * Architecture:
  *   - Lives under Core/src/features/approval-documents/services/
@@ -11,6 +11,7 @@
  */
 
 import axiosInstance from '../../../api/axiosInstance';
+import { getStoredUser } from '../../../auth/session';
 
 /**
  * Safely unwrap data from various backend response envelope structures.
@@ -106,16 +107,16 @@ export function resolveUploadedBy(applicationData) {
 
   if (typeof localStorage === 'undefined') return null;
 
-  const currentUser = readJson('sivels_currentUser');
+  const currentUser = getStoredUser(['MAKER', 'CHECKER']) || readJson('sivels_currentUser');
   const roleCode = String(currentUser?.roleCode || currentUser?.role || '').toUpperCase();
   const roleSpecificId =
     roleCode.includes('CREDIT')
-      ? positiveId(currentUser?.userId ?? currentUser?.staffId ?? currentUser?.creditManagerId)
+      ? positiveId(currentUser?.userId ?? currentUser?.staffId ?? currentUser?.operationsUserId ?? currentUser?.creditManagerId)
       : roleCode.includes('BACK')
-        ? positiveId(currentUser?.userId ?? currentUser?.staffId ?? currentUser?.backOfficeId)
+        ? positiveId(currentUser?.userId ?? currentUser?.staffId ?? currentUser?.operationsUserId ?? currentUser?.backOfficeId)
         : roleCode === 'RM' || roleCode.includes('RELATIONSHIP')
-          ? positiveId(currentUser?.userId ?? currentUser?.staffId ?? currentUser?.rmId)
-          : positiveId(currentUser?.userId ?? currentUser?.staffId);
+          ? positiveId(currentUser?.userId ?? currentUser?.staffId ?? currentUser?.operationsUserId ?? currentUser?.rmId)
+          : positiveId(currentUser?.userId ?? currentUser?.staffId ?? currentUser?.operationsUserId);
   if (roleSpecificId) return roleSpecificId;
 
   const creditManagerAuth = readJson('creditManagerAuth');
@@ -142,6 +143,7 @@ export function resolveUploadedBy(applicationData) {
   return positiveId(
     applicationData?.userId ??
       applicationData?.staffId ??
+      applicationData?.operationsUserId ??
       applicationData?.creditManagerUserId ??
       applicationData?.creditManagerId ??
       applicationData?.rmId
@@ -155,6 +157,7 @@ export const approvalDocumentService = {
     if (Array.isArray(data)) return data;
     if (Array.isArray(data?.items)) return data.items;
     if (Array.isArray(data?.documents)) return data.documents;
+    if (data?.document && typeof data.document === 'object') return [data.document];
     if (data && typeof data === 'object') return [data];
     return [];
   },
@@ -168,7 +171,12 @@ export const approvalDocumentService = {
     const matchType = String(documentType || '').toUpperCase();
     const pickMatch = (documents) =>
       (documents || []).find((document) => {
-        const type = document?.documentType ?? document?.DocumentType;
+        const type = document?.documentType
+          ?? document?.DocumentType
+          ?? document?.documentTypeCode
+          ?? document?.DocumentTypeCode
+          ?? document?.documentTypeName
+          ?? document?.DocumentTypeName;
         return String(type || '').toUpperCase() === matchType;
       }) || null;
 
@@ -197,8 +205,9 @@ export const approvalDocumentService = {
 
   /**
    * Persist a generated approval PDF against the application. The backend
-   * keeps each document type in its own record (for example SANCTION_LETTER
-   * and KFS), so this is safe to call from either document's download action.
+    * keeps each document type in its own record (for example SANCTION_LETTER,
+    * KFS, LOD, and FORECLOSURE_LETTER), so this is safe to call from any
+    * document's save action.
    */
   uploadApplicationDocument: async ({
     pdf,
@@ -211,6 +220,8 @@ export const approvalDocumentService = {
     operationsRepaymentScheduleId,
     scheduleVersion,
     operationsFurtherDisbursementRequestId,
+    operationsForeclosureCalculationId,
+    existingDocumentId,
   }) => {
     const missing = [];
     if (!pdf) missing.push('PDF');
@@ -225,6 +236,8 @@ export const approvalDocumentService = {
     if (!uploaderId || uploaderId === '0') missing.push('uploadedBy');
     const hasScheduleBinding = operationsRepaymentScheduleId != null || scheduleVersion != null;
     const hasFurtherDisbursementBinding = operationsFurtherDisbursementRequestId != null;
+    const isForeclosureLetter = String(documentType || '').trim().toUpperCase() === 'FORECLOSURE_LETTER';
+    const hasForeclosureBinding = operationsForeclosureCalculationId != null;
     if (hasScheduleBinding) {
       if (operationsRepaymentScheduleId == null) missing.push('operationsRepaymentScheduleId');
       if (scheduleVersion == null) missing.push('scheduleVersion');
@@ -232,12 +245,18 @@ export const approvalDocumentService = {
     if (hasFurtherDisbursementBinding && !hasScheduleBinding) {
       missing.push('operationsRepaymentScheduleId', 'scheduleVersion');
     }
+    if (isForeclosureLetter && !hasForeclosureBinding) {
+      missing.push('operationsForeclosureCalculationId');
+    }
     if (missing.length) {
       throw new Error(`Application document upload details are incomplete: ${missing.join(', ')}.`);
     }
 
+    const pdfBlob = (typeof Blob !== 'undefined' && pdf instanceof Blob) ? pdf : pdf?.output?.('blob');
+    if (!pdfBlob) throw new Error('A generated PDF is required for application document upload.');
+
     const formData = new FormData();
-    formData.append('file', pdf.output('blob'), fileName);
+    formData.append('file', pdfBlob, fileName);
     formData.append('applicationProductDetailsId', String(applicationProductDetailsId));
     formData.append('agentCustomerId', String(agentCustomerId));
     formData.append('customerCode', String(customerCode));
@@ -250,16 +269,50 @@ export const approvalDocumentService = {
     if (hasFurtherDisbursementBinding) {
       formData.append('operationsFurtherDisbursementRequestId', String(operationsFurtherDisbursementRequestId));
     }
+    if (hasForeclosureBinding) {
+      formData.append('operationsForeclosureCalculationId', String(operationsForeclosureCalculationId));
+    }
 
-    const existingDocument = await approvalDocumentService.getApplicationDocument(
+    const existingDocument = existingDocumentId
+      ? { documentId: existingDocumentId }
+      : await approvalDocumentService.getApplicationDocument(applicationProductDetailsId, documentType);
+    const documentId = existingDocument?.documentId
+      ?? existingDocument?.DocumentId
+      ?? existingDocument?.applicationDocumentId
+      ?? existingDocument?.ApplicationDocumentId;
+
+    if (documentId) {
+      const response = await axiosInstance.put(
+        `/ApplicationDocuments/${encodeURIComponent(documentId)}/application-pdf`,
+        formData
+      );
+      return unwrapResponse(response);
+    }
+
+    // POST is only the creation path. The backend may return an existing row
+    // without replacing its file, so confirm the row and PUT the generated PDF
+    // against the authoritative document id before reporting success.
+    const createdResponse = await axiosInstance.post('/ApplicationDocuments/application-pdf', formData);
+    const created = unwrapResponse(createdResponse);
+    const confirmed = await approvalDocumentService.getApplicationDocument(
       applicationProductDetailsId,
       documentType
     );
-    const documentId = existingDocument?.documentId ?? existingDocument?.DocumentId;
-    const response = documentId
-      ? await axiosInstance.put(`/ApplicationDocuments/${encodeURIComponent(documentId)}/application-pdf`, formData)
-      : await axiosInstance.post('/ApplicationDocuments/application-pdf', formData);
-    return unwrapResponse(response);
+    const confirmedDocumentId = confirmed?.documentId
+      ?? confirmed?.DocumentId
+      ?? confirmed?.applicationDocumentId
+      ?? confirmed?.ApplicationDocumentId
+      ?? created?.documentId
+      ?? created?.DocumentId
+      ?? created?.applicationDocumentId
+      ?? created?.ApplicationDocumentId;
+    if (!confirmedDocumentId) return created;
+
+    const replacementResponse = await axiosInstance.put(
+      `/ApplicationDocuments/${encodeURIComponent(confirmedDocumentId)}/application-pdf`,
+      formData
+    );
+    return unwrapResponse(replacementResponse) || confirmed || created;
   },
 
   /**

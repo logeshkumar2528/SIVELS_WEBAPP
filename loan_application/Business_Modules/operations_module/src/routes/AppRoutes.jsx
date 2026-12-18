@@ -4,6 +4,7 @@ import { getStoredLandingPath, getStoredRoleCode } from '../../../../Core/src/au
 import OperationsDashboard from '../components/OperationsDashboard';
 import OperationsGuard from '../auth/OperationsGuard';
 import CheckerApplications from '../pages/Checker/CheckerApplications/CheckerApplications';
+import CheckerForeclosure from '../pages/Checker/Foreclosure/CheckerForeclosure';
 import NewApplications from '../pages/Maker/NewApplications/NewApplications';
 import PendingApplications from '../pages/Maker/PendingApplications/PendingApplications';
 import SubmittedToCheckerApplications from '../pages/Maker/SubmittedToCheckerApplications/SubmittedToCheckerApplications';
@@ -227,6 +228,14 @@ export default function AppRoutes() {
           element={
             <OperationsGuard allowedRoles={['CHECKER']}>
               <CheckerApplications queueKey="approved" title="Approved Applications" />
+            </OperationsGuard>
+          }
+        />
+        <Route
+          path={ROUTES.CHECKER_FORECLOSURE}
+          element={
+            <OperationsGuard allowedRoles={['CHECKER']}>
+              <CheckerForeclosure />
             </OperationsGuard>
           }
         />
