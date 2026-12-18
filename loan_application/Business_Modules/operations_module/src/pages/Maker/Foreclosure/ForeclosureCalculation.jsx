@@ -1,15 +1,16 @@
-import { useEffect, useMemo, useRef, useState } from 'react';
-import { ArrowLeft, Check, CornerUpLeft, Download, Eye, FileText, RefreshCw, Save, Share2, TriangleAlert, X } from 'lucide-react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { ArrowLeft, Eye, FileText, RefreshCw, Save, TriangleAlert } from 'lucide-react';
 import { useNavigate, useSearchParams } from 'react-router-dom';
 import toast from 'react-hot-toast';
 import { getStoredRoleCode } from '../../../../../../Core/src/auth/session';
 import OperationsLayout from '../../../layouts/OperationsLayout';
 import { ROUTES } from '../../../config/routeConfig';
 import operationsForeclosureService, { getForeclosureApiErrorMessage, resolveForeclosureLoanIdentity } from '../../../services/operationsForeclosureService';
-import operationsForeclosureRequestService, { FORECLOSURE_ELIGIBILITY_EXCLUSION_STATUSES, getForeclosureRequestStatusLabel, normalizeForeclosureRequestStatus } from '../../../services/operationsForeclosureRequestService';
-import operationsApplicationService, { OPERATIONS_DOCUMENT_TYPES } from '../../../services/operationsApplicationService';
-import approvalDocumentService, { resolveUploadedBy } from '../../../../../../Core/src/features/approval-documents/services/approvalDocumentService';
-import { buildForeclosureLetterModel, foreclosureLetterFileName, generateForeclosureLetterPdf } from '../../../services/foreclosureLetterExport';
+import {
+  downloadForeclosureBoundPdf,
+  generateAndSaveSoaPdf,
+  loadForeclosureBoundDocumentStatuses,
+} from '../../../services/operationsForeclosureDocumentsService';
 import { formatDate, formatDateTime, getIstCalendarDateString, getIstTodayDateString } from '../../../../../../Core/src/utils/dateHelper';
 import './Foreclosure.css';
 
@@ -261,26 +262,45 @@ export default function ForeclosureCalculation({ readOnly = false, backRoute = R
   const [validationErrors, setValidationErrors] = useState({});
   const [previewRefreshKey, setPreviewRefreshKey] = useState(0);
   const [calculateState, setCalculateState] = useState('idle');
-  const [updateState, setUpdateState] = useState('idle');
-  const [isEditing, setIsEditing] = useState(false);
-  const [makerRemarks, setMakerRemarks] = useState('');
-  const [requestActionState, setRequestActionState] = useState('idle');
-  const [reviewActionState, setReviewActionState] = useState('idle');
-  const [checkerModalMode, setCheckerModalMode] = useState('');
-  const [checkerRemarks, setCheckerRemarks] = useState('');
-  const [checkerPdfValidation, setCheckerPdfValidation] = useState({ status: 'idle', error: '' });
-  const [checkerActionUncertain, setCheckerActionUncertain] = useState(false);
-  const [submitModalOpen, setSubmitModalOpen] = useState(false);
-  const [submitModalResubmit, setSubmitModalResubmit] = useState(false);
-  const [pdfReadiness, setPdfReadiness] = useState({ status: 'idle', key: '', error: '' });
-  const [documentState, setDocumentState] = useState({ status: 'idle', data: null, error: '', key: '' });
-  const [documentRetryKey, setDocumentRetryKey] = useState(0);
-  const [letterState, setLetterState] = useState({ status: 'idle', action: '', error: '', viewerUrl: '' });
+  const [docStatus, setDocStatus] = useState({
+    status: 'idle',
+    soa: null,
+    letter: null,
+    error: '',
+  });
+  const [soaActionState, setSoaActionState] = useState({ status: 'idle', action: '', error: '' });
+  const [soaViewerUrl, setSoaViewerUrl] = useState('');
+  const soaInFlightRef = useRef(false);
+  const soaViewerUrlRef = useRef('');
 
   const previewKey = useMemo(
     () => `${agentCustomerId}:${applicationProductDetailsId}:${form.foreclosureDate}`,
     [agentCustomerId, applicationProductDetailsId, form.foreclosureDate],
   );
+
+  const refreshDocumentStatuses = useCallback(async (calculationId) => {
+    if (!applicationProductDetailsId || calculationId == null || String(calculationId).trim() === '') {
+      setDocStatus({ status: 'ready', soa: null, letter: null, error: '' });
+      return;
+    }
+    setDocStatus((current) => ({ ...current, status: 'loading', error: '' }));
+    try {
+      const statuses = await loadForeclosureBoundDocumentStatuses(applicationProductDetailsId, calculationId);
+      setDocStatus({
+        status: 'ready',
+        soa: statuses.soa,
+        letter: statuses.letter,
+        error: statuses.soa.loadError || statuses.letter.loadError || '',
+      });
+    } catch (error) {
+      setDocStatus({
+        status: 'error',
+        soa: null,
+        letter: null,
+        error: getForeclosureApiErrorMessage(error, 'Unable to load foreclosure document status.'),
+      });
+    }
+  }, [applicationProductDetailsId]);
 
   useEffect(() => {
     if ((!agentCustomerId || !applicationProductDetailsId) && !routeRequestId) {
@@ -417,6 +437,7 @@ export default function ForeclosureCalculation({ readOnly = false, backRoute = R
 
       if (latestResult.status === 'rejected') {
         setSavedState({ status: 'error', data: null, error: getForeclosureApiErrorMessage(latestResult.reason, 'Unable to load the latest saved calculation.'), outdated: false });
+        setDocStatus({ status: 'ready', soa: null, letter: null, error: '' });
         return;
       }
 
@@ -438,7 +459,7 @@ export default function ForeclosureCalculation({ readOnly = false, backRoute = R
       const latest = latestResult.value;
       if (!latest) {
         setSavedState({ status: 'ready', data: null, error: '', outdated: false });
-        setIsEditing(false);
+        setDocStatus({ status: 'ready', soa: null, letter: null, error: '' });
         return;
       }
 
@@ -453,13 +474,11 @@ export default function ForeclosureCalculation({ readOnly = false, backRoute = R
       } catch (error) {
         if (!cancelled) setSavedState({ status: 'error', data: null, error: getForeclosureApiErrorMessage(error, 'Unable to load the saved calculation details.'), outdated: false });
       }
-    };
-
-    if (routeRequestId) loadRequestPage();
-    else loadEligibleCalculationPage();
+      await refreshDocumentStatuses(mapped.operationsForeclosureCalculationId);
+    });
 
     return () => { cancelled = true; };
-  }, [agentCustomerId, applicationProductDetailsId, routeRequestId]);
+  }, [agentCustomerId, applicationProductDetailsId, refreshDocumentStatuses]);
 
   useEffect(() => {
     if (applicationState.status !== 'ready' || !agentCustomerId || !applicationProductDetailsId || !isValidDateInput(form.foreclosureDate)) return undefined;
@@ -490,7 +509,7 @@ export default function ForeclosureCalculation({ readOnly = false, backRoute = R
   useEffect(() => () => { previewRequestRef.current += 1; }, []);
 
   useEffect(() => () => {
-    if (letterObjectUrlRef.current) URL.revokeObjectURL(letterObjectUrlRef.current);
+    if (soaViewerUrlRef.current) URL.revokeObjectURL(soaViewerUrlRef.current);
   }, []);
 
   const updateField = (field, value) => {
@@ -502,6 +521,19 @@ export default function ForeclosureCalculation({ readOnly = false, backRoute = R
       ? { ...current, status: 'outdated', key: '', error: '' }
       : current);
     setValidationErrors((current) => ({ ...current, [field]: '' }));
+  };
+
+  const closeSoaViewer = () => {
+    if (soaViewerUrlRef.current) URL.revokeObjectURL(soaViewerUrlRef.current);
+    soaViewerUrlRef.current = '';
+    setSoaViewerUrl('');
+  };
+
+  const openSoaViewer = (blob) => {
+    const nextUrl = URL.createObjectURL(blob);
+    if (soaViewerUrlRef.current) URL.revokeObjectURL(soaViewerUrlRef.current);
+    soaViewerUrlRef.current = nextUrl;
+    setSoaViewerUrl(nextUrl);
   };
 
   const handleDateChange = (event) => {
@@ -890,12 +922,10 @@ export default function ForeclosureCalculation({ readOnly = false, backRoute = R
         interestForTheMonth: Number(form.interestForTheMonth),
         excessRefundable: Number(form.excessRefundable),
       });
-      const saved = await getAuthoritativeCalculation(response);
-      setSavedState({ status: 'ready', data: saved, error: '', outdated: false });
-      setForm((current) => ({ ...current, ...savedInputValues(saved) }));
-      setIsEditing(false);
-      setDocumentRetryKey((value) => value + 1);
-      toast.success('Foreclosure calculation saved.');
+      const mapped = calculationFields(saved);
+      setSavedState({ status: 'ready', data: mapped, error: '', outdated: false });
+      toast.success('Foreclosure calculation saved. Regenerate SOA and Foreclosure Letter if they are marked stale.');
+      await refreshDocumentStatuses(mapped.operationsForeclosureCalculationId);
     } catch (error) {
       toast.error(getForeclosureApiErrorMessage(error, 'Unable to save the foreclosure calculation.'));
     } finally {
@@ -907,368 +937,57 @@ export default function ForeclosureCalculation({ readOnly = false, backRoute = R
   const application = applicationState.data;
   const preview = previewState.data;
   const saved = savedState.data;
-  const workflowRequest = requestState.data;
-  const requestStatus = workflowRequest?.status || '';
-  const canEditCalculation = !routeRequestId
-    ? true
-    : Boolean(
-      workflowRequest
-      && ['DRAFT', 'RETURNED'].includes(requestStatus)
-      && workflowRequest.canMakerEdit === true
-      && requestedMode !== 'readonly',
-    );
-  const calculationEditBusy = Boolean(
-    calculateState === 'loading'
-    || updateState === 'loading'
-    || requestActionState !== 'idle'
-    || letterState.status === 'loading'
-    || pdfReadiness.status === 'loading'
-    || ['loading', 'generating', 'saving', 'updating'].includes(documentState.status),
-  );
-  const canMakerSubmit = workflowRequest
-    ? workflowRequest.canMakerSubmit === true
-    : !requestPermissions.error;
-  const currentPdfKey = calculationDocumentKey(saved);
-  const requiredDocumentCalculationId = workflowRequest?.operationsForeclosureCalculationId ?? getCalculationId(saved);
-  const storedDocumentId = getApplicationDocumentId(documentState.data);
-  const storedDocumentReady = Boolean(
-    storedDocumentId
-    && documentState.status === 'saved'
-    && documentState.key === currentPdfKey,
-  );
-  const documentValidation = validateForeclosureDocument(
-    documentState.data,
-    applicationProductDetailsId,
-    requiredDocumentCalculationId,
-  );
-  const documentConsistencyValid = storedDocumentReady && documentValidation.valid;
-  const hasAuthoritativeNewRequestContext = !workflowRequest
-    && requestPermissions.status === 'ready'
-    && activeRequestLookup.status === 'ready'
-    && !activeRequestLookup.data
-    && !requestPermissions.error;
-  const canWriteLetterDocument = Boolean(
-    !readOnly
-    && applicationState.status === 'ready'
-    && requestState.status === 'ready'
-    && (routeRequestId
-      ? Boolean(
-        workflowRequest
-        && ['DRAFT', 'RETURNED'].includes(requestStatus)
-        && workflowRequest.canMakerEdit === true
-        && requestedMode !== 'readonly',
-      )
-      : Boolean(
-        activeRequestLookup.status === 'ready'
-        && (!workflowRequest || (['DRAFT', 'RETURNED'].includes(requestStatus) && workflowRequest.canMakerEdit === true)),
-      )),
-  );
-  const requestActionAllowed = Boolean(
-    saved
+  const canSaveSoa = Boolean(
+    saved?.operationsForeclosureCalculationId
     && !savedState.outdated
-    && !isEditing
     && applicationState.status === 'ready'
-    && requestState.status === 'ready'
-    && activeRequestLookup.status === 'ready'
-    && (workflowRequest ? canMakerSubmit : hasAuthoritativeNewRequestContext)
-    && pdfReadiness.status === 'ready'
-    && pdfReadiness.key === currentPdfKey
-    && documentState.status === 'saved'
-    && documentState.key === currentPdfKey
-    && documentConsistencyValid
-    && calculateState !== 'loading'
-    && updateState !== 'loading'
-    && requestActionState === 'idle',
+    && application?.customerCode
   );
-  const letterModel = useMemo(
-    () => saved ? buildForeclosureLetterModel({ application, saved, outdated: savedState.outdated }) : null,
-    [application, saved, savedState.outdated],
-  );
-  const letterFileName = foreclosureLetterFileName(letterModel?.loanAccountNumber, !letterModel?.customerReady);
-  const documentFreshnessWarning = documentState.data && !documentValidation.valid
-    ? documentValidation.message
-    : '';
-  const isCheckerRole = getStoredRoleCode(['CHECKER']) === 'CHECKER';
-  const linkedCalculationValid = Boolean(
-    workflowRequest
-    && saved
-    && workflowRequest.operationsForeclosureCalculationId != null
-    && sameIdentifier(workflowRequest.operationsForeclosureCalculationId, getCalculationId(saved)),
-  );
-  const checkerReviewContextAllowed = Boolean(
-    readOnly
-    && isCheckerRole
-    && workflowRequest
-    && requestStatus === 'CHECKER_IN_PROGRESS'
-    && workflowRequest.canCheckerReview === true
-    && applicationState.status === 'ready'
-    && requestState.status === 'ready'
-    && linkedCalculationValid
-    && reviewActionState === 'idle'
-    && requestActionState === 'idle'
-    && calculateState === 'idle'
-    && updateState === 'idle'
-    && !checkerActionUncertain
-  );
-  const checkerActionsAllowed = checkerReviewContextAllowed && !checkerModalMode;
-  const checkerApproveAllowed = checkerReviewContextAllowed
-    && storedDocumentReady
-    && documentConsistencyValid
-    && checkerPdfValidation.status === 'ready';
-  const letterCanPreview = Boolean(
-    letterModel
-    && !savedState.error
-    && !savedState.outdated
-    && storedDocumentReady
-    && (readOnly || (pdfReadiness.status === 'ready' && pdfReadiness.key === currentPdfKey))
-    && calculateState !== 'loading'
-    && updateState !== 'loading',
-  );
-  const letterCanDownload = letterCanPreview;
-  const letterCanShare = letterCanPreview;
+  const soaBusy = soaActionState.status === 'loading';
+  const soaRequiresRefresh = Boolean(docStatus.soa?.requiresRefresh);
+  const letterRequiresRefresh = Boolean(docStatus.letter?.requiresRefresh);
 
-  useEffect(() => {
-    if (letterObjectUrlRef.current) {
-      URL.revokeObjectURL(letterObjectUrlRef.current);
-      letterObjectUrlRef.current = '';
-    }
-    setLetterState({ status: 'idle', action: '', error: '', viewerUrl: '' });
-  }, [saved?.operationsForeclosureCalculationId, saved?.createdAt, savedState.outdated, saved?.finalForeclosureAmount]);
-
-  useEffect(() => {
-    if (canWriteLetterDocument || !saved || applicationState.status !== 'ready') return undefined;
-
-    const requestId = pdfGenerationRef.current + 1;
-    pdfGenerationRef.current = requestId;
-    let cancelled = false;
-    setDocumentState({ status: 'loading', data: null, error: '', key: '' });
-    if (readOnly) setCheckerPdfValidation({ status: 'loading', error: '' });
-    const loadStoredDocument = async () => {
-      const document = await approvalDocumentService.getApplicationDocument(
-        applicationProductDetailsId,
-        OPERATIONS_DOCUMENT_TYPES.FORECLOSURE_LETTER,
-      );
-      if (cancelled || pdfGenerationRef.current !== requestId) return;
-
-      const documentId = getApplicationDocumentId(document);
-      if (!documentId) throw new Error('Foreclosure letter must be generated and saved.');
-
-      const response = await operationsApplicationService.downloadExistingApplicationDocument(documentId);
-      const blob = responseToPdfBlob(response);
-      if (!blob.size) throw new Error('The stored foreclosure letter could not be accessed.');
-      if (cancelled || pdfGenerationRef.current !== requestId) return;
-
-      setDocumentState({ status: 'saved', data: document, error: '', key: currentPdfKey });
-      if (readOnly) {
-        const validation = validateForeclosureDocument(document, applicationProductDetailsId, requiredDocumentCalculationId);
-        setCheckerPdfValidation(validation.valid
-          ? { status: 'ready', error: '' }
-          : { status: 'blocked', error: validation.message });
-      }
-    };
-
-    loadStoredDocument().catch((error) => {
-      if (cancelled || pdfGenerationRef.current !== requestId) return;
-      const message = getForeclosureApiErrorMessage(error, 'Unable to load the stored foreclosure letter.');
-      setDocumentState({ status: 'error', data: null, error: message, key: '' });
-      if (readOnly) setCheckerPdfValidation({ status: 'error', error: message });
-    });
-
-    return () => {
-      cancelled = true;
-      pdfGenerationRef.current += 1;
-    };
-  }, [applicationProductDetailsId, applicationState.status, canWriteLetterDocument, currentPdfKey, readOnly, requiredDocumentCalculationId, saved]);
-
-  useEffect(() => {
-    if (!canWriteLetterDocument || !letterModel || !saved || savedState.outdated) {
-      if (!saved || savedState.outdated) setPdfReadiness({ status: 'idle', key: '', error: '' });
-      return undefined;
-    }
-
-    const requestId = pdfGenerationRef.current + 1;
-    pdfGenerationRef.current = requestId;
-    let cancelled = false;
-    const isCurrent = () => !cancelled && pdfGenerationRef.current === requestId;
-    setPdfReadiness({ status: 'loading', key: '', error: '' });
-    setDocumentState((current) => ({ status: 'generating', data: current.data, error: '', key: '' }));
-
-    const syncDocument = async () => {
-      const calculationIdForPdf = getCalculationId(saved);
-      if (calculationIdForPdf == null) throw new Error('The saved foreclosure calculation ID is unavailable for PDF storage.');
-      const existing = await approvalDocumentService.getApplicationDocument(
-        applicationProductDetailsId,
-        OPERATIONS_DOCUMENT_TYPES.FORECLOSURE_LETTER,
-      );
-      const existingDocumentId = getApplicationDocumentId(existing);
-      if (isCurrent()) {
-        setDocumentState({
-          status: existingDocumentId ? 'updating' : 'saving',
-          data: existing || null,
-          error: '',
-          key: '',
-        });
-      }
-
-      const pdf = await generateForeclosureLetterPdf(letterModel);
-      const uploadedBy = resolveUploadedBy(application);
-      if (!uploadedBy) throw new Error('The signed-in Operations user could not be resolved for PDF storage.');
-
-      const storedResponse = await approvalDocumentService.uploadApplicationDocument({
-        pdf,
-        fileName: letterFileName,
-        applicationProductDetailsId,
+  const handleSaveSoa = async () => {
+    const calcId = savedState.data?.operationsForeclosureCalculationId;
+    if (!calcId || savedState.outdated || soaInFlightRef.current) return;
+    soaInFlightRef.current = true;
+    setSoaActionState({ status: 'loading', action: 'save', error: '' });
+    try {
+      const { pdf, fileName } = await generateAndSaveSoaPdf({
         agentCustomerId,
-        customerCode: application?.customerCode,
-        documentType: OPERATIONS_DOCUMENT_TYPES.FORECLOSURE_LETTER,
-        uploadedBy,
-        operationsForeclosureCalculationId: calculationIdForPdf,
-        existingDocumentId,
-      });
-      const confirmed = await approvalDocumentService.getApplicationDocument(
         applicationProductDetailsId,
-        OPERATIONS_DOCUMENT_TYPES.FORECLOSURE_LETTER,
-      );
-      const document = confirmed || storedResponse;
-      if (!getApplicationDocumentId(document)) throw new Error('The foreclosure letter was generated but the stored document ID was not returned.');
-      const validation = validateForeclosureDocument(document, applicationProductDetailsId, calculationIdForPdf);
-      if (!validation.valid) throw new Error(validation.message);
-      if (!isCurrent()) return;
-
-      setDocumentState({ status: 'saved', data: document, error: '', key: currentPdfKey });
-      setPdfReadiness({ status: 'ready', key: currentPdfKey, error: '' });
-    };
-
-    syncDocument().catch((error) => {
-      if (!isCurrent()) return;
-      const message = getForeclosureApiErrorMessage(error, 'Unable to store the foreclosure letter PDF.');
-      setDocumentState((current) => ({ ...current, status: 'error', error: message, key: '' }));
-      setPdfReadiness({ status: 'error', key: '', error: message });
-    });
-
-    return () => {
-      cancelled = true;
-      pdfGenerationRef.current += 1;
-    };
-  }, [agentCustomerId, application, applicationProductDetailsId, canWriteLetterDocument, currentPdfKey, documentRetryKey, letterFileName, letterModel, saved, savedState.outdated]);
-
-  const getStoredLetterBlob = async () => {
-    const documentId = getApplicationDocumentId(documentState.data);
-    if (!documentId) throw new Error('The current foreclosure letter has not been stored yet.');
-    const response = await operationsApplicationService.downloadExistingApplicationDocument(documentId);
-    const blob = responseToPdfBlob(response);
-    if (!blob.size) throw new Error('The stored foreclosure letter is empty.');
-    return blob;
-  };
-
-  const releaseLetterViewerUrl = () => {
-    if (letterObjectUrlRef.current) {
-      URL.revokeObjectURL(letterObjectUrlRef.current);
-      letterObjectUrlRef.current = '';
-    }
-    setLetterState((current) => ({ ...current, viewerUrl: '' }));
-  };
-
-  const handleViewLetter = async () => {
-    if (!letterCanPreview || letterState.status === 'loading') return;
-    setLetterState({ status: 'loading', action: 'view', error: '', viewerUrl: '' });
-    try {
-      const url = URL.createObjectURL(await getStoredLetterBlob());
-      if (letterObjectUrlRef.current) URL.revokeObjectURL(letterObjectUrlRef.current);
-      letterObjectUrlRef.current = url;
-      setLetterState({ status: 'ready', action: 'view', error: '', viewerUrl: url });
+        customerCode: applicationState.data?.customerCode,
+        operationsForeclosureCalculationId: calcId,
+      });
+      await refreshDocumentStatuses(calcId);
+      openSoaViewer(pdf.output('blob'));
+      setSoaActionState({ status: 'ready', action: '', error: '' });
+      toast.success(`SOA PDF saved (${fileName}).`);
     } catch (error) {
-      const message = getForeclosureApiErrorMessage(error, 'Unable to open the stored foreclosure letter PDF.');
-      setLetterState({ status: 'error', action: '', error: message, viewerUrl: '' });
+      const message = getForeclosureApiErrorMessage(error, 'Unable to generate and save the SOA PDF.');
+      setSoaActionState({ status: 'error', action: '', error: message });
       toast.error(message);
+    } finally {
+      soaInFlightRef.current = false;
     }
   };
 
-  const handleDownloadLetter = async () => {
-    if (!letterCanDownload || letterState.status === 'loading') return;
-    setLetterState({ status: 'loading', action: 'download', error: '', viewerUrl: '' });
+  const handleViewSavedSoa = async () => {
+    const documentId = docStatus.soa?.documentId;
+    if (!documentId || soaInFlightRef.current) return;
+    soaInFlightRef.current = true;
+    setSoaActionState({ status: 'loading', action: 'view', error: '' });
     try {
-      const url = URL.createObjectURL(await getStoredLetterBlob());
-      const link = document.createElement('a');
-      link.href = url;
-      link.download = letterFileName;
-      document.body.appendChild(link);
-      link.click();
-      link.remove();
-      window.setTimeout(() => URL.revokeObjectURL(url), 1000);
-      setLetterState({ status: 'ready', action: 'download', error: '', viewerUrl: '' });
+      openSoaViewer(await downloadForeclosureBoundPdf(documentId));
+      setSoaActionState({ status: 'ready', action: '', error: '' });
     } catch (error) {
-      const message = getForeclosureApiErrorMessage(error, 'Unable to download the stored foreclosure letter PDF.');
-      setLetterState({ status: 'error', action: '', error: message, viewerUrl: '' });
+      const message = getForeclosureApiErrorMessage(error, 'Unable to open the saved SOA PDF.');
+      setSoaActionState({ status: 'error', action: '', error: message });
       toast.error(message);
+    } finally {
+      soaInFlightRef.current = false;
     }
   };
-
-  const handleShareLetter = async () => {
-    if (!letterCanShare || letterState.status === 'loading') return;
-    setLetterState({ status: 'loading', action: 'share', error: '', viewerUrl: '' });
-    try {
-      const file = new File([await getStoredLetterBlob()], letterFileName, { type: 'application/pdf' });
-      const canShareFile = typeof navigator !== 'undefined'
-        && typeof navigator.share === 'function'
-        && typeof navigator.canShare === 'function'
-        && navigator.canShare({ files: [file] });
-      if (canShareFile) {
-        try {
-          await navigator.share({
-            title: 'Foreclosure Letter',
-            text: letterModel.customerName ? `Foreclosure letter for ${letterModel.customerName}` : 'Foreclosure letter',
-            files: [file],
-          });
-          setLetterState({ status: 'ready', action: 'share', error: '', viewerUrl: '' });
-          return;
-        } catch (error) {
-          if (error?.name === 'AbortError') {
-            setLetterState({ status: 'idle', action: '', error: '', viewerUrl: '' });
-            return;
-          }
-          throw error;
-        }
-      }
-      const url = URL.createObjectURL(file);
-      const link = document.createElement('a');
-      link.href = url;
-      link.download = letterFileName;
-      document.body.appendChild(link);
-      link.click();
-      link.remove();
-      window.setTimeout(() => URL.revokeObjectURL(url), 1000);
-      toast('Native PDF sharing is unavailable; the PDF was downloaded instead.');
-      setLetterState({ status: 'ready', action: 'share', error: '', viewerUrl: '' });
-    } catch (error) {
-      const message = getForeclosureApiErrorMessage(error, 'Unable to share the stored foreclosure letter PDF.');
-      setLetterState({ status: 'error', action: '', error: message, viewerUrl: '' });
-      toast.error(message);
-    }
-  };
-
-  const handleRetryLetterStorage = () => {
-    if (!canWriteLetterDocument || !saved || savedState.outdated) return;
-    setDocumentRetryKey((value) => value + 1);
-  };
-
-  const documentStatusLabel = documentState.status === 'generating'
-    ? 'Generating PDF'
-    : documentState.status === 'saving'
-      ? 'Saving PDF'
-      : documentState.status === 'updating'
-        ? 'Updating PDF'
-        : documentState.status === 'error'
-          ? 'Upload failed — Retry'
-          : documentState.status === 'saved' && !documentConsistencyValid
-            ? 'Saved — refresh required'
-            : documentState.status === 'saved'
-              ? 'Saved'
-              : documentState.status === 'loading'
-                ? 'Loading stored PDF'
-                : documentState.status === 'outdated'
-                  ? 'Refresh required'
-                  : 'Not stored';
 
   return (
     <OperationsLayout title={readOnly ? 'Foreclosure Review' : 'Foreclosure Calculation'} subtitle={readOnly ? 'Operations Checker workflow' : 'Operations Maker workspace'}>
@@ -1445,215 +1164,116 @@ export default function ForeclosureCalculation({ readOnly = false, backRoute = R
           )}
         </section>
 
-        {readOnly && (
-          <section className="operations-foreclosure-card" aria-labelledby="foreclosure-review-heading">
-            <div className="operations-foreclosure-section-heading">
-              <div>
-                <h2 id="foreclosure-review-heading">Foreclosure Review</h2>
-              </div>
-              {workflowRequest && <span className="operations-foreclosure-status">{getForeclosureRequestStatusLabel(requestStatus)}</span>}
-            </div>
-            {requestState.status === 'loading' && <div className="operations-foreclosure-state" role="status">Loading authoritative request details…</div>}
-            {requestState.error && <div className="operations-foreclosure-alert" role="alert"><TriangleAlert size={17} aria-hidden="true" />{requestState.error}</div>}
-            {requestState.status === 'ready' && workflowRequest && (
-              <div className="operations-foreclosure-request-body operations-foreclosure-review-body">
-                <div className="operations-foreclosure-request-remarks-readonly">
-                  <span>Maker Remarks</span>
-                  <div>
-                    <p>{String(workflowRequest.makerRemarks || '').trim() || 'No remarks provided.'}</p>
-                  </div>
-                </div>
-                {String(workflowRequest.checkerRemarks || '').trim() && (
-                  <div className="operations-foreclosure-request-remarks-readonly">
-                    <span>Checker Remarks</span>
-                    <div>
-                      <p>{workflowRequest.checkerRemarks}</p>
-                    </div>
-                  </div>
-                )}
-              </div>
-            )}
-          </section>
-        )}
-
-        {!readOnly && (
-        <section className="operations-foreclosure-card operations-foreclosure-preview-card" aria-labelledby="preview-heading">
+        <section className="operations-foreclosure-card operations-foreclosure-documents-card" aria-labelledby="foreclosure-docs-heading">
           <div className="operations-foreclosure-section-heading">
             <div>
-              <h2 id="preview-heading">Foreclosure Preview</h2>
+              <p className="operations-foreclosure-eyebrow">FORECLOSURE DOCUMENTS</p>
+              <h2 id="foreclosure-docs-heading">SOA &amp; Foreclosure Letter</h2>
             </div>
-            <span className={`operations-foreclosure-state-chip operations-foreclosure-state-chip--${previewState.status}`}>{previewState.status === 'loading' ? 'Loading…' : previewState.status}</span>
+            <button
+              type="button"
+              className="operations-foreclosure-secondary-button"
+              onClick={() => refreshDocumentStatuses(saved?.operationsForeclosureCalculationId)}
+              disabled={!saved?.operationsForeclosureCalculationId || docStatus.status === 'loading'}
+            >
+              <RefreshCw size={15} aria-hidden="true" /> Refresh status
+            </button>
           </div>
-          {previewState.error && <div className="operations-foreclosure-alert" role="alert"><TriangleAlert size={17} aria-hidden="true" />{previewState.error}</div>}
-          <dl className="operations-foreclosure-results-grid">
-            <FieldValue label="Rate of interest" value={readValue(preview, 'interestRatePercent', 'rateOfInterest')} percent />
-            <FieldValue label="Day-count basis" value={readValue(preview, 'dayCountBasis')} />
-            <FieldValue label="Interest from date" value={formatDisplayDate(readValue(preview, 'interestFromDate'))} />
-            <FieldValue label="Principal outstanding" value={readValue(preview, 'principalOutstanding')} amount />
-            <FieldValue label="Instalment principal pending" value={readValue(preview, 'instalmentPrincipalPending')} amount />
-            <FieldValue label="Instalment interest pending" value={readValue(preview, 'instalmentInterestPending')} amount />
-            <FieldValue label="Instalment pending amount" value={readValue(preview, 'instalmentPendingAmount')} amount />
-            <FieldValue label="Number of days" value={readValue(preview, 'numberOfDays')} />
-            <FieldValue label="Per-day broken period interest" value={readValue(preview, 'perDayBrokenPeriodInterest')} amount />
-            <FieldValue label="Broken period interest" value={readValue(preview, 'brokenPeriodInterest')} amount />
-            <FieldValue label="Gap between monthly and broken-period interest" value={readValue(preview, 'gapMonthVsBrokenPeriod')} amount missingLabel="Not available" />
-            <FieldValue label="Preview total foreclosure amount (A)" value={readValue(preview, 'totalForeclosureAmount')} amount />
-          </dl>
-          <div className="operations-foreclosure-final-amount operations-foreclosure-preview-final-amount">
-            <span>Preview Final Amount (Not Saved)</span>
-            <strong>{formatAmount(readValue(preview, 'finalForeclosureAmount'))}</strong>
-          </div>
+
+          {!saved?.operationsForeclosureCalculationId && (
+            <div className="operations-foreclosure-empty">Save a foreclosure calculation before generating SOA or Foreclosure Letter PDFs.</div>
+          )}
+
+          {saved?.operationsForeclosureCalculationId && (
+            <>
+              {(soaRequiresRefresh || letterRequiresRefresh) && (
+                <div className="operations-foreclosure-alert operations-foreclosure-alert--warn" role="status">
+                  <TriangleAlert size={17} aria-hidden="true" />
+                  <span>
+                    {soaRequiresRefresh && letterRequiresRefresh
+                      ? 'SOA and Foreclosure Letter are stale or unbound for this calculation. Re-generate and replace both before submit/approve.'
+                      : soaRequiresRefresh
+                        ? 'SOA requires refresh for the current foreclosure calculation. Re-generate and replace the SOA PDF before submit/approve.'
+                        : 'Foreclosure Letter requires refresh for the current foreclosure calculation. Re-generate and replace the letter before submit/approve.'}
+                  </span>
+                </div>
+              )}
+              {docStatus.error && (
+                <div className="operations-foreclosure-alert" role="alert">
+                  <TriangleAlert size={17} aria-hidden="true" />
+                  {docStatus.error}
+                </div>
+              )}
+              {savedState.outdated && (
+                <div className="operations-foreclosure-alert operations-foreclosure-alert--warn" role="status">
+                  <TriangleAlert size={17} aria-hidden="true" />
+                  Inputs changed after the last saved calculation. Re-calculate before replacing SOA or Foreclosure Letter.
+                </div>
+              )}
+
+              <div className="operations-foreclosure-doc-grid">
+                <div className="operations-foreclosure-doc-panel">
+                  <h3>Statement of Account (SOA)</h3>
+                  <p className="operations-foreclosure-doc-meta">
+                    Bound calc:&nbsp;
+                    {docStatus.soa?.calculationId || '—'}
+                    {soaRequiresRefresh ? ' · Needs refresh' : docStatus.soa?.documentId ? ' · Current' : ' · Not saved'}
+                  </p>
+                  <div className="operations-foreclosure-actions">
+                    <button
+                      type="button"
+                      className="operations-foreclosure-primary-button"
+                      onClick={handleSaveSoa}
+                      disabled={!canSaveSoa || soaBusy}
+                      title={docStatus.soa?.documentId ? 'Replace the saved SOA for this calculation' : 'Generate and save SOA for this calculation'}
+                    >
+                      <FileText size={15} aria-hidden="true" />
+                      {soaBusy && soaActionState.action === 'save'
+                        ? 'Saving SOA…'
+                        : docStatus.soa?.documentId
+                          ? 'Replace SOA'
+                          : 'Generate & Save SOA'}
+                    </button>
+                    <button
+                      type="button"
+                      className="operations-foreclosure-secondary-button"
+                      onClick={handleViewSavedSoa}
+                      disabled={!docStatus.soa?.documentId || soaBusy}
+                      title="View the saved SOA PDF"
+                    >
+                      <Eye size={15} aria-hidden="true" />
+                      {soaBusy && soaActionState.action === 'view' ? 'Opening…' : 'View SOA'}
+                    </button>
+                  </div>
+                  {soaActionState.error && (
+                    <div className="operations-foreclosure-field-error" role="alert">{soaActionState.error}</div>
+                  )}
+                </div>
+
+                <div className="operations-foreclosure-doc-panel">
+                  <h3>Foreclosure Letter</h3>
+                  <p className="operations-foreclosure-doc-meta">
+                    Bound calc:&nbsp;
+                    {docStatus.letter?.calculationId || '—'}
+                    {letterRequiresRefresh ? ' · Needs refresh' : docStatus.letter?.documentId ? ' · Current' : ' · Not saved'}
+                  </p>
+                  <p className="operations-foreclosure-doc-note">
+                    Uses the same <code>operationsForeclosureCalculationId</code> as SOA. Checker approve requires both documents bound to this calculation.
+                  </p>
+                </div>
+              </div>
+            </>
+          )}
         </section>
-        )}
 
-        {!readOnly && (
-          <div className="operations-foreclosure-request-actions-bar" aria-label="Foreclosure request actions">
-            <div className="operations-foreclosure-request-action-copy">
-              <span className={`operations-foreclosure-status operations-foreclosure-request-status--${requestStatus || 'none'}`}>
-                {workflowRequest ? getForeclosureRequestStatusLabel(requestStatus) : 'Not Submitted'}
-              </span>
-              {requestStatus === 'RETURNED' && <small>Checker remarks: {workflowRequest.checkerRemarks || 'No checker remarks provided.'}</small>}
-              {pdfReadiness.status === 'loading' && <small>Preparing the foreclosure letter…</small>}
-              {pdfReadiness.error && <small className="operations-foreclosure-field-error">{pdfReadiness.error}</small>}
-              {requestPermissions.error && !workflowRequest && <small className="operations-foreclosure-field-error">{requestPermissions.error}</small>}
-              {activeRequestLookup.error && <small className="operations-foreclosure-field-error">{activeRequestLookup.error}</small>}
-              {requestState.error && <small className="operations-foreclosure-field-error">{requestState.error}</small>}
-            </div>
-            <div className="operations-foreclosure-request-action-buttons">
-              {(!workflowRequest || requestStatus === 'DRAFT') && requestActionAllowed && (
-                <button type="button" className="operations-foreclosure-primary-button" onClick={() => openSubmitModal(false)}>
-                  <Save size={15} aria-hidden="true" /> Submit to Checker
-                </button>
-              )}
-              {requestStatus === 'RETURNED' && requestActionAllowed && (
-                <button type="button" className="operations-foreclosure-primary-button" onClick={() => openSubmitModal(true)}>
-                  <Save size={15} aria-hidden="true" /> Resubmit to Checker
-                </button>
-              )}
-            </div>
-          </div>
-        )}
-
-        {readOnly && (checkerReviewContextAllowed || checkerActionUncertain) && (
-          <div className="operations-foreclosure-checker-actions" aria-label="Checker foreclosure actions">
-            <div className="operations-foreclosure-checker-action-copy">
-              <span className="operations-foreclosure-status">{getForeclosureRequestStatusLabel(requestStatus)}</span>
-              {checkerPdfValidation.status === 'blocked' && <small className="operations-foreclosure-document-warning">{checkerPdfValidation.error}</small>}
-              {checkerPdfValidation.status === 'error' && <small className="operations-foreclosure-field-error">{checkerPdfValidation.error}</small>}
-              {checkerActionUncertain && <small className="operations-foreclosure-field-error">Reload the request to confirm the latest Checker action status before trying again.</small>}
-              {requestState.error && <small className="operations-foreclosure-field-error">{requestState.error}</small>}
-            </div>
-            <div className="operations-foreclosure-checker-action-buttons">
-              <button
-                type="button"
-                className="operations-foreclosure-danger-button"
-                onClick={() => openCheckerModal('return')}
-                disabled={!checkerActionsAllowed || reviewActionState !== 'idle'}
-              >
-                <CornerUpLeft size={15} aria-hidden="true" /> Return to Maker
-              </button>
-              <button
-                type="button"
-                className="operations-foreclosure-primary-button"
-                onClick={() => openCheckerModal('approve')}
-                disabled={!checkerApproveAllowed || reviewActionState !== 'idle'}
-              >
-                <Check size={15} aria-hidden="true" /> Approve
-              </button>
-            </div>
-          </div>
-        )}
-
-        {checkerModalMode && readOnly && (
-          <div className="operations-foreclosure-checker-modal-overlay" role="presentation">
-            <div className="operations-foreclosure-checker-modal" role="dialog" aria-modal="true" aria-labelledby="foreclosure-checker-action-title">
-              <header className="operations-foreclosure-checker-modal-header">
-                <h2 id="foreclosure-checker-action-title">{checkerModalMode === 'approve' ? 'Approve Foreclosure' : 'Return to Maker'}</h2>
-                <button
-                  type="button"
-                  className="operations-foreclosure-letter-close"
-                  onClick={() => setCheckerModalMode('')}
-                  disabled={reviewActionState !== 'idle'}
-                  aria-label="Close Checker action dialog"
-                >
-                  <X size={16} aria-hidden="true" />
-                </button>
-              </header>
-              <div className="operations-foreclosure-checker-modal-body">
-                <dl className="operations-foreclosure-checker-summary">
-                  <div><dt>Customer name</dt><dd>{application?.customerName || application?.fullName || '—'}</dd></div>
-                  <div><dt>Loan account number</dt><dd>{application?.loanAccountNumber || '—'}</dd></div>
-                  <div><dt>Final Foreclosure Amount</dt><dd>{formatAmount(readValue(saved, 'finalForeclosureAmount'))}</dd></div>
-                </dl>
-                <label className="operations-foreclosure-request-remarks">
-                  <span>Checker remarks {checkerModalMode === 'approve' ? <small>(optional)</small> : <strong>*</strong>}</span>
-                  <textarea
-                    rows="3"
-                    value={checkerRemarks}
-                    onChange={(event) => setCheckerRemarks(event.target.value)}
-                    disabled={reviewActionState !== 'idle'}
-                    placeholder={checkerModalMode === 'approve' ? 'Enter optional remarks' : 'Enter return remarks'}
-                  />
-                </label>
-                <p className="operations-foreclosure-submit-message">
-                  {checkerModalMode === 'approve'
-                    ? 'This foreclosure request will move to Settlement Pending.'
-                    : 'The foreclosure request will be returned to Maker for correction.'}
-                </p>
-                {requestState.error && <p className="operations-foreclosure-field-error" role="alert">{requestState.error}</p>}
+        {soaViewerUrl && (
+          <div className="operations-foreclosure-soa-viewer" role="dialog" aria-modal="true" aria-labelledby="foreclosure-soa-viewer-title">
+            <div className="operations-foreclosure-soa-viewer-panel">
+              <div className="operations-foreclosure-soa-viewer-header">
+                <h2 id="foreclosure-soa-viewer-title">Statement of Account</h2>
+                <button type="button" className="operations-foreclosure-secondary-button" onClick={closeSoaViewer}>Close</button>
               </div>
-              <footer className="operations-foreclosure-checker-modal-actions">
-                <button type="button" className="operations-foreclosure-secondary-button" onClick={() => setCheckerModalMode('')} disabled={reviewActionState !== 'idle'}>Cancel</button>
-                <button
-                  type="button"
-                  className={checkerModalMode === 'approve' ? 'operations-foreclosure-primary-button' : 'operations-foreclosure-danger-button'}
-                  onClick={() => handleCheckerDecision(checkerModalMode)}
-                  disabled={checkerActionUncertain || reviewActionState !== 'idle' || (checkerModalMode === 'return' && !checkerRemarks.trim()) || (checkerModalMode === 'approve' && !checkerApproveAllowed)}
-                >
-                  {reviewActionState === 'approving' ? 'Approving…' : reviewActionState === 'returning' ? 'Returning…' : checkerModalMode === 'approve' ? 'Confirm Approval' : 'Confirm Return'}
-                </button>
-              </footer>
-            </div>
-          </div>
-        )}
-
-        {submitModalOpen && !readOnly && (
-          <div className="operations-foreclosure-submit-modal-overlay" role="presentation">
-            <div className="operations-foreclosure-submit-modal" role="dialog" aria-modal="true" aria-labelledby="foreclosure-submit-title">
-              <div className="operations-foreclosure-submit-modal-header">
-                <h2 id="foreclosure-submit-title">{submitModalResubmit ? 'Resubmit to Checker' : 'Submit to Checker'}</h2>
-                <button type="button" className="operations-foreclosure-letter-close" onClick={() => setSubmitModalOpen(false)} disabled={requestActionState !== 'idle'} aria-label="Close submission confirmation">
-                  <X size={16} aria-hidden="true" />
-                </button>
-              </div>
-              <div className="operations-foreclosure-submit-modal-body">
-                <dl className="operations-foreclosure-submit-summary">
-                  <dt>Final Foreclosure Amount</dt>
-                  <dd>{formatAmount(readValue(saved, 'finalForeclosureAmount'))}</dd>
-                </dl>
-                <label className="operations-foreclosure-request-remarks">
-                  <span>Maker remarks <small>(optional)</small></span>
-                  <textarea
-                    rows="3"
-                    value={makerRemarks}
-                    onChange={(event) => {
-                      remarksTouchedRef.current = true;
-                      setMakerRemarks(event.target.value);
-                    }}
-                    disabled={requestActionState !== 'idle'}
-                    placeholder="Enter optional remarks"
-                  />
-                </label>
-                <p className="operations-foreclosure-submit-message">
-                  {submitModalResubmit ? 'Confirm that the updated foreclosure request is ready to resubmit to Checker.' : 'Confirm that the current foreclosure calculation and letter are ready to submit to Checker.'}
-                </p>
-              </div>
-              <div className="operations-foreclosure-submit-modal-actions">
-                <button type="button" className="operations-foreclosure-secondary-button" onClick={() => setSubmitModalOpen(false)} disabled={requestActionState !== 'idle'}>Cancel</button>
-                <button type="button" className="operations-foreclosure-primary-button" onClick={() => handleSubmitToChecker(submitModalResubmit)} disabled={!requestActionAllowed || requestActionState !== 'idle'}>
-                  {requestActionState === 'submitting' || requestActionState === 'resubmitting' ? 'Submitting…' : submitModalResubmit ? 'Confirm & Resubmit' : 'Confirm & Submit'}
-                </button>
-              </div>
+              <iframe title="SOA PDF preview" className="operations-foreclosure-soa-frame" src={soaViewerUrl} />
             </div>
           </div>
         )}

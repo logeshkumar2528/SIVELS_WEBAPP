@@ -221,7 +221,6 @@ export const approvalDocumentService = {
     scheduleVersion,
     operationsFurtherDisbursementRequestId,
     operationsForeclosureCalculationId,
-    existingDocumentId,
   }) => {
     const missing = [];
     if (!pdf) missing.push('PDF');
@@ -236,8 +235,10 @@ export const approvalDocumentService = {
     if (!uploaderId || uploaderId === '0') missing.push('uploadedBy');
     const hasScheduleBinding = operationsRepaymentScheduleId != null || scheduleVersion != null;
     const hasFurtherDisbursementBinding = operationsFurtherDisbursementRequestId != null;
-    const isForeclosureLetter = String(documentType || '').trim().toUpperCase() === 'FORECLOSURE_LETTER';
-    const hasForeclosureBinding = operationsForeclosureCalculationId != null;
+    const normalizedType = String(documentType || '').toUpperCase();
+    const requiresForeclosureCalc = normalizedType === 'SOA' || normalizedType === 'FORECLOSURE_LETTER';
+    const hasForeclosureCalcBinding = operationsForeclosureCalculationId != null
+      && String(operationsForeclosureCalculationId).trim() !== '';
     if (hasScheduleBinding) {
       if (operationsRepaymentScheduleId == null) missing.push('operationsRepaymentScheduleId');
       if (scheduleVersion == null) missing.push('scheduleVersion');
@@ -245,7 +246,7 @@ export const approvalDocumentService = {
     if (hasFurtherDisbursementBinding && !hasScheduleBinding) {
       missing.push('operationsRepaymentScheduleId', 'scheduleVersion');
     }
-    if (isForeclosureLetter && !hasForeclosureBinding) {
+    if (requiresForeclosureCalc && !hasForeclosureCalcBinding) {
       missing.push('operationsForeclosureCalculationId');
     }
     if (missing.length) {
@@ -269,7 +270,7 @@ export const approvalDocumentService = {
     if (hasFurtherDisbursementBinding) {
       formData.append('operationsFurtherDisbursementRequestId', String(operationsFurtherDisbursementRequestId));
     }
-    if (hasForeclosureBinding) {
+    if (hasForeclosureCalcBinding) {
       formData.append('operationsForeclosureCalculationId', String(operationsForeclosureCalculationId));
     }
 

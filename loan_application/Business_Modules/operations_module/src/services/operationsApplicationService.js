@@ -17,6 +17,7 @@ export const OPERATIONS_DOCUMENT_TYPES = Object.freeze({
   KFS: 'KFS',
   LOD: 'LOD',
   FORECLOSURE_LETTER: 'FORECLOSURE_LETTER',
+  SOA: 'SOA',
 });
 
 function unwrapList(response) {
