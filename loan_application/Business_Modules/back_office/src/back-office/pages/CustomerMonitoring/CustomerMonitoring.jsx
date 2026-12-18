@@ -22,6 +22,8 @@ import {
   getIstTodayDateString,
   getIstNDaysAgoDateString,
 } from '../../../../../../Core/src/utils/dateHelper';
+import '../DistrictOverview/DistrictOverview.css';
+import '../RMMonitoring/RMMonitoring.css';
 import './CustomerMonitoring.css';
 
 /**
