@@ -18,6 +18,8 @@ import iconMap from '../../config/iconMap';
 import { buildRoute } from '../../config/routeConfig';
 import { useAgentMonitoringData } from '../../hooks/useAgentMonitoringData';
 import { getProfileImageUrl, getInitials } from '../../utils/profileImageHelper';
+import '../DistrictOverview/DistrictOverview.css';
+import '../RMMonitoring/RMMonitoring.css';
 import './AgentMonitoring.css';
 import AuthImage from '../../../../../../Core/src/auth/AuthImage';
 
