@@ -738,6 +738,30 @@ export const backOfficeService = {
     return unwrapResponse(response);
   },
 
+  /** Retrieve all application employment & income records. */
+  getEmploymentIncomeDetails: async () => {
+    const response = await axiosInstance.get(BACK_OFFICE_ENDPOINTS.EMPLOYMENT_INCOME_DETAILS);
+    return unwrapResponse(response);
+  },
+
+  /** Retrieve all application address records. */
+  getAddressDetails: async () => {
+    const response = await axiosInstance.get(BACK_OFFICE_ENDPOINTS.ADDRESS_DETAILS);
+    return unwrapResponse(response);
+  },
+
+  /** Retrieve all application KYC document records. */
+  getApplicationKycDocuments: async () => {
+    const response = await axiosInstance.get(BACK_OFFICE_ENDPOINTS.KYC_DOCUMENTS);
+    return unwrapResponse(response);
+  },
+
+  /** Retrieve all application personal information records. */
+  getApplicationPersonalInformation: async () => {
+    const response = await axiosInstance.get(BACK_OFFICE_ENDPOINTS.PERSONAL_INFORMATION);
+    return unwrapResponse(response);
+  },
+
   /**
    * Create an application bank existing loan record.
    * @param {object} payload - { applicationEmploymentIncomeDetailsId, bankId, bankBranchId, accountNumber, noOfActiveLoans, noOfActiveCreditCards, isPrimaryBank, createdBy }

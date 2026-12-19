@@ -2765,7 +2765,12 @@ export default function CustomerVerification({
       verificationData?.employmentIncome?.raw ||
       [];
     const empList = Array.isArray(rawEmp) ? rawEmp : (rawEmp ? [rawEmp] : []);
-    return empList[selectedApplicantSequence] || null;
+    const hasSequenceInfo = empList.some((row) => (row?.applicantSequence ?? row?.ApplicantSequence) != null);
+    const bySequence = empList.find((row) => {
+      const seq = row?.applicantSequence ?? row?.ApplicantSequence;
+      return seq != null && Number(seq) === Number(selectedApplicantSequence);
+    });
+    return bySequence || (hasSequenceInfo ? null : empList[selectedApplicantSequence]) || null;
   }, [verificationData, selectedApplicantSequence]);
 
   const selectedEmploymentIncomeDetailsId = useMemo(() => {
@@ -12456,6 +12461,31 @@ export default function CustomerVerification({
     }));
   }, [resolvedAppRoi, resolvedAppTenure]);
 
+  // The saved proposed loan takes priority over the application product ROI/tenure,
+  // because these fields are sent to RTR as manual overrides.
+  const hydratedProposedLoanKeyRef = useRef('');
+  useEffect(() => {
+    if (!activeProposedLoan) return;
+    const roi = activeProposedLoan.proposedROI ?? activeProposedLoan.proposedRoi ?? activeProposedLoan.ProposedROI;
+    const tenure =
+      activeProposedLoan.proposedTenureMonths ??
+      activeProposedLoan.proposedTenure ??
+      activeProposedLoan.ProposedTenureMonths;
+    const amount =
+      activeProposedLoan.proposedLoanAmount ??
+      activeProposedLoan.recommendedLoanAmount ??
+      activeProposedLoan.ProposedLoanAmount;
+    const key = [calculationAppProdId, selectedApplicantSequence, roi, tenure, amount].join('|');
+    if (hydratedProposedLoanKeyRef.current === key) return;
+    hydratedProposedLoanKeyRef.current = key;
+    setProposedLoan((previous) => ({
+      ...previous,
+      manualROI: roi != null && Number(roi) > 0 ? String(roi) : previous.manualROI,
+      manualTenureMonths: tenure != null && Number(tenure) > 0 ? String(tenure) : previous.manualTenureMonths,
+      recommendedLoanAmount: amount != null && Number(amount) > 0 ? String(amount) : previous.recommendedLoanAmount,
+    }));
+  }, [activeProposedLoan, calculationAppProdId, selectedApplicantSequence]);
+
   // Real active existing loans resolved specifically for the selected applicant
   const selectedApplicantActiveLoans = useMemo(() => {
     const targetEmpId = selectedEmploymentIncomeDetailsId;
@@ -15648,8 +15678,22 @@ export default function CustomerVerification({
                           <div className="bo-cv-rtr-result-row" role="row">
                             <span className="bo-cv-rtr-result-label" role="rowheader">EMI Factor @ IRR / Tenor</span>
                             <span className="bo-cv-rtr-result-val" role="cell">
+                              {(currentRtrAssessment.emiAmountFactor ?? currentRtrAssessment.EMIAmountFactor ?? currentRtrAssessment.emiFactor ?? currentRtrAssessment.EMIFactor) != null
+                                ? Number(
+                                    currentRtrAssessment.emiAmountFactor ??
+                                    currentRtrAssessment.EMIAmountFactor ??
+                                    currentRtrAssessment.emiFactor ??
+                                    currentRtrAssessment.EMIFactor
+                                  ).toLocaleString('en-IN', { minimumFractionDigits: 2, maximumFractionDigits: 2 })
+                                : '—'}
+                            </span>
+                          </div>
+
+                          <div className="bo-cv-rtr-result-row" role="row">
+                            <span className="bo-cv-rtr-result-label" role="rowheader">Proposed EMI</span>
+                            <span className="bo-cv-rtr-result-val" role="cell">
                               {(activeProposedLoan?.proposedEMI ?? activeProposedLoan?.ProposedEMI) != null
-                                ? Number(activeProposedLoan.proposedEMI ?? activeProposedLoan.ProposedEMI).toFixed(2)
+                                ? Number(activeProposedLoan.proposedEMI ?? activeProposedLoan.ProposedEMI).toLocaleString('en-IN', { minimumFractionDigits: 2, maximumFractionDigits: 2 })
                                 : '—'}
                             </span>
                           </div>

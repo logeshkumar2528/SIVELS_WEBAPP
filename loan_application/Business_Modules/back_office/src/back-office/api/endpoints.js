@@ -46,6 +46,10 @@ export const BACK_OFFICE_ENDPOINTS = {
   BANK_ACTIVE_LOAN_BY_ID: (id) =>
     `/ApplicationBankActiveLoanDetails/${encodeURIComponent(id)}`,
   BANK_EXISTING_LOANS: '/ApplicationBankExistingLoanDetails',
+  EMPLOYMENT_INCOME_DETAILS: '/ApplicationEmploymentIncomeDetails',
+  ADDRESS_DETAILS: '/ApplicationAddressDetails',
+  KYC_DOCUMENTS: '/ApplicationKYCDocuments',
+  PERSONAL_INFORMATION: '/ApplicationPersonalInformation',
   BANK_EXISTING_LOAN_BY_ID: (id) =>
     `/ApplicationBankExistingLoanDetails/${encodeURIComponent(id)}`,
 

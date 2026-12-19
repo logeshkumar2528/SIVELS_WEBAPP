@@ -20,6 +20,7 @@ const UserGroupAssignments = lazy(() => import('../pages/Users/UserGroupAssignme
 const Users = lazy(() => import('../pages/Users/Users'));
 const EmploymentTypeDocumentMapping = lazy(() => import('../pages/EmploymentTypeDocumentMapping/EmploymentTypeDocumentMapping'));
 const CustomerApp = lazy(() => import('../../../Business_Modules/customer_module/src/App'));
+const EsignCompletePage = lazy(() => import('../features/esign/pages/EsignCompletePage'));
 
 const PageLoading = () => <div role="status" aria-live="polite">Loading…</div>;
 const SuspendedPage = ({ children }) => (
@@ -102,6 +103,9 @@ const AppRoutes = () => {
       <Route path="/investors/login" element={<Navigate to="/login" replace />} />
       <Route path="/company/login" element={<Navigate to="/login" replace />} />
       <Route path="/client" element={<Navigate to="/login" replace />} />
+
+      {/* eSign RedirectUrl completion page */}
+      <Route path="/esign/complete" element={<SuspendedPage><EsignCompletePage /></SuspendedPage>} />
 
       {/* ── DASHBOARDS (rendered by vite multi-module router per URL prefix) */}
       {adminRoutes.map((route) => (

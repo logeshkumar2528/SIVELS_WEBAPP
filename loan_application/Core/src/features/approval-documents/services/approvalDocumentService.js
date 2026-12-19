@@ -222,6 +222,7 @@ export const approvalDocumentService = {
     operationsFurtherDisbursementRequestId,
     operationsForeclosureCalculationId,
     existingDocumentId,
+    signatureSlotsJson,
   }) => {
     const missing = [];
     if (!pdf) missing.push('PDF');
@@ -275,6 +276,12 @@ export const approvalDocumentService = {
     }
     if (hasForeclosureCalcBinding) {
       formData.append('operationsForeclosureCalculationId', String(operationsForeclosureCalculationId));
+    }
+    if (signatureSlotsJson !== undefined && signatureSlotsJson !== null && signatureSlotsJson !== '') {
+      const serializedSlots = typeof signatureSlotsJson === 'string'
+        ? signatureSlotsJson
+        : JSON.stringify(signatureSlotsJson);
+      formData.append('signatureSlotsJson', serializedSlots);
     }
 
     const existingDocument = existingDocumentId
