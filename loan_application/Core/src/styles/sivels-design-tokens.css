@@ -1,0 +1,78 @@
+/*
+ * Sivels Finance design tokens
+ * ----------------------------
+ * Namespaced tokens for the incremental ERP UI standardisation work.
+ * Legacy module tokens remain untouched; new shared presentation styles
+ * should consume these --sivels-* values.
+ */
+
+:root {
+  --sivels-primary: #0F7A4C;
+  --sivels-primary-hover: #15692F;
+  --sivels-primary-light: #EAF5EE;
+  --sivels-primary-muted: #B9DCC6;
+  --sivels-accent: #22C55E;
+
+  --sivels-bg: #F4F7F5;
+  --sivels-surface: #FFFFFF;
+  --sivels-surface-hover: #F7FBF8;
+  --sivels-border: #E4EDE7;
+  --sivels-border-light: #EDF3EE;
+
+  --sivels-text-primary: #1A2320;
+  --sivels-text-secondary: #3D5245;
+  --sivels-text-muted: #7A9485;
+  --sivels-text-inverse: #FFFFFF;
+
+  /* Compatibility aliases. Semantic status values live in
+     sivels-status-tokens.css and remain independent of the brand tokens. */
+  --sivels-success-bg: var(--sivels-status-approved-bg);
+  --sivels-success-text: var(--sivels-status-approved-text);
+  --sivels-warning-bg: var(--sivels-status-pending-bg);
+  --sivels-warning-text: var(--sivels-status-pending-text);
+  --sivels-danger-bg: var(--sivels-status-rejected-bg);
+  --sivels-danger-text: var(--sivels-status-rejected-text);
+  --sivels-info-bg: var(--sivels-status-progress-bg);
+  --sivels-info-text: var(--sivels-status-progress-text);
+
+  --sivels-font-family: Inter, ui-sans-serif, system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
+  --sivels-font-size-page-title: 1.25rem;
+  --sivels-font-size-section-heading: 1rem;
+  --sivels-font-size-table-header: 0.72rem;
+  --sivels-font-size-table-body: 0.78rem;
+  --sivels-font-size-customer-name: 0.78rem;
+  --sivels-font-size-secondary: 0.68rem;
+  --sivels-font-size-label: 0.68rem;
+  --sivels-font-size-control: 0.78rem;
+  --sivels-font-size-button: 0.78rem;
+  --sivels-font-size-status: 0.68rem;
+  --sivels-font-size-pagination: 0.78rem;
+  --sivels-font-weight-regular: 400;
+  --sivels-font-weight-medium: 500;
+  --sivels-font-weight-semibold: 600;
+  --sivels-font-weight-bold: 700;
+  --sivels-line-height-tight: 1.2;
+  --sivels-line-height-normal: 1.4;
+  --sivels-line-height-relaxed: 1.5;
+  --sivels-font-xs: 0.68rem;
+  --sivels-font-sm: 0.78rem;
+  --sivels-font-base: 0.82rem;
+  --sivels-font-md: 0.9rem;
+  --sivels-font-lg: 1rem;
+
+  --sivels-space-1: 4px;
+  --sivels-space-2: 8px;
+  --sivels-space-3: 12px;
+  --sivels-space-4: 16px;
+  --sivels-space-5: 20px;
+  --sivels-space-6: 24px;
+
+  --sivels-radius-sm: 4px;
+  --sivels-radius-md: 6px;
+  --sivels-radius-lg: 8px;
+  --sivels-radius-full: 999px;
+
+  --sivels-shadow-sm: 0 1px 4px rgba(22, 34, 25, 0.07);
+  --sivels-control-height: 38px;
+  --sivels-avatar-size: 32px;
+}

@@ -45,7 +45,7 @@ export const STATUS_CONFIG = {
   },
   rejected: {
     label:      'Application Rejected',
-    badgeClass: 'status-badge--returned',
+    badgeClass: 'status-badge--rejected',
   },
   returned: {
     label:      'Application Returned',

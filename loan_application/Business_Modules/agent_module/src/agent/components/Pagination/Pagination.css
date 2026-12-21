@@ -19,7 +19,7 @@
 /* ENTRY SUMMARY */
 .pagination-summary {
   font-size: 12px;
-  font-family: var(--font-family-base);
+  font-family: var(--sivels-font-family);
   color: var(--color-text-muted);
   margin: 0;
   white-space: nowrap;
@@ -45,7 +45,7 @@
   background-color: var(--color-surface);
   border-radius: var(--radius-sm);
   font-size: 12px;
-  font-family: var(--font-family-base);
+  font-family: var(--sivels-font-family);
   font-weight: 500;
   color: var(--color-text-secondary);
   cursor: pointer;

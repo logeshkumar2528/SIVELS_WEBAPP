@@ -67,7 +67,7 @@ export default function EMIHistory() {
   const changeStatus = (event) => { setStatus(event.target.value); setPage(1); };
   const changePageSize = (size) => { setPageSize(size); setPage(1); };
 
-  return <div className="emi-history-page">
+  return <div className="emi-history-page sivels-page sivels-listing-page">
     <header className="emi-page-heading"><h1>EMI History</h1><p>View your all EMI payments in one place</p></header>
     <section className="emi-loan-banner"><div className="emi-loan-id"><span className="emi-building"><Building2 size={25} /></span><div><small>Loan Account Number</small><strong>{officialLoanAccountNumber}</strong><b>{loanType}</b></div><span className="emi-active-badge">{hasApprovedLoan ? 'Active' : (loadingIdentifier ? 'Checking…' : 'No Active Loan')}</span></div><div className="emi-loan-metrics"><BannerMetric label="Loan Amount" value={loanAmount} /><BannerMetric label="EMI Amount" value="₹4,980" /><BannerMetric label="Tenure" value="36 Months" /><BannerMetric label="EMI Paid" value="18" /><BannerMetric label="EMI Remaining" value="18" /></div></section>
     <section className="emi-filter-bar"><label>Filter by Status<select value={status} onChange={changeStatus}><option>All</option><option>Paid</option><option>Upcoming</option><option>Overdue</option></select><ChevronDown size={16} /></label><label>From Date<span className="date-input">Select date <CalendarDays size={16} /></span></label><label>To Date<span className="date-input">Select date <CalendarDays size={16} /></span></label><button type="button" className="export-csv"><Download size={17} /> Export CSV</button></section>

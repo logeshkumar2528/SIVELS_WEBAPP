@@ -68,7 +68,7 @@
 }
 
 .sidebar-brand-title {
-  font-family: 'Inter', sans-serif;
+  font-family: var(--sivels-font-family);
   font-weight: 700;
   font-size: 1rem;
   color: var(--primary);
@@ -76,7 +76,7 @@
 }
 
 .sidebar-brand-subtitle {
-  font-family: 'Inter', sans-serif;
+  font-family: var(--sivels-font-family);
   font-weight: 500;
   font-size: 0.75rem;
   color: var(--text-muted);
@@ -136,7 +136,7 @@
 
 .sidebar-item-label {
   margin-left: 14px;
-  font-family: 'Inter', sans-serif;
+  font-family: var(--sivels-font-family);
   font-weight: 500;
   font-size: 0.9375rem;
   opacity: 1;
@@ -244,7 +244,7 @@
 }
 
 .profile-name {
-  font-family: 'Inter', sans-serif;
+  font-family: var(--sivels-font-family);
   font-weight: 600;
   font-size: 0.875rem;
   color: #1e293b;
@@ -252,7 +252,7 @@
 }
 
 .profile-id {
-  font-family: 'Inter', sans-serif;
+  font-family: var(--sivels-font-family);
   font-weight: 500;
   font-size: 0.75rem;
   color: var(--text-muted);

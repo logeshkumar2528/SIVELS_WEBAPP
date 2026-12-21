@@ -44,8 +44,8 @@
   justify-content: center;
   width: 3.5rem;
   height: 3.5rem;
-  background-color: #f0fdf4;
-  color: #15803d;
+  background-color: var(--sivels-primary-light);
+  color: var(--sivels-primary);
   border-radius: 50%;
 }
 

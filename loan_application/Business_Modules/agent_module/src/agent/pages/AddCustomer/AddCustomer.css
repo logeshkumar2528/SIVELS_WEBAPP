@@ -58,7 +58,7 @@
   width: 28px;
   height: 28px;
   border-radius: 6px;
-  background-color: #EAF5EE;
+  background-color: var(--sivels-primary-light);
   color: #1A7A3C;
   display: flex;
   align-items: center;
@@ -603,7 +603,7 @@
 }
 
 .btn-submit:hover:not(:disabled) {
-  background-color: #15692F;
+  background-color: var(--sivels-primary-hover);
   box-shadow: 0 2px 6px rgba(26, 122, 60, 0.25);
 }
 
@@ -799,7 +799,7 @@
 }
 
 .agent-confirm-modal-btn-confirm:hover:not(:disabled) {
-  background-color: #15692F;
+  background-color: var(--sivels-primary-hover);
 }
 
 .agent-confirm-modal-btn-cancel:disabled,

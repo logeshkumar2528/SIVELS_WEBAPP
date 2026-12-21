@@ -120,9 +120,9 @@
   gap: 7px;
   flex: 0 0 auto;
   padding: 8px 11px;
-  color: var(--maker-dashboard-primary);
-  background: #EAF2EC;
-  border: 1px solid #C9DCCF;
+  color: var(--sivels-status-draft-text);
+  background: var(--sivels-status-draft-bg);
+  border: 1px solid var(--sivels-status-draft-border);
   border-radius: 999px;
   font-size: 0.78rem;
   font-weight: 700;
@@ -460,6 +460,16 @@
   font-weight: 700;
   white-space: normal;
 }
+
+.operations-maker-dashboard-status.status-badge--new { color: var(--sivels-status-new-text); background: var(--sivels-status-new-bg); border-color: var(--sivels-status-new-border); }
+.operations-maker-dashboard-status.status-badge--pending { color: var(--sivels-status-pending-text); background: var(--sivels-status-pending-bg); border-color: var(--sivels-status-pending-border); }
+.operations-maker-dashboard-status.status-badge--progress { color: var(--sivels-status-progress-text); background: var(--sivels-status-progress-bg); border-color: var(--sivels-status-progress-border); }
+.operations-maker-dashboard-status.status-badge--submitted { color: var(--sivels-status-submitted-text); background: var(--sivels-status-submitted-bg); border-color: var(--sivels-status-submitted-border); }
+.operations-maker-dashboard-status.status-badge--returned { color: var(--sivels-status-returned-text); background: var(--sivels-status-returned-bg); border-color: var(--sivels-status-returned-border); }
+.operations-maker-dashboard-status.status-badge--rejected { color: var(--sivels-status-rejected-text); background: var(--sivels-status-rejected-bg); border-color: var(--sivels-status-rejected-border); }
+.operations-maker-dashboard-status.status-badge--approved { color: var(--sivels-status-approved-text); background: var(--sivels-status-approved-bg); border-color: var(--sivels-status-approved-border); }
+.operations-maker-dashboard-status.status-badge--closed { color: var(--sivels-status-closed-text); background: var(--sivels-status-closed-bg); border-color: var(--sivels-status-closed-border); }
+.operations-maker-dashboard-status.status-badge--disbursed { color: var(--sivels-status-disbursed-text); background: var(--sivels-status-disbursed-bg); border-color: var(--sivels-status-disbursed-border); }
 
 .operations-maker-dashboard-table td {
   color: var(--maker-dashboard-text);

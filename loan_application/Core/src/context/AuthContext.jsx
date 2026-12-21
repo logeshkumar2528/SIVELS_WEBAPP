@@ -1,8 +1,26 @@
-import React, { createContext, useContext, useState } from "react";
+import React, { createContext, useContext, useEffect, useState } from "react";
 import { clearSession } from "../auth/tokenStore";
 import { getStoredUser } from "../auth/session";
+import { PERMISSIONS_CHANGED_EVENT } from "../auth/permissions";
 
 const AuthContext = createContext(null);
+
+function readStoredUser() {
+  try {
+    return getStoredUser() || null;
+  } catch {
+    return null;
+  }
+}
+
+function sameStoredUser(previous, next) {
+  if (previous === next) return true;
+  try {
+    return JSON.stringify(previous || null) === JSON.stringify(next || null);
+  } catch {
+    return false;
+  }
+}
 
 export const AuthProvider = ({ children }) => {
   // Initialize state using tab-aware and route-aware session resolution
@@ -31,6 +49,33 @@ export const AuthProvider = ({ children }) => {
       return [];
     }
   });
+
+  useEffect(() => {
+    const syncFromSession = () => {
+      const nextUser = readStoredUser();
+      setCurrentUser((previousUser) => (
+        sameStoredUser(previousUser, nextUser) ? previousUser : nextUser
+      ));
+    };
+
+    const handleStorage = (event) => {
+      if (
+        event.key === null
+        || event.key === 'sivels_currentUser'
+        || event.key === 'sivels_logout_event'
+        || event.key?.startsWith('sivels_session_')
+      ) {
+        syncFromSession();
+      }
+    };
+
+    window.addEventListener(PERMISSIONS_CHANGED_EVENT, syncFromSession);
+    window.addEventListener('storage', handleStorage);
+    return () => {
+      window.removeEventListener(PERMISSIONS_CHANGED_EVENT, syncFromSession);
+      window.removeEventListener('storage', handleStorage);
+    };
+  }, []);
 
   const login = (userData, backendResponse) => {
     setCurrentUser(userData);
@@ -70,6 +115,9 @@ export const AuthProvider = ({ children }) => {
     setRoles(userRoles);
     localStorage.setItem('sivels_permissions', JSON.stringify(generatedPermissions));
     localStorage.setItem('sivels_roles', JSON.stringify(userRoles));
+    if (typeof window !== 'undefined') {
+      window.dispatchEvent(new CustomEvent(PERMISSIONS_CHANGED_EVENT));
+    }
   };
 
   const logout = () => {
@@ -77,6 +125,9 @@ export const AuthProvider = ({ children }) => {
     setPermissions([]);
     setRoles([]);
     clearSession();
+    if (typeof window !== 'undefined') {
+      window.dispatchEvent(new CustomEvent(PERMISSIONS_CHANGED_EVENT));
+    }
   };
 
   const hasPermission = (permission) => {

@@ -540,7 +540,7 @@ function SubmissionHistory() {
   }
 
   return (
-    <div className="submission-history">
+    <div className="submission-history sivels-page sivels-listing-page">
       {/* Main Table Card */}
       <div className="submission-history-card">
         {submitSuccess && (

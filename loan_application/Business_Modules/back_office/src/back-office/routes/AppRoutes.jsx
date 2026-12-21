@@ -128,7 +128,6 @@ export default function AppRoutes() {
             <ProtectedRoute>
               <LayoutWrapper
                 title="District Overview"
-                subtitle="Real-time monitoring of Tamil Nadu district branches, RM allocations, and loan disbursals."
               >
                 <DistrictOverview />
               </LayoutWrapper>
@@ -158,7 +157,6 @@ export default function AppRoutes() {
             <ProtectedRoute>
               <LayoutWrapper
                 title="RM Monitoring"
-                subtitle="Supervise active Relationship Managers, assigned field agents, and performance metrics."
               >
                 <RMMonitoring />
               </LayoutWrapper>
@@ -188,7 +186,6 @@ export default function AppRoutes() {
             <ProtectedRoute>
               <LayoutWrapper
                 title="Agent Monitoring"
-                subtitle="Track ground-level loan sourcing agents, active applications, and conversion rates."
               >
                 <AgentMonitoring />
               </LayoutWrapper>
@@ -218,7 +215,6 @@ export default function AppRoutes() {
             <ProtectedRoute>
               <LayoutWrapper
                 title="Customer Monitoring"
-                subtitle="Track customer loan applications, verification statuses, and operational workflows."
               >
                 <CustomerMonitoring />
               </LayoutWrapper>
@@ -269,7 +265,6 @@ export default function AppRoutes() {
             <ProtectedRoute>
               <LayoutWrapper
                 title="Submit to Credit Manager"
-                subtitle="Review completed applications and prepare documents for Credit Manager submission."
               >
                 <SubmitToCredit />
               </LayoutWrapper>
@@ -299,7 +294,6 @@ export default function AppRoutes() {
             <ProtectedRoute>
               <LayoutWrapper
                 title="Returned by Credit Manager"
-                subtitle="Applications the Credit Manager sent back for correction, with the remarks on what to fix."
               >
                 <ReturnedByCredit />
               </LayoutWrapper>

@@ -12,6 +12,7 @@ import { useOperationsApplication } from '../../../context/OperationsApplication
 import { getWorkflowStatusName } from '../../../components/operationsDashboardUtils';
 import { buildOperationsRoute, ROUTES } from '../../../config/routeConfig';
 import { extractApiErrorMessage } from '../../../../../../Core/src/utils/apiErrorHandler';
+import { getSivelsStatusClassName } from '../../../../../../Core/src/utils/statusPresentation';
 import './PendingApplications.css';
 
 const PAGE_SIZE = 10;
@@ -136,7 +137,7 @@ export default function PendingApplications() {
 
   return (
     <OperationsLayout title="Pending Applications">
-      <div className="operations-new-applications-page">
+      <div className="operations-new-applications-page sivels-page sivels-listing-page">
         <section className="operations-new-applications-card" aria-label="Pending Applications list">
           <div className="operations-new-applications-toolbar">
             <label className="operations-new-applications-search-field">
@@ -170,7 +171,7 @@ export default function PendingApplications() {
           ) : (
             <>
               <div className="operations-new-applications-table-wrap">
-                <table className="operations-new-applications-table">
+                <table className="operations-new-applications-table operations-new-applications-table--document-queue">
                   <thead>
                     <tr>
                       <th scope="col">S.NO</th>
@@ -201,7 +202,7 @@ export default function PendingApplications() {
                         </td>
                         <td>
                           <div className="operations-new-applications-status">
-                            <span className="operations-new-applications-status-chip">
+                            <span className={`operations-new-applications-status-chip ${getSivelsStatusClassName(application.workflowStatusCode || application.requestStatus || application.status)}`}>
                               {getPendingStatusLabel(application)}
                             </span>
                           </div>

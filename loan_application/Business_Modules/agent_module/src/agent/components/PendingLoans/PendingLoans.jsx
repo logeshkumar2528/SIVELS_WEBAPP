@@ -34,7 +34,7 @@ function PendingLoans() {
 
 
   return (
-    <div className="pending-loans">
+    <div className="pending-loans sivels-page sivels-listing-page">
       {/* Header */}
       <div className="pending-loans-header">
         <div>

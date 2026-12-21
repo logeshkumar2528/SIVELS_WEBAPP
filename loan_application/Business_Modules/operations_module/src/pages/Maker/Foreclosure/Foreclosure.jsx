@@ -10,6 +10,7 @@ import { useOperationsApplication } from '../../../context/OperationsApplication
 import OperationsLayout from '../../../layouts/OperationsLayout';
 import { buildOperationsRoute, ROUTES } from '../../../config/routeConfig';
 import { getForeclosureApiErrorMessage } from '../../../services/operationsForeclosureService';
+import { getSivelsStatusClassName } from '../../../../../../Core/src/utils/statusPresentation';
 import {
   FORECLOSURE_ELIGIBILITY_EXCLUSION_STATUSES,
   getForeclosureRequestIdentityKey,
@@ -343,7 +344,7 @@ export default function Foreclosure() {
 
   return (
     <OperationsLayout title="Foreclosure" subtitle="Operations Maker workflow">
-      <div className="operations-new-applications-page operations-foreclosure-workspace">
+      <div className="operations-new-applications-page operations-foreclosure-workspace sivels-page sivels-listing-page">
         <nav className="operations-foreclosure-tabs" aria-label="Foreclosure request views">
           {TAB_DEFINITIONS.map((tab) => (
             <button
@@ -427,7 +428,7 @@ export default function Foreclosure() {
                           <td>{displayValue(loan.loanProductName)}</td>
                           <td>
                             <div className="operations-new-applications-status">
-                              <span className="operations-new-applications-status-chip">{statusLabel(loan.operationsStatus)}</span>
+                              <span className={`operations-new-applications-status-chip ${getSivelsStatusClassName(loan.operationsStatus)}`}>{statusLabel(loan.operationsStatus)}</span>
                               {loan.identityStatus !== 'verified' && <small>{loan.identityError || 'Loan identity could not be verified.'}</small>}
                             </div>
                           </td>
@@ -486,7 +487,7 @@ export default function Foreclosure() {
                         <td>{formatAmount(readValue(request, 'finalForeclosureAmount', 'FinalForeclosureAmount'))}</td>
                         <td>
                           <div className="operations-new-applications-status">
-                            <span className="operations-new-applications-status-chip">{requestStatusLabel(request.requestStatus)}</span>
+                            <span className={`operations-new-applications-status-chip ${getSivelsStatusClassName(request.requestStatus)}`}>{requestStatusLabel(request.requestStatus)}</span>
                             {request.requestStatus === 'RETURNED' && <small>Checker remarks: {displayValue(request.checkerRemarks || 'No remarks provided')}</small>}
                           </div>
                         </td>

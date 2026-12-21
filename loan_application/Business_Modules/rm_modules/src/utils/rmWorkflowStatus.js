@@ -71,10 +71,13 @@ export function matchesRmStatusFilter(workflowStatus, filterValue) {
 
 export function getRmStatusVariant(workflowStatus) {
   const code = workflowStatus?.workflowStatusCode;
+  if (isFinalOperationsStatus(code) || isFinalOperationsStatus(workflowStatus?.operationsStatus)) return 'disbursed';
   if (code === RM_WORKFLOW_CODES.NEW) return 'new';
-  if (code === RM_WORKFLOW_CODES.RETURNED_TO_RM || code === RM_WORKFLOW_CODES.RETURNED_TO_BO || code === RM_WORKFLOW_CODES.APPLICATION_REJECTED) return 'returned';
+  if (code === RM_WORKFLOW_CODES.APPLICATION_REJECTED) return 'rejected';
+  if (code === RM_WORKFLOW_CODES.RETURNED_TO_RM || code === RM_WORKFLOW_CODES.RETURNED_TO_BO) return 'returned';
   if (code === RM_WORKFLOW_CODES.CREDIT_APPROVED) return 'approved';
-  if (code && DOWNSTREAM_CODES.has(code)) return 'review';
-  if (code === RM_WORKFLOW_CODES.RM_PENDING || code === RM_WORKFLOW_CODES.RM_IN_PROGRESS) return 'review';
+  if (code === RM_WORKFLOW_CODES.RM_PENDING || code === RM_WORKFLOW_CODES.BO_PENDING || code === RM_WORKFLOW_CODES.CM_APPROVAL_PENDING || code === RM_WORKFLOW_CODES.CH_APPROVAL_PENDING) return 'pending';
+  if (code === RM_WORKFLOW_CODES.RM_IN_PROGRESS || code === RM_WORKFLOW_CODES.BO_IN_PROGRESS || code === RM_WORKFLOW_CODES.CM_REVIEW_IN_PROGRESS || code === RM_WORKFLOW_CODES.CH_REVIEW_IN_PROGRESS || code === RM_WORKFLOW_CODES.MAKER_IN_PROGRESS) return 'progress';
+  if (code && DOWNSTREAM_CODES.has(code)) return 'submitted';
   return 'inactive';
 }

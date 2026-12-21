@@ -9,6 +9,7 @@ import StepReview from './components/StepReview';
 import { masterService } from '../../../../../../Core/src/services/masterService';
 import { agentCustomerService } from '../../../../../../Core/src/services/agentCustomerService';
 import { formatIndianAmount, getRawAmount, parseAmountToNumber } from '../../../../../../Core/src/utils/amountHelper';
+import { serializeDateOfBirth } from '../../../../../../Core/src/utils/dateHelper';
 import './CustomerOnboarding.css';
 
 const steps = [
@@ -139,7 +140,7 @@ const CustomerOnboarding = () => {
         mobileNumber: formData.mobileNumber,
         firstName: formData.firstName,
         lastName: formData.lastName,
-        dateOfBirth: formData.dateOfBirth ? new Date(formData.dateOfBirth).toISOString() : null,
+        dateOfBirth: serializeDateOfBirth(formData.dateOfBirth),
         gender: formData.gender,
         maritalStatus: formData.maritalStatus,
         email: formData.email,

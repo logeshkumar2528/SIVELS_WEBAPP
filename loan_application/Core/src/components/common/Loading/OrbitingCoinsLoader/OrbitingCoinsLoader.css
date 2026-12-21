@@ -14,7 +14,7 @@
   align-items: center;
   justify-content: center;
   gap: 14px;
-  font-family: "Inter", sans-serif;
+  font-family: var(--sivels-font-family);
 }
 
 .ocl-orbit-stage {

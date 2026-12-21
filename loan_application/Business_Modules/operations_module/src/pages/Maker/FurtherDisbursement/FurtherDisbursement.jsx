@@ -372,7 +372,7 @@ export default function FurtherDisbursement() {
 
   return (
     <OperationsLayout title="Further Disbursement" subtitle="Operations Maker workspace">
-      <div className="operations-further-disbursement-page">
+      <div className="operations-further-disbursement-page sivels-page sivels-listing-page">
         {startRequestError && <div className="operations-further-disbursement-alert operations-further-disbursement-alert--error" role="alert"><TriangleAlert size={17} aria-hidden="true" /><span>{startRequestError}</span></div>}
         {selectedLoan ? (
           <FurtherDisbursementLoanDetails

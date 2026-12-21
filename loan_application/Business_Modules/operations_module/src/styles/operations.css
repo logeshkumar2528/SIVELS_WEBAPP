@@ -1,3 +1,22 @@
+.operations-layout {
+  font-family: var(--sivels-font-family);
+  line-height: var(--sivels-line-height-normal);
+}
+
+.operations-layout button,
+.operations-layout input,
+.operations-layout select,
+.operations-layout textarea,
+.operations-layout table,
+.operations-layout th,
+.operations-layout td {
+  font-family: var(--sivels-font-family);
+}
+
+.operations-layout table th {
+  line-height: var(--sivels-line-height-tight);
+}
+
 .operations-page-heading {
   display: flex;
   align-items: flex-start;
@@ -321,21 +340,21 @@
 }
 
 .operations-identity-status-pill.is-active {
-  color: #4ade80;
-  background: rgba(34, 197, 94, 0.2);
-  border: 1px solid rgba(74, 222, 128, 0.35);
+  color: var(--sivels-status-active-text);
+  background: var(--sivels-status-active-bg);
+  border: 1px solid var(--sivels-status-active-border);
 }
 
 .operations-identity-status-pill.is-inactive {
-  color: #fca5a5;
-  background: rgba(239, 68, 68, 0.2);
-  border: 1px solid rgba(239, 68, 68, 0.35);
+  color: var(--sivels-status-inactive-text);
+  background: var(--sivels-status-inactive-bg);
+  border: 1px solid var(--sivels-status-inactive-border);
 }
 
 .operations-identity-status-pill.is-unknown {
-  color: #d1d5db;
-  background: rgba(255, 255, 255, 0.12);
-  border: 1px solid rgba(255, 255, 255, 0.2);
+  color: var(--sivels-status-draft-text);
+  background: var(--sivels-status-draft-bg);
+  border: 1px solid var(--sivels-status-draft-border);
 }
 
 .operations-identity-status-dot {

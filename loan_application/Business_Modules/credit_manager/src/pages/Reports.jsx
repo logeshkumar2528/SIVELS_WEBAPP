@@ -28,9 +28,9 @@ function formatAggregate(summary, suffix = '') {
 }
 
 const REPORT_STATUSES = [
-  ...CREDIT_MANAGER_PENDING_WORKFLOW_CODES.map((code) => ({ code, legacyStatus: CM_STATUS.PENDING, fallbackLabel: 'Status unavailable', color: '#f59e0b' })),
-  ...CREDIT_MANAGER_APPROVED_WORKFLOW_CODES.map((code) => ({ code, legacyStatus: CM_STATUS.APPROVED, fallbackLabel: 'Status unavailable', color: '#0F7A4C' })),
-  ...CREDIT_MANAGER_REJECTED_WORKFLOW_CODES.map((code) => ({ code, legacyStatus: CM_STATUS.REJECTED, fallbackLabel: 'Status unavailable', color: '#dc2626' })),
+  ...CREDIT_MANAGER_PENDING_WORKFLOW_CODES.map((code) => ({ code, legacyStatus: CM_STATUS.PENDING, fallbackLabel: 'Status unavailable', color: 'var(--sivels-status-pending-text)' })),
+  ...CREDIT_MANAGER_APPROVED_WORKFLOW_CODES.map((code) => ({ code, legacyStatus: CM_STATUS.APPROVED, fallbackLabel: 'Status unavailable', color: 'var(--sivels-status-approved-text)' })),
+  ...CREDIT_MANAGER_REJECTED_WORKFLOW_CODES.map((code) => ({ code, legacyStatus: CM_STATUS.REJECTED, fallbackLabel: 'Status unavailable', color: 'var(--sivels-status-rejected-text)' })),
 ];
 
 export default function Reports() {

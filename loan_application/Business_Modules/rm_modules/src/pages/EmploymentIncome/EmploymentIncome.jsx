@@ -157,7 +157,7 @@ function EmploymentCard({
       <div className="aw-mini-card__body">
         <div className="aw-grid">
           <div className="aw-field">
-            <label className="form-label">Employer / Business Name</label>
+            <label className="form-label">Employer / Business Name <span className="rm-required-star">*</span></label>
             <div className="aw-input-wrapper">
               <Building2 className="aw-input-icon" size={14} />
               <input
@@ -170,7 +170,7 @@ function EmploymentCard({
           </div>
 
           <div className="aw-field">
-            <label className="form-label">Designation / Nature of Business</label>
+            <label className="form-label">Designation / Nature of Business <span className="rm-required-star">*</span></label>
             <div className="aw-input-wrapper">
               <Briefcase className="aw-input-icon" size={14} />
               <input
@@ -183,7 +183,7 @@ function EmploymentCard({
           </div>
 
           <div className="aw-field">
-            <label className="form-label">Employment Nature</label>
+            <label className="form-label">Employment Nature <span className="rm-required-star">*</span></label>
             <div className="aw-input-wrapper">
               <Select
                 error={!!errors.employmentNature}
@@ -198,7 +198,7 @@ function EmploymentCard({
           </div>
 
           <div className="aw-field">
-            <label className="form-label">Qualification</label>
+            <label className="form-label">Qualification <span className="rm-required-star">*</span></label>
             <div className="aw-input-wrapper">
               <Select
                 error={!!errors.qualification}
@@ -214,7 +214,7 @@ function EmploymentCard({
           </div>
 
           <div className="aw-field">
-            <label className="form-label">Industry Type</label>
+            <label className="form-label">Industry Type <span className="rm-required-star">*</span></label>
             <div className="aw-input-wrapper">
               <Select
                 error={!!errors.industryType}
@@ -230,7 +230,7 @@ function EmploymentCard({
           </div>
 
           <div className="aw-field">
-            <label className="form-label">Total Experience (Years)</label>
+            <label className="form-label">Total Experience (Years) <span className="rm-required-star">*</span></label>
             <div className="aw-input-wrapper">
               <Clock className="aw-input-icon" size={14} />
               <input
@@ -246,7 +246,7 @@ function EmploymentCard({
           </div>
 
           <div className="aw-field">
-            <label className="form-label">Gross Monthly Income (Rs.)</label>
+            <label className="form-label">Gross Monthly Income (Rs.) <span className="rm-required-star">*</span></label>
             <div className="aw-input-wrapper">
               <IndianRupee className="aw-input-icon" size={14} />
               <input

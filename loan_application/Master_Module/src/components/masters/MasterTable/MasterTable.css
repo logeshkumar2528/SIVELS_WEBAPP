@@ -69,13 +69,13 @@
 }
 
 .master-action-btn.edit-btn {
-  color: #15803d;
-  background-color: #f0fdf4;
-  border-color: #dcfce7;
+  color: var(--sivels-primary);
+  background-color: var(--sivels-primary-light);
+  border-color: var(--sivels-primary-muted);
 }
 
 .master-action-btn.edit-btn:hover {
-  background-color: #dcfce7;
+  background-color: var(--sivels-primary-muted);
 }
 
 .master-action-btn.delete-btn {
@@ -127,7 +127,7 @@
   width: 2rem;
   height: 2rem;
   border: 3px solid #e2e8f0;
-  border-top-color: #15803d;
+  border-top-color: var(--sivels-primary);
   border-radius: 50%;
   animation: master-spin 1s linear infinite;
 }

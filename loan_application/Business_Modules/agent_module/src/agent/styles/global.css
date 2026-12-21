@@ -6,10 +6,10 @@
 
 :root {
   /* BRAND COLORS */
-  --color-primary:        #1A7A3C;   /* Main brand green */
-  --color-primary-hover:  #15692F;   /* Darker green — hover */
-  --color-primary-light:  #EAF5EE;   /* Light green */
-  --color-primary-muted:  #A8D5B5;   /* Muted green */
+  --color-primary:        var(--sivels-primary);       /* Main brand green */
+  --color-primary-hover:  var(--sivels-primary-hover); /* Darker green hover */
+  --color-primary-light:  var(--sivels-primary-light); /* Light green */
+  --color-primary-muted:  var(--sivels-primary-muted); /* Muted green */
 
   /* SIDEBAR COLORS (EXACT MATCH FROM BACK OFFICE) */
   --color-sidebar-bg:           #162219;  /* Deep forest green */
@@ -27,37 +27,25 @@
   --color-sidebar-link:         #4CAF7D;  /* Support link */
 
   /* SURFACE & BACKGROUND */
-  --color-bg:            #F4F7F5;   /* Page / app background */
-  --color-surface:       #FFFFFF;   /* Card / panel background */
+  --color-bg:            var(--sivels-bg);   /* Page / app background */
+  --color-surface:       var(--sivels-surface);   /* Card / panel background */
   --color-surface-hover: #F9FBF9;   /* Card hover background */
   --color-overlay:       rgba(22, 34, 25, 0.50); /* Drawer backdrop */
 
   /* BORDERS */
-  --color-border:        #E4EDE7;   /* Default border */
+  --color-border:        var(--sivels-border);   /* Default border */
   --color-border-light:  #F0F5F1;   /* Subtle divider */
   --color-input-border:  #CBD5E1;   /* Input field border */
 
   /* TEXT */
-  --color-text-primary:   #1A2320;  /* Headings, values */
-  --color-text-secondary: #3D5245;  /* Sub-labels, headers */
-  --color-text-muted:     #7A9485;  /* Helper, timestamps */
-  --color-text-inverse:   #FFFFFF;  /* Inverse text */
-  --color-text-link:      #1A7A3C;  /* Link color */
-
-  /* STATUS BADGES */
-  --color-status-new-text:       #5A6472;
-  --color-status-new-bg:         #EEF0F2;
-  --color-status-review-text:    #B45309;
-  --color-status-review-bg:      #FEF3C7;
-  --color-status-returned-text:  #B91C1C;
-  --color-status-returned-bg:    #FEE2E2;
-  --color-status-approved-text:  #166534;
-  --color-status-approved-bg:    #DCFCE7;
-  --color-status-disbursed-text: #5B21B6;
-  --color-status-disbursed-bg:   #EDE9FE;
+  --color-text-primary:   var(--sivels-text-primary);  /* Headings, values */
+  --color-text-secondary: var(--sivels-text-secondary);  /* Sub-labels, headers */
+  --color-text-muted:     var(--sivels-text-muted);  /* Helper, timestamps */
+  --color-text-inverse:   var(--sivels-text-inverse);  /* Inverse text */
+  --color-text-link:      var(--sivels-primary);  /* Link color */
 
   /* NAV BADGES */
-  --color-badge-new-bg:       #1A7A3C;
+  --color-badge-new-bg:       var(--sivels-primary);
   --color-badge-new-text:     #FFFFFF;
   --color-badge-review-bg:    #D97706;
   --color-badge-review-text:  #FFFFFF;

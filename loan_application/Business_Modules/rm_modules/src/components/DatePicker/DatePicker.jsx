@@ -1,6 +1,7 @@
 import React, { useState, useRef, useEffect } from 'react';
 import { createPortal } from 'react-dom';
 import { Calendar as CalendarIcon, ChevronLeft, ChevronRight } from 'lucide-react';
+import { formatDateOfBirth, normalizeDateOfBirth } from '../../../../../Core/src/utils/dateHelper';
 import './DatePicker.css';
 
 const MONTHS = [
@@ -22,8 +23,9 @@ function getFirstDayOfMonth(year, month) {
   return new Date(year, month, 1).getDay();
 }
 
-function formatDateDisplay(dateStr) {
+function formatDateDisplay(dateStr, calendarDate) {
   if (!dateStr) return '';
+  if (calendarDate) return formatDateOfBirth(dateStr, String(dateStr));
   const d = new Date(dateStr);
   if (isNaN(d.getTime())) return dateStr;
   const day = String(d.getDate()).padStart(2, '0');
@@ -39,7 +41,8 @@ export default function DatePicker({
   className = "",
   disabled = false,
   error = false,
-  max
+  max,
+  calendarDate = false,
 }) {
   const [isOpen, setIsOpen] = useState(false);
   const [rect, setRect] = useState(null);
@@ -60,7 +63,19 @@ export default function DatePicker({
   const effectivelyDisabled = Boolean(disabled || isFieldsetDisabled || checkFieldsetDisabled());
   
   // Date states for the calendar view
-  const initialDate = value && !isNaN(new Date(value).getTime()) ? new Date(value) : new Date();
+  const parseDateValue = (dateValue) => {
+    if (!dateValue) return null;
+    if (calendarDate) {
+      const normalized = normalizeDateOfBirth(dateValue);
+      if (!normalized) return null;
+      const [year, month, day] = normalized.split('-').map(Number);
+      return new Date(year, month - 1, day);
+    }
+    const parsed = new Date(dateValue);
+    return isNaN(parsed.getTime()) ? null : parsed;
+  };
+
+  const initialDate = parseDateValue(value) || new Date();
   const [viewDate, setViewDate] = useState(initialDate);
 
   useEffect(() => {
@@ -110,8 +125,9 @@ export default function DatePicker({
       });
       
       // Reset view to selected date when opening
-      if (value && !isNaN(new Date(value).getTime())) {
-        setViewDate(new Date(value));
+      const selectedValue = parseDateValue(value);
+      if (selectedValue) {
+        setViewDate(selectedValue);
       } else {
         setViewDate(new Date());
       }
@@ -138,6 +154,12 @@ export default function DatePicker({
   const handleDateSelect = (day) => {
     if (disabled || checkFieldsetDisabled()) return;
     const selected = new Date(viewDate.getFullYear(), viewDate.getMonth(), day);
+    if (calendarDate) {
+      const selectedDate = `${selected.getFullYear()}-${String(selected.getMonth() + 1).padStart(2, '0')}-${String(selected.getDate()).padStart(2, '0')}`;
+      onChange(selectedDate);
+      setIsOpen(false);
+      return;
+    }
     // Format as YYYY-MM-DD for standard input values
     const offset = selected.getTimezoneOffset();
     selected.setMinutes(selected.getMinutes() - offset);
@@ -154,6 +176,12 @@ export default function DatePicker({
   const handleToday = () => {
     if (disabled || checkFieldsetDisabled()) return;
     const today = new Date();
+    if (calendarDate) {
+      const todayDate = `${today.getFullYear()}-${String(today.getMonth() + 1).padStart(2, '0')}-${String(today.getDate()).padStart(2, '0')}`;
+      onChange(todayDate);
+      setIsOpen(false);
+      return;
+    }
     const offset = today.getTimezoneOffset();
     today.setMinutes(today.getMinutes() - offset);
     onChange(today.toISOString().split('T')[0]);
@@ -167,13 +195,13 @@ export default function DatePicker({
     const firstDay = getFirstDayOfMonth(year, month);
     const daysInPrevMonth = getDaysInMonth(year, month - 1);
     
-    const maxDate = max ? new Date(max) : null;
+    const maxDate = parseDateValue(max);
     if (maxDate) maxDate.setHours(23, 59, 59, 999);
     
     const today = new Date();
     today.setHours(0,0,0,0);
     
-    const selectedDate = value ? new Date(value) : null;
+    const selectedDate = parseDateValue(value);
     if (selectedDate) selectedDate.setHours(0,0,0,0);
 
     const days = [];
@@ -239,7 +267,7 @@ export default function DatePicker({
       >
         <CalendarIcon className="aw-datepicker-icon" size={14} />
         <span className={`aw-datepicker-value ${!value ? 'is-placeholder' : ''}`}>
-          {value ? formatDateDisplay(value) : placeholder}
+          {value ? formatDateDisplay(value, calendarDate) : placeholder}
         </span>
       </div>
 

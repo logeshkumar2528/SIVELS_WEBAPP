@@ -483,23 +483,27 @@
 }
 
 .aw-status-pill--required {
-  background: #fef3c7;
-  color: #92400e;
+  background: var(--sivels-status-pending-bg);
+  color: var(--sivels-status-pending-text);
+  border: 1px solid var(--sivels-status-pending-border);
 }
 
 .aw-status-pill--uploaded {
-  background: #dbeafe;
-  color: #1d4ed8;
+  background: var(--sivels-status-new-bg);
+  color: var(--sivels-status-new-text);
+  border: 1px solid var(--sivels-status-new-border);
 }
 
 .aw-status-pill--verified {
-  background: #dcfce7;
-  color: #166534;
+  background: var(--sivels-status-approved-bg);
+  color: var(--sivels-status-approved-text);
+  border: 1px solid var(--sivels-status-approved-border);
 }
 
 .aw-status-pill--muted {
-  background: #eef2f7;
-  color: #5b6472;
+  background: var(--sivels-status-draft-bg);
+  color: var(--sivels-status-draft-text);
+  border: 1px solid var(--sivels-status-draft-border);
 }
 
 .aw-checklist {

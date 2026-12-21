@@ -781,7 +781,9 @@ function KycCard({
       <div className="aw-mini-card__body">
         <div className="aw-grid">
           <div className="aw-field">
-            <label className="form-label">{otpStep === 'otp_sent' ? 'Aadhaar OTP' : 'Aadhaar Number'}</label>
+            <label className="form-label">
+              {otpStep === 'otp_sent' ? 'Aadhaar OTP' : 'Aadhaar Number'} <span className="rm-required-star">*</span>
+            </label>
             <div className="aw-input-wrapper">
               <FileText className="aw-input-icon" size={14} />
               <input
@@ -858,7 +860,7 @@ function KycCard({
           </div>
 
           <div className="aw-field">
-            <label className="form-label">PAN Card No.</label>
+            <label className="form-label">PAN Card No. <span className="rm-required-star">*</span></label>
             <div className="aw-input-wrapper">
               <FileText className="aw-input-icon" size={14} />
               <input
@@ -933,7 +935,7 @@ function KycCard({
           )}
 
           <div className="aw-field">
-            <label className="form-label">Verification Documents</label>
+            <label className="form-label">Verification Documents <span className="rm-required-star">*</span></label>
             <div className="aw-input-wrapper">
               <Select
                 value={person.identityDocumentType}
@@ -970,7 +972,9 @@ function KycCard({
 
           {person.identityDocumentType && numberOfDocs > 0 && (
             <div className="aw-field aw-upload-field">
-              <label className="form-label">Upload Manual Document (ZIP / Image / PDF)</label>
+              <label className="form-label">
+                Upload Manual Document (ZIP / Image / PDF) <span className="rm-required-star">*</span>
+              </label>
               <div className="kyc-upload-container">
                 {Array.from({ length: numberOfDocs }).map((_, slotIdx) => {
                   const stagedFile = selectedDocumentRawFiles[slotIdx];

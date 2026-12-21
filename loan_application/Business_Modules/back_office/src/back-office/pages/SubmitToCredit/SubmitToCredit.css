@@ -17,20 +17,8 @@
 .stc-controls-card {
   background: var(--color-surface);
   border-radius: var(--radius-lg);
-  padding: 16px;
   box-shadow: var(--shadow-sm);
   border: 1px solid var(--color-border);
-  display: flex;
-  flex-direction: column;
-  gap: 12px;
-}
-
-.stc-filter-row-top {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 1rem;
-  flex-wrap: wrap;
 }
 
 .stc-search-bar {
@@ -69,13 +57,6 @@
   outline: none;
   padding: 0 12px 0 34px;
   margin: 0;
-}
-
-.stc-filter-row-bottom {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  gap: 8px;
 }
 
 .stc-select-wrap select,
@@ -350,10 +331,6 @@
 }
 
 @media (max-width: 900px) {
-  .stc-filter-row-top {
-    align-items: stretch;
-  }
-
   .stc-search-bar {
     max-width: none;
   }

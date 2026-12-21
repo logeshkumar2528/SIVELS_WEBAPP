@@ -12,6 +12,7 @@ import { useOperationsApplication } from '../../../context/OperationsApplication
 import { ROUTES } from '../../../config/routeConfig';
 import operationsApplicationService from '../../../services/operationsApplicationService';
 import { extractApiErrorMessage } from '../../../../../../Core/src/utils/apiErrorHandler';
+import { getSivelsStatusClassName } from '../../../../../../Core/src/utils/statusPresentation';
 import { extractWorkflowStatus } from '../../../../../../Core/src/utils/applicationWorkflowStatus';
 import './NewApplications.css';
 
@@ -177,7 +178,7 @@ export default function NewApplications() {
 
   return (
     <OperationsLayout title="New Applications">
-      <div className="operations-new-applications-page">
+      <div className="operations-new-applications-page sivels-page sivels-listing-page">
         <section className="operations-new-applications-card" aria-label="New Applications list">
           <div className="operations-new-applications-toolbar">
             <label className="operations-new-applications-search-field">
@@ -252,7 +253,7 @@ export default function NewApplications() {
                         </td>
                         <td>
                           <div className="operations-new-applications-status">
-                            <span className="operations-new-applications-status-chip">
+                            <span className={`operations-new-applications-status-chip ${getSivelsStatusClassName(application.workflowStatusCode || application.operationsStatus || application.status)}`}>
                               {application.workflowStatusName || 'Status unavailable'}
                             </span>
                           </div>

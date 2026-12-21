@@ -15,6 +15,7 @@ const StatusBadge = memo(function StatusBadge({ status = 'Active' }) {
       style={{
         color: config.textVar,
         backgroundColor: config.bgVar,
+        border: `1px solid ${config.borderVar || 'var(--sivels-status-draft-border)'}`,
       }}
     >
       {config.label}

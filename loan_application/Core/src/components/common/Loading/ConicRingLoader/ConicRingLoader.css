@@ -9,7 +9,7 @@
   align-items: center;
   justify-content: center;
   gap: 16px;
-  font-family: "Inter", sans-serif;
+  font-family: var(--sivels-font-family);
 }
 
 .crl-ring {

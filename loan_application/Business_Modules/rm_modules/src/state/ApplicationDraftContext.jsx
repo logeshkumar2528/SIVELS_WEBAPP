@@ -15,7 +15,7 @@ import {
   resolveApplicantName,
   splitFullName,
 } from '../pages/applicationWizard/flowUtils';
-import { toIstDateInput } from '../utils/dateHelper';
+import { normalizeDateOfBirth, toIstDateInput } from '../utils/dateHelper';
 import { resolveApplicationOwnership } from '../utils/ownershipHelper';
 
 const STORAGE_KEY = 'sivels-rm-onboarding-drafts-v9';
@@ -1436,7 +1436,7 @@ export function mapBackendToApplication(backendData = {}, existingDraft = {}, re
     const fatherOrSpouseName = filled(persRow.fatherSpouseName, persRow.FatherSpouseName, persRow.fatherOrSpouseName, persRow.FatherOrSpouseName, draftPers.fatherOrSpouseName) ?? '';
     const mothersMaidenName = filled(persRow.mothersMaidenName, persRow.MothersMaidenName, draftPers.mothersMaidenName) ?? '';
     const rawDob = filled(persRow.dateOfBirth, persRow.DateOfBirth, draftPers.dateOfBirth);
-    const dateOfBirth = rawDob ? String(rawDob).slice(0, 10) : '';
+    const dateOfBirth = normalizeDateOfBirth(rawDob);
     const religion = filled(persRow.religionId, persRow.ReligionId, persRow.religion, persRow.Religion, draftPers.religion) ?? '';
     const category = filled(persRow.casteId, persRow.CasteId, persRow.category, persRow.Category, draftPers.category) ?? '';
     const gender = filled(persRow.genderId, persRow.GenderId, persRow.gender, persRow.Gender, draftPers.gender) ?? '';

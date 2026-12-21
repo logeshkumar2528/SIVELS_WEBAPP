@@ -13,14 +13,14 @@
 /* Expose the brand palette to Tailwind so utilities align with the tokens.
    e.g. bg-brand, text-brand, ring-brand, from-brand, to-brand-dark ... */
 @theme {
-  --color-brand: #4f46e5;
-  --color-brand-dark: #3730a3;
-  --color-brand-light: #eef2ff;
-  --color-brand-50: #eef2ff;
-  --color-brand-100: #e0e7ff;
-  --color-brand-600: #4f46e5;
-  --color-brand-700: #4338ca;
-  --color-brand-800: #3730a3;
+  --color-brand: var(--sivels-primary);
+  --color-brand-dark: var(--sivels-primary-hover);
+  --color-brand-light: var(--sivels-primary-light);
+  --color-brand-50: var(--sivels-primary-light);
+  --color-brand-100: color-mix(in srgb, var(--sivels-primary) 20%, white);
+  --color-brand-600: var(--sivels-primary);
+  --color-brand-700: var(--sivels-primary-hover);
+  --color-brand-800: var(--sivels-primary-hover);
   --color-ink: #0f172a;
   --color-muted: #94a3b8;
 }

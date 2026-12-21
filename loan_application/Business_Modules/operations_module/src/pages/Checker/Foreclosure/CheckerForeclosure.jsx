@@ -14,6 +14,7 @@ import { buildOperationsRoute, ROUTES } from '../../../config/routeConfig';
 import ForeclosureCalculation from '../../Maker/Foreclosure/ForeclosureCalculation';
 import { getForeclosureApiErrorMessage } from '../../../services/operationsForeclosureService';
 import operationsForeclosureRequestService, { getForeclosureRequestStatusLabel } from '../../../services/operationsForeclosureRequestService';
+import { getSivelsStatusClassName } from '../../../../../../Core/src/utils/statusPresentation';
 import '../../Maker/NewApplications/NewApplications.css';
 import '../../Maker/Foreclosure/Foreclosure.css';
 
@@ -338,7 +339,7 @@ function CheckerForeclosureList() {
 
   return (
     <OperationsLayout title="Foreclosure" subtitle="Operations Checker workflow">
-      <div className="operations-new-applications-page operations-foreclosure-workspace">
+      <div className="operations-new-applications-page operations-foreclosure-workspace sivels-page sivels-listing-page">
         <nav className="operations-foreclosure-tabs" aria-label="Checker foreclosure request views">
           {TAB_DEFINITIONS.map((tab) => (
             <button
@@ -418,7 +419,7 @@ function CheckerForeclosureList() {
                       <td>{displayValue(request.loanProductName)}</td>
                       <td>{request.foreclosureDate ? formatDate(request.foreclosureDate) : '—'}</td>
                       <td>{formatAmount(request.finalForeclosureAmount)}</td>
-                          <td><span className="operations-new-applications-status"><span className="operations-new-applications-status-chip">{getForeclosureRequestStatusLabel(request.requestStatus)}</span></span></td>
+                          <td><span className="operations-new-applications-status"><span className={`operations-new-applications-status-chip ${getSivelsStatusClassName(request.requestStatus)}`}>{getForeclosureRequestStatusLabel(request.requestStatus)}</span></span></td>
                       {activeTab === TAB_KEYS.RETURNED && <td title={displayValue(request.checkerRemarks)}>{displayValue(request.checkerRemarks)}</td>}
                       <td>
                         {(() => {

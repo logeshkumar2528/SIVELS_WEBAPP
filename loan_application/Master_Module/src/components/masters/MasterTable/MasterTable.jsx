@@ -18,7 +18,7 @@ export function MasterTable({
 
   if (isError) {
     return (
-      <div className="master-table-state">
+      <div className="master-table-state sivels-page sivels-listing-page">
         <p className="master-table-error">Unable to load records</p>
         <p className="master-table-error-sub">Please try again.</p>
       </div>
@@ -27,7 +27,7 @@ export function MasterTable({
 
   if (isLoading) {
     return (
-      <div className="master-table-state">
+      <div className="master-table-state sivels-page sivels-listing-page">
         <div className="master-table-spinner" aria-label="Loading records..." />
       </div>
     );
@@ -35,7 +35,7 @@ export function MasterTable({
 
   if (!data || data.length === 0) {
     return (
-      <div className="master-table-state">
+      <div className="master-table-state sivels-page sivels-listing-page">
         <p className="master-table-empty">No records found</p>
         <p className="master-table-empty-sub">There are currently no records to display.</p>
       </div>
@@ -43,7 +43,7 @@ export function MasterTable({
   }
 
   return (
-    <div className="master-table-container">
+    <div className="master-table-container sivels-page sivels-listing-page">
       <table className="master-table">
         <thead>
           <tr>

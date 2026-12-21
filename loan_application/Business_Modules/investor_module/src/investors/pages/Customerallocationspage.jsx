@@ -173,7 +173,7 @@ export default function CustomerAllocationsPage({ onToast }) {
                       <td style={{ padding: "16px 24px", fontSize: "13px", fontWeight: 600, color: "#0f172a" }}>{c.rate}</td>
                       <td style={{ padding: "16px 24px", fontSize: "13px", fontWeight: 600, color: "#0f172a", whiteSpace: "nowrap" }}>{c.date}</td>
                       <td style={{ padding: "16px 24px" }}>
-                        <span style={{ background: "#dcfce7", color: "#16a34a", padding: "6px 10px", borderRadius: "6px", fontSize: "11.5px", fontWeight: 700 }}>{c.status}</span>
+                        <span style={{ background: "var(--sivels-status-active-bg)", color: "var(--sivels-status-active-text)", border: "1px solid var(--sivels-status-active-border)", padding: "6px 10px", borderRadius: "6px", fontSize: "11.5px", fontWeight: 700 }}>{c.status}</span>
                       </td>
                       <td style={{ padding: "16px 24px", textAlign: "center" }}>
                         <button onClick={() => handleView(c)} style={{ background: "#fff", border: "1px solid #e2e8f0", borderRadius: "6px", padding: "6px 12px", cursor: "pointer", display: "inline-flex", alignItems: "center", gap: "6px", fontSize: "13px", fontWeight: 700, color: "#0f172a", boxShadow: "0 1px 2px rgba(0,0,0,0.02)" }}>

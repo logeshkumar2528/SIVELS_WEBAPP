@@ -105,7 +105,7 @@ export default function CustomerAllocations() {
   ];
 
   return (
-    <div className="listing-page-wrapper">
+    <div className="listing-page-wrapper sivels-page sivels-listing-page">
       {/* 6 Stats Row */}
       <div className="listing-metrics-grid">
         {statsData.map((s, idx) => (

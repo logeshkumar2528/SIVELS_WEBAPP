@@ -297,7 +297,7 @@ export default function SubmissionHistory() {
   ];
 
   return (
-    <div className="listing-page-wrapper rm-submission-history">
+    <div className="listing-page-wrapper rm-submission-history sivels-page sivels-listing-page">
       <div className="panel listing-card-full">
         <div className="filter-bar">
           <div className="search-box">
