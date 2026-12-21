@@ -156,6 +156,7 @@ function CollateralForm({
   value = {}, 
   onChange,
   errors = {},
+  isRequired = false,
   propertyOptions = [],
   usageOptions = [],
   isLoadingMasters = false,
@@ -183,7 +184,7 @@ function CollateralForm({
       <div className="aw-mini-card__body">
         <div className="aw-grid" style={{ gridTemplateColumns: 'repeat(2, 1fr)' }}>
           <div className="aw-field">
-            <label className="form-label">Type of Property</label>
+            <label className="form-label">Type of Property{isRequired && <span className="rm-required-star">*</span>}</label>
             <div className="aw-input-wrapper">
               <Select 
                  error={!!errors.typeOfProperty}
@@ -198,7 +199,7 @@ function CollateralForm({
             {errors.typeOfProperty && <span className="aw-field-error">{errors.typeOfProperty}</span>}
           </div>
           <div className="aw-field">
-            <label className="form-label">Usage</label>
+            <label className="form-label">Usage{isRequired && <span className="rm-required-star">*</span>}</label>
             <div className="aw-input-wrapper">
               <Select 
                  error={!!errors.usage}
@@ -213,7 +214,7 @@ function CollateralForm({
             {errors.usage && <span className="aw-field-error">{errors.usage}</span>}
           </div>
           <div className="aw-field">
-            <label className="form-label">Location / Address</label>
+            <label className="form-label">Location / Address{isRequired && <span className="rm-required-star">*</span>}</label>
             <div className="aw-input-wrapper">
               <MapPin className="aw-input-icon" size={14} />
               <input 
@@ -226,7 +227,7 @@ function CollateralForm({
             {errors.locationAddress && <span className="aw-field-error">{errors.locationAddress}</span>}
           </div>
           <div className="aw-field">
-            <label className="form-label">Estimated Value</label>
+            <label className="form-label">Estimated Value{isRequired && <span className="rm-required-star">*</span>}</label>
             <div className="aw-input-wrapper">
               <IndianRupee className="aw-input-icon" size={14} />
               <input 
@@ -818,6 +819,7 @@ export default function CollateralDetails() {
                 propertyOptions={propertyOptions}
                 usageOptions={usageOptions}
                 isLoadingMasters={isLoadingMasters}
+                isRequired={collateralRequired}
               />
               <CollateralForm 
                 title="Property 2 Details" 
@@ -831,6 +833,7 @@ export default function CollateralDetails() {
                 propertyOptions={propertyOptions}
                 usageOptions={usageOptions}
                 isLoadingMasters={isLoadingMasters}
+                isRequired={collateralRequired && hasMeaningfulPropertyData(form.propertyTwo)}
               />
             </div>
           </fieldset>

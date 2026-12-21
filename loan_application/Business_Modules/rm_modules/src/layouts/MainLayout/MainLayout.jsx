@@ -5,12 +5,55 @@ import Sidebar from '../../components/Sidebar/Sidebar';
 import Header from '../../components/Header/Header';
 import { NAV_ITEMS } from '../../config/navConfig';
 import { useRmDashboardData } from '../../hooks/useRmDashboardData';
-import { usePermissions } from '../../../../../Core/src/auth/permissions';
+import { PERMISSIONS_CHANGED_EVENT, usePermissions } from '../../../../../Core/src/auth/permissions';
+import { getAccessToken } from '../../../../../Core/src/auth/tokenStore';
+import { resolveCurrentRmProfileWithStatus } from '../../services/rmSharedDataService';
 import '../../styles/variables.css';
 import '../../styles/listingPages.css';
 import './MainLayout.css';
 
 export const MainLayoutMetadataContext = createContext(null);
+
+function firstUsableId(...values) {
+  return values.find((value) => {
+    const normalized = String(value ?? '').trim().toLowerCase();
+    return normalized && !['0', 'null', 'undefined', 'nan'].includes(normalized);
+  }) || null;
+}
+
+function resolveRmId(record, fallbackId = null) {
+  return firstUsableId(
+    record?.rmId,
+    record?.RMId,
+    record?.RmId,
+    record?.rmid,
+    record?.rmID,
+    fallbackId,
+  );
+}
+
+function getRmSessionSignature(record) {
+  const rawRole = String(record?.roleCode || record?.role || '').trim().toLowerCase();
+  const normalizedRole = rawRole.includes('relationship') || rawRole === 'rm' ? 'rm' : rawRole;
+  return [
+    normalizedRole,
+    resolveRmId(record, typeof localStorage !== 'undefined' ? localStorage.getItem('rmId') : null),
+  ].map((value) => String(value ?? '').trim().toLowerCase()).join(':');
+}
+
+function isRmSessionStorageEvent(event) {
+  if (!event || event.type !== 'storage') return true;
+  return (
+    event.key === null ||
+    event.key === 'sivels_currentUser' ||
+    event.key === 'sivels_logout_event' ||
+    event.key?.startsWith('sivels_session_') ||
+    event.key === 'rmData' ||
+    event.key === 'rmId'
+  );
+}
+
+const MAX_IDENTITY_RECOVERY_RETRIES = 2;
 
 function formatHeaderDate(date) {
   return date.toLocaleDateString('en-IN', {
@@ -54,13 +97,13 @@ function MainLayoutFrame({
       if (rmDataRaw) {
         const rm = JSON.parse(rmDataRaw);
         if (rm && typeof rm === 'object') {
-          const rmId = rm.rmId || rm.id || localStorage.getItem('rmId') || null;
+          const rmId = resolveRmId(rm, localStorage.getItem('rmId'));
           return {
             id: rmId,
             rmId: rmId,
             name: rm.fullName || rm.name || 'Relationship Manager',
             role: rm.role || 'Relationship Manager',
-            avatarUrl: rm.avatarUrl || rm.profileImageUrl || null,
+            avatarUrl: null,
           };
         }
       }
@@ -72,13 +115,13 @@ function MainLayoutFrame({
         if (parsed && typeof parsed === 'object') {
           const roleStr = String(parsed.role || '').toLowerCase();
           if (roleStr.includes('rm') || roleStr.includes('relationship')) {
-            const rmId = parsed.rmId || parsed.id || parsed.userId || localStorage.getItem('rmId') || null;
+            const rmId = resolveRmId(parsed, localStorage.getItem('rmId'));
             return {
               id: rmId,
               rmId: rmId,
               name: parsed.fullName || parsed.name || 'Relationship Manager',
               role: parsed.role || 'Relationship Manager',
-              avatarUrl: parsed.avatarUrl || parsed.profileImageUrl || null,
+              avatarUrl: null,
             };
           }
         }
@@ -105,6 +148,7 @@ function MainLayoutFrame({
     }
   }, []);
   const [currentUser, setCurrentUser] = useState(() => getCurrentUser());
+  const [rmIdentity, setRmIdentity] = useState(null);
   const { badgeCounts } = useRmDashboardData();
   const { roleName, filterNav } = usePermissions();
   const menu = filterNav(NAV_ITEMS);
@@ -119,10 +163,64 @@ function MainLayoutFrame({
   }, [pathname]);
 
   useEffect(() => {
-    const handleStorage = () => setCurrentUser(getCurrentUser());
-    window.addEventListener('storage', handleStorage);
-    return () => window.removeEventListener('storage', handleStorage);
-  }, [getCurrentUser]);
+    const handleSessionChange = (event) => {
+      if (!isRmSessionStorageEvent(event)) return;
+
+      const nextUser = getCurrentUser();
+      const sessionChanged = getRmSessionSignature(currentUser) !== getRmSessionSignature(nextUser);
+      if (sessionChanged) setRmIdentity(null);
+      setCurrentUser(nextUser);
+    };
+    window.addEventListener('storage', handleSessionChange);
+    window.addEventListener(PERMISSIONS_CHANGED_EVENT, handleSessionChange);
+    return () => {
+      window.removeEventListener('storage', handleSessionChange);
+      window.removeEventListener(PERMISSIONS_CHANGED_EVENT, handleSessionChange);
+    };
+  }, [currentUser, getCurrentUser]);
+
+  useEffect(() => {
+    let active = true;
+    let retryTimer = null;
+    let retryCount = 0;
+    const sessionSignature = getRmSessionSignature(currentUser);
+
+    const isCurrentSession = () => (
+      active &&
+      getRmSessionSignature(getCurrentUser()) === sessionSignature
+    );
+
+    const resolveIdentity = () => {
+      if (!active) return;
+
+      resolveCurrentRmProfileWithStatus().then((result) => {
+        if (!isCurrentSession()) return;
+
+        if (result?.identity) {
+          setRmIdentity(result.identity);
+          return;
+        }
+
+        const canRecover = Boolean(result?.retryable) && Boolean(getAccessToken());
+        if (canRecover && retryCount < MAX_IDENTITY_RECOVERY_RETRIES) {
+          const delay = 250 * (retryCount + 1);
+          retryCount += 1;
+          retryTimer = window.setTimeout(resolveIdentity, delay);
+          return;
+        }
+
+        // A transient failure is allowed to leave the last validated identity
+        // visible. An authoritative unmatched/failed identity clears it.
+        if (!result?.retryable) setRmIdentity(null);
+      });
+    };
+
+    resolveIdentity();
+    return () => {
+      active = false;
+      if (retryTimer) window.clearTimeout(retryTimer);
+    };
+  }, [currentUser, getCurrentUser]);
 
   const handleMenuToggle = useCallback(() => {
     setSidebarOpen((prev) => !prev);
@@ -138,14 +236,16 @@ function MainLayoutFrame({
 
   const todayDate = formatHeaderDate(new Date());
   const fallbackUser = getCurrentUser();
+  const resolvedRmId = rmIdentity?.rmId || resolveRmId(user, resolveRmId(currentUser, fallbackUser?.rmId));
   const resolvedUser = {
     ...fallbackUser,
     ...(currentUser || {}),
     ...(user?.name && user.name !== 'Rajesh Kumar' ? user : {}),
-    id: user?.id || user?.rmId || currentUser?.id || currentUser?.rmId || fallbackUser?.id,
+    id: resolvedRmId,
+    rmId: resolvedRmId,
     name: (user?.name && user.name !== 'Rajesh Kumar' ? user.name : null) || currentUser?.name || fallbackUser?.name,
     role: (user?.role && user.role !== 'Relationship Manager' ? user.role : null) || roleName || currentUser?.role || fallbackUser?.role,
-    avatarUrl: user?.avatarUrl || currentUser?.avatarUrl || fallbackUser?.avatarUrl,
+    avatarUrl: null,
   };
 
   return (

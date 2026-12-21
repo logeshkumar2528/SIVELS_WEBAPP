@@ -1,5 +1,3 @@
-import { apiFetch } from '../../../../../Core/src/api/apiFetch';
-import { API_BASE_URL } from '../../../../../Core/src/api/apiConfig';
 import { useEffect, useMemo, useState } from 'react';
 import iconMap from '../../config/iconMap';
 import { formatDate } from '../../utils/dateHelper';
@@ -7,8 +5,8 @@ import { getProfileImageUrl, getInitials } from '../../utils/profileImageHelper'
 import './RmProfile.css';
 import AuthImage from '../../../../../Core/src/auth/AuthImage';
 import { masterService } from '../../../../../Core/src/services/masterService';
-
-const API_BASE = API_BASE_URL;
+import { PERMISSIONS_CHANGED_EVENT } from '../../../../../Core/src/auth/permissions';
+import { resolveCurrentRmProfile } from '../../services/rmSharedDataService';
 
 const EMPTY_LOCATIONS = { countries: [], states: [], districts: [], cities: [] };
 
@@ -114,39 +112,20 @@ export default function RmProfile() {
 
     setIsLoading(true);
     setLoadError('');
+    setActiveRmId(null);
+    setProfileData(null);
 
     try {
-      const token = localStorage.getItem('authToken') || localStorage.getItem('token');
-      const authHeaders = {};
-      if (token) authHeaders['Authorization'] = `Bearer ${token}`;
-
-      const response = await fetch(`${API_BASE}/RMMaster`, { headers: authHeaders });
+      const identity = await resolveCurrentRmProfile();
       if (!isLive()) return;
 
-      if (!response.ok) {
-        throw new Error(`Failed to load RM profile (${response.status})`);
-      }
-
-      const data = await response.json();
-      if (!isLive()) return;
-
-      const rows = Array.isArray(data) ? data : (Array.isArray(data?.value) ? data.value : []);
-      const currentMobile = String(currentUser?.mobileNumber || currentUser?.phone || '').replace(/\D/g, '');
-      const currentRmId = Number(currentUser?.rmId || currentUser?.RMId || localStorage.getItem('rmId') || 0);
-
-      const match =
-        (currentRmId > 0 && rows.find((row) => Number(row.rmId || row.RMId) === currentRmId)) ||
-        (currentMobile && rows.find((row) => String(row.mobileNumber || '').replace(/\D/g, '') === currentMobile)) ||
-        rows[0];
-
-      if (isLive()) {
-        if (match) {
-          const resolvedId = Number(match.rmId || match.RMId || currentRmId) || null;
-          setActiveRmId(resolvedId);
-          setProfileData(match);
-        } else {
-          setProfileData(currentUser);
-        }
+      if (identity) {
+        setActiveRmId(identity.rmId);
+        setProfileData(identity.profile);
+      } else {
+        setActiveRmId(null);
+        setProfileData(currentUser);
+        setLoadError('Unable to resolve live RM profile. Showing available session values.');
       }
     } catch (error) {
       if (!isLive()) return;
@@ -169,9 +148,13 @@ export default function RmProfile() {
   }, [currentUser]);
 
   useEffect(() => {
-    const handleStorage = () => setCurrentUser(getCurrentUser());
-    window.addEventListener('storage', handleStorage);
-    return () => window.removeEventListener('storage', handleStorage);
+    const handleSessionChange = () => setCurrentUser(getCurrentUser());
+    window.addEventListener('storage', handleSessionChange);
+    window.addEventListener(PERMISSIONS_CHANGED_EVENT, handleSessionChange);
+    return () => {
+      window.removeEventListener('storage', handleSessionChange);
+      window.removeEventListener(PERMISSIONS_CHANGED_EVENT, handleSessionChange);
+    };
   }, []);
 
   useEffect(() => {

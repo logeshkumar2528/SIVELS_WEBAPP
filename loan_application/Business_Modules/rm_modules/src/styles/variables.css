@@ -196,3 +196,9 @@
   --z-modal:    400;
   --z-toast:    500;
 }
+
+.rm-required-star {
+  color: #dc2626;
+  font-weight: 700;
+  margin-left: 3px;
+}

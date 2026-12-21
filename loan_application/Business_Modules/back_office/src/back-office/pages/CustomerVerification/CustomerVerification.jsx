@@ -63,6 +63,7 @@ import { EMPTY_READINESS, describeFailedChecks, summarizeReadiness } from '../..
 import { buildNormalIncomeSummary } from '../../utils/normalIncomeSheetParser';
 import { extractApiErrorMessage } from '../../../../../../Core/src/utils/apiErrorHandler';
 import { extractWorkflowStatus } from '../../../../../../Core/src/utils/applicationWorkflowStatus';
+import { resolveApplicationOwnership } from '../../../../../../Core/src/utils/ownershipHelper';
 import './CustomerVerification.css';
 
 const API_BASE = API_BASE_URL;
@@ -257,6 +258,24 @@ async function fetchLoanMastersCached(headers) {
 function formatCurrency(amount) {
   if (amount === null || amount === undefined || isNaN(amount) || amount === 0) return '₹0';
   return `₹${Number(amount).toLocaleString('en-IN')}`;
+}
+
+function displayHeaderValue(...values) {
+  const value = values.find((candidate) => {
+    if (candidate === null || candidate === undefined) return false;
+    const normalized = String(candidate).trim().toLowerCase();
+    return normalized !== '' && !['not available', 'n/a', '—', '-'].includes(normalized);
+  });
+  return value === undefined ? 'Not Available' : String(value).trim();
+}
+
+function firstHeaderValue(...values) {
+  const value = values.find((candidate) => {
+    if (candidate === null || candidate === undefined) return false;
+    const normalized = String(candidate).trim().toLowerCase();
+    return normalized !== '' && !['not available', 'n/a', '—', '-'].includes(normalized);
+  });
+  return value === undefined ? undefined : String(value).trim();
 }
 
 function formatFoirCurrency(amount) {
@@ -12915,6 +12934,102 @@ export default function CustomerVerification({
   }
 
   const appDetails = verificationData.applicationDetails || {};
+  const headerCustomer = verificationData.customer || {};
+  const headerProduct = verificationData.application || appDetails.raw || {};
+  const headerSourcing = verificationData.sourcing || {};
+  const headerOwnership = resolveApplicationOwnership({
+    ...verificationData,
+    createdByRole: firstHeaderValue(
+      verificationData.createdByRole,
+      headerCustomer.createdByRole,
+      headerCustomer.CreatedByRole,
+      headerProduct.createdByRole,
+      headerProduct.CreatedByRole,
+      verificationData.raw?.createdByRole,
+      verificationData.raw?.CreatedByRole,
+    ),
+    agentName: firstHeaderValue(
+      headerCustomer.agentName,
+      headerCustomer.AgentName,
+      headerProduct.agentName,
+      headerProduct.AgentName,
+      verificationData.agentName,
+    ),
+    rmName: firstHeaderValue(
+      headerCustomer.rmName,
+      headerCustomer.RmName,
+      headerCustomer.RMName,
+      headerProduct.rmName,
+      headerProduct.RmName,
+      headerProduct.RMName,
+      verificationData.rmName,
+    ),
+  });
+  const isHeaderAgentSourced = headerOwnership.sourceType === 'AGENT';
+  const headerRmName = displayHeaderValue(
+    headerOwnership.rmName,
+    headerSourcing.relationshipManager,
+    verificationData.rmName,
+    headerCustomer.rmName,
+    headerCustomer.RmName,
+    headerCustomer.RMName,
+    headerCustomer.relationshipManagerName,
+    headerProduct.rmName,
+    headerProduct.RmName,
+  );
+  const headerRmCode = displayHeaderValue(
+    headerSourcing.rmCode,
+    headerSourcing.RMCode,
+    headerCustomer.rmCode,
+    headerCustomer.RmCode,
+    headerCustomer.RMCode,
+    headerCustomer.relationshipManagerCode,
+    headerCustomer.RelationshipManagerCode,
+    headerCustomer.employeeCode,
+    headerCustomer.EmployeeCode,
+    headerProduct.rmCode,
+    headerProduct.RmCode,
+    headerProduct.RMCode,
+    headerProduct.relationshipManagerCode,
+    headerProduct.RelationshipManagerCode,
+  );
+  const headerAgentName = displayHeaderValue(
+    headerOwnership.agentName,
+    headerSourcing.fieldAgent,
+    verificationData.agentName,
+    headerCustomer.agentName,
+    headerCustomer.AgentName,
+    headerProduct.agentName,
+    headerProduct.AgentName,
+  );
+  const headerAgentCode = displayHeaderValue(
+    headerSourcing.agentCode,
+    headerSourcing.AgentCode,
+    headerCustomer.agentCode,
+    headerCustomer.AgentCode,
+    headerCustomer.fieldAgentCode,
+    headerCustomer.FieldAgentCode,
+    headerProduct.agentCode,
+    headerProduct.AgentCode,
+    headerProduct.fieldAgentCode,
+    headerProduct.FieldAgentCode,
+  );
+  const headerSourceValue = headerOwnership.sourceType === 'DIRECT_RM'
+    ? 'Direct (RM)'
+    : displayHeaderValue(
+        headerCustomer.customerSource,
+        headerCustomer.CustomerSource,
+        headerCustomer.sourcingChannelName,
+        headerCustomer.SourcingChannelName,
+        headerProduct.customerSource,
+        headerProduct.CustomerSource,
+        headerProduct.sourcingChannelName,
+        headerProduct.SourcingChannelName,
+        verificationData.raw?.customerSource,
+        verificationData.raw?.CustomerSource,
+        verificationData.raw?.sourcingChannelName,
+        verificationData.raw?.SourcingChannelName,
+      );
   const panNumber = verificationData.personalInformation?.panNumber || 'Not Available';
   const statusInfo = workflowStatusName
     ? {
@@ -12959,7 +13074,6 @@ export default function CustomerVerification({
     >
       {/* ── 1. Compact Verification Header (Real API Data) ──────────────── */}
       <header className="bo-cv-header">
-        {/* Left: Back button */}
         <div className="bo-cv-header-left">
           <button
             type="button"
@@ -12972,22 +13086,44 @@ export default function CustomerVerification({
           </button>
         </div>
 
-        {/* Center / Main Information */}
-        <div className="bo-cv-header-center">
-          <div className="bo-cv-lead-info">
-            <h1 className="bo-cv-cust-title">{verificationData.customerName}</h1>
-            <div className="bo-cv-meta-inline">
-              <span className="bo-cv-app-id">{verificationData.customerCode || verificationData.customer?.customerCode || verificationData.customer?.CustomerCode || 'N/A'}</span>
-              <span className="bo-cv-dot">&bull;</span>
-              <span className="bo-cv-product-amount">
-                {appDetails.loanProduct} &bull; <strong>{formatCurrency(appDetails.loanAmount)}</strong>
-              </span>
-            </div>
+        <div className="bo-cv-header-details" aria-label="Applicant and loan summary">
+          <div className="bo-cv-header-group bo-cv-header-group--applicant">
+            <span className="bo-cv-header-label">Applicant</span>
+            <strong className="bo-cv-header-value bo-cv-header-value--name" title={displayHeaderValue(verificationData.customerName)}>
+              {displayHeaderValue(verificationData.customerName)}
+            </strong>
+            <span className="bo-cv-header-code">Customer ID: {displayHeaderValue(verificationData.customerCode, headerCustomer.customerCode, headerCustomer.CustomerCode)}</span>
+          </div>
+
+          <div className="bo-cv-header-group bo-cv-header-group--loan">
+            <span className="bo-cv-header-label">Loan</span>
+            <strong className="bo-cv-header-value">{displayHeaderValue(appDetails.loanProduct)}</strong>
+            <span className="bo-cv-header-code bo-cv-header-amount">Amount: {formatCurrency(appDetails.loanAmount)}</span>
+          </div>
+
+          <div className="bo-cv-header-group">
+            <span className="bo-cv-header-label">RM</span>
+            <strong className="bo-cv-header-value bo-cv-header-value--name" title={headerRmName}>{headerRmName}</strong>
+            <span className="bo-cv-header-code">RM ID: {headerRmCode}</span>
+          </div>
+
+          <div className="bo-cv-header-group">
+            {isHeaderAgentSourced ? (
+              <>
+                <span className="bo-cv-header-label">Agent</span>
+                <strong className="bo-cv-header-value bo-cv-header-value--name" title={headerAgentName}>{headerAgentName}</strong>
+                <span className="bo-cv-header-code">Agent ID: {headerAgentCode}</span>
+              </>
+            ) : (
+              <>
+                <span className="bo-cv-header-label">Source</span>
+                <strong className="bo-cv-header-value" title={headerSourceValue}>{headerSourceValue}</strong>
+              </>
+            )}
           </div>
         </div>
 
-        {/* Right: Verification status summary badges */}
-        <div className="bo-cv-header-right">
+        <div className="bo-cv-header-actions">
           <button
             type="button"
             className="bo-cdp-header-btn"
@@ -12999,24 +13135,8 @@ export default function CustomerVerification({
           </button>
 
           <div className="bo-cv-status-badge-item">
-            <span className="bo-cv-status-lbl">Application:</span>
+            <span className="bo-cv-status-lbl">Status:</span>
             <span className={statusInfo.className}>{statusInfo.label}</span>
-          </div>
-
-          <div className="bo-cv-status-badge-item">
-            <span className="bo-cv-status-lbl">PAN:</span>
-            <span className="bo-cv-pan-badge">{panNumber}</span>
-          </div>
-
-          <div className="bo-cv-status-badge-item">
-            <span className="bo-cv-status-lbl">Bureau Status:</span>
-            {bureauState === 'success' ? (
-              <span className="bo-cv-pill-verified">Verified ✓</span>
-            ) : bureauState === 'loading' ? (
-              <span className="bo-cv-pill-fetching">Pending</span>
-            ) : (
-              <span className="bo-cv-pill-unverified">Not Verified</span>
-            )}
           </div>
         </div>
       </header>

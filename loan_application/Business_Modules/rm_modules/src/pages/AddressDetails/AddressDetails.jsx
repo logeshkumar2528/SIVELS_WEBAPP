@@ -95,7 +95,7 @@ function AddressCard({
       <div className="aw-mini-card__body">
         <div className="aw-grid">
           <div className="aw-field">
-            <label className="form-label">Address Line 1</label>
+            <label className="form-label">Address Line 1 <span className="rm-required-star">*</span></label>
             <div className="aw-input-wrapper">
               <MapPin className="aw-input-icon" size={14} />
               <input
@@ -120,7 +120,7 @@ function AddressCard({
           </div>
 
           <div className="aw-field">
-            <label className="form-label">Landmark</label>
+            <label className="form-label">Landmark <span className="rm-required-star">*</span></label>
             <div className="aw-input-wrapper">
               <Map className="aw-input-icon" size={14} />
               <input
@@ -133,7 +133,7 @@ function AddressCard({
           </div>
 
           <div className="aw-field">
-            <label className="form-label">City</label>
+            <label className="form-label">City <span className="rm-required-star">*</span></label>
             <div className="aw-input-wrapper">
               <MapPin className="aw-input-icon" size={14} />
               <input
@@ -146,7 +146,7 @@ function AddressCard({
           </div>
 
           <div className="aw-field">
-            <label className="form-label">State</label>
+            <label className="form-label">State <span className="rm-required-star">*</span></label>
             <div className="aw-input-wrapper">
               <Map className="aw-input-icon" size={14} />
               <input
@@ -159,7 +159,7 @@ function AddressCard({
           </div>
 
           <div className="aw-field">
-            <label className="form-label">Pincode</label>
+            <label className="form-label">Pincode <span className="rm-required-star">*</span></label>
             <div className="aw-input-wrapper">
               <Hash className="aw-input-icon" size={14} />
               <input

@@ -99,8 +99,10 @@ export default function Profile() {
     agentId ||
     agentData?.agentId ||
     agentData?.AgentId ||
+    agentData?.AgentID ||
+    agentData?.agentID ||
+    agentData?.id ||
     (isAgent ? (currentUser?.agentId || currentUser?.AgentId) : null) ||
-    (typeof window !== 'undefined' ? localStorage.getItem('agentId') : null) ||
     null;
 
   const profileImageUrl = useMemo(

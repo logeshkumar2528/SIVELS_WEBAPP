@@ -278,6 +278,32 @@
   min-width: 1120px;
 }
 
+/* Keep long cell values inside their allocated column. The title exposes the
+   complete value without changing the underlying application data. */
+.data-table-wrapper.rm-new-applications-table .data-table-cell {
+  min-width: 0;
+  overflow: hidden;
+}
+
+.rm-new-applications-cell-text {
+  display: block;
+  min-width: 0;
+  max-width: 100%;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.rm-new-applications-cell-text:focus-visible {
+  outline: 2px solid var(--color-primary, #1a7a3c);
+  outline-offset: 2px;
+  border-radius: 2px;
+}
+
+.rm-new-applications-cell-text--mobile {
+  font-variant-numeric: tabular-nums;
+}
+
 .data-table-wrapper.rm-new-applications-table .data-table-th:nth-child(7),
 .data-table-wrapper.rm-new-applications-table .data-table-cell:nth-child(7) {
   width: 12.5% !important;

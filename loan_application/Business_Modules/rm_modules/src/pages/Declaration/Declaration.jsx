@@ -654,7 +654,7 @@ export default function Declaration() {
             {coApplicantCount === 0 ? (
               <div className="aw-grid" style={{ gridTemplateColumns: 'repeat(2, 1fr)' }}>
                 <div className="aw-field">
-                  <label className="form-label">Signature of Applicant</label>
+                  <label className="form-label">Signature of Applicant <span className="rm-required-star">*</span></label>
                   <div className="aw-input-wrapper">
                     <PenTool className="aw-input-icon" size={14} />
                     <input
@@ -676,7 +676,7 @@ export default function Declaration() {
                   {errors.applicantSignature && <span className="aw-field-error">{errors.applicantSignature}</span>}
                 </div>
                 <div className="aw-field">
-                  <label className="form-label">Date</label>
+                  <label className="form-label">Date <span className="rm-required-star">*</span></label>
                   <div className="aw-input-wrapper">
                     <Calendar className="aw-input-icon" size={14} />
                     <input
@@ -702,7 +702,7 @@ export default function Declaration() {
               <div style={{ display: 'flex', flexDirection: 'column', gap: '20px' }}>
                 <div className="aw-grid" style={{ gridTemplateColumns: 'repeat(2, 1fr)' }}>
                   <div className="aw-field">
-                    <label className="form-label">Signature of Applicant</label>
+                    <label className="form-label">Signature of Applicant <span className="rm-required-star">*</span></label>
                     <div className="aw-input-wrapper">
                       <PenTool className="aw-input-icon" size={14} />
                       <input
@@ -724,7 +724,7 @@ export default function Declaration() {
                     {errors.applicantSignature && <span className="aw-field-error">{errors.applicantSignature}</span>}
                   </div>
                   <div className="aw-field">
-                    <label className="form-label">Date</label>
+                    <label className="form-label">Date <span className="rm-required-star">*</span></label>
                     <div className="aw-input-wrapper">
                       <Calendar className="aw-input-icon" size={14} />
                       <input
@@ -751,7 +751,7 @@ export default function Declaration() {
                   <div key={index} className="aw-grid" style={{ gridTemplateColumns: 'repeat(2, 1fr)' }}>
                     <div className="aw-field">
                       <label className="form-label">
-                        Signature of Co-Applicant {index + 1}
+                        Signature of Co-Applicant {index + 1} <span className="rm-required-star">*</span>
                       </label>
                       <div className="aw-input-wrapper">
                         <PenTool className="aw-input-icon" size={14} />
@@ -782,7 +782,7 @@ export default function Declaration() {
                       )}
                     </div>
                     <div className="aw-field">
-                      <label className="form-label">Date</label>
+                      <label className="form-label">Date <span className="rm-required-star">*</span></label>
                       <div className="aw-input-wrapper">
                         <Calendar className="aw-input-icon" size={14} />
                         <input

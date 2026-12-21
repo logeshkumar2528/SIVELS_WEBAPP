@@ -1266,11 +1266,59 @@ export default function NewApplications({ initialFilter = 'All', fieldVerificati
 
   const columns = [
     { key: 'sno', label: 'S.NO' },
-    { key: 'customerCode', label: 'CUSTOMER CODE' },
-    { key: 'customerName', label: 'CUSTOMER NAME' },
-    { key: 'mobile', label: 'MOBILE' },
-    { key: 'loanType', label: 'LOAN PURPOSE' },
-    { key: 'amount', label: 'AMOUNT' },
+    {
+      key: 'customerCode',
+      label: 'CUSTOMER CODE',
+      render: (row) => (
+        <span className="rm-new-applications-cell-text" title={row.customerCode}>
+          {row.customerCode}
+        </span>
+      ),
+    },
+    {
+      key: 'customerName',
+      label: 'CUSTOMER NAME',
+      render: (row) => (
+        <span
+          className="rm-new-applications-cell-text"
+          title={row.customerName}
+          tabIndex={0}
+        >
+          {row.customerName}
+        </span>
+      ),
+    },
+    {
+      key: 'mobile',
+      label: 'MOBILE',
+      render: (row) => (
+        <span className="rm-new-applications-cell-text rm-new-applications-cell-text--mobile">
+          {row.mobile}
+        </span>
+      ),
+    },
+    {
+      key: 'loanType',
+      label: 'LOAN PURPOSE',
+      render: (row) => (
+        <span
+          className="rm-new-applications-cell-text"
+          title={row.loanType}
+          tabIndex={0}
+        >
+          {row.loanType}
+        </span>
+      ),
+    },
+    {
+      key: 'amount',
+      label: 'AMOUNT',
+      render: (row) => (
+        <span className="rm-new-applications-cell-text">
+          {row.amount}
+        </span>
+      ),
+    },
     {
       key: 'sourcedBy',
       label: 'SOURCED BY',
@@ -1291,7 +1339,15 @@ export default function NewApplications({ initialFilter = 'All', fieldVerificati
         );
       },
     },
-    { key: 'createdDate', label: 'DATE' },
+    {
+      key: 'createdDate',
+      label: 'DATE',
+      render: (row) => (
+        <span className="rm-new-applications-cell-text">
+          {row.createdDate}
+        </span>
+      ),
+    },
     {
       key: 'status',
       label: 'STATUS',

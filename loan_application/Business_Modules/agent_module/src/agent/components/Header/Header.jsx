@@ -11,7 +11,7 @@ function Header() {
   const [imageError, setImageError] = useState(false)
   const location = useLocation()
   const { currentUser } = useAuth()
-  const { agentId, agentData, loadingAgent, isAgent } = useAgentIdentity()
+  const { agentId, agentData, loadingAgent } = useAgentIdentity()
 
   const getPageTitle = () => {
     switch (location.pathname) {
@@ -29,9 +29,16 @@ function Header() {
   }
 
   const [imageVersion, setImageVersion] = useState(Date.now())
-  const resolvedAgentId = isAgent
-    ? (agentId || agentData?.agentId || agentData?.AgentId || currentUser?.agentId || currentUser?.AgentId || (typeof window !== 'undefined' ? localStorage.getItem('agentId') : null))
-    : null
+  const resolvedAgentId = agentId
+    || agentData?.agentId
+    || agentData?.AgentId
+    || agentData?.AgentID
+    || agentData?.agentID
+    || agentData?.id
+    || currentUser?.agentId
+    || currentUser?.AgentId
+    || currentUser?.AgentID
+    || currentUser?.agentID
   const profileImageUrl = resolvedAgentId ? getProfileImageUrl('Agent', resolvedAgentId, imageVersion) : null
 
   useEffect(() => {
@@ -49,9 +56,9 @@ function Header() {
     return () => window.removeEventListener('profile-image-updated', handleUpdate)
   }, [])
 
-  const agentName = agentData?.fullName || (isAgent ? currentUser?.fullName || currentUser?.name : null) || 'Agent'
+  const agentName = agentData?.fullName || currentUser?.fullName || currentUser?.name || 'Agent'
   const agentInitial = agentName ? agentName.charAt(0).toUpperCase() : 'A'
-  const agentCode = agentData?.agentCode || (isAgent ? currentUser?.agentCode : null) || 'N/A'
+  const agentCode = agentData?.agentCode || currentUser?.agentCode || 'N/A'
 
   return (
     <header className="header">
@@ -74,6 +81,7 @@ function Header() {
                 src={profileImageUrl} 
                 alt={agentName}
                 style={{ width: '100%', height: '100%', objectFit: 'cover' }}
+                onLoad={() => setImageError(false)}
                 onError={() => setImageError(true)}
               />
             ) : (
