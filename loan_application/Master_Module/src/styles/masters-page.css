@@ -1,27 +1,190 @@
-/*
- * Shared Masters page shell - matches Agents (/master/agents) navbar-to-card spacing.
- * Agents: page pad 28px + back-link row (~24px) + flex gap 20px = 72px to the card.
- */
-.masters-page {
-  box-sizing: border-box;
-  max-width: 1440px;
-  margin: 72px max(24px, calc((100vw - 1440px) / 2 + 24px)) 40px;
-  padding: 24px;
-  background: #ffffff;
-  border: 1px solid #e0e0e0;
-  border-radius: 12px;
+/* Standard Master listings and forms. Imported by matching page stylesheets
+ * so specialised editors keep their own defaults. The shell lives in AppLayout.css.
+ * :where() limits generic form classes without increasing their specificity. */
+.masters-page-header {
+  margin-bottom: var(--spacing-xl);
 }
 
-/* Table sits inside the page card - avoid a second nested card. */
-.masters-page .master-table-container {
-  border: 1px solid #e2e8f0;
-  border-radius: 8px;
-  box-shadow: none;
+.masters-page-title {
+  font-size: var(--font-size-xl);
+  font-weight: var(--font-weight-bold);
+  color: var(--color-text-primary);
+  margin-bottom: var(--spacing-xs);
 }
 
+.masters-page-description {
+  font-size: var(--font-size-sm);
+  color: var(--color-text-secondary);
+}
+
+.masters-page-toolbar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--spacing-md);
+  margin-bottom: var(--spacing-lg);
+  flex-wrap: wrap;
+}
+
+.masters-page-search-area {
+  flex: 1;
+  min-width: 250px;
+}
+
+.masters-page-actions-area {
+  display: flex;
+  align-items: center;
+  gap: var(--spacing-sm);
+}
+
+/* Buttons */
+.masters-btn-primary,
+.masters-btn-secondary {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: var(--spacing-xs);
+  padding: var(--spacing-sm) var(--spacing-md);
+  font-size: var(--font-size-sm);
+  font-weight: var(--font-weight-medium);
+  border-radius: var(--border-radius-sm);
+  transition: all 0.2s ease;
+  cursor: pointer;
+  border: none;
+}
+
+.masters-btn-primary {
+  background-color: var(--color-primary);
+  color: var(--color-surface);
+}
+
+.masters-btn-danger {
+  background-color: var(--color-danger);
+  color: var(--color-surface);
+}
+
+.masters-btn-primary:hover,
+.masters-btn-danger:hover {
+  opacity: 0.9;
+}
+
+.masters-btn-secondary {
+  background-color: var(--color-surface);
+  color: var(--color-text-primary);
+  border: 1px solid var(--color-border);
+}
+
+.masters-btn-secondary:hover {
+  background-color: var(--color-background);
+}
+
+.masters-btn-primary:focus-visible,
+.masters-btn-secondary:focus-visible {
+  outline: 2px solid var(--color-primary);
+  outline-offset: 2px;
+}
+
+/* Form */
+.masters-form {
+  display: flex;
+  flex-direction: column;
+  gap: var(--spacing-xl);
+}
+
+:where(.app-layout) .form-group {
+  display: flex;
+  flex-direction: column;
+  gap: var(--spacing-xs);
+}
+
+:where(.app-layout) .form-label {
+  font-size: var(--font-size-sm);
+  font-weight: var(--font-weight-medium);
+  color: var(--color-text-primary);
+}
+
+:where(.app-layout) .form-input {
+  padding: var(--spacing-sm) var(--spacing-md);
+  font-size: var(--font-size-sm);
+  color: var(--color-text-primary);
+  background-color: var(--color-surface);
+  border: 1px solid var(--color-border);
+  border-radius: var(--border-radius-sm);
+  transition: all 0.2s ease;
+}
+
+:where(.app-layout) .form-input:focus {
+  outline: none;
+  border-color: var(--color-primary);
+  box-shadow: 0 0 0 2px rgba(36, 161, 72, 0.2);
+}
+
+:where(.app-layout) .form-input-error {
+  border-color: var(--color-danger);
+}
+
+:where(.app-layout) .form-input-error:focus {
+  box-shadow: 0 0 0 2px rgba(218, 30, 40, 0.2);
+}
+
+:where(.app-layout) .form-error-msg {
+  font-size: 0.75rem;
+  color: var(--color-danger);
+  margin-top: 2px;
+}
+
+:where(.app-layout) .text-danger {
+  color: var(--color-danger);
+}
+
+:where(.app-layout) .form-group-checkbox {
+  display: flex;
+  align-items: center;
+}
+
+:where(.app-layout) .checkbox-label {
+  display: flex;
+  align-items: center;
+  gap: var(--spacing-sm);
+  font-size: var(--font-size-sm);
+  color: var(--color-text-primary);
+  cursor: pointer;
+}
+
+:where(.app-layout) .form-actions {
+  display: flex;
+  justify-content: flex-end;
+  gap: var(--spacing-sm);
+  margin-top: var(--spacing-md);
+}
+
+/* Responsive */
 @media (max-width: 768px) {
-  .masters-page {
-    margin: 48px 16px 32px;
-    padding: 16px;
+  .masters-page-toolbar {
+    flex-direction: column;
+    align-items: stretch;
+  }
+
+  .masters-page-search-area {
+    width: 100%;
+  }
+
+  .masters-page-actions-area {
+    width: 100%;
+    flex-wrap: wrap;
+  }
+
+  .masters-btn-primary {
+    width: 100%;
+  }
+}
+
+.master-spin {
+  animation: master-spin 1s linear infinite;
+}
+
+@keyframes master-spin {
+  100% {
+    transform: rotate(360deg);
   }
 }

@@ -5,7 +5,7 @@
 
 .investor-app {
   background-color: #f6f8fa;
-  font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+  font-family: var(--sivels-font-family);
 }
 
 /* Sidebar */

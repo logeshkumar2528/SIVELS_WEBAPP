@@ -6,28 +6,33 @@
 export const STATUS_CONFIG = {
   Active: {
     label: 'Active',
-    textVar: 'var(--color-status-approved-text)',
-    bgVar: 'var(--color-status-approved-bg)',
+    textVar: 'var(--sivels-status-active-text)',
+    bgVar: 'var(--sivels-status-active-bg)',
+    borderVar: 'var(--sivels-status-active-border)',
   },
   'Up to Date': {
     label: 'Up to Date',
-    textVar: 'var(--color-status-approved-text)',
-    bgVar: 'var(--color-status-approved-bg)',
+    textVar: 'var(--sivels-status-approved-text)',
+    bgVar: 'var(--sivels-status-approved-bg)',
+    borderVar: 'var(--sivels-status-approved-border)',
   },
   Completed: {
     label: 'Completed',
-    textVar: 'var(--color-status-disbursed-text)',
-    bgVar: 'var(--color-status-disbursed-bg)',
+    textVar: 'var(--sivels-status-closed-text)',
+    bgVar: 'var(--sivels-status-closed-bg)',
+    borderVar: 'var(--sivels-status-closed-border)',
   },
   Pending: {
     label: 'Pending',
-    textVar: 'var(--color-status-review-text)',
-    bgVar: 'var(--color-status-review-bg)',
+    textVar: 'var(--sivels-status-pending-text)',
+    bgVar: 'var(--sivels-status-pending-bg)',
+    borderVar: 'var(--sivels-status-pending-border)',
   },
   Closed: {
     label: 'Closed',
-    textVar: 'var(--color-status-new-text)',
-    bgVar: 'var(--color-status-new-bg)',
+    textVar: 'var(--sivels-status-closed-text)',
+    bgVar: 'var(--sivels-status-closed-bg)',
+    borderVar: 'var(--sivels-status-closed-border)',
   },
 };
 

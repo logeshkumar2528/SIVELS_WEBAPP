@@ -57,7 +57,7 @@
   border-radius: 6px;
   font-size: 13px;
   font-weight: 600;
-  font-family: 'Inter', sans-serif;
+  font-family: var(--sivels-font-family);
   cursor: pointer;
   transition: all 0.2s ease;
 }
@@ -71,7 +71,7 @@
 .ci-page {
   min-height: 100vh;
   background: #F8FAFC;
-  font-family: 'Inter', -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif;
+  font-family: var(--sivels-font-family);
   display: flex;
   flex-direction: column;
 }

@@ -282,7 +282,7 @@
 
 .bo-ab-input:focus,
 .bo-ab-select:focus {
-  border-color: #0f7a4c;
+  border-color: var(--sivels-primary);
   box-shadow: 0 0 0 2px rgba(15, 122, 76, 0.15);
 }
 
@@ -318,7 +318,7 @@
 }
 
 .bo-ab-btn-icon--edit {
-  color: #0f7a4c;
+  color: var(--sivels-primary);
   background: #f0fdf4;
   border-color: #bbf7d0;
 }
@@ -342,7 +342,7 @@
 }
 
 .bo-ab-btn-icon--save {
-  color: #0f7a4c;
+  color: var(--sivels-primary);
   background: #f0fdf4;
   border-color: #bbf7d0;
 }
@@ -384,7 +384,7 @@
 }
 
 .bo-ab-btn-primary {
-  background: #0f7a4c;
+  background: var(--sivels-primary);
   color: #ffffff;
 }
 
@@ -413,7 +413,7 @@
 
 .bo-ab-btn-outline {
   background: transparent;
-  color: #0f7a4c;
+  color: var(--sivels-primary);
   border-color: #86efac;
 }
 

@@ -8,6 +8,7 @@ import OperationsReadOnlyDocumentViewer from '../../../components/OperationsRead
 import OperationsDateFilters from '../../../components/OperationsDateFilters';
 import { matchesOperationsDateRange } from '../../../components/operationsDateUtils';
 import { getWorkflowStatusName } from '../../../components/operationsDashboardUtils';
+import { getSivelsStatusClassName } from '../../../../../../Core/src/utils/statusPresentation';
 import {
   getOperationsStatusLabel,
   isFinalOperationsStatus,
@@ -126,7 +127,7 @@ export default function SubmittedToCheckerApplications() {
 
   return (
     <OperationsLayout title="Submitted to Checker" subtitle="Operations Maker workflow">
-      <div className="operations-new-applications-page">
+      <div className="operations-new-applications-page sivels-page sivels-listing-page">
         <section className="operations-new-applications-card" aria-label="Submitted to Checker applications list">
           <div className="operations-new-applications-toolbar">
             <label className="operations-new-applications-search-field">
@@ -177,7 +178,7 @@ export default function SubmittedToCheckerApplications() {
           ) : (
             <>
               <div className="operations-new-applications-table-wrap">
-                <table className="operations-new-applications-table">
+                <table className="operations-new-applications-table operations-new-applications-table--document-queue">
                   <thead>
                     <tr>
                       <th scope="col">S.NO</th>
@@ -206,7 +207,7 @@ export default function SubmittedToCheckerApplications() {
                             </span>
                           </div>
                         </td>
-                        <td><div className="operations-new-applications-status"><span className="operations-new-applications-status-chip">{statusLabel(application)}</span></div></td>
+                        <td><div className="operations-new-applications-status"><span className={`operations-new-applications-status-chip ${getSivelsStatusClassName(application.workflowStatusCode || application.requestStatus || application.operationsStatus || application.status)}`}>{statusLabel(application)}</span></div></td>
                         <td><DocumentAction onClick={() => openDocument(application, 'form')} /></td>
                         <td><DocumentAction onClick={() => openDocument(application, 'recommendation')} /></td>
                         <td><DocumentAction onClick={() => openDocument(application, 'sanction')} /></td>

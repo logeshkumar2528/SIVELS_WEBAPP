@@ -9,11 +9,11 @@ export const STATUS_CONFIG = {
   },
   'Pending': {
     label: 'RM Pending',
-    variant: 'review',
+    variant: 'pending',
   },
   'Under Review': {
     label: 'CM Pending',
-    variant: 'review',
+    variant: 'progress',
   },
   'Returned': {
     label: 'BO Returned',
@@ -25,7 +25,7 @@ export const STATUS_CONFIG = {
   },
   'Logged to HO': {
     label: 'Logged to HO',
-    variant: 'approved',
+    variant: 'submitted',
   },
   'Active': {
     label: 'Active',
@@ -41,13 +41,13 @@ export const STATUS_CONFIG = {
   },
   'Rejected': {
     label: 'Rejected',
-    variant: 'returned',
+    variant: 'rejected',
   },
   '0': { label: 'New', variant: 'new' },
-  '1': { label: 'RM Pending', variant: 'review' },
-  '2': { label: 'Logged to HO', variant: 'approved' },
-  '3': { label: 'CM Pending', variant: 'review' },
+  '1': { label: 'RM Pending', variant: 'pending' },
+  '2': { label: 'Logged to HO', variant: 'submitted' },
+  '3': { label: 'CM Pending', variant: 'progress' },
   '4': { label: 'Approved', variant: 'approved' },
-  '5': { label: 'Rejected', variant: 'returned' },
+  '5': { label: 'Rejected', variant: 'rejected' },
   '6': { label: 'BO Returned', variant: 'returned' },
 };

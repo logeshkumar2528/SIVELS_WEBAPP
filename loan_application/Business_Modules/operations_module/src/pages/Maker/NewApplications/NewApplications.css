@@ -55,7 +55,7 @@
   display: flex;
   align-items: flex-end;
   justify-content: space-between;
-  flex-wrap: nowrap;
+  flex-wrap: wrap;
   gap: 12px;
   padding: 12px;
   border-bottom: 1px solid var(--color-border);
@@ -173,7 +173,7 @@
   display: flex;
   flex: 0 0 auto;
   align-items: flex-end;
-  flex-wrap: nowrap;
+  flex-wrap: wrap;
   gap: 12px;
   min-width: 0;
 }
@@ -344,9 +344,9 @@
   padding: 8px 6px;
   color: #fff;
   background: var(--color-primary);
-  font-size: 0.72rem;
-  font-weight: 700;
-  line-height: 1.2;
+  font-size: var(--sivels-font-size-table-header);
+  font-weight: var(--sivels-font-weight-bold);
+  line-height: var(--sivels-line-height-tight);
   text-align: left;
   vertical-align: middle;
   overflow-wrap: break-word;
@@ -416,6 +416,35 @@
   white-space: nowrap;
 }
 
+/* The submitted queue has ten document/action columns. Keep its minimum
+   readable width inside the existing horizontal table scroller instead of
+   compressing document headings into overlapping cells. */
+.operations-new-applications-table--submitted,
+.operations-new-applications-table--document-queue {
+  width: 100%;
+  min-width: 1180px;
+  max-width: none;
+  table-layout: fixed;
+}
+
+.operations-new-applications-table--submitted th:nth-child(6),
+.operations-new-applications-table--submitted td:nth-child(6),
+.operations-new-applications-table--submitted th:nth-child(7),
+.operations-new-applications-table--submitted td:nth-child(7),
+.operations-new-applications-table--document-queue th:nth-child(6),
+.operations-new-applications-table--document-queue td:nth-child(6),
+.operations-new-applications-table--document-queue th:nth-child(7),
+.operations-new-applications-table--document-queue td:nth-child(7) {
+  min-width: 132px;
+}
+
+.operations-new-applications-table--submitted th,
+.operations-new-applications-table--document-queue th {
+  white-space: normal;
+  overflow-wrap: break-word;
+  word-break: normal;
+}
+
 .operations-new-applications-table--approved .operations-new-applications-status-chip,
 .operations-new-applications-table--approved tbody tr:nth-child(even) .operations-new-applications-status-chip {
   color: var(--color-primary);
@@ -471,8 +500,9 @@
   min-width: 0;
   max-width: 100%;
   padding: 4px 8px;
-  color: var(--color-primary);
-  background: var(--color-primary-light);
+  color: var(--sivels-status-draft-text);
+  background: var(--sivels-status-draft-bg);
+  border: 1px solid var(--sivels-status-draft-border);
   border-radius: var(--radius-full);
   font-size: 0.7rem;
   font-weight: 700;
@@ -480,6 +510,17 @@
   white-space: normal;
   text-align: center;
 }
+
+.operations-new-applications-status-chip.status-badge--new { color: var(--sivels-status-new-text); background: var(--sivels-status-new-bg); border-color: var(--sivels-status-new-border); }
+.operations-new-applications-status-chip.status-badge--pending { color: var(--sivels-status-pending-text); background: var(--sivels-status-pending-bg); border-color: var(--sivels-status-pending-border); }
+.operations-new-applications-status-chip.status-badge--progress { color: var(--sivels-status-progress-text); background: var(--sivels-status-progress-bg); border-color: var(--sivels-status-progress-border); }
+.operations-new-applications-status-chip.status-badge--submitted { color: var(--sivels-status-submitted-text); background: var(--sivels-status-submitted-bg); border-color: var(--sivels-status-submitted-border); }
+.operations-new-applications-status-chip.status-badge--returned { color: var(--sivels-status-returned-text); background: var(--sivels-status-returned-bg); border-color: var(--sivels-status-returned-border); }
+.operations-new-applications-status-chip.status-badge--rejected { color: var(--sivels-status-rejected-text); background: var(--sivels-status-rejected-bg); border-color: var(--sivels-status-rejected-border); }
+.operations-new-applications-status-chip.status-badge--approved { color: var(--sivels-status-approved-text); background: var(--sivels-status-approved-bg); border-color: var(--sivels-status-approved-border); }
+.operations-new-applications-status-chip.status-badge--closed { color: var(--sivels-status-closed-text); background: var(--sivels-status-closed-bg); border-color: var(--sivels-status-closed-border); }
+.operations-new-applications-status-chip.status-badge--disbursed { color: var(--sivels-status-disbursed-text); background: var(--sivels-status-disbursed-bg); border-color: var(--sivels-status-disbursed-border); }
+.operations-new-applications-status-chip.status-badge--cancelled { color: var(--sivels-status-cancelled-text); background: var(--sivels-status-cancelled-bg); border-color: var(--sivels-status-cancelled-border); }
 
 .operations-new-applications-status small {
   color: var(--color-text-secondary);
@@ -649,4 +690,12 @@
     justify-content: space-between;
     gap: 8px;
   }
+}
+
+/* Keep the submitted queue wide enough for its document headings at every
+   breakpoint; the parent table-wrap owns the horizontal scroll. */
+.operations-new-applications-table.operations-new-applications-table--submitted,
+.operations-new-applications-table.operations-new-applications-table--document-queue {
+  min-width: 1180px;
+  max-width: none;
 }

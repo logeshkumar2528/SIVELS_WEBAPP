@@ -77,7 +77,6 @@ export default function RMMonitoring() {
   const [searchTerm, setSearchTerm] = useState('');
 
   // 3. Icons
-  const UsersIcon = iconMap['Users'];
   const SearchIcon = iconMap['Search'];
   const ArrowRightIcon = iconMap['ArrowRight'];
   const AlertCircleIcon = iconMap['AlertCircle'] || iconMap['AlertTriangle'];
@@ -115,9 +114,9 @@ export default function RMMonitoring() {
   }, [rms, selectedDistrict, searchTerm]);
 
   return (
-    <div className="bo-page-container">
+    <div className="bo-page-container sivels-page sivels-listing-page">
       {/* District Filter Chips & Search Bar */}
-      <div className="bo-filter-section">
+      <div className="bo-filter-section bo-listing-toolbar sivels-toolbar">
         <div className="bo-district-chips">
           <button
             type="button"
@@ -142,7 +141,7 @@ export default function RMMonitoring() {
           ))}
         </div>
 
-        <div className="bo-search-box">
+        <div className="bo-search-box sivels-search">
           {SearchIcon && <SearchIcon size={16} className="bo-search-icon" />}
           <input
             type="text"
@@ -153,23 +152,17 @@ export default function RMMonitoring() {
             aria-label="Search relationship managers"
           />
         </div>
+
+        <span className="bo-filter-summary sivels-count">
+          Showing <strong>{filteredRMs.length}</strong> of {rms.length} RMs
+        </span>
       </div>
 
       {/* RMs Table Card */}
-      <div className="bo-table-card">
-        <div className="bo-table-header">
-          <div className="bo-table-title-wrap">
-            {UsersIcon && <UsersIcon size={18} className="bo-table-icon" />}
-            <h3>Relationship Managers Directory</h3>
-          </div>
-          <span className="bo-table-count">
-            Showing <strong>{filteredRMs.length}</strong> of {rms.length} RMs
-          </span>
-        </div>
-
+      <div className="bo-table-card sivels-listing-card">
         {/* Error State Banner */}
         {error && (
-          <div className="bo-table-error-container" role="alert">
+          <div className="bo-table-error-container sivels-error" role="alert">
             <div className="bo-error-flex">
               {AlertCircleIcon && <AlertCircleIcon size={24} className="bo-error-icon" />}
               <div className="bo-error-content">
@@ -186,7 +179,7 @@ export default function RMMonitoring() {
 
         {/* Loading State */}
         {loading && (
-          <div className="bo-table-loading-container" aria-live="polite">
+          <div className="bo-table-loading-container sivels-loading" aria-live="polite">
             <div className="bo-loading-spinner" aria-hidden="true" />
             <p className="bo-loading-text">Loading Relationship Managers directory from backend...</p>
           </div>
@@ -194,8 +187,8 @@ export default function RMMonitoring() {
 
         {/* Table Content */}
         {!loading && !error && (
-          <div className="bo-table-scroll">
-            <table className="bo-table">
+          <div className="bo-table-scroll sivels-table-wrap">
+            <table className="bo-table sivels-table">
               <thead>
                 <tr>
                   <th>S.No</th>

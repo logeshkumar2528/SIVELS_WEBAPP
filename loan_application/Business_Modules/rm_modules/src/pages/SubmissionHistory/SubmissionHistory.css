@@ -58,18 +58,23 @@
 }
 
 .rm-submission-history-table .data-table-head {
-  background: linear-gradient(180deg, var(--color-primary-light) 0%, var(--color-bg) 100%);
+  background: var(--sivels-primary);
 }
 
 .rm-submission-history-table .data-table-th {
   height: 44px;
   padding: 10px 12px;
+  font-family: var(--sivels-font-family);
+  font-size: var(--sivels-font-size-table-header);
+  font-weight: var(--sivels-font-weight-bold);
+  line-height: var(--sivels-line-height-tight);
   vertical-align: middle;
-  white-space: nowrap;
+  white-space: normal;
+  overflow-wrap: break-word;
   overflow: hidden;
   text-overflow: ellipsis;
   border-bottom: 1px solid var(--color-border);
-  color: var(--color-text-secondary);
+  color: var(--sivels-text-inverse);
   letter-spacing: 0.4px;
 }
 

@@ -9,7 +9,7 @@
 .loan-identity span, .loan-identity small { display: block; font-size: var(--font-size-xs); color: var(--color-text-secondary); }
 .loan-identity strong { display: block; margin: 2px 0 8px; font-size: var(--font-size-md); color: var(--color-primary); }
 .loan-identity small b { display: block; margin-top: 3px; color: var(--color-text-primary); font-weight: var(--font-weight-medium); }
-.loan-active-badge { background: var(--color-primary-light); color: var(--color-primary) !important; font-weight: var(--font-weight-semibold); padding: 5px 10px; border-radius: var(--radius-full); }
+.loan-active-badge { background: var(--sivels-status-active-bg); color: var(--sivels-status-active-text) !important; border: 1px solid var(--sivels-status-active-border); font-weight: var(--font-weight-semibold); padding: 5px 10px; border-radius: var(--radius-full); }
 .loan-overview-metrics { display: grid; grid-template-columns: repeat(5, minmax(0, 1fr)); flex: 1; }
 .loan-overview-metric { min-width: 0; padding: 0 24px; border-left: 1px solid var(--color-border); }
 .loan-overview-metric span { display: block; font-size: var(--font-size-xs); color: var(--color-text-secondary); white-space: nowrap; }

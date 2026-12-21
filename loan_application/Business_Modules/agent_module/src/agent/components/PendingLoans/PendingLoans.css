@@ -162,21 +162,21 @@
 }
 
 .months-due--high {
-  background-color: #FEE2E2;
-  color: #B91C1C;
-  border: 1px solid #FECACA;
+  background-color: var(--sivels-status-rejected-bg);
+  color: var(--sivels-status-rejected-text);
+  border: 1px solid var(--sivels-status-rejected-border);
 }
 
 .months-due--medium {
-  background-color: #FEF3C7;
-  color: #B45309;
-  border: 1px solid #FDE68A;
+  background-color: var(--sivels-status-pending-bg);
+  color: var(--sivels-status-pending-text);
+  border: 1px solid var(--sivels-status-pending-border);
 }
 
 .months-due--low {
-  background-color: #F3F4F6;
-  color: #4B5563;
-  border: 1px solid #E5E7EB;
+  background-color: var(--sivels-status-draft-bg);
+  color: var(--sivels-status-draft-text);
+  border: 1px solid var(--sivels-status-draft-border);
 }
 
 /* View Details Button */
@@ -238,7 +238,7 @@
 .pending-loans .pending-loans-page-size-custom .agent-custom-select-trigger:focus,
 .pending-loans .pending-loans-page-size-custom .agent-custom-select-trigger.is-open {
   border-color: var(--color-primary);
-  box-shadow: 0 0 0 2px rgba(26, 122, 60, 0.15);
+  box-shadow: 0 0 0 2px color-mix(in srgb, var(--sivels-primary) 15%, transparent);
 }
 
 .pending-loans .pending-loans-page-size-custom .agent-custom-select-label {

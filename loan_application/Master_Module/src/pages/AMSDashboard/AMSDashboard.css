@@ -26,10 +26,6 @@
 .ams-customer-history-table tbody tr:last-child td{border-bottom:0}
 .ams-customer-history-table tbody tr:hover{background:#fbfdfb}
 .ams-cust-badge{display:inline-block;padding:3px 8px;border-radius:999px;font-size:10px;font-weight:700}
-.ams-cust-badge.is-pending{background:#fff4d6;color:#9a6200}
-.ams-cust-badge.is-approved{background:#defbe6;color:#198038}
-.ams-cust-badge.is-rejected{background:#fff1f1;color:#c62828}
-.ams-cust-badge.is-new{background:#e5f6ff;color:#0072c3}
 
 .ams-dashboard-loading{display:flex;flex-direction:column;align-items:center;justify-content:center;min-height:420px;gap:16px;color:#198038}
 .ams-spin{animation:amsSpin 1s linear infinite}
@@ -224,15 +220,15 @@
 }
 
 .asm-identity-status-pill.is-active {
-  background: rgba(34, 197, 94, 0.2);
-  color: #4ade80;
-  border: 1px solid rgba(74, 222, 128, 0.35);
+  background: var(--sivels-status-active-bg);
+  color: var(--sivels-status-active-text);
+  border: 1px solid var(--sivels-status-active-border);
 }
 
 .asm-identity-status-pill.is-inactive {
-  background: rgba(239, 68, 68, 0.2);
-  color: #fca5a5;
-  border: 1px solid rgba(239, 68, 68, 0.35);
+  background: var(--sivels-status-inactive-bg);
+  color: var(--sivels-status-inactive-text);
+  border: 1px solid var(--sivels-status-inactive-border);
 }
 
 .asm-identity-status-dot {
@@ -431,4 +427,41 @@
   .asm-sage-col-full {
     grid-column: span 1;
   }
+}
+
+/* Semantic status overrides for the dashboard's compact status pills. */
+.ams-status-tag {
+  background: var(--sivels-status-approved-bg);
+  color: var(--sivels-status-approved-text);
+  border: 1px solid var(--sivels-status-approved-border);
+}
+
+.ams-status-tag.needs-review {
+  background: var(--sivels-status-pending-bg);
+  color: var(--sivels-status-pending-text);
+  border-color: var(--sivels-status-pending-border);
+}
+
+.ams-cust-badge.is-pending {
+  background: var(--sivels-status-pending-bg);
+  color: var(--sivels-status-pending-text);
+  border: 1px solid var(--sivels-status-pending-border);
+}
+
+.ams-cust-badge.is-approved {
+  background: var(--sivels-status-approved-bg);
+  color: var(--sivels-status-approved-text);
+  border: 1px solid var(--sivels-status-approved-border);
+}
+
+.ams-cust-badge.is-rejected {
+  background: var(--sivels-status-rejected-bg);
+  color: var(--sivels-status-rejected-text);
+  border: 1px solid var(--sivels-status-rejected-border);
+}
+
+.ams-cust-badge.is-new {
+  background: var(--sivels-status-new-bg);
+  color: var(--sivels-status-new-text);
+  border: 1px solid var(--sivels-status-new-border);
 }

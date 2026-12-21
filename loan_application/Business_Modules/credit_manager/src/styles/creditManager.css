@@ -605,18 +605,21 @@
 }
 
 .cm-step-status--approved {
-  background: #dcfce7;
-  color: #15803d !important;
+  background: var(--sivels-status-approved-bg);
+  color: var(--sivels-status-approved-text) !important;
+  border: 1px solid var(--sivels-status-approved-border);
 }
 
 .cm-step-status--flagged {
-  background: #fee2e2;
-  color: #b91c1c !important;
+  background: var(--sivels-status-rejected-bg);
+  color: var(--sivels-status-rejected-text) !important;
+  border: 1px solid var(--sivels-status-rejected-border);
 }
 
 .cm-step-status--pending {
-  background: #f1f5f9;
-  color: #64748b !important;
+  background: var(--sivels-status-pending-bg);
+  color: var(--sivels-status-pending-text) !important;
+  border: 1px solid var(--sivels-status-pending-border);
 }
 
 .cm-lock-notice {
@@ -941,28 +944,32 @@
   white-space: normal;
   overflow-wrap: anywhere;
   line-height: 1.25;
-  border: none;
+  border: 1px solid transparent;
 }
 
 .stc-page-container .stc-pill--verified {
-  background-color: var(--color-status-approved-bg, #DCFCE7);
-  color: var(--color-status-approved-text, #166534);
+  background-color: var(--sivels-status-approved-bg);
+  color: var(--sivels-status-approved-text);
+  border-color: var(--sivels-status-approved-border);
 }
 
 .stc-page-container .stc-pill--progress {
-  background-color: #E0F2FE;
-  color: #0284C7;
+  background-color: var(--sivels-status-progress-bg);
+  color: var(--sivels-status-progress-text);
+  border-color: var(--sivels-status-progress-border);
 }
 
 .stc-page-container .stc-pill--pending,
 .stc-page-container .cm-days-pill {
-  background-color: var(--color-status-review-bg, #FEF3C7);
-  color: var(--color-status-review-text, #B45309);
+  background-color: var(--sivels-status-pending-bg);
+  color: var(--sivels-status-pending-text);
+  border-color: var(--sivels-status-pending-border);
 }
 
 .stc-page-container .cm-pill--rejected {
-  background-color: var(--color-status-returned-bg, #FEE2E2);
-  color: var(--color-status-returned-text, #B91C1C);
+  background-color: var(--sivels-status-rejected-bg);
+  color: var(--sivels-status-rejected-text);
+  border-color: var(--sivels-status-rejected-border);
 }
 
 /* 7. Action buttons (match .bo-verify-btn) */

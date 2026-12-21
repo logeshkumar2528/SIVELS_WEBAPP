@@ -7,10 +7,10 @@
   /* ==========================================
      PRIMARY BRAND COLOR PALETTE (Sivels Finance Green)
   ========================================== */
-  --color-primary:        #0F7A4C;   /* Main brand color                              */
-  --color-primary-hover:  #15692F;   /* Darker green hover state                       */
-  --color-primary-light:  #EAF5EE;   /* Light green hover bg, selected bg              */
-  --color-primary-muted:  #A8D5B5;   /* Muted green secondary icons, borders           */
+  --color-primary:        var(--sivels-primary);       /* Main brand color */
+  --color-primary-hover:  var(--sivels-primary-hover); /* Darker green hover */
+  --color-primary-light:  var(--sivels-primary-light); /* Light green surface */
+  --color-primary-muted:  var(--sivels-primary-muted); /* Muted green border */
 
   /* ==========================================
      SIDEBAR
@@ -32,45 +32,27 @@
   /* ==========================================
      SURFACE & BACKGROUND
   ========================================== */
-  --color-bg:            #F4F7F5;                    /* Page background                      */
-  --color-surface:       #FFFFFF;                    /* Card / panel background              */
+  --color-bg:            var(--sivels-bg);                    /* Page background                      */
+  --color-surface:       var(--sivels-surface);                    /* Card / panel background              */
   --color-surface-hover: #F9FBF9;                    /* Card hover background                */
   --color-overlay:       rgba(22, 34, 25, 0.50);     /* Modal backdrop                       */
 
   /* ==========================================
      BORDERS
   ========================================== */
-  --color-border:        #E4EDE7;   /* Default card and panel border                */
+  --color-border:        var(--sivels-border);   /* Default card and panel border                */
   --color-border-light:  #F0F5F1;   /* Subtle divider lines                         */
   --color-input-border:  #64748B;   /* Darker border specifically for input fields  */
 
   /* ==========================================
      TEXT
   ========================================== */
-  --color-text-primary:   #1A2320;  /* Headings, values, primary text               */
-  --color-text-secondary: #3D5245;  /* Sub-labels, table headers                    */
-  --color-text-muted:     #7A9485;  /* Helper, timestamp text                       */
+  --color-text-primary:   var(--sivels-text-primary);  /* Headings, values, primary text               */
+  --color-text-secondary: var(--sivels-text-secondary);  /* Sub-labels, table headers                    */
+  --color-text-muted:     var(--sivels-text-muted);  /* Helper, timestamp text                       */
   --color-text-disabled:  #B0C4B8;  /* Disabled text                                */
-  --color-text-inverse:   #FFFFFF;  /* Text on dark backgrounds                     */
-  --color-text-link:      #0F7A4C;  /* Inline links                                 */
-
-  /* ==========================================
-     STATUS BADGE COLORS
-  ========================================== */
-  --color-status-new-text:         #5A6472;
-  --color-status-new-bg:           #EEF0F2;
-
-  --color-status-review-text:      #B45309;
-  --color-status-review-bg:        #FEF3C7;
-
-  --color-status-returned-text:    #B91C1C;
-  --color-status-returned-bg:      #FEE2E2;
-
-  --color-status-approved-text:    #166534;
-  --color-status-approved-bg:      #DCFCE7;
-
-  --color-status-disbursed-text:   #5B21B6;
-  --color-status-disbursed-bg:     #EDE9FE;
+  --color-text-inverse:   var(--sivels-text-inverse);  /* Text on dark backgrounds                     */
+  --color-text-link:      var(--sivels-primary);  /* Inline links */
 
   /* ==========================================
      SEMANTIC / ALERT COLORS
@@ -93,7 +75,7 @@
   /* ==========================================
      NAV BADGE COLORS
   ========================================== */
-  --color-badge-new-bg:        #0F7A4C;
+  --color-badge-new-bg:        var(--sivels-primary);
   --color-badge-new-text:      #FFFFFF;
   --color-badge-review-bg:     #D97706;
   --color-badge-review-text:   #FFFFFF;
@@ -116,7 +98,7 @@
   /* ==========================================
      TYPOGRAPHY & FLUID RESPONSIVE FONT SCALING
   ========================================== */
-  --font-family-base: 'Inter', -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif;
+  --font-family-base: var(--sivels-font-family);
 
   /* Fluid typography tokens: clamp(min, preferred, max) for adaptive responsiveness */
   --font-size-xs:   clamp(10px, 0.75vw, 11px);
@@ -129,12 +111,12 @@
   --font-size-3xl:  clamp(24px, 2vw, 28px);
   --font-size-4xl:  clamp(30px, 2.5vw, 36px);
 
-  --font-weight-regular:  400;
-  --font-weight-medium:   500;
-  --font-weight-semibold: 600;
-  --font-weight-bold:     700;
+  --font-weight-regular:  var(--sivels-font-weight-regular);
+  --font-weight-medium:   var(--sivels-font-weight-medium);
+  --font-weight-semibold: var(--sivels-font-weight-semibold);
+  --font-weight-bold:     var(--sivels-font-weight-bold);
 
-  --line-height-tight:  1.2;
+  --line-height-tight:  var(--sivels-line-height-tight);
   --line-height-normal: 1.5;
   --line-height-loose:  1.75;
 

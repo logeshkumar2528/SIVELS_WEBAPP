@@ -8,7 +8,7 @@
 }
 
 :root {
-  --font-family: 'Inter', -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif;
+  --font-family: var(--sivels-font-family);
   --color-primary: #059669;
   --color-primary-dark: #047857;
   --color-primary-light: #D1FAE5;

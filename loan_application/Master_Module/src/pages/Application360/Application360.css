@@ -264,7 +264,7 @@
   height: 64px;
   border-radius: 50%;
   background: #defbe6;
-  color: #0f7a4c;
+  color: var(--sivels-primary);
   font-size: 22px;
   font-weight: 700;
   display: grid;
@@ -567,7 +567,7 @@
 .app360-selector-btn.active {
   background: #defbe6;
   border-color: #24a148;
-  color: #0f7a4c;
+  color: var(--sivels-primary);
 }
 
 /* ==========================================================================
@@ -750,20 +750,20 @@
   font-weight: 600;
 }
 
-.app360-status-badge.success { background: #defbe6; color: #198038; }
-.app360-status-badge.pending { background: #fff4d6; color: #a86400; }
-.app360-status-badge.danger { background: #ffe3e3; color: #da1e28; }
-.app360-status-badge.warning { background: #fffbe6; color: #b45309; }
+.app360-status-badge.success { background: var(--sivels-status-approved-bg); color: var(--sivels-status-approved-text); border-color: var(--sivels-status-approved-border); }
+.app360-status-badge.pending { background: var(--sivels-status-pending-bg); color: var(--sivels-status-pending-text); border-color: var(--sivels-status-pending-border); }
+.app360-status-badge.danger { background: var(--sivels-status-rejected-bg); color: var(--sivels-status-rejected-text); border-color: var(--sivels-status-rejected-border); }
+.app360-status-badge.warning { background: var(--sivels-status-returned-bg); color: var(--sivels-status-returned-text); border-color: var(--sivels-status-returned-border); }
 
 /* Status contract header styles */
-.app360-status-draft { background: #e5f6ff; color: #0043ce; border: 1px solid #a6c8ff; }
-.app360-status-pending { background: #fff4d6; color: #8a5700; border: 1px solid #fddc69; }
-.app360-status-ho { background: #defbe6; color: #0f7a4c; border: 1px solid #6fdc8c; }
-.app360-status-review { background: #f3e8ff; color: #6929c4; border: 1px solid #d4bbff; }
-.app360-status-approved { background: #defbe6; color: #198038; border: 1px solid #42be65; }
-.app360-status-rejected { background: #ffe3e3; color: #a2191f; border: 1px solid #ff8389; }
-.app360-status-returned { background: #fff8e1; color: #b7791f; border: 1px solid #f6e05e; }
-.app360-status-default { background: #f4f4f4; color: #525252; }
+.app360-status-draft { background: var(--sivels-status-draft-bg); color: var(--sivels-status-draft-text); border: 1px solid var(--sivels-status-draft-border); }
+.app360-status-pending { background: var(--sivels-status-pending-bg); color: var(--sivels-status-pending-text); border: 1px solid var(--sivels-status-pending-border); }
+.app360-status-ho { background: var(--sivels-status-submitted-bg); color: var(--sivels-status-submitted-text); border: 1px solid var(--sivels-status-submitted-border); }
+.app360-status-review { background: var(--sivels-status-progress-bg); color: var(--sivels-status-progress-text); border: 1px solid var(--sivels-status-progress-border); }
+.app360-status-approved { background: var(--sivels-status-approved-bg); color: var(--sivels-status-approved-text); border: 1px solid var(--sivels-status-approved-border); }
+.app360-status-rejected { background: var(--sivels-status-rejected-bg); color: var(--sivels-status-rejected-text); border: 1px solid var(--sivels-status-rejected-border); }
+.app360-status-returned { background: var(--sivels-status-returned-bg); color: var(--sivels-status-returned-text); border: 1px solid var(--sivels-status-returned-border); }
+.app360-status-default { background: var(--sivels-status-draft-bg); color: var(--sivels-status-draft-text); border: 1px solid var(--sivels-status-draft-border); }
 
 /* ==========================================================================
    Action Buttons
@@ -782,7 +782,7 @@
   padding: 5px 9px;
   font-size: 12px;
   font-weight: 600;
-  color: #0f7a4c;
+  color: var(--sivels-primary);
   background: #defbe6;
   border: 1px solid #b9e6c7;
   border-radius: 6px;
@@ -859,7 +859,7 @@
   padding: 6px 12px;
   font-size: 12px;
   font-weight: 600;
-  color: #0f7a4c;
+  color: var(--sivels-primary);
   background: #defbe6;
   border: 1px solid #b9e6c7;
   border-radius: 6px;
@@ -1009,7 +1009,7 @@
 
 .app360-avatar-sm.primary {
   background: #defbe6;
-  color: #0f7a4c;
+  color: var(--sivels-primary);
   border: 2px solid #a7f3d0;
 }
 

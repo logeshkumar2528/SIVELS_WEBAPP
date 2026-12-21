@@ -67,7 +67,7 @@
   width: 18px;
   height: 18px;
   border-radius: 50%;
-  background: #0f7a4c;
+  background: var(--sivels-primary);
   color: #ffffff;
   font-size: 10px;
   font-weight: 700;
@@ -195,7 +195,7 @@
 }
 
 .bo-rtr-input:focus {
-  border-color: #0f7a4c;
+  border-color: var(--sivels-primary);
   box-shadow: 0 0 0 3px rgba(15, 122, 76, 0.12);
 }
 
@@ -230,7 +230,7 @@
 }
 
 .bo-rtr-select:focus {
-  border-color: #0f7a4c;
+  border-color: var(--sivels-primary);
   box-shadow: 0 0 0 3px rgba(15, 122, 76, 0.12);
 }
 
@@ -256,7 +256,7 @@
 }
 
 .bo-rtr-textarea:focus {
-  border-color: #0f7a4c;
+  border-color: var(--sivels-primary);
   box-shadow: 0 0 0 3px rgba(15, 122, 76, 0.12);
 }
 
@@ -314,7 +314,7 @@
   font-size: 12px;
   font-weight: 600;
   color: #ffffff;
-  background: #0f7a4c;
+  background: var(--sivels-primary);
   border: 1px solid #0d6941;
   border-radius: 6px;
   cursor: pointer;
@@ -352,8 +352,8 @@
   font-size: 12px;
   font-weight: 600;
   color: #ffffff;
-  background: #0f7a4c;
-  border: 1px solid #0f7a4c;
+  background: var(--sivels-primary);
+  border: 1px solid var(--sivels-primary);
   border-radius: 6px;
   cursor: pointer;
   transition: background 0.15s ease, box-shadow 0.15s ease;
@@ -566,7 +566,7 @@
 .bo-rtr-row-num {
   font-size: 11px;
   font-weight: 700;
-  color: #0f7a4c;
+  color: var(--sivels-primary);
   background: #e8f5e9;
   padding: 1px 6px;
   border-radius: 4px;

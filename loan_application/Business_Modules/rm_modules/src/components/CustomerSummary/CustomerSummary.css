@@ -52,7 +52,7 @@
   width: 46px;
   height: 46px;
   border-radius: 50%;
-  background: #0f7a4c;
+  background: var(--sivels-primary);
   overflow: hidden;
   border: 2px solid #ffffff;
   box-shadow: 0 2px 6px rgba(15, 122, 76, 0.2);

@@ -71,10 +71,10 @@ export default function DistrictOverview() {
   }, [districts, searchTerm]);
 
   return (
-    <div className="bo-page-container">
+    <div className="bo-page-container sivels-page sivels-listing-page">
       {/* Search & Filter Header Bar */}
-      <div className="bo-filter-bar">
-        <div className="bo-search-box">
+      <div className="bo-filter-bar bo-listing-toolbar sivels-toolbar">
+        <div className="bo-search-box sivels-search">
           {SearchIcon && <SearchIcon size={16} className="bo-search-icon" />}
           <input
             type="text"
@@ -85,7 +85,7 @@ export default function DistrictOverview() {
             aria-label="Search districts"
           />
         </div>
-        <div className="bo-filter-summary">
+        <div className="bo-filter-summary sivels-count">
           <span>
             Showing <strong>{filteredDistricts.length}</strong> of {districts.length} Districts
           </span>
@@ -94,7 +94,7 @@ export default function DistrictOverview() {
 
       {/* Error State Banner */}
       {error && (
-        <div className="bo-table-error-container" role="alert">
+        <div className="bo-table-error-container sivels-error" role="alert">
           <div className="bo-error-flex">
             {AlertCircleIcon && <AlertCircleIcon size={24} className="bo-error-icon" />}
             <div className="bo-error-content">
@@ -111,7 +111,7 @@ export default function DistrictOverview() {
 
       {/* Loading State */}
       {loading && (
-        <div className="bo-table-loading-container" aria-live="polite">
+        <div className="bo-table-loading-container sivels-loading" aria-live="polite">
           <div className="bo-loading-spinner" aria-hidden="true" />
           <p className="bo-loading-text">Loading district operations overview from backend...</p>
         </div>
@@ -215,7 +215,7 @@ export default function DistrictOverview() {
       )}
 
       {!loading && !error && filteredDistricts.length === 0 && (
-        <div className="bo-empty-state">
+        <div className="bo-empty-state sivels-empty">
           <p>No districts found matching "{searchTerm}"</p>
         </div>
       )}

@@ -113,8 +113,8 @@
 }
 
 .filter-search-input:focus {
-  border-color: #1A7A3C;
-  box-shadow: 0 0 0 3px rgba(26, 122, 60, 0.12);
+  border-color: var(--sivels-primary);
+  box-shadow: 0 0 0 3px color-mix(in srgb, var(--sivels-primary) 12%, transparent);
 }
 
 .filter-unified-date-box {
@@ -138,8 +138,8 @@
 }
 
 .filter-unified-date-box:focus-within {
-  border-color: #1A7A3C;
-  box-shadow: 0 0 0 3px rgba(26, 122, 60, 0.12);
+  border-color: var(--sivels-primary);
+  box-shadow: 0 0 0 3px color-mix(in srgb, var(--sivels-primary) 12%, transparent);
 }
 
 .filter-date-icon {
@@ -444,39 +444,9 @@
 
 /* Status Badges */
 .status-pill {
-  display: inline-flex;
-  align-items: center;
   gap: 6px;
   padding: 5px 12px;
   border-radius: var(--radius-full);
-  font-size: 12px;
-  font-weight: 600;
-  line-height: 1.2;
-}
-
-.status-pill--pending-rm {
-  background-color: #FEF3C7;
-  color: #B45309;
-}
-
-.status-pill--under-review {
-  background-color: #EFF6FF;
-  color: #1D4ED8;
-}
-
-.status-pill--submitted {
-  background-color: #DCFCE7;
-  color: #15803D;
-}
-
-.status-pill--returned-rm {
-  background-color: #FEE2E2;
-  color: #B91C1C;
-}
-
-.status-pill--approved-rm {
-  background-color: #D1FAE5;
-  color: #047857;
 }
 
 /* Actions Column */
@@ -916,7 +886,7 @@
 .submission-history .pending-loans-page-size-custom .agent-custom-select-trigger:focus,
 .submission-history .pending-loans-page-size-custom .agent-custom-select-trigger.is-open {
   border-color: var(--color-primary);
-  box-shadow: 0 0 0 2px rgba(26, 122, 60, 0.15);
+  box-shadow: 0 0 0 2px color-mix(in srgb, var(--sivels-primary) 15%, transparent);
 }
 
 .submission-history .pending-loans-page-size-custom .agent-custom-select-label {

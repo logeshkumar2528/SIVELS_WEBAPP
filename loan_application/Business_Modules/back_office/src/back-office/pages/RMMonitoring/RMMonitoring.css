@@ -1,10 +1,6 @@
 /* RMMonitoring.css */
 
 .bo-filter-section {
-  display: flex;
-  flex-direction: column;
-  gap: var(--spacing-4);
-  padding: var(--spacing-4);
   background-color: var(--color-surface);
   border: 1px solid var(--color-border);
   border-radius: var(--radius-lg);
@@ -182,16 +178,19 @@
   border-radius: var(--radius-full);
   font-size: var(--font-size-xs);
   font-weight: var(--font-weight-semibold);
+  border: 1px solid transparent;
 }
 
 .bo-status-pill.is-success {
   background-color: var(--color-status-approved-bg);
   color: var(--color-status-approved-text);
+  border-color: var(--sivels-status-approved-border);
 }
 
 .bo-status-pill.is-warning {
   background-color: var(--color-status-review-bg);
   color: var(--color-status-review-text);
+  border-color: var(--sivels-status-pending-border);
 }
 
 .bo-empty-table-cell {

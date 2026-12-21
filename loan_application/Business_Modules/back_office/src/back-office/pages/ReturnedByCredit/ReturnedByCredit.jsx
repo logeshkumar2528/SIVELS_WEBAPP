@@ -375,7 +375,6 @@ export default function ReturnedByCredit() {
 
   const SearchIcon = iconMap['Search'];
   const CalendarIcon = iconMap['Calendar'];
-  const RotateCcwIcon = iconMap['RotateCcw'];
   const RefreshCwIcon = iconMap['RefreshCw'];
   const Edit3Icon = iconMap['Edit3'];
   const SendIcon = iconMap['Send'];
@@ -436,7 +435,7 @@ export default function ReturnedByCredit() {
   };
 
   return (
-    <div className="stc-page-container">
+    <div className="stc-page-container sivels-page sivels-listing-page">
       {successMessage && (
         <div className="rbc-success" role="status">
           {CheckCircleIcon && <CheckCircleIcon size={18} />}
@@ -447,9 +446,8 @@ export default function ReturnedByCredit() {
         </div>
       )}
 
-      <div className="stc-controls-card">
-        <div className="stc-filter-row-top">
-          <div className="stc-search-bar">
+      <div className="stc-controls-card bo-listing-toolbar sivels-toolbar">
+          <div className="stc-search-bar sivels-search">
             {SearchIcon && <SearchIcon size={16} className="stc-search-icon" />}
             <input
               type="text"
@@ -460,12 +458,6 @@ export default function ReturnedByCredit() {
               aria-label="Search returned applications"
             />
           </div>
-          <div className="stc-count-badge">
-            Showing <strong>{filtered.length}</strong> of {returnedApplications.length} Returned Applications
-          </div>
-        </div>
-
-        <div className="stc-filter-row-bottom">
           <div className="stc-select-wrap">
             <select
               value={districtFilter}
@@ -536,15 +528,14 @@ export default function ReturnedByCredit() {
               Reset
             </button>
           )}
-        </div>
+
+          <div className="stc-count-badge sivels-count">
+            Showing <strong>{filtered.length}</strong> of {returnedApplications.length} Returned Applications
+          </div>
       </div>
 
-      <div className="stc-table-card">
-        <div className="stc-table-header">
-          <h2 className="stc-table-title">
-            {RotateCcwIcon && <RotateCcwIcon size={18} style={{ color: '#00593b' }} />}
-            <span>Applications Returned by Credit Manager</span>
-          </h2>
+      <div className="stc-table-card sivels-listing-card">
+        <div className="stc-table-header stc-table-header--actions">
           <button type="button" className="stc-btn-review" onClick={handleRefresh} disabled={loading}>
             {RefreshCwIcon && <RefreshCwIcon size={14} />}
             <span>Refresh</span>
@@ -573,8 +564,8 @@ export default function ReturnedByCredit() {
 
         {!loading && !error && (
           <>
-            <div className="stc-table-scroll">
-              <table className="stc-table">
+            <div className="stc-table-scroll sivels-table-wrap">
+              <table className="stc-table sivels-table">
                 <thead>
                   <tr>
                     <th>S.No</th>

@@ -223,11 +223,11 @@
 .operations-further-disbursement-section-heading > span { color: #52705c; font-size: 11px; font-weight: 700; white-space: nowrap; }
 .operations-further-disbursement-loading { padding: 28px 14px; color: #6d8574; font-size: 12px; text-align: center; }
 .operations-further-disbursement-status { display: inline-flex; min-width: 58px; justify-content: center; padding: 3px 6px; border-radius: 10px; font-size: 10px; font-weight: 700; }
-.operations-further-disbursement-status--paid { background: #dff2e3; color: #23643a; }
-.operations-further-disbursement-status--partial { background: #fff0c9; color: #795b1c; }
-.operations-further-disbursement-status--overdue { background: #ffe0e0; color: #8b3131; }
+.operations-further-disbursement-status--paid { background: var(--sivels-status-approved-bg); color: var(--sivels-status-approved-text); border: 1px solid var(--sivels-status-approved-border); }
+.operations-further-disbursement-status--partial { background: var(--sivels-status-pending-bg); color: var(--sivels-status-pending-text); border: 1px solid var(--sivels-status-pending-border); }
+.operations-further-disbursement-status--overdue { background: var(--sivels-status-rejected-bg); color: var(--sivels-status-rejected-text); border: 1px solid var(--sivels-status-rejected-border); }
 .operations-further-disbursement-status--unpaid,
-.operations-further-disbursement-status--unknown { background: #edf1ee; color: #587060; }
+.operations-further-disbursement-status--unknown { background: var(--sivels-status-draft-bg); color: var(--sivels-status-draft-text); border: 1px solid var(--sivels-status-draft-border); }
 .operations-further-disbursement-sr-only { position: absolute; width: 1px; height: 1px; padding: 0; margin: -1px; overflow: hidden; clip: rect(0, 0, 0, 0); white-space: nowrap; border: 0; }
 
 .operations-further-disbursement-modal-backdrop {
@@ -333,7 +333,7 @@
 .operations-further-disbursement-preview-heading { display: flex; align-items: flex-start; justify-content: space-between; gap: 12px; margin-bottom: 12px; }
 .operations-further-disbursement-preview-heading h2 { margin: 0; color: #174a2f; font-size: 17px; }
 .operations-further-disbursement-preview-heading p:last-child { margin: 4px 0 0; color: #6d8574; font-size: 11px; }
-.operations-further-disbursement-preview-badge { flex: 0 0 auto; padding: 4px 8px; border-radius: 10px; background: #eaf6ec; color: #23643a; font-size: 10px; font-weight: 700; }
+.operations-further-disbursement-preview-badge { flex: 0 0 auto; padding: 4px 8px; border-radius: 10px; background: var(--sivels-status-approved-bg); color: var(--sivels-status-approved-text); border: 1px solid var(--sivels-status-approved-border); font-size: 10px; font-weight: 700; }
 .operations-further-disbursement-preview-summary { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 8px; margin-bottom: 12px; }
 .operations-further-disbursement-preview-summary-card { min-width: 0; padding: 9px 10px; border: 1px solid #d5e3d8; border-radius: 7px; background: #f8fcf9; }
 .operations-further-disbursement-preview-summary-card span { display: block; color: #6d8574; font-size: 9px; font-weight: 700; text-transform: uppercase; }
@@ -465,9 +465,9 @@
 .operations-further-disbursement-request-detail-grid dt { color: #6d8574; font-size: 9px; font-weight: 700; text-transform: uppercase; }
 .operations-further-disbursement-request-detail-grid dd { margin: 3px 0 0; overflow: hidden; color: #174a2f; font-size: 11px; font-weight: 700; text-overflow: ellipsis; white-space: nowrap; }
 .operations-further-disbursement-request-detail-field--wide { grid-column: span 2; }
-.operations-further-disbursement-request-status { display: inline-flex; max-width: 100%; padding: 3px 7px; border-radius: 9px; background: #edf1ee; color: #587060; font-size: 9px; font-weight: 800; white-space: nowrap; }
-.operations-further-disbursement-request-status--submitted { background: #fff0c9; color: #795b1c; }
-.operations-further-disbursement-request-awaiting { padding: 4px 8px; border-radius: 10px; background: #fff8e8; color: #795b1c; font-size: 10px; font-weight: 800; white-space: nowrap; }
+.operations-further-disbursement-request-status { display: inline-flex; max-width: 100%; padding: 3px 7px; border-radius: 9px; background: var(--sivels-status-draft-bg); color: var(--sivels-status-draft-text); border: 1px solid var(--sivels-status-draft-border); font-size: 9px; font-weight: 800; white-space: nowrap; }
+.operations-further-disbursement-request-status--submitted { background: var(--sivels-status-submitted-bg); color: var(--sivels-status-submitted-text); border-color: var(--sivels-status-submitted-border); }
+.operations-further-disbursement-request-awaiting { padding: 4px 8px; border-radius: 10px; background: var(--sivels-status-pending-bg); color: var(--sivels-status-pending-text); border: 1px solid var(--sivels-status-pending-border); font-size: 10px; font-weight: 800; white-space: nowrap; }
 .operations-further-disbursement-active-schedule col:nth-child(1) { width: 8%; }
 .operations-further-disbursement-active-schedule col:nth-child(2) { width: 13%; }
 .operations-further-disbursement-active-schedule col:nth-child(3) { width: 8%; }

@@ -571,7 +571,7 @@
 }
 
 .bo-search-box--compact .bo-search-input:focus {
-  border-color: #0F7A4C;
+  border-color: var(--sivels-primary);
   box-shadow: 0 0 0 3px rgba(15, 122, 76, 0.12);
 }
 
@@ -596,7 +596,7 @@
 }
 
 .bo-agent-unified-date-box:focus-within {
-  border-color: #0F7A4C;
+  border-color: var(--sivels-primary);
   box-shadow: 0 0 0 3px rgba(15, 122, 76, 0.12);
 }
 

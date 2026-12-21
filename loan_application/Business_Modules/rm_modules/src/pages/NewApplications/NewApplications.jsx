@@ -1607,7 +1607,7 @@ export default function NewApplications({ initialFilter = 'All', fieldVerificati
   ];
 
   return (
-    <div className="listing-page-wrapper">
+    <div className="listing-page-wrapper sivels-page sivels-listing-page">
       <div className="panel listing-card-full">
         <ErrorPopup
           show={!!errorPopup}

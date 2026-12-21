@@ -24,8 +24,8 @@
 }
 
 .status-radio-card.active-card {
-  border-color: #15803d;
-  background-color: #f0fdf4;
+  border-color: var(--sivels-primary);
+  background-color: var(--sivels-primary-light);
 }
 
 .status-radio-card.disabled-card {
@@ -52,14 +52,14 @@
 }
 
 .status-radio-card.active-card .status-radio-custom {
-  border-color: #15803d;
+  border-color: var(--sivels-primary);
 }
 
 .status-radio-custom-dot {
   width: 0.625rem;
   height: 0.625rem;
   border-radius: 50%;
-  background-color: #15803d;
+  background-color: var(--sivels-primary);
   opacity: 0;
   transform: scale(0.5);
   transition: all 0.2s ease;

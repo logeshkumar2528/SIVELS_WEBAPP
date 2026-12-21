@@ -409,7 +409,7 @@ export default function MyAgents() {
   ];
 
   return (
-    <div className="listing-page-wrapper ag-page" style={{ gap: '16px' }}>
+    <div className="listing-page-wrapper ag-page sivels-page sivels-listing-page" style={{ gap: '16px' }}>
       {loadError && (
         <div className="alert alert-warning" style={{ marginBottom: '0' }}>
           {loadError}

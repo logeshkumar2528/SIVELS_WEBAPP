@@ -131,7 +131,7 @@ export default function ApplicationQueue({
   };
 
   return (
-    <div className="stc-page-container">
+    <div className="stc-page-container sivels-page sivels-listing-page">
       <div className="stc-controls-card">
         <div className="stc-filter-row-top">
           <div className="stc-search-bar">

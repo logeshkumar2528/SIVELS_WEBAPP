@@ -1,22 +1,10 @@
 /* CustomerMonitoring.css */
 
 .bo-customer-filter-panel {
-  display: flex;
-  flex-direction: column;
-  gap: 12px;
-  padding: 16px;
   background-color: var(--color-surface);
   border: 1px solid var(--color-border);
   border-radius: var(--radius-lg);
   box-shadow: var(--shadow-sm);
-}
-
-.bo-filter-row-top {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 12px;
-  width: 100%;
 }
 
 .bo-search-box {
@@ -51,13 +39,6 @@
 .bo-search-input:focus {
   border-color: var(--color-primary, #0F7A4C);
   box-shadow: 0 0 0 3px rgba(15, 122, 76, 0.12);
-}
-
-.bo-filter-row-bottom {
-  display: flex;
-  align-items: center;
-  flex-wrap: wrap;
-  gap: 8px;
 }
 
 .bo-select-wrap select.bo-filter-select {
@@ -251,13 +232,15 @@
 }
 
 .bo-cust-status-badge.is-review {
-  background-color: #e0f2fe;
-  color: #0284c7;
+  background-color: var(--sivels-status-progress-bg);
+  color: var(--sivels-status-progress-text);
+  border: 1px solid var(--sivels-status-progress-border);
 }
 
 .bo-cust-status-badge.is-rejected {
-  background-color: var(--color-status-returned-bg);
-  color: var(--color-status-returned-text);
+  background-color: var(--sivels-status-rejected-bg);
+  color: var(--sivels-status-rejected-text);
+  border: 1px solid var(--sivels-status-rejected-border);
 }
 
 .bo-actions-cell-wrap {

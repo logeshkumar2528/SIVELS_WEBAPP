@@ -165,7 +165,6 @@ export default function CustomerMonitoring() {
   const [pageSize, setPageSize] = useState(6);
 
   // 4. Icons
-  const FileTextIcon = iconMap['FileText'];
   const SearchIcon = iconMap['Search'];
   const FilterIcon = iconMap['Filter'];
   const ArrowRightIcon = iconMap['ArrowRight'];
@@ -312,12 +311,10 @@ export default function CustomerMonitoring() {
   };
 
   return (
-    <div className="bo-page-container">
+    <div className="bo-page-container sivels-page sivels-listing-page">
       {/* Multi-Dimensional Filter Control Bar (Two-Tier Standard) */}
-      <div className="bo-customer-filter-panel">
-        {/* Tier 1: Search + Results Count */}
-        <div className="bo-filter-row-top">
-          <div className="bo-search-box">
+      <div className="bo-customer-filter-panel bo-listing-toolbar sivels-toolbar">
+          <div className="bo-search-box sivels-search">
             {SearchIcon && <SearchIcon size={16} className="bo-search-icon" />}
             <input
               type="text"
@@ -329,13 +326,6 @@ export default function CustomerMonitoring() {
             />
           </div>
 
-          <span className="bo-customer-count-badge">
-            Showing <strong>{filteredCustomers.length}</strong> Applications
-          </span>
-        </div>
-
-        {/* Tier 2: Dynamic Multi-Dimensional Dropdowns & Date Controls */}
-        <div className="bo-filter-row-bottom">
           {/* District Dropdown */}
           <div className="bo-select-wrap">
             <select
@@ -455,24 +445,17 @@ export default function CustomerMonitoring() {
               Reset
             </button>
           )}
-        </div>
+
+          <span className="bo-customer-count-badge sivels-count">
+            Showing <strong>{filteredCustomers.length}</strong> Applications
+          </span>
       </div>
 
       {/* Applications Table Card */}
-      <div className="bo-table-card">
-        <div className="bo-table-header">
-          <div className="bo-table-title-wrap">
-            {FileTextIcon && <FileTextIcon size={18} className="bo-table-icon" />}
-            <h3>Customer Loan Applications Queue</h3>
-          </div>
-          <span className="bo-table-count">
-            Total <strong>{filteredCustomers.length}</strong> of {customers.length} Applications
-          </span>
-        </div>
-
+      <div className="bo-table-card sivels-listing-card">
         {/* Error State Banner */}
         {error && (
-          <div className="bo-table-error-container" role="alert">
+          <div className="bo-table-error-container sivels-error" role="alert">
             <div className="bo-error-flex">
               {AlertTriangleIcon && <AlertTriangleIcon size={24} className="bo-error-icon" />}
               <div className="bo-error-content">
@@ -488,7 +471,7 @@ export default function CustomerMonitoring() {
         )}
 
         {identityError && (
-          <div className="bo-table-error-container" role="alert">
+          <div className="bo-table-error-container sivels-error" role="alert">
             <div className="bo-error-flex">
               {AlertTriangleIcon && <AlertTriangleIcon size={24} className="bo-error-icon" />}
               <div className="bo-error-content">
@@ -504,7 +487,7 @@ export default function CustomerMonitoring() {
 
         {/* Loading State */}
         {loading && (
-          <div className="bo-table-loading-container" aria-live="polite">
+          <div className="bo-table-loading-container sivels-loading" aria-live="polite">
             <div className="bo-loading-spinner" aria-hidden="true" />
             <p className="bo-loading-text">Loading customer applications from backend...</p>
           </div>
@@ -513,8 +496,8 @@ export default function CustomerMonitoring() {
         {/* Live Applications Table */}
         {!loading && !error && (
           <>
-            <div className="bo-table-scroll">
-              <table className="bo-table">
+            <div className="bo-table-scroll sivels-table-wrap">
+              <table className="bo-table sivels-table">
                 <thead>
                   <tr>
                     <th>S.No</th>
