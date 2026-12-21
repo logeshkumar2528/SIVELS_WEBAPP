@@ -324,7 +324,7 @@ function PersonBankingSection({
           <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(240px, 1fr))', gap: '16px', alignItems: 'start' }}>
             {/* No. of Active Loans */}
             <div className="aw-field" style={{ marginBottom: 0 }}>
-              <label className="form-label" style={{ fontSize: '11.5px', fontWeight: 600, marginBottom: '4px' }}>No. of Active Loans{bIdx === 0 && <span className="rm-required-star">*</span>}</label>
+              <label className="form-label" style={{ fontSize: '11.5px', fontWeight: 600, marginBottom: '4px' }}>No. of Active Loans<span className="rm-required-star">*</span></label>
               <div className="aw-input-wrapper" style={{ position: 'relative' }}>
                 <Files className="aw-input-icon" size={13} />
                 <input
@@ -374,7 +374,7 @@ function PersonBankingSection({
 
             {/* No. of Active Credit Cards */}
             <div className="aw-field" style={{ marginBottom: 0 }}>
-              <label className="form-label" style={{ fontSize: '11.5px', fontWeight: 600, marginBottom: '4px' }}>No. of Active Credit Cards{bIdx === 0 && <span className="rm-required-star">*</span>}</label>
+              <label className="form-label" style={{ fontSize: '11.5px', fontWeight: 600, marginBottom: '4px' }}>No. of Active Credit Cards<span className="rm-required-star">*</span></label>
               <div className="aw-input-wrapper" style={{ position: 'relative' }}>
                 <CreditCard className="aw-input-icon" size={13} />
                 <input
