@@ -1170,6 +1170,17 @@ export const backOfficeService = {
   ========================================== */
 
   /**
+   * Fetch applicable verification sections for an application (sorted by stepNo, displayOrder).
+   * @param {string|number} applicationProductDetailsId
+   */
+  getApplicableVerificationSections: async (applicationProductDetailsId) => {
+    const response = await axiosInstance.get(
+      BACK_OFFICE_ENDPOINTS.VERIFICATION_SECTION_APPLICABLE(applicationProductDetailsId)
+    );
+    return unwrapResponse(response);
+  },
+
+  /**
    * Retrieve all uploaded Back Office documents for an application.
    * @param {string|number} applicationProductDetailsId
    */

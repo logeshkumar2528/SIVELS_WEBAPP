@@ -1025,7 +1025,6 @@ export default function RtrCommonSheet({
                   <th className="bo-rtr-th bo-rtr-th--num">POS (₹)</th>
                   <th className="bo-rtr-th bo-rtr-th--date">Start Date</th>
                   <th className="bo-rtr-th bo-rtr-th--date">End Date</th>
-                  <th className="bo-rtr-th bo-rtr-th--date">EMI Due Day</th>
                   <th className="bo-rtr-th bo-rtr-th--num-sm">Tenor (Mo)</th>
                   <th className="bo-rtr-th bo-rtr-th--num-sm">Paid Tenor</th>
                   <th className="bo-rtr-th bo-rtr-th--num-sm">O/s Tenor</th>
@@ -1034,6 +1033,7 @@ export default function RtrCommonSheet({
                   <th className="bo-rtr-th bo-rtr-th--bounce">Bounce (12m)</th>
                   <th className="bo-rtr-th bo-rtr-th--dpd">DPD in CIBIL</th>
                   <th className="bo-rtr-th bo-rtr-th--comment">Comment on RTR</th>
+                  <th className="bo-rtr-th bo-rtr-th--date">EMI Due Day</th>
                   {monthlyHeaders.map((month, index) => (
                     <th className="bo-rtr-th bo-rtr-th--monthly" key={`monthly-head-${index}`}>
                       {index === 0 ? (
@@ -1210,19 +1210,6 @@ export default function RtrCommonSheet({
                       />
                     </td>
 
-                    <td className="bo-rtr-td bo-rtr-td--date">
-                      <input
-                        type="number"
-                        min="1"
-                        max="31"
-                        placeholder="Day"
-                        className="bo-rtr-input bo-rtr-input-num"
-                        value={row.emiDueDay ?? ''}
-                        onChange={(e) => handleRowChange(row.id, 'emiDueDay', e.target.value)}
-                        disabled={readOnly || obligationsSaving}
-                      />
-                    </td>
-
                     {/* 12. Tenor (Mo) */}
                     <td className="bo-rtr-td bo-rtr-td--num-sm">
                       <input
@@ -1319,6 +1306,20 @@ export default function RtrCommonSheet({
                         className="bo-rtr-textarea bo-rtr-table-textarea"
                         value={row.rtrComment}
                         onChange={(e) => handleRowChange(row.id, 'rtrComment', e.target.value)}
+                        disabled={readOnly || obligationsSaving}
+                      />
+                    </td>
+
+                    {/* EMI Due Day */}
+                    <td className="bo-rtr-td bo-rtr-td--date">
+                      <input
+                        type="number"
+                        min="1"
+                        max="31"
+                        placeholder="Day"
+                        className="bo-rtr-input bo-rtr-input-num"
+                        value={row.emiDueDay ?? ''}
+                        onChange={(e) => handleRowChange(row.id, 'emiDueDay', e.target.value)}
                         disabled={readOnly || obligationsSaving}
                       />
                     </td>

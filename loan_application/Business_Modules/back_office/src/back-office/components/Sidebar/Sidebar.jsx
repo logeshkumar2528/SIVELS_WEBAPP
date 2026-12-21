@@ -175,7 +175,6 @@ function Sidebar({ menu = [], activeRoute = '', badgeCounts = {}, isOpen = false
     setShowLogoutModal(false);
     if (onLogout) {
       onLogout();
-      return;
     }
     logout();
   };

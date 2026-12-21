@@ -779,6 +779,8 @@ export default function PdfView() {
             const kycId = resolvedKyc?.applicationKYCDocumentId ?? resolvedKyc?.ApplicationKYCDocumentId ?? resolvedKyc?.kycDocumentId;
 
             const unclaimedList = addrList.filter((a) => {
+              // addressType MAILING rows are the separate mailing address; the PDF shows the Aadhaar/current address.
+              if (String(a?.addressType ?? a?.AddressType ?? '').trim().toUpperCase() === 'MAILING') return false;
               const id = getPdfAddrId(a);
               return !id || !claimedPdfAddrIds.has(Number(id));
             });

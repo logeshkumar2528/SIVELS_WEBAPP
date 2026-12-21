@@ -229,6 +229,10 @@ export const BACK_OFFICE_ENDPOINTS = {
   KYC_DOCUMENT_DOWNLOAD: (path) =>
     `/ApplicationKYCDocuments/download?path=${encodeURIComponent(path)}`,
 
+  // Verification Section Master (applicable sections per application)
+  VERIFICATION_SECTION_APPLICABLE: (applicationProductDetailsId) =>
+    `/VerificationSectionMaster/applicable/${encodeURIComponent(applicationProductDetailsId)}`,
+
   // Step-Level Verification Persistence
   STEP_VERIFICATION: '/BackOfficeStepVerification',
   STEP_VERIFICATION_BY_APPLICATION: (appProdId) =>

@@ -40,6 +40,7 @@ const District = lazyNamed(() => import('./pages/masters/District/District'), 'D
 const EmploymentTypeDocumentMapping = lazyNamed(() => import('./pages/masters/EmploymentTypeDocumentMapping/EmploymentTypeDocumentMapping'), 'EmploymentTypeDocumentMapping');
 const LoanProductVariation = lazyNamed(() => import('./pages/masters/LoanProductVariation/LoanProductVariation'), 'LoanProductVariation');
 const Verification = lazyNamed(() => import('./pages/masters/Verification/Verification'), 'Verification');
+const VerificationSection = lazyNamed(() => import('./pages/masters/VerificationSection/VerificationSection'), 'VerificationSection');
 const Property = lazyNamed(() => import('./pages/masters/Property/Property'), 'Property');
 const PropertyUsage = lazyNamed(() => import('./pages/masters/PropertyUsage/PropertyUsage'), 'PropertyUsage');
 const Education = lazyNamed(() => import('./pages/masters/Education/Education'), 'Education');
@@ -193,6 +194,7 @@ function App() {
                 <Route path="employment-type-document-mapping" element={<EmploymentTypeDocumentMapping />} />
                 <Route path="loan-product-variation" element={<LoanProductVariation />} />
                 <Route path="verification" element={<Verification />} />
+                <Route path="verification-section" element={<VerificationSection />} />
                 <Route path="property" element={<Property />} />
                 <Route path="property-usage" element={<PropertyUsage />} />
                 <Route path="education" element={<Education />} />

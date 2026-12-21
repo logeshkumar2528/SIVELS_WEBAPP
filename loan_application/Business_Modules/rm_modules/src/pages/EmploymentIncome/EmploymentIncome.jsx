@@ -107,6 +107,11 @@ function validateEmployment(person = {}) {
     errors.grossMonthlyIncome = 'Gross monthly income is required';
   }
 
+  const netMonthly = parseAmountToNumber(person.netMonthlyIncome);
+  if (person.netMonthlyIncome === '' || person.netMonthlyIncome === null || person.netMonthlyIncome === undefined || isNaN(netMonthly) || netMonthly <= 0) {
+    errors.netMonthlyIncome = 'Net monthly income is required';
+  }
+
   return errors;
 }
 
@@ -133,15 +138,8 @@ function EmploymentCard({
   );
   const currentIndustryValue = matchedIndustryOption ? matchedIndustryOption.value : person.industryType;
 
-  const grossMonthly = parseAmountToNumber(person.grossMonthlyIncome);
-  const otherMonthly = parseAmountToNumber(person.otherIncomeMonthly);
-  const previewNetMonthly = grossMonthly + otherMonthly;
-  const previewGrossAnnual = previewNetMonthly * 12;
-
-  const displayNetMonthly =
-    previewNetMonthly > 0
-      ? formatIndianAmount(previewNetMonthly)
-      : (person.netMonthlyIncome ? formatIndianAmount(person.netMonthlyIncome) : '');
+  const netMonthly = parseAmountToNumber(person.netMonthlyIncome);
+  const previewGrossAnnual = netMonthly * 12;
 
   const displayGrossAnnual =
     previewGrossAnnual > 0
@@ -281,15 +279,14 @@ function EmploymentCard({
             <div className="aw-input-wrapper">
               <IndianRupee className="aw-input-icon" size={14} />
               <input
-                className="form-input aw-input aw-input--with-icon"
+                className={`form-input aw-input aw-input--with-icon ${errors.netMonthlyIncome ? 'aw-input--invalid' : ''}`}
                 type="text"
-                readOnly
-                tabIndex={-1}
-                value={displayNetMonthly}
-                placeholder="Auto-calculated"
-                style={{ backgroundColor: '#f8fafc', cursor: 'default' }}
+                inputMode="numeric"
+                value={formatIndianAmount(person.netMonthlyIncome)}
+                onChange={(e) => onChange('netMonthlyIncome', e.target.value)}
               />
             </div>
+            {errors.netMonthlyIncome && <span className="aw-field-error">{errors.netMonthlyIncome}</span>}
           </div>
 
           <div className="aw-field">
@@ -564,6 +561,7 @@ export default function EmploymentIncome() {
           TotalExperience: Number(person.totalExperienceYears) || 0,
           GrossMonthlyIncome: parseAmountToNumber(person.grossMonthlyIncome),
           OtherMonthlyIncome: parseAmountToNumber(person.otherIncomeMonthly),
+          NetMonthlyIncome: parseAmountToNumber(person.netMonthlyIncome),
           CreatedBy: getCurrentRMContext().rmId
         };
 
@@ -585,6 +583,15 @@ export default function EmploymentIncome() {
         if (response.status !== 204) {
           const text = await response.text();
           if (text) { try { savedData = JSON.parse(text); } catch (e) { /* ignore */ } }
+        } else if (currentEmpId) {
+          // PUT returns 204 No Content; reload the record to get backend-calculated grossAnnualIncome
+          try {
+            const reloadRes = await apiFetch(`${baseUrl}/ApplicationEmploymentIncomeDetails/${currentEmpId}`);
+            if (reloadRes.ok) {
+              const reloadJson = await reloadRes.json();
+              savedData = reloadJson?.value ?? reloadJson?.data ?? reloadJson;
+            }
+          } catch { /* keep local preview if reload fails */ }
         }
         
         const savedId = savedData?.applicationEmploymentIncomeDetailsId || savedData?.ApplicationEmploymentIncomeDetailsId;

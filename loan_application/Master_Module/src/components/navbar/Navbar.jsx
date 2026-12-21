@@ -40,6 +40,7 @@ const MASTERS_MENU = [
   { label: 'Employment Doc Mapping', path: '/masters/employment-type-document-mapping', icon: Link },
   { label: 'Loan Product Variation', path: '/masters/loan-product-variation', icon: Layers },
   { label: 'Verification', path: '/masters/verification', icon: ShieldCheck },
+  { label: 'Verification Sections', path: '/masters/verification-section', icon: ShieldCheck },
   { label: 'Property', path: '/masters/property', icon: Home },
   { label: 'Property Usage', path: '/masters/property-usage', icon: Key },
   { label: 'Education', path: '/masters/education', icon: GraduationCap },
@@ -155,6 +156,7 @@ const MASTER_CATEGORIES = [
     title: 'VERIFICATION',
     items: [
       MASTERS_BY_PATH['/masters/verification'],
+      MASTERS_BY_PATH['/masters/verification-section'],
       MASTERS_BY_PATH['/masters/pd-verification-type'],
       MASTERS_BY_PATH['/masters/field-verification-type'],
       MASTERS_BY_PATH['/masters/health-check-type'],

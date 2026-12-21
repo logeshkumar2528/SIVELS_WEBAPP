@@ -405,10 +405,6 @@ function validateKyc(person) {
     errors.identityDocumentType = 'Verification document type is required';
   }
 
-  if (!String(person?.identityDocumentNo || '').trim()) {
-    errors.identityDocumentNo = 'Document number is required';
-  }
-
   if (!person?.verificationStatus) {
     errors.verificationStatus = 'Verification status is required';
   }
@@ -878,21 +874,6 @@ function KycCard({
           </div>
 
           <div className="aw-field">
-            <label className="form-label">Document Number</label>
-            <div className="aw-input-wrapper">
-              <input
-                type="text"
-                className={`form-input aw-input ${errors.identityDocumentNo ? 'aw-input--invalid' : ''}`}
-                value={person.identityDocumentNo}
-                disabled={isReadOnly}
-                onChange={(e) => onChange('identityDocumentNo', e.target.value)}
-                placeholder="Enter Document Number"
-              />
-            </div>
-            {errors.identityDocumentNo && <span className="aw-field-error">{errors.identityDocumentNo}</span>}
-          </div>
-
-          <div className="aw-field">
             <label className="form-label">Verification Status</label>
             <div className="aw-input-wrapper">
               <Select
@@ -908,7 +889,7 @@ function KycCard({
 
           {onViewDocuments && (
             <div className="aw-field">
-              <label className="form-label">Attached Documents</label>
+              <label className="form-label">Uploaded Documents</label>
               <Button
                 variant="secondary"
                 size="sm"
@@ -930,13 +911,13 @@ function KycCard({
 
           {onOpenCustomerProof && (
             <div className="aw-field">
-              <label className="form-label">Customer Proof</label>
+              <label className="form-label">Customer Documents</label>
               <Button
                 variant="secondary"
                 size="sm"
                 onClick={() => onOpenCustomerProof(resolveCustomerProofVerification(person.identityDocumentType, documentTypeOptions))}
                 icon={<FileCheck size={14} />}
-                title="Upload customer proofs"
+                title="Upload customer documents"
                 style={{
                   width: '100%',
                   height: '38px',
@@ -946,7 +927,7 @@ function KycCard({
                   color: '#0f172a',
                 }}
               >
-                Customer Proof
+                Customer Documents
               </Button>
             </div>
           )}
@@ -968,14 +949,14 @@ function KycCard({
 
           {person.identityDocumentType && (
             <div className="aw-field">
-              <label className="form-label">Number of Documents</label>
+              <label className="form-label">Additional Documents</label>
               <div className="aw-input-wrapper">
                 <input
                   type="number"
                   min={persistedFiles.length || 0}
                   step="1"
                   className={`form-input aw-input ${countError || errors.numberOfDocuments ? 'aw-input--invalid' : ''}`}
-                  aria-label="Number of documents"
+                  aria-label="Additional documents"
                   disabled={isReadOnly}
                   value={person.numberOfDocuments !== undefined && person.numberOfDocuments !== null ? person.numberOfDocuments : 0}
                   onChange={(e) => handleNumberOfDocumentsChange(e.target.value)}
@@ -3873,7 +3854,7 @@ export default function KycDocuments() {
         message:
           `The Main Applicant ${missingAgentIdentityDocs.join(', ')} ` +
           `${missingAgentIdentityDocs.length > 1 ? 'documents have' : 'document has'} not been uploaded by the Agent. ` +
-          'These are reviewed under "Attached Documents" and cannot be uploaded from this screen. ' +
+          'These are reviewed under "Uploaded Documents" and cannot be uploaded from this screen. ' +
           'Please ask the Agent to upload them before continuing.',
         variant: 'validation',
       });
