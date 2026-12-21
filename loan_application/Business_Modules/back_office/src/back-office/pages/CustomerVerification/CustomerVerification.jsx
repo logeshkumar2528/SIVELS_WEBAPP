@@ -5481,10 +5481,9 @@ export default function CustomerVerification({
           applicantSequence: Number(selectedApplicantSequence),
           manualROI: proposedRoi,
           manualTenureMonths: proposedTenure,
-          recommendedLoanAmount: proposedAmount > 0 ? proposedAmount : null,
-          recommendedEMI: proposedAmount > 0 && currentRtrAssessment?.emiAmountFactor != null
-            ? (proposedAmount / 100000) * Number(currentRtrAssessment.emiAmountFactor)
-            : null,
+          // Calculate RTR eligibility first; recommendedLoanAmount is validated and saved separately afterwards.
+          recommendedLoanAmount: null,
+          recommendedEMI: null,
           createdBy: Number(auth.userId),
         };
 
