@@ -1007,3 +1007,15 @@
 .bo-rtr-panel > .bo-cv-step-panel-header .bo-cv-step-header-left {
   align-items: center;
 }
+
+/* Hide browser number input spinners across Step 8 (RTR Common Sheet) */
+.bo-rtr-panel input[type="number"]::-webkit-inner-spin-button,
+.bo-rtr-panel input[type="number"]::-webkit-outer-spin-button {
+  -webkit-appearance: none;
+  margin: 0;
+}
+
+.bo-rtr-panel input[type="number"] {
+  -moz-appearance: textfield;
+  appearance: textfield;
+}
