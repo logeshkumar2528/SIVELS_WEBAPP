@@ -22,6 +22,7 @@ export const EMPTY_READINESS = Object.freeze({
   hasEligibility: false,
   unresolvedRejectionsCount: 0,
   openCreditReturnCount: 0,
+  checks: [],
   failedChecks: [],
 });
 
@@ -55,6 +56,7 @@ export function summarizeReadiness(result) {
     hasEligibility: passed('ELIGIBILITY'),
     unresolvedRejectionsCount: count('DOCUMENT_REJECTIONS'),
     openCreditReturnCount: count(CREDIT_RETURN_ITEMS),
+    checks,
     failedChecks,
   };
 }

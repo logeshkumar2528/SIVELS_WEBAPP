@@ -490,7 +490,6 @@ function CorrectionDraft({ draft, onFileChange, onChange, onSave, onCancel, isBu
             <EditableStampField className="fv-gps-field--captured" field="stampDateTimeText" value={photo.stampDateTimeText || photo.stampCapturedOn} parsed={photo.parsedFlags.stampDateTimeText} onChange={(value) => onChange('stampDateTimeText', value)} disabled={photo.status === 'extracting' || isBusy} />
             <EditableStampField className="fv-gps-field--note" field="stampNote" value={photo.stampNote} parsed={photo.parsedFlags.stampNote} onChange={(value) => onChange('stampNote', value)} disabled={photo.status === 'extracting' || isBusy} multiline />
           </div>
-          {photo.rawOcrText && <details className="fv-gps-raw-ocr"><summary>View raw OCR text</summary><pre>{photo.rawOcrText}</pre></details>}
           <div className="fv-gps-correction-draft__actions">
             <Button variant="primary" size="sm" onClick={onSave} disabled={isBusy || photo.status !== 'ready'}>{isBusy ? 'Saving...' : (draft.action === 'replace' ? 'Replace Photo' : 'Save Photo')}</Button>
           </div>
@@ -613,12 +612,6 @@ function SavedVerification({ verification, unavailableImages, onImageError, read
                     <span>Backend Warnings</span>
                     <div>{image.warnings.map((warning, warningIndex) => <span key={`${warning}-${warningIndex}`}>{warning}</span>)}</div>
                   </div>
-                )}
-                {image.rawOcrText && (
-                  <details className="fv-gps-raw-ocr fv-gps-detail--wide">
-                    <summary>View raw OCR text</summary>
-                    <pre>{image.rawOcrText}</pre>
-                  </details>
                 )}
               </div>
             </article>
@@ -1668,13 +1661,6 @@ export default function GpsPhotoVerification({
                     <AlertTriangle size={14} />
                     <div>{photo.warnings.map((warning) => <span key={warning}>{warning}</span>)}</div>
                   </div>
-                )}
-
-                {photo.rawOcrText && (
-                  <details className="fv-gps-raw-ocr">
-                    <summary>View raw OCR text</summary>
-                    <pre>{photo.rawOcrText}</pre>
-                  </details>
                 )}
 
                 {photoErrors[photo.localId] && <div className="fv-gps-feedback fv-gps-feedback--error"><AlertTriangle size={14} />{photoErrors[photo.localId]}</div>}

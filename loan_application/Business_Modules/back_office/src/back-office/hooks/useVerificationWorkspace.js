@@ -16,6 +16,142 @@ import { useState, useEffect, useCallback, useRef } from 'react';
 import backOfficeService from '../api/backOfficeService';
 import { mapApplicationFullDetails } from '../mappers/verificationMapper';
 
+const readValue = (row, ...keys) => {
+  if (!row || typeof row !== 'object') return undefined;
+  for (const key of keys) {
+    if (row[key] !== undefined && row[key] !== null && row[key] !== '') return row[key];
+  }
+  return undefined;
+};
+
+const sameId = (a, b) => a != null && b != null && String(a).trim() === String(b).trim();
+
+const toList = (value) => {
+  if (Array.isArray(value)) return value;
+  if (!value || typeof value !== 'object') return [];
+  const nested = value.data ?? value.value ?? value.result;
+  if (Array.isArray(nested)) return nested;
+  return [value];
+};
+
+/**
+ * Walk the authoritative FK chain to resolve Employment & Income rows for the application:
+ *   ApplicationProductDetails (applicationProductDetailsId)
+ *     <- ApplicationKYCDocuments (kycDocumentId, applicantSequence)
+ *       <- ApplicationPersonalInformation (personalInformationId, applicationKYCDocumentId)
+ *         <- ApplicationAddressDetails (ALL addresses for that personalInformationId)
+ *           <- ApplicationEmploymentIncomeDetails (applicationAddressDetailsId)
+ */
+function resolveCustomerEmployment({
+  allEmployment,
+  allAddresses,
+  allPersonalInfo,
+  allKycDocs,
+  productRecord,
+  requestedProductId,
+}) {
+  const isActive = (row) => row && row.isActive !== false && row.IsActive !== false;
+
+  // 1. Determine target applicationProductDetailsId(s)
+  const productIds = new Set();
+  if (requestedProductId) {
+    productIds.add(String(requestedProductId).trim());
+  } else {
+    toList(productRecord).forEach((p) => {
+      const id = readValue(p, 'applicationProductDetailsId', 'ApplicationProductDetailsId');
+      if (id != null) productIds.add(String(id).trim());
+    });
+  }
+
+  // 2. KYC docs for target product(s) -> map kycDocumentId -> applicantSequence
+  const kycSeqById = new Map();
+  allKycDocs.forEach((k) => {
+    if (!isActive(k)) return;
+    const prodId = readValue(k, 'applicationProductDetailsId', 'ApplicationProductDetailsId');
+    if (productIds.size > 0 && (prodId == null || !productIds.has(String(prodId).trim()))) return;
+    const kycId = readValue(
+      k,
+      'applicationKYCDocumentId',
+      'ApplicationKYCDocumentId',
+      'kycDocumentId',
+      'KycDocumentId',
+      'id',
+      'Id'
+    );
+    if (kycId == null) return;
+    const seq = Number(readValue(k, 'applicantSequence', 'ApplicantSequence') ?? 0);
+    kycSeqById.set(String(kycId).trim(), Number.isFinite(seq) ? seq : 0);
+  });
+
+  // 3. Personal info linked to those KYC docs -> map personalInformationId -> applicantSequence
+  const personalSeqById = new Map();
+  allPersonalInfo.forEach((p) => {
+    if (!isActive(p)) return;
+    const kycId = readValue(
+      p,
+      'applicationKYCDocumentId',
+      'ApplicationKYCDocumentId',
+      'kycDocumentId',
+      'KycDocumentId'
+    );
+    if (kycId == null || !kycSeqById.has(String(kycId).trim())) return;
+    const persId = readValue(
+      p,
+      'applicationPersonalInformationId',
+      'ApplicationPersonalInformationId',
+      'personalInformationId',
+      'PersonalInformationId',
+      'id',
+      'Id'
+    );
+    if (persId == null) return;
+    personalSeqById.set(String(persId).trim(), kycSeqById.get(String(kycId).trim()));
+  });
+
+  // 4. ALL address rows linked to those personalInformationIds -> map addressId -> applicantSequence
+  const addressSeqById = new Map();
+  allAddresses.forEach((a) => {
+    if (!isActive(a)) return;
+    const persId = readValue(
+      a,
+      'personalInformationId',
+      'PersonalInformationId',
+      'applicationPersonalInformationId',
+      'ApplicationPersonalInformationId'
+    );
+    if (persId == null || !personalSeqById.has(String(persId).trim())) return;
+    const addrId = readValue(
+      a,
+      'applicationAddressDetailsId',
+      'ApplicationAddressDetailsId',
+      'addressDetailsId',
+      'AddressDetailsId',
+      'id',
+      'Id'
+    );
+    if (addrId == null) return;
+    addressSeqById.set(String(addrId).trim(), personalSeqById.get(String(persId).trim()));
+  });
+
+  // 5. Match employment rows across all linked addresses and tag with applicantSequence
+  const matched = [];
+  allEmployment.forEach((row) => {
+    if (!isActive(row)) return;
+    const addrId = readValue(
+      row,
+      'applicationAddressDetailsId',
+      'ApplicationAddressDetailsId',
+      'addressDetailsId',
+      'AddressDetailsId'
+    );
+    if (addrId == null || !addressSeqById.has(String(addrId).trim())) return;
+    const seq = addressSeqById.get(String(addrId).trim());
+    matched.push({ ...row, applicantSequence: seq });
+  });
+
+  return matched.sort((a, b) => (a.applicantSequence ?? 999) - (b.applicantSequence ?? 999));
+}
+
 export function useVerificationWorkspace(agentCustomerId, selectedApplicationProductDetailsId = null) {
   const [verificationData, setVerificationData] = useState(null);
   const [loading, setLoading] = useState(Boolean(agentCustomerId));
@@ -47,13 +183,26 @@ export function useVerificationWorkspace(agentCustomerId, selectedApplicationPro
     const requestVersion = ++requestVersionRef.current;
 
     try {
-      const [customerResult, productResult, documentResult, fieldVerificationResult] = await Promise.allSettled([
+      const [
+        customerResult,
+        productResult,
+        documentResult,
+        fieldVerificationResult,
+        employmentResult,
+        addressResult,
+        personalInfoResult,
+        kycDocsResult,
+      ] = await Promise.allSettled([
         backOfficeService.getCustomerById(agentCustomerId),
         backOfficeService.getApplicationProductDetailsByCustomer(agentCustomerId),
         backOfficeService.getCustomerDocuments(agentCustomerId),
         requestedProductId
           ? backOfficeService.getFieldVerificationByApplication(requestedProductId)
           : Promise.resolve([]),
+        backOfficeService.getEmploymentIncomeDetails(),
+        backOfficeService.getAddressDetails(),
+        backOfficeService.getApplicationPersonalInformation(),
+        backOfficeService.getApplicationKycDocuments(),
       ]);
 
       if (customerResult.status === 'rejected') throw customerResult.reason;
@@ -69,10 +218,19 @@ export function useVerificationWorkspace(agentCustomerId, selectedApplicationPro
       const fieldVerification = fieldVerificationResult.status === 'fulfilled'
         ? fieldVerificationResult.value
         : [];
+      const employmentIncome = resolveCustomerEmployment({
+        allEmployment: employmentResult.status === 'fulfilled' ? toList(employmentResult.value) : [],
+        allAddresses: addressResult.status === 'fulfilled' ? toList(addressResult.value) : [],
+        allPersonalInfo: personalInfoResult.status === 'fulfilled' ? toList(personalInfoResult.value) : [],
+        allKycDocs: kycDocsResult.status === 'fulfilled' ? toList(kycDocsResult.value) : [],
+        productRecord,
+        requestedProductId,
+      });
       const rawPayload = {
         customer: customerRecord,
         productDetails: productRecord,
         fieldVerification,
+        employmentIncome,
       };
 
       if (isMountedRef.current && requestVersion === requestVersionRef.current) {

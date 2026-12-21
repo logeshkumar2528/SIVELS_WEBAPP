@@ -1,7 +1,7 @@
 import { apiFetch } from '../../../../../Core/src/api/apiFetch';
 import { API_BASE_URL } from '../../../../../Core/src/api/apiConfig';
 import { getAccessToken } from '../../../../../Core/src/auth/tokenStore';
-import { useEffect, useMemo, useRef, useState } from 'react';
+import { Fragment, useEffect, useMemo, useRef, useState } from 'react';
 import { useNavigate, useParams, useSearchParams } from 'react-router-dom';
 import { MapPin, Map, Hash, HelpCircle } from 'lucide-react';
 import iconMap from '../../config/iconMap';
@@ -28,6 +28,18 @@ import {
   loadCoApplicantAadhaarUrl,
 } from '../applicationWizard/flowUtils';
 
+// One person's address state: the Aadhaar address (read-only, plus the
+// "same as current" toggle) and a separate, optional mailing address.
+function buildPersonAddressState(saved = {}) {
+  return {
+    ...createAddressTemplate({
+      ...saved,
+      mailingSameAsCurrent: saved.mailingSameAsCurrent || 'Yes',
+    }),
+    mailing: createAddressTemplate(saved.mailing || {}),
+  };
+}
+
 function buildAddressState(appData) {
   const saved = getSectionState(appData, 'addressDetails', {});
   const count = getApplicantCount(appData);
@@ -35,17 +47,13 @@ function buildAddressState(appData) {
   const coSaved = Array.isArray(saved.coApplicants) ? saved.coApplicants : [];
 
   return {
-    applicant: createAddressTemplate({
-      ...applicantSaved,
-      mailingSameAsCurrent: applicantSaved.mailingSameAsCurrent || 'No',
-    }),
-    coApplicants: createArray(count, (index) => createAddressTemplate({
-      ...(coSaved[index] || {}),
-      mailingSameAsCurrent: coSaved[index]?.mailingSameAsCurrent || 'No',
-    })),
+    applicant: buildPersonAddressState(applicantSaved),
+    coApplicants: createArray(count, (index) => buildPersonAddressState(coSaved[index] || {})),
   };
 }
 
+// Only used for the mailing address, which is entered manually.
+// Landmark and Address Line 2 are optional.
 function validateAddress(address = {}) {
   const errors = {};
 
@@ -53,11 +61,7 @@ function validateAddress(address = {}) {
     errors.addressLine1 = 'Address Line 1 is required';
   }
 
-  // addressLine2 is OPTIONAL
-
-  if (!String(address.landmark || '').trim()) {
-    errors.landmark = 'Landmark is required';
-  }
+  // addressLine2 and landmark are OPTIONAL
 
   if (!address.city || String(address.city).trim() === '') {
     errors.city = 'City is required';
@@ -77,7 +81,10 @@ function validateAddress(address = {}) {
   return errors;
 }
 
-function AddressCard({ 
+function AddressCard({
+  readOnly = false,
+  showCommunicationToggle = false,
+  subtitle = 'Current and mailing address details', 
   title, 
   address, 
   onChange, 
@@ -88,7 +95,7 @@ function AddressCard({
       <div className="aw-mini-card__header">
         <div>
           <div className="aw-mini-card__title">{title}</div>
-          <div className="aw-mini-card__subtitle">Current and mailing address details</div>
+          <div className="aw-mini-card__subtitle">{subtitle}</div>
         </div>
       </div>
 
@@ -101,6 +108,7 @@ function AddressCard({
               <input
                 className={`form-input aw-input aw-input--with-icon ${errors.addressLine1 ? 'aw-input--invalid' : ''}`}
                 value={address.addressLine1}
+                readOnly={readOnly}
                 onChange={(e) => onChange('addressLine1', e.target.value)}
               />
             </div>
@@ -114,6 +122,7 @@ function AddressCard({
               <input
                 className="form-input aw-input aw-input--with-icon"
                 value={address.addressLine2}
+                readOnly={readOnly}
                 onChange={(e) => onChange('addressLine2', e.target.value)}
               />
             </div>
@@ -126,6 +135,7 @@ function AddressCard({
               <input
                 className={`form-input aw-input aw-input--with-icon ${errors.landmark ? 'aw-input--invalid' : ''}`}
                 value={address.landmark}
+                readOnly={readOnly}
                 onChange={(e) => onChange('landmark', e.target.value)}
               />
             </div>
@@ -139,6 +149,7 @@ function AddressCard({
               <input
                 className={`form-input aw-input aw-input--with-icon ${errors.city ? 'aw-input--invalid' : ''}`}
                 value={address.city || ''}
+                readOnly={readOnly}
                 onChange={(e) => onChange('city', e.target.value)}
               />
             </div>
@@ -152,6 +163,7 @@ function AddressCard({
               <input
                 className={`form-input aw-input aw-input--with-icon ${errors.state ? 'aw-input--invalid' : ''}`}
                 value={address.state || ''}
+                readOnly={readOnly}
                 onChange={(e) => onChange('state', e.target.value)}
               />
             </div>
@@ -167,14 +179,16 @@ function AddressCard({
                 value={address.pincode}
                 inputMode="numeric"
                 maxLength={6}
+                readOnly={readOnly}
                 onChange={(e) => onChange('pincode', e.target.value)}
               />
             </div>
             {errors.pincode && <span className="aw-field-error">{errors.pincode}</span>}
           </div>
 
+          {showCommunicationToggle && (
           <div className="aw-field">
-            <label className="form-label">Mailing Same as Current?</label>
+            <label className="form-label">Communication Address</label>
             <div className="aw-input-wrapper">
               <Select
                 value={address.mailingSameAsCurrent}
@@ -188,6 +202,7 @@ function AddressCard({
               />
             </div>
           </div>
+          )}
         </div>
       </div>
     </div>
@@ -267,12 +282,13 @@ export default function AddressDetails() {
           ...formRef.current,
           applicant: {
             ...formRef.current.applicant,
-            addressLine1: formRef.current.applicant.addressLine1 || address.addressLine1 || address.AddressLine1 || '',
-            addressLine2: formRef.current.applicant.addressLine2 || address.addressLine2 || address.AddressLine2 || '',
-            landmark: formRef.current.applicant.landmark || address.landmark || address.Landmark || '',
-            pincode: formRef.current.applicant.pincode || address.pincode || address.Pincode || '',
-            state: formRef.current.applicant.state || address.state || address.State || address.stateName || address.StateName || '',
-            city: formRef.current.applicant.city || address.cityOrDistrict || address.CityOrDistrict || address.city || address.City || address.cityName || address.CityName || '',
+            // Aadhaar address is read-only: the prefill is the source of truth.
+            addressLine1: address.addressLine1 || address.AddressLine1 || formRef.current.applicant.addressLine1 || '',
+            addressLine2: address.addressLine2 || address.AddressLine2 || formRef.current.applicant.addressLine2 || '',
+            landmark: address.landmark || address.Landmark || formRef.current.applicant.landmark || '',
+            pincode: address.pincode || address.Pincode || formRef.current.applicant.pincode || '',
+            state: address.state || address.State || address.stateName || address.StateName || formRef.current.applicant.state || '',
+            city: address.cityOrDistrict || address.CityOrDistrict || address.city || address.City || address.cityName || address.CityName || formRef.current.applicant.city || '',
           },
         };
         setForm(next);
@@ -320,12 +336,13 @@ export default function AddressDetails() {
           aadhaarPrefillLoadedRef.current = `co:${index}:${match.kycDocumentId}`;
           return {
             ...coApplicant,
-            addressLine1: coApplicant.addressLine1 || address.addressLine1 || address.AddressLine1 || '',
-            addressLine2: coApplicant.addressLine2 || address.addressLine2 || address.AddressLine2 || '',
-            landmark: coApplicant.landmark || address.landmark || address.Landmark || '',
-            pincode: coApplicant.pincode || address.pincode || address.Pincode || '',
-            state: coApplicant.state || address.state || address.State || address.stateName || address.StateName || '',
-            city: coApplicant.city || address.cityOrDistrict || address.CityOrDistrict || address.city || address.City || address.cityName || address.CityName || '',
+            // Aadhaar address is read-only: the prefill is the source of truth.
+            addressLine1: address.addressLine1 || address.AddressLine1 || coApplicant.addressLine1 || '',
+            addressLine2: address.addressLine2 || address.AddressLine2 || coApplicant.addressLine2 || '',
+            landmark: address.landmark || address.Landmark || coApplicant.landmark || '',
+            pincode: address.pincode || address.Pincode || coApplicant.pincode || '',
+            state: address.state || address.State || address.stateName || address.StateName || coApplicant.state || '',
+            city: address.cityOrDistrict || address.CityOrDistrict || address.city || address.City || address.cityName || address.CityName || coApplicant.city || '',
           };
         }),
       };
@@ -412,48 +429,50 @@ export default function AddressDetails() {
     saveApplication(appId, buildSectionUpdate(appData, 'addressDetails', nextForm));
   };
 
-  const updateAddress = (scope, field, value, index = null) => {
-    if (scope === 'applicant') {
-      const nextForm = {
-        ...form,
-        applicant: {
-          ...form.applicant,
-          [field]: value,
-        },
-      };
-      persist(nextForm);
-      setErrors((current) => {
-        const next = { ...current };
-        delete next[`applicant.${field}`];
-        return next;
-      });
-      return;
-    }
+  // target 'primary' = the Aadhaar address (and its toggle); 'mailing' = the separate mailing address.
+  const updateAddress = (scope, field, value, index = null, target = 'primary') => {
+    const applyChange = (person) => (target === 'mailing'
+      ? { ...person, mailing: { ...(person.mailing || {}), [field]: value } }
+      : { ...person, [field]: value });
+    const prefix = scope === 'applicant' ? 'applicant.' : `coApplicants.${index}.`;
+    const errorKey = `${prefix}${target === 'mailing' ? 'mailing.' : ''}${field}`;
 
-    const nextCoApplicants = form.coApplicants.map((address, currentIndex) => (
-      currentIndex === index ? { ...address, [field]: value } : address
-    ));
-    const nextForm = { ...form, coApplicants: nextCoApplicants };
+    const nextForm = scope === 'applicant'
+      ? { ...form, applicant: applyChange(form.applicant) }
+      : {
+        ...form,
+        coApplicants: form.coApplicants.map((address, currentIndex) => (
+          currentIndex === index ? applyChange(address) : address
+        )),
+      };
     persist(nextForm);
     setErrors((current) => {
       const next = { ...current };
-      delete next[`coApplicants.${index}.${field}`];
+      delete next[errorKey];
       return next;
     });
   };
 
+  // Mailing address is validated only when "same as current" is No.
+  // The Aadhaar address is read-only and comes from KYC, so it is not validated here.
+  const isMailingDifferent = (person) => person?.mailingSameAsCurrent === 'No';
+
   const validateForm = () => {
     const nextErrors = {};
-    const applicantErrors = validateAddress(form.applicant);
-    Object.entries(applicantErrors).forEach(([field, message]) => {
-      nextErrors[`applicant.${field}`] = message;
-    });
+    const addMailingErrors = (prefix, person) => {
+      Object.entries(validateAddress(person.mailing)).forEach(([field, message]) => {
+        nextErrors[`${prefix}mailing.${field}`] = message;
+      });
+    };
+
+    if (isMailingDifferent(form.applicant)) {
+      addMailingErrors('applicant.', form.applicant);
+    }
 
     form.coApplicants.forEach((address, index) => {
-      const addressErrors = validateAddress(address);
-      Object.entries(addressErrors).forEach(([field, message]) => {
-        nextErrors[`coApplicants.${index}.${field}`] = message;
-      });
+      if (isMailingDifferent(address)) {
+        addMailingErrors(`coApplicants.${index}.`, address);
+      }
     });
 
     return nextErrors;
@@ -521,6 +540,84 @@ export default function AddressDetails() {
 
       const usedPersonalInformationIds = new Set();
       const claimedAddressDetailsIds = new Set();
+
+      const validId = (value) => (
+        value !== null && value !== undefined && !isNaN(Number(value)) && Number(value) > 0
+          ? Number(value)
+          : null
+      );
+
+      // Saves one address row: POST, or PUT when it already has an ID.
+      // Returns { ok, id }. On failure the error popup is shown here.
+      const saveAddressRow = async ({ existingId, personalInformationId, addressType, source, mailingAsCurrent }) => {
+        const isUpdate = Boolean(existingId);
+        const url = isUpdate
+          ? `${baseUrl}/ApplicationAddressDetails/${existingId}`
+          : `${baseUrl}/ApplicationAddressDetails`;
+
+        const payload = {
+          personalInformationId,
+          addressType,
+          addressLine1: source.addressLine1 || '',
+          addressLine2: source.addressLine2 || null,
+          landmark: source.landmark || null,
+          city: source.city || '',
+          state: source.state || '',
+          pincode: source.pincode || source.postalCode || source.Pincode || '',
+          mailingAsCurrent,
+        };
+
+        // The update API requires the address record ID in both the URL and payload.
+        if (isUpdate) {
+          payload.ApplicationAddressDetailsId = existingId;
+        }
+
+        console.log(`Saving ${addressType} Address [${isUpdate ? 'PUT' : 'POST'}]:`, payload);
+
+        const response = await apiFetch(url, {
+          method: isUpdate ? 'PUT' : 'POST',
+          headers: authHeaders,
+          body: JSON.stringify(payload),
+        });
+
+        if (!response.ok) {
+          const errData = await response.json().catch(() => ({}));
+          const parsed = parseApiErrorBody(
+            errData,
+            `Unable to save address details (${response.statusText || response.status}). Please check the form and try again.`
+          );
+          setErrorPopup({
+            title: 'Could not save address',
+            message: parsed.message,
+            details: parsed.items,
+            variant: parsed.variant,
+          });
+          return { ok: false, id: null };
+        }
+
+        let savedData = null;
+        if (response.status !== 204) {
+          const text = await response.text();
+          if (text) {
+            try {
+              savedData = JSON.parse(text);
+            } catch (e) {
+              /* ignore */
+            }
+          }
+        }
+
+        const savedId = validId(
+          savedData?.applicationAddressDetailsId ??
+          savedData?.ApplicationAddressDetailsId ??
+          savedData?.addressDetailsId ??
+          savedData?.AddressDetailsId ??
+          savedData?.id ??
+          savedData?.Id ??
+          (typeof savedData === 'number' ? savedData : null)
+        );
+        return { ok: true, id: savedId ?? validId(existingId) };
+      };
 
       for (const person of allPersons) {
         const rawCoPersonalInfoId =
@@ -592,7 +689,9 @@ export default function AddressDetails() {
           city: person.city || '',
           state: person.state || '',
           pincode: person.pincode || person.postalCode || person.Pincode || '',
-          mailingAsCurrent: person.mailingSameAsCurrent === 'Yes',
+          addressType: 'AADHAAR',
+          // Toggle on the Aadhaar row: Yes = same as current (no mailing row).
+          mailingAsCurrent: !isMailingDifferent(person),
         };
 
         // The update API requires the address record ID in both the URL and
@@ -652,6 +751,32 @@ export default function AddressDetails() {
         } else if (validAddressId) {
           claimedAddressDetailsIds.add(validAddressId);
         }
+
+        // Separate MAILING row, only when "same as current" is No. The Aadhaar row is
+        // saved first (mailingAsCurrent false) so the backend accepts the mailing row.
+        // When Yes, the backend deletes any mailing row, so the local mailing ID is cleared.
+        if (isMailingDifferent(person)) {
+          let mailingExistingId = validId(person.mailing?.addressDetailsId);
+          if (
+            mailingExistingId &&
+            (mailingExistingId === validId(person.addressDetailsId) || claimedAddressDetailsIds.has(mailingExistingId))
+          ) {
+            mailingExistingId = null;
+          }
+
+          const mailingResult = await saveAddressRow({
+            existingId: mailingExistingId,
+            personalInformationId: validPersonalInfoId,
+            addressType: 'MAILING',
+            source: person.mailing || {},
+            mailingAsCurrent: false,
+          });
+          if (!mailingResult.ok) return;
+          if (mailingResult.id) claimedAddressDetailsIds.add(mailingResult.id);
+          person.mailing = { ...(person.mailing || {}), addressDetailsId: mailingResult.id };
+        } else {
+          person.mailing = { ...(person.mailing || {}), addressDetailsId: null };
+        }
       }
 
       const finalApplicantAddressId = allPersons[0]?.addressDetailsId || form.applicant?.addressDetailsId || null;
@@ -663,6 +788,7 @@ export default function AddressDetails() {
         return {
           ...co,
           addressDetailsId: coAddressId,
+          mailing: allPersons[i + 1]?.mailing || co.mailing,
         };
       });
 
@@ -671,6 +797,7 @@ export default function AddressDetails() {
         applicant: {
           ...form.applicant,
           addressDetailsId: finalApplicantAddressId,
+          mailing: allPersons[0]?.mailing || form.applicant.mailing,
         },
         coApplicants: finalCoApplicants,
       };
@@ -686,6 +813,43 @@ export default function AddressDetails() {
         variant: 'error',
       });
     }
+  };
+
+  // Aadhaar address card (read-only, with the same-as-current toggle) and, when the
+  // toggle is "No", an editable mailing address card for the same person.
+  const renderPersonAddressCards = (scope, person, index = null) => {
+    const label = scope === 'applicant' ? 'Applicant' : `Co-Applicant ${index + 1}`;
+    const mailingKeyPrefix = scope === 'applicant'
+      ? 'applicant.mailing.'
+      : `coApplicants.${index}.mailing.`;
+    const mailingErrors = Object.fromEntries(
+      Object.entries(errors)
+        .filter(([key]) => key.startsWith(mailingKeyPrefix))
+        .map(([key, value]) => [key.slice(mailingKeyPrefix.length), value]),
+    );
+
+    return (
+      <Fragment key={`${scope}-${index ?? 'primary'}`}>
+        <AddressCard
+          title={`${label} Address`}
+          subtitle="Aadhaar address (read-only, from KYC)"
+          address={person}
+          readOnly
+          showCommunicationToggle
+          onChange={(field, value) => updateAddress(scope, field, value, index)}
+        />
+
+        {isMailingDifferent(person) && (
+          <AddressCard
+            title={`${label} Mailing Address`}
+            subtitle="Mailing address (enter only when different from Aadhaar)"
+            address={createAddressTemplate(person.mailing || {})}
+            onChange={(field, value) => updateAddress(scope, field, value, index, 'mailing')}
+            errors={mailingErrors}
+          />
+        )}
+      </Fragment>
+    );
   };
 
   const handleBack = () => {
@@ -739,29 +903,10 @@ export default function AddressDetails() {
       footerHint={`Address details are stored against the same application ID. ${activeCount > 1 ? `${activeCount} applicant records are linked.` : 'Only the applicant record is linked.'}`}
     >
       <fieldset disabled={isViewMode} style={{ border: 0, padding: 0, margin: 0, minWidth: 0 }}>
-      <AddressCard
-        title="Applicant Address"
-        address={form.applicant}
-        onChange={(field, value) => updateAddress('applicant', field, value)}
-        errors={Object.fromEntries(
-          Object.entries(errors)
-            .filter(([key]) => key.startsWith('applicant.'))
-            .map(([key, value]) => [key.split('.').slice(1).join('.'), value]),
-        )}
-      />
+      {renderPersonAddressCards('applicant', form.applicant)}
 
       {activeCount > 0 && form.coApplicants.map((address, index) => (
-        <AddressCard
-          key={`co-address-${index}`}
-          title={`Co-Applicant ${index + 1} Address`}
-          address={address}
-          onChange={(field, value) => updateAddress('coApplicants', field, value, index)}
-          errors={Object.fromEntries(
-            Object.entries(errors)
-              .filter(([key]) => key.startsWith(`coApplicants.${index}.`))
-              .map(([key, value]) => [key.split('.').slice(2).join('.'), value]),
-          )}
-        />
+        renderPersonAddressCards('coApplicants', address, index)
       ))}
       </fieldset>
     </WizardSectionLayout>

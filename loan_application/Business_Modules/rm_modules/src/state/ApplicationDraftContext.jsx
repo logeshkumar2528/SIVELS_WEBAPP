@@ -1558,12 +1558,19 @@ export function mapBackendToApplication(backendData = {}, existingDraft = {}, re
     a?.Id ??
     null;
 
+  // addressType: "AADHAAR" (Aadhaar/current address, default) or "MAILING" (separate mailing address).
+  // Rows without addressType are treated as AADHAAR, matching the backend default.
+  const isMailingAddressRow = (a) =>
+    String(a?.addressType ?? a?.AddressType ?? '').trim().toUpperCase() === 'MAILING';
+
   const findAddressRowForSequence = (targetSeq, resolvedPers, resolvedKyc) => {
     if (!Array.isArray(addressList) || addressList.length === 0) return null;
     const persId = resolvedPers?.personalInformationId ?? resolvedPers?.PersonalInformationId;
     const kycId = resolvedKyc?.applicationKYCDocumentId ?? resolvedKyc?.ApplicationKYCDocumentId ?? resolvedKyc?.kycDocumentId;
 
+    // Mailing rows are never the Aadhaar/current address.
     const unclaimedList = addressList.filter((a) => {
+      if (isMailingAddressRow(a)) return false;
       const id = getAddrId(a);
       return !id || !claimedAddressIds.has(Number(id));
     });
@@ -1655,7 +1662,46 @@ export function mapBackendToApplication(backendData = {}, existingDraft = {}, re
     return null;
   };
 
-  const mapAddressPerson = (addrRow = {}, draftAddr = {}, targetSeq = 0, resolvedPersId = null) => {
+  // Finds the MAILING row for a person (same personalInformation, not the Aadhaar row).
+  const findMailingRowForPerson = (resolvedPers, aadhaarRow) => {
+    if (!Array.isArray(addressList) || addressList.length === 0) return null;
+    const persId = resolvedPers?.personalInformationId ?? resolvedPers?.PersonalInformationId;
+    if (!persId) return null;
+    const aadhaarId = getAddrId(aadhaarRow);
+    const chosen = addressList.find((a) => {
+      if (!isMailingAddressRow(a)) return false;
+      const id = getAddrId(a);
+      if (!id || Number(id) === Number(aadhaarId) || claimedAddressIds.has(Number(id))) return false;
+      const aPersId = a.personalInformationId ?? a.PersonalInformationId;
+      return aPersId !== undefined && aPersId !== null && aPersId !== '' && Number(aPersId) === Number(persId);
+    }) || null;
+    const chosenId = getAddrId(chosen);
+    if (chosenId) claimedAddressIds.add(Number(chosenId));
+    return chosen;
+  };
+
+  // Maps the MAILING row. Backend is authoritative when address rows are returned: no MAILING row means no mailing address.
+  const mapMailingRow = (mailingRow, draftMailing = {}) => {
+    const source = mailingRow || (isBackendAddressExplicit ? {} : (draftMailing || {}));
+    const rawId = mailingRow ? getAddrId(mailingRow) : (isBackendAddressExplicit ? null : draftMailing?.addressDetailsId);
+    const addressDetailsId =
+      rawId !== null && rawId !== undefined && !isNaN(Number(rawId)) && Number(rawId) > 0
+        ? Number(rawId)
+        : null;
+    const city = source.cityId ?? source.CityId ?? source.city ?? source.City ?? '';
+    const state = source.stateId ?? source.StateId ?? source.state ?? source.State ?? '';
+    return {
+      addressDetailsId,
+      addressLine1: source.addressLine1 ?? source.AddressLine1 ?? '',
+      addressLine2: source.addressLine2 ?? source.AddressLine2 ?? '',
+      landmark: source.landmark ?? source.Landmark ?? '',
+      city,
+      state,
+      pincode: source.pincode ?? source.Pincode ?? source.postalCode ?? source.PostalCode ?? source.pinCode ?? source.PinCode ?? '',
+    };
+  };
+
+  const mapAddressPerson = (addrRow = {}, draftAddr = {}, targetSeq = 0, resolvedPersId = null, mailingRow = null) => {
     // Foreign parent ID guard: reject if addrRow's personalInformationId conflicts with resolvedPersId
     const rowPersId = addrRow.personalInformationId ?? addrRow.PersonalInformationId;
     const isRowForeign = resolvedPersId && rowPersId && Number(rowPersId) !== Number(resolvedPersId);
@@ -1696,7 +1742,7 @@ export function mapBackendToApplication(backendData = {}, existingDraft = {}, re
     const rawMailing = effectiveAddrRow.mailingAsCurrent ?? effectiveAddrRow.MailingAsCurrent ?? effectiveAddrRow.mailingSameAsCurrent ?? effectiveAddrRow.MailingSameAsCurrent ?? safeDraftAddr.mailingSameAsCurrent;
     const mailingSameAsCurrent = rawMailing !== undefined && rawMailing !== null && rawMailing !== ''
       ? (rawMailing === true || rawMailing === 1 || String(rawMailing).toLowerCase() === 'yes' ? 'Yes' : 'No')
-      : (safeDraftAddr.mailingSameAsCurrent || 'No');
+      : (safeDraftAddr.mailingSameAsCurrent || 'Yes');
 
     return {
       addressDetailsId,
@@ -1711,6 +1757,8 @@ export function mapBackendToApplication(backendData = {}, existingDraft = {}, re
       stateId: state,
       pincode,
       mailingSameAsCurrent,
+      // Separate MAILING address (only meaningful when mailingSameAsCurrent is 'No').
+      mailing: mapMailingRow(mailingRow, safeDraftAddr.mailing),
       current: {
         addressLine1,
         addressLine2,
@@ -1728,18 +1776,29 @@ export function mapBackendToApplication(backendData = {}, existingDraft = {}, re
   const coApplicantAddrsList = Array.from({ length: Number(coApplicantsCount) || 0 }, (_, idx) => {
     return findAddressRowForSequence(idx + 1, coApplicantPersList[idx], coApplicantKycs[idx]) || {};
   });
+  const applicantMailingRow = findMailingRowForPerson(applicantPers, applicantAddr);
+  const coApplicantMailingRowsList = Array.from({ length: Number(coApplicantsCount) || 0 }, (_, idx) => {
+    return findMailingRowForPerson(coApplicantPersList[idx], coApplicantAddrsList[idx]);
+  });
 
   const addressDetails = {
     applicant: mapAddressPerson(
       applicantAddr,
       existingDraft.addressDetails?.applicant || existingDraft.sections?.addressDetails?.applicant,
       0,
-      mappedApplicant?.personalInformationId || applicantPers?.personalInformationId
+      mappedApplicant?.personalInformationId || applicantPers?.personalInformationId,
+      applicantMailingRow
     ),
     coApplicants: Array.from({ length: Number(coApplicantsCount) || 0 }, (_, idx) => {
       const coAddr = coApplicantAddrsList[idx] || {};
       const draftCo = existingDraft.addressDetails?.coApplicants?.[idx] || existingDraft.sections?.addressDetails?.coApplicants?.[idx] || {};
-      return mapAddressPerson(coAddr, draftCo, idx + 1, mappedCoApplicants[idx]?.personalInformationId || coApplicantPersList[idx]?.personalInformationId);
+      return mapAddressPerson(
+        coAddr,
+        draftCo,
+        idx + 1,
+        mappedCoApplicants[idx]?.personalInformationId || coApplicantPersList[idx]?.personalInformationId,
+        coApplicantMailingRowsList[idx]
+      );
     }),
   };
 

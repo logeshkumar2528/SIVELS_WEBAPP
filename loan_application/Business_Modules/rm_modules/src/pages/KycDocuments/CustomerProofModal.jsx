@@ -650,7 +650,7 @@ export default function CustomerProofModal({ onClose, context, resolveAgentCusto
     <Modal
       show
       onHide={handleClose}
-      title={`Customer Proof - ${displayName}`}
+      title={`Customer Documents - ${displayName}`}
       size="lg"
       className="cp-modal"
       footer={

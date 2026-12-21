@@ -46,6 +46,10 @@ export const BACK_OFFICE_ENDPOINTS = {
   BANK_ACTIVE_LOAN_BY_ID: (id) =>
     `/ApplicationBankActiveLoanDetails/${encodeURIComponent(id)}`,
   BANK_EXISTING_LOANS: '/ApplicationBankExistingLoanDetails',
+  EMPLOYMENT_INCOME_DETAILS: '/ApplicationEmploymentIncomeDetails',
+  ADDRESS_DETAILS: '/ApplicationAddressDetails',
+  KYC_DOCUMENTS: '/ApplicationKYCDocuments',
+  PERSONAL_INFORMATION: '/ApplicationPersonalInformation',
   BANK_EXISTING_LOAN_BY_ID: (id) =>
     `/ApplicationBankExistingLoanDetails/${encodeURIComponent(id)}`,
 
@@ -224,6 +228,10 @@ export const BACK_OFFICE_ENDPOINTS = {
   APPLICANT_DOCUMENT_UPLOAD: '/ApplicationKYCDocuments/applicant-document/upload',
   KYC_DOCUMENT_DOWNLOAD: (path) =>
     `/ApplicationKYCDocuments/download?path=${encodeURIComponent(path)}`,
+
+  // Verification Section Master (applicable sections per application)
+  VERIFICATION_SECTION_APPLICABLE: (applicationProductDetailsId) =>
+    `/VerificationSectionMaster/applicable/${encodeURIComponent(applicationProductDetailsId)}`,
 
   // Step-Level Verification Persistence
   STEP_VERIFICATION: '/BackOfficeStepVerification',

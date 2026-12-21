@@ -25,6 +25,7 @@ import { extractApiErrorMessage } from '../../../../../Core/src/utils/apiErrorHa
 import { extractWorkflowStatus } from '../../../../../Core/src/utils/applicationWorkflowStatus';
 import { RM_WORKFLOW_CODES } from '../../utils/rmWorkflowStatus';
 import approvalDocumentService from '../../../../../Core/src/features/approval-documents/services/approvalDocumentService';
+import EsignPanel from '../../../../../Core/src/features/esign/components/EsignPanel';
 import fieldVerificationService from '../../services/fieldVerificationService';
 import './PdfView.css';
 import LogoImage from '../../../../../Core/src/assets/branding/SivelsFinanceLogo.jpg';
@@ -778,6 +779,8 @@ export default function PdfView() {
             const kycId = resolvedKyc?.applicationKYCDocumentId ?? resolvedKyc?.ApplicationKYCDocumentId ?? resolvedKyc?.kycDocumentId;
 
             const unclaimedList = addrList.filter((a) => {
+              // addressType MAILING rows are the separate mailing address; the PDF shows the Aadhaar/current address.
+              if (String(a?.addressType ?? a?.AddressType ?? '').trim().toUpperCase() === 'MAILING') return false;
               const id = getPdfAddrId(a);
               return !id || !claimedPdfAddrIds.has(Number(id));
             });
@@ -1643,6 +1646,35 @@ export default function PdfView() {
     return pdf;
   };
 
+  // Compute Applicant (seq 0) & Co-Applicant (seq 1..N) signature box positions in PDF points.
+  // RM signature block is intentionally excluded.
+  const computeSignatureSlots = () => {
+    const container = pdfRef.current;
+    if (!container) return [];
+    const containerRect = container.getBoundingClientRect();
+    const containerWidth = containerRect.width || container.scrollWidth || 820;
+    const PDF_WIDTH_PT = 595.28; // 210mm in PDF points
+    const pxToPt = PDF_WIDTH_PT / containerWidth;
+
+    const slotNodes = Array.from(container.querySelectorAll('[data-signature-slot]'));
+    return slotNodes
+      .map((node) => {
+        const seq = Number(node.getAttribute('data-signature-slot'));
+        if (!Number.isFinite(seq)) return null;
+        const rect = node.getBoundingClientRect();
+        return {
+          applicantSequence: seq,
+          page: 1,
+          left: Math.round((rect.left - containerRect.left) * pxToPt),
+          top: Math.round((rect.top - containerRect.top) * pxToPt),
+          width: Math.max(120, Math.round(rect.width * pxToPt)),
+          height: Math.max(36, Math.round(rect.height * pxToPt)),
+        };
+      })
+      .filter(Boolean)
+      .sort((a, b) => a.applicantSequence - b.applicantSequence);
+  };
+
   // Store the generated application PDF against the current application. The PDF view
   // route parameter may be a customer/application key, so resolve the product ID from
   // the hydrated application/KYC data instead of hardcoding it.
@@ -1673,6 +1705,8 @@ export default function PdfView() {
       throw new Error('Application details are incomplete. Please reload the application and try again.');
     }
 
+    const signatureSlots = computeSignatureSlots();
+
     // Lookup existing APPLICATION_PDF → PUT; otherwise POST (same as Sanction/KFS).
     return approvalDocumentService.uploadApplicationDocument({
       pdf,
@@ -1682,6 +1716,7 @@ export default function PdfView() {
       customerCode,
       documentType: 'APPLICATION_PDF',
       uploadedBy,
+      signatureSlotsJson: signatureSlots.length ? signatureSlots : undefined,
     });
   };
 
@@ -1740,7 +1775,7 @@ export default function PdfView() {
       await withLoading(async () => {
         const pdf = await generatePdfInstance();
         const fileName = `Loan_Application_${applicationId}.pdf`;
-        await replaceApplicationPdfOnServer(pdf, fileName);
+        await saveApplicationPdfToServer(pdf, fileName);
         setShowPdfReplaceModal(false);
         setErrorPopup({
           title: 'Application PDF replaced',
@@ -3303,6 +3338,29 @@ export default function PdfView() {
         ) : null}
       </div>
 
+      {!isBackOfficeView && (
+        <EsignPanel
+          agentCustomerId={
+            liveCustomer?.agentCustomerId ??
+            liveCustomer?.AgentCustomerId ??
+            appData?.agentCustomerId ??
+            appData?.AgentCustomerId ??
+            applicationId
+          }
+          applicationProductDetailsId={
+            requestedProductDetailsId ||
+            appData?.applicationProductDetailsId ||
+            appData?.ApplicationProductDetailsId ||
+            liveApplicantKyc?.applicationProductDetailsId ||
+            liveApplicantKyc?.ApplicationProductDetailsId ||
+            liveAllKycRecords?.find((row) => row?.applicationProductDetailsId || row?.ApplicationProductDetailsId)?.applicationProductDetailsId ||
+            liveAllKycRecords?.find((row) => row?.applicationProductDetailsId || row?.ApplicationProductDetailsId)?.ApplicationProductDetailsId
+          }
+          defaultDocumentType="APPLICATION_PDF"
+          fileNamePrefix={`Loan_Application_${applicationId}`}
+        />
+      )}
+
       <div className="pdf-container" ref={pdfRef}>
         {/* ===================================================================
             CONTINUOUS SINGLE LONG PAGE LOAN APPLICATION FORM
@@ -4148,7 +4206,7 @@ export default function PdfView() {
           >
             <div>
               <div style={{ fontWeight: '700', marginBottom: '4px', fontSize: '11px' }}>Applicant Signature:</div>
-              <div aria-hidden="true" style={{ height: '36px', minWidth: '150px' }} />
+              <div data-signature-slot="0" aria-hidden="true" style={{ height: '36px', minWidth: '150px' }} />
             </div>
 
             {hasCoApplicants &&
@@ -4158,7 +4216,7 @@ export default function PdfView() {
                     <div style={{ fontWeight: '700', marginBottom: '4px', fontSize: '11px' }}>
                       Co-Applicant {i + 1} Signature:
                     </div>
-                    <div aria-hidden="true" style={{ height: '36px', minWidth: '150px' }} />
+                    <div data-signature-slot={i + 1} aria-hidden="true" style={{ height: '36px', minWidth: '150px' }} />
                   </div>
                 );
               })}

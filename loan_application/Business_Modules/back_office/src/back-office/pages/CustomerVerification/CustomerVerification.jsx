@@ -1662,31 +1662,133 @@ export default function CustomerVerification({
     }
   }, [loanClassification, onClassificationChange]);
 
-  const isUnsecured = loanClassification.status === 'RESOLVED' && loanClassification.typeCode === 'UNSEC';
+  const [applicableSectionsState, setApplicableSectionsState] = useState({
+    status: 'IDLE',
+    data: null,
+    sections: [],
+    error: null,
+  });
+
+  const applicableAppProdId =
+    verificationData?.applicationProductDetailsId ??
+    verificationData?.application?.product?.applicationProductDetailsId ??
+    verificationData?.application?.product?.ApplicationProductDetailsId ??
+    verificationData?.application?.applicationProductDetailsId ??
+    verificationData?.application?.ApplicationProductDetailsId ??
+    searchParams.get('applicationProductDetailsId') ??
+    null;
+
+  useEffect(() => {
+    const id = Number(applicableAppProdId);
+    if (!id || Number.isNaN(id)) return;
+    let active = true;
+    setApplicableSectionsState((prev) => ({ ...prev, status: 'LOADING', error: null }));
+    backOfficeService
+      .getApplicableVerificationSections(id)
+      .then((res) => {
+        if (!active) return;
+        const sections = Array.isArray(res?.sections) ? res.sections : [];
+        setApplicableSectionsState({
+          status: 'LOADED',
+          data: res || null,
+          sections,
+          error: null,
+        });
+      })
+      .catch((err) => {
+        if (!active) return;
+        console.warn('[CustomerVerification] Failed to load VerificationSectionMaster applicable sections:', err);
+        setApplicableSectionsState({
+          status: 'FAILED',
+          data: null,
+          sections: [],
+          error: err?.response?.data?.message || err?.message || 'Unable to load verification sections',
+        });
+      });
+    return () => {
+      active = false;
+    };
+  }, [applicableAppProdId]);
+
+  const applicableSectionsById = useMemo(() => {
+    const map = new Map();
+    applicableSectionsState.sections.forEach((s) => {
+      if (s?.verificationSectionId !== undefined && s?.verificationSectionId !== null) {
+        map.set(Number(s.verificationSectionId), s);
+      }
+    });
+    return map;
+  }, [applicableSectionsState.sections]);
+
+  const isUnsecured =
+    applicableSectionsState.status === 'LOADED' && applicableSectionsState.data?.loanTypeCode
+      ? String(applicableSectionsState.data.loanTypeCode).toUpperCase() === 'UNSEC'
+      : (loanClassification.status === 'RESOLVED' && loanClassification.typeCode === 'UNSEC');
   const isLoanClassificationLoading = loanClassification.status === 'LOADING' || loanClassification.status === 'IDLE';
 
   const allowedUnifiedSteps = useMemo(() => {
+    if (applicableSectionsState.status === 'LOADED') {
+      return applicableSectionsState.sections
+        .filter((s) => Number(s.stepNo) === 3)
+        .map((s) => ({
+          id: Number(s.verificationSectionId),
+          label: s.sectionName || s.sectionCode || `Section ${s.verificationSectionId}`,
+          sectionCode: s.sectionCode,
+          sectionType: s.sectionType,
+          documentTypeCode: s.documentTypeCode || null,
+          isMandatory: Boolean(s.isMandatory),
+          displayStepNo: s.displayStepNo,
+        }));
+    }
     if (isUnsecured || isLoanClassificationLoading) {
       return UNIFIED_VERIFICATION_SECTIONS.filter((s) => !s.requiresSecured);
     }
     return UNIFIED_VERIFICATION_SECTIONS;
-  }, [isUnsecured, isLoanClassificationLoading]);
+  }, [applicableSectionsState.status, applicableSectionsState.sections, isUnsecured, isLoanClassificationLoading]);
+
+  const unifiedStepIds = useMemo(
+    () => (allowedUnifiedSteps.length > 0 ? allowedUnifiedSteps.map((s) => s.id) : []),
+    [allowedUnifiedSteps]
+  );
 
   // 2. Active 16-Step Workflow State (Initialized from URL ?step= query parameter)
   const [activeStep, setActiveStep] = useState(() => resolveInternalStepFromQuery(searchParams.get('step')));
   const [viewFormRefreshKey, setViewFormRefreshKey] = useState(0);
 
-  const effectiveActiveStep =
-    isUnsecured && (activeStep === 8 || activeStep === 9 || activeStep === 10)
+  const isActiveStepUnified =
+    applicableSectionsState.status === 'LOADED'
+      ? unifiedStepIds.includes(activeStep)
+      : [8, 9, 10, 11, 12].includes(activeStep);
+
+  const activeUnifiedSection = useMemo(
+    () => allowedUnifiedSteps.find((s) => s.id === activeStep) || null,
+    [allowedUnifiedSteps, activeStep]
+  );
+
+  const effectiveActiveStep = useMemo(() => {
+    if (applicableSectionsState.status === 'LOADED') {
+      if ([8, 9, 10, 11, 12].includes(activeStep) && !unifiedStepIds.includes(activeStep)) {
+        return unifiedStepIds[0] ?? 13;
+      }
+      return activeStep;
+    }
+    return isUnsecured && (activeStep === 8 || activeStep === 9 || activeStep === 10)
       ? 11
       : activeStep;
+  }, [applicableSectionsState.status, activeStep, unifiedStepIds, isUnsecured]);
 
-  // Auto-correct activeStep if UNSEC application lands on hidden internal step (8, 9, 10)
+  // Auto-correct activeStep if application lands on a Step 03 section that doesn't apply to this loan
   useEffect(() => {
+    if (applicableSectionsState.status === 'LOADED') {
+      if ([8, 9, 10, 11, 12].includes(activeStep) && !unifiedStepIds.includes(activeStep)) {
+        setActiveStep(unifiedStepIds[0] ?? 13);
+      }
+      return;
+    }
     if (isUnsecured && (activeStep === 8 || activeStep === 9 || activeStep === 10)) {
       setActiveStep(11);
     }
-  }, [isUnsecured, activeStep]);
+  }, [applicableSectionsState.status, unifiedStepIds, isUnsecured, activeStep]);
 
   // Sync activeStep when searchParams changes (e.g. browser Back/Forward or direct URL change)
   useEffect(() => {
@@ -2784,7 +2886,12 @@ export default function CustomerVerification({
       verificationData?.employmentIncome?.raw ||
       [];
     const empList = Array.isArray(rawEmp) ? rawEmp : (rawEmp ? [rawEmp] : []);
-    return empList[selectedApplicantSequence] || null;
+    const hasSequenceInfo = empList.some((row) => (row?.applicantSequence ?? row?.ApplicantSequence) != null);
+    const bySequence = empList.find((row) => {
+      const seq = row?.applicantSequence ?? row?.ApplicantSequence;
+      return seq != null && Number(seq) === Number(selectedApplicantSequence);
+    });
+    return bySequence || (hasSequenceInfo ? null : empList[selectedApplicantSequence]) || null;
   }, [verificationData, selectedApplicantSequence]);
 
   const selectedEmploymentIncomeDetailsId = useMemo(() => {
@@ -6804,7 +6911,7 @@ export default function CustomerVerification({
     9: 'OFFICE_FI',
     10: 'RESIDENCE_FI',
     11: 'LEGAL_OPINION',
-    12: 'TECHNICAL_VALUE',
+    12: 'TECHNICAL_VALUATION',
     13: 'CIBIL',
     14: 'PD_VERIFICATION',
   };
@@ -7437,10 +7544,8 @@ export default function CustomerVerification({
                             aria-label={`${label} Yes/No status`}
                             disabled={isSavingHealthChecks || !isSectionEditable}
                           >
-                            <option value="Pending">Pending</option>
                             <option value="Yes">Yes</option>
                             <option value="No">No</option>
-                            <option value="Completed">Completed</option>
                           </select>
                         </div>
                       </td>
@@ -10702,12 +10807,15 @@ export default function CustomerVerification({
 
     let docType = 'LEGAL_OPINION';
     let docTitle = 'Legal Opinion Report';
+    let verificationSectionId = 11;
     if (stepType === 'TECHNICAL_VALUATION') {
       docType = 'TECHNICAL_VALUATION';
       docTitle = 'Technical Valuation Report';
+      verificationSectionId = 12;
     } else if (stepType === 'MANUAL_CIBIL_PAN' || stepType === 'CIBIL_REPORT') {
       docType = 'CIBIL_REPORT';
       docTitle = 'Manual CIBIL PAN Card';
+      verificationSectionId = 13;
     }
 
     setter((prev) => ({ ...prev, loading: true, error: null }));
@@ -10715,6 +10823,7 @@ export default function CustomerVerification({
     try {
       const formData = new FormData();
       formData.append('File', file);
+      formData.append('VerificationSectionId', String(verificationSectionId));
       formData.append('DocumentType', docType);
       formData.append('DocumentTitle', docTitle);
 
@@ -10900,21 +11009,23 @@ export default function CustomerVerification({
       return;
     }
 
+    const sectionMeta = applicableSectionsById.get(Number(currentStep)) || null;
     const isLegal = currentStep === 11;
-    const docType = isLegal ? 'LEGAL_OPINION' : 'TECHNICAL_VALUATION';
-    const docTitle = isLegal ? 'Legal Opinion Report' : 'Technical Valuation Report';
+    const docType = sectionMeta?.documentTypeCode || (isLegal ? 'LEGAL_OPINION' : 'TECHNICAL_VALUATION');
+    const docTitle = sectionMeta?.sectionName || (isLegal ? 'Legal Opinion Report' : 'Technical Valuation Report');
 
-    // Check if an active document of this type already exists for this application
+    // Check if an active document of this section/type already exists for this application
     const existingDoc = allApplicationDocs.find(
-      (d) => d && d.isActive !== false && d.documentType === docType
+      (d) => d && d.isActive !== false && (
+        (d.verificationSectionId && Number(d.verificationSectionId) === Number(currentStep)) ||
+        d.documentType === docType
+      )
     ) || (isLegal
       ? (legalOpinion.backOfficeApplicationDocumentId ? legalOpinion : null)
-      : (technicalValue.backOfficeApplicationDocumentId ? technicalValue : null));
+      : (currentStep === 12 && technicalValue.backOfficeApplicationDocumentId ? technicalValue : null));
 
     if (existingDoc && existingDoc.backOfficeApplicationDocumentId) {
-      const existingWarningMsg = isLegal
-        ? 'A Legal Report already exists. Use the Replace icon to change the document.'
-        : 'A Technical Report already exists. Use the Replace icon to change the document.';
+      const existingWarningMsg = `A ${docTitle} already exists. Use the Replace icon to change the document.`;
       setNewUploadError(existingWarningMsg);
       setNewUploadSuccess('');
       return;
@@ -10927,6 +11038,7 @@ export default function CustomerVerification({
     try {
       const formData = new FormData();
       formData.append('File', newUploadFile);
+      formData.append('VerificationSectionId', String(currentStep));
       formData.append('DocumentType', docType);
       formData.append('DocumentTitle', docTitle);
       formData.append('ApplicationProductDetailsId', String(appProdId));
@@ -11047,6 +11159,12 @@ export default function CustomerVerification({
     try {
       const formData = new FormData();
       formData.append('File', file);
+      const replaceSectionId =
+        targetDoc.verificationSectionId ||
+        (targetDoc.documentType === 'LEGAL_OPINION' ? 11 : targetDoc.documentType === 'TECHNICAL_VALUATION' ? 12 : activeStep);
+      if (replaceSectionId) {
+        formData.append('VerificationSectionId', String(replaceSectionId));
+      }
       formData.append('DocumentType', targetDoc.documentType);
       formData.append('DocumentTitle', targetDoc.documentTitle || (targetDoc.documentType === 'LEGAL_OPINION' ? 'Legal Opinion Report' : 'Technical Valuation Report'));
       formData.append('ApplicationProductDetailsId', String(appProdId));
@@ -12475,6 +12593,31 @@ export default function CustomerVerification({
     }));
   }, [resolvedAppRoi, resolvedAppTenure]);
 
+  // The saved proposed loan takes priority over the application product ROI/tenure,
+  // because these fields are sent to RTR as manual overrides.
+  const hydratedProposedLoanKeyRef = useRef('');
+  useEffect(() => {
+    if (!activeProposedLoan) return;
+    const roi = activeProposedLoan.proposedROI ?? activeProposedLoan.proposedRoi ?? activeProposedLoan.ProposedROI;
+    const tenure =
+      activeProposedLoan.proposedTenureMonths ??
+      activeProposedLoan.proposedTenure ??
+      activeProposedLoan.ProposedTenureMonths;
+    const amount =
+      activeProposedLoan.proposedLoanAmount ??
+      activeProposedLoan.recommendedLoanAmount ??
+      activeProposedLoan.ProposedLoanAmount;
+    const key = [calculationAppProdId, selectedApplicantSequence, roi, tenure, amount].join('|');
+    if (hydratedProposedLoanKeyRef.current === key) return;
+    hydratedProposedLoanKeyRef.current = key;
+    setProposedLoan((previous) => ({
+      ...previous,
+      manualROI: roi != null && Number(roi) > 0 ? String(roi) : previous.manualROI,
+      manualTenureMonths: tenure != null && Number(tenure) > 0 ? String(tenure) : previous.manualTenureMonths,
+      recommendedLoanAmount: amount != null && Number(amount) > 0 ? String(amount) : previous.recommendedLoanAmount,
+    }));
+  }, [activeProposedLoan, calculationAppProdId, selectedApplicantSequence]);
+
   // Real active existing loans resolved specifically for the selected applicant
   const selectedApplicantActiveLoans = useMemo(() => {
     const targetEmpId = selectedEmploymentIncomeDetailsId;
@@ -13042,9 +13185,31 @@ export default function CustomerVerification({
       }
     : { label: 'Status unavailable', className: 'bo-cv-pill-pending' };
 
-  const visibleSidebarSteps = VERIFICATION_WORKFLOW_STEPS.filter(
-    (step) => ![9, 10, 11, 12].includes(step.id) && (SHOW_CAM_STEP || step.id !== CAM_STEP_ID)
-  );
+  const visibleSidebarSteps = applicableSectionsState.status === 'LOADED'
+    ? (() => {
+        const hasUnifiedStep = allowedUnifiedSteps.length > 0;
+        const unifiedDisplayStepNo = allowedUnifiedSteps[0]?.displayStepNo ?? 3;
+        const allowedIds = new Set(applicableSectionsState.sections.map((s) => Number(s.verificationSectionId)));
+        return VERIFICATION_WORKFLOW_STEPS
+          .filter((step) => {
+            if ([9, 10, 11, 12].includes(step.id)) return false;
+            if (!SHOW_CAM_STEP && step.id === CAM_STEP_ID) return false;
+            if (step.id === 8) return hasUnifiedStep;
+            return allowedIds.has(step.id);
+          })
+          .map((step) => {
+            if (step.id === 8) {
+              return { ...step, apiDisplayStepNo: unifiedDisplayStepNo };
+            }
+            const meta = applicableSectionsById.get(step.id);
+            return meta?.displayStepNo !== undefined && meta?.displayStepNo !== null
+              ? { ...step, apiDisplayStepNo: meta.displayStepNo }
+              : step;
+          });
+      })()
+    : VERIFICATION_WORKFLOW_STEPS.filter(
+        (step) => ![9, 10, 11, 12].includes(step.id) && (SHOW_CAM_STEP || step.id !== CAM_STEP_ID)
+      );
 
   const visibleAssessmentMethods = (assessmentMethods.length > 0
     ? assessmentMethods.filter((m) => {
@@ -13204,7 +13369,7 @@ export default function CustomerVerification({
                 const stepNum = step.number;
                 const isDocStep = step.id === 2;
                 const isSelected = isUnifiedVerif
-                  ? [8, 9, 10, 11, 12].includes(activeStep)
+                  ? isActiveStepUnified
                   : isDocStep
                   ? (activeStep >= 2 && activeStep <= 7)
                   : (activeStep === stepNum);
@@ -13214,7 +13379,7 @@ export default function CustomerVerification({
                   : isDocStep
                   ? 'KYC Document Verification'
                   : step.title;
-                const formattedNum = String(index + 1).padStart(2, '0');
+                const formattedNum = String(step.apiDisplayStepNo ?? (index + 1)).padStart(2, '0');
                 const allVerified = allApplicantDocsVerified;
                 const totalRequired = applicantRequiredCount || 1;
                 const subtitle = isDocStep
@@ -13224,7 +13389,7 @@ export default function CustomerVerification({
                 const cmSectionStatus =
                   isCreditManagerView && sectionReview ? sectionReview.getStatus(step.id) : null;
                 const returnAttentionCount = isUnifiedVerif
-                  ? (isUnsecured ? [11, 12] : [8, 9, 10, 11, 12]).reduce((sum, id) => sum + (creditReturnAttentionByStep[id] || 0), 0)
+                  ? unifiedStepIds.reduce((sum, id) => sum + (creditReturnAttentionByStep[id] || 0), 0)
                   : (creditReturnAttentionByStep[step.id] || 0);
                 const isLocked = camGateLocked && step.id !== CAM_STEP_ID;
 
@@ -13238,7 +13403,7 @@ export default function CustomerVerification({
                       onClick={() => {
                         if (isLocked) return;
                         if (isUnifiedVerif) {
-                          navigateToStep(isUnsecured ? 11 : 8);
+                          navigateToStep(allowedUnifiedSteps[0]?.id ?? (isUnsecured ? 11 : 8));
                         } else if (isDocStep) {
                           if (activeStep < 2 || activeStep > 7) {
                             navigateToStep(2);
@@ -13856,7 +14021,7 @@ export default function CustomerVerification({
           {/* ══════════════════════════════════════════════════════════════════
               UNIFIED WORKSPACE: VERIFICATIONS (STEPS 03–07)
           ══════════════════════════════════════════════════════════════════ */}
-          {[8, 9, 10, 11, 12].includes(activeStep) && (
+          {isActiveStepUnified && allowedUnifiedSteps.length > 0 && (
             <div className="bo-cv-step-panel bo-cv-unified-workspace-panel">
               {/* 1. Main Header */}
               <div className="bo-cv-step-panel-header bo-cv-unified-header">
@@ -13931,17 +14096,17 @@ export default function CustomerVerification({
               {/* 4. Selected Section Content */}
               <div className="bo-cv-unified-section-content">
                 {/* ── STEP 03: PROPERTY FI ── */}
-                {effectiveActiveStep === 8 && !isUnsecured && (
+                {effectiveActiveStep === 8 && (
                   <FieldVerificationPanel records={verificationData?.fieldVerification} label="Property" />
                 )}
 
                 {/* ── STEP 04: OFFICE FI ── */}
-                {effectiveActiveStep === 9 && !isUnsecured && (
+                {effectiveActiveStep === 9 && (
                   <FieldVerificationPanel records={verificationData?.fieldVerification} label="Office" />
                 )}
 
                 {/* ── STEP 05: RESIDENCE FI ── */}
-                {effectiveActiveStep === 10 && !isUnsecured && (
+                {effectiveActiveStep === 10 && (
                   <FieldVerificationPanel records={verificationData?.fieldVerification} label="Residence" />
                 )}
 
@@ -15768,8 +15933,22 @@ export default function CustomerVerification({
                           <div className="bo-cv-rtr-result-row" role="row">
                             <span className="bo-cv-rtr-result-label" role="rowheader">EMI Factor @ IRR / Tenor</span>
                             <span className="bo-cv-rtr-result-val" role="cell">
+                              {(currentRtrAssessment.emiAmountFactor ?? currentRtrAssessment.EMIAmountFactor ?? currentRtrAssessment.emiFactor ?? currentRtrAssessment.EMIFactor) != null
+                                ? Number(
+                                    currentRtrAssessment.emiAmountFactor ??
+                                    currentRtrAssessment.EMIAmountFactor ??
+                                    currentRtrAssessment.emiFactor ??
+                                    currentRtrAssessment.EMIFactor
+                                  ).toLocaleString('en-IN', { minimumFractionDigits: 2, maximumFractionDigits: 2 })
+                                : '—'}
+                            </span>
+                          </div>
+
+                          <div className="bo-cv-rtr-result-row" role="row">
+                            <span className="bo-cv-rtr-result-label" role="rowheader">Proposed EMI</span>
+                            <span className="bo-cv-rtr-result-val" role="cell">
                               {(activeProposedLoan?.proposedEMI ?? activeProposedLoan?.ProposedEMI) != null
-                                ? Number(activeProposedLoan.proposedEMI ?? activeProposedLoan.ProposedEMI).toFixed(2)
+                                ? Number(activeProposedLoan.proposedEMI ?? activeProposedLoan.ProposedEMI).toLocaleString('en-IN', { minimumFractionDigits: 2, maximumFractionDigits: 2 })
                                 : '—'}
                             </span>
                           </div>
@@ -20112,80 +20291,79 @@ export default function CustomerVerification({
                       </div>
                     </div>
 
-                    <div className="bo-cv-readiness-item">
-                      <div className="bo-cv-readiness-label">Legal Opinion Report</div>
-                      <div className="bo-cv-readiness-data-row">
-                        <strong className="bo-cv-readiness-val">
-                          {step13Readiness.hasLegal ? 'Uploaded' : 'Missing'}
-                        </strong>
-                        <span
-                          className="bo-cv-readiness-status"
-                          style={{ color: step13Readiness.hasLegal ? '#16a34a' : '#ea580c' }}
-                        >
-                          {step13Readiness.hasLegal ? '✓ Ready' : 'Pending'}
-                        </span>
-                      </div>
-                    </div>
+                    {Array.isArray(step13Readiness.checks) && step13Readiness.checks.length > 0 ? (
+                      step13Readiness.checks
+                        .filter((c) => String(c?.code || '').toUpperCase() !== 'STATUS')
+                        .map((check) => {
+                          const code = String(check?.code || '').toUpperCase();
+                          const isPassed = Boolean(check?.passed);
+                          const isRejection = code === 'DOCUMENT_REJECTIONS' || code === 'CREDIT_RETURN_ITEMS';
+                          const statusColor = isPassed ? '#16a34a' : (isRejection ? '#dc2626' : '#ea580c');
+                          const valueText = check?.detail
+                            ? check.detail
+                            : isRejection
+                            ? `${Number(check?.count) || 0} Unresolved`
+                            : (isPassed ? 'Completed' : 'Pending');
+                          return (
+                            <div key={check.code || check.label} className="bo-cv-readiness-item">
+                              <div className="bo-cv-readiness-label">{check.label || check.code}</div>
+                              <div className="bo-cv-readiness-data-row">
+                                <strong className="bo-cv-readiness-val">{valueText}</strong>
+                                <span className="bo-cv-readiness-status" style={{ color: statusColor }}>
+                                  {isPassed ? '✓ Ready' : (isRejection ? 'Must Resolve' : 'Pending')}
+                                </span>
+                              </div>
+                            </div>
+                          );
+                        })
+                    ) : (
+                      <>
+                        <div className="bo-cv-readiness-item">
+                          <div className="bo-cv-readiness-label">CIBIL / Credit Bureau</div>
+                          <div className="bo-cv-readiness-data-row">
+                            <strong className="bo-cv-readiness-val">
+                              {step13Readiness.hasCibil ? 'Available' : 'Missing'}
+                            </strong>
+                            <span
+                              className="bo-cv-readiness-status"
+                              style={{ color: step13Readiness.hasCibil ? '#16a34a' : '#ea580c' }}
+                            >
+                              {step13Readiness.hasCibil ? '✓ Ready' : 'Pending'}
+                            </span>
+                          </div>
+                        </div>
 
-                    <div className="bo-cv-readiness-item">
-                      <div className="bo-cv-readiness-label">Technical Valuation</div>
-                      <div className="bo-cv-readiness-data-row">
-                        <strong className="bo-cv-readiness-val">
-                          {step13Readiness.hasTechnical ? 'Uploaded' : 'Missing'}
-                        </strong>
-                        <span
-                          className="bo-cv-readiness-status"
-                          style={{ color: step13Readiness.hasTechnical ? '#16a34a' : '#ea580c' }}
-                        >
-                          {step13Readiness.hasTechnical ? '✓ Ready' : 'Pending'}
-                        </span>
-                      </div>
-                    </div>
+                        <div className="bo-cv-readiness-item">
+                          <div className="bo-cv-readiness-label">Eligibility Assessment</div>
+                          <div className="bo-cv-readiness-data-row">
+                            <strong className="bo-cv-readiness-val">
+                              {step13Readiness.hasEligibility ? 'Calculated' : 'Pending'}
+                            </strong>
+                            <span
+                              className="bo-cv-readiness-status"
+                              style={{ color: step13Readiness.hasEligibility ? '#16a34a' : '#ea580c' }}
+                            >
+                              {step13Readiness.hasEligibility ? '✓ Complete' : 'Pending'}
+                            </span>
+                          </div>
+                        </div>
 
-                    <div className="bo-cv-readiness-item">
-                      <div className="bo-cv-readiness-label">CIBIL / Credit Bureau</div>
-                      <div className="bo-cv-readiness-data-row">
-                        <strong className="bo-cv-readiness-val">
-                          {step13Readiness.hasCibil ? 'Available' : 'Missing'}
-                        </strong>
-                        <span
-                          className="bo-cv-readiness-status"
-                          style={{ color: step13Readiness.hasCibil ? '#16a34a' : '#ea580c' }}
-                        >
-                          {step13Readiness.hasCibil ? '✓ Ready' : 'Pending'}
-                        </span>
-                      </div>
-                    </div>
-
-                    <div className="bo-cv-readiness-item">
-                      <div className="bo-cv-readiness-label">Eligibility Assessment</div>
-                      <div className="bo-cv-readiness-data-row">
-                        <strong className="bo-cv-readiness-val">
-                          {step13Readiness.hasEligibility ? 'Calculated' : 'Pending'}
-                        </strong>
-                        <span
-                          className="bo-cv-readiness-status"
-                          style={{ color: step13Readiness.hasEligibility ? '#16a34a' : '#ea580c' }}
-                        >
-                          {step13Readiness.hasEligibility ? '✓ Complete' : 'Pending'}
-                        </span>
-                      </div>
-                    </div>
-
-                    <div className="bo-cv-readiness-item">
-                      <div className="bo-cv-readiness-label">Document Rejections</div>
-                      <div className="bo-cv-readiness-data-row">
-                        <strong className="bo-cv-readiness-val">
-                          {step13Readiness.unresolvedRejectionsCount} Unresolved
-                        </strong>
-                        <span
-                          className="bo-cv-readiness-status"
-                          style={{ color: step13Readiness.unresolvedRejectionsCount === 0 ? '#16a34a' : '#dc2626' }}
-                        >
-                          {step13Readiness.unresolvedRejectionsCount === 0 ? '✓ None Active' : 'Must Resolve'}
-                        </span>
-                      </div>
-                    </div>
+                        <div className="bo-cv-readiness-item">
+                          <div className="bo-cv-readiness-label">Document Rejections</div>
+                          <div className="bo-cv-readiness-data-row">
+                            <strong className="bo-cv-readiness-val">
+                              {step13Readiness.unresolvedRejectionsCount} Unresolved
+                            </strong>
+                            <span
+                              className="bo-cv-readiness-status"
+                              style={{ color: step13Readiness.unresolvedRejectionsCount === 0 ? '#16a34a' : '#dc2626' }}
+                            >
+                              {step13Readiness.unresolvedRejectionsCount === 0 ? '✓ None Active' : 'Must Resolve'}
+                            </span>
+                          </div>
+                        </div>
+                      </>
+                    )}
                   </div>
                 </div>
               )}

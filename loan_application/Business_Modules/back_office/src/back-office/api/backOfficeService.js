@@ -738,6 +738,30 @@ export const backOfficeService = {
     return unwrapResponse(response);
   },
 
+  /** Retrieve all application employment & income records. */
+  getEmploymentIncomeDetails: async () => {
+    const response = await axiosInstance.get(BACK_OFFICE_ENDPOINTS.EMPLOYMENT_INCOME_DETAILS);
+    return unwrapResponse(response);
+  },
+
+  /** Retrieve all application address records. */
+  getAddressDetails: async () => {
+    const response = await axiosInstance.get(BACK_OFFICE_ENDPOINTS.ADDRESS_DETAILS);
+    return unwrapResponse(response);
+  },
+
+  /** Retrieve all application KYC document records. */
+  getApplicationKycDocuments: async () => {
+    const response = await axiosInstance.get(BACK_OFFICE_ENDPOINTS.KYC_DOCUMENTS);
+    return unwrapResponse(response);
+  },
+
+  /** Retrieve all application personal information records. */
+  getApplicationPersonalInformation: async () => {
+    const response = await axiosInstance.get(BACK_OFFICE_ENDPOINTS.PERSONAL_INFORMATION);
+    return unwrapResponse(response);
+  },
+
   /**
    * Create an application bank existing loan record.
    * @param {object} payload - { applicationEmploymentIncomeDetailsId, bankId, bankBranchId, accountNumber, noOfActiveLoans, noOfActiveCreditCards, isPrimaryBank, createdBy }
@@ -1144,6 +1168,17 @@ export const backOfficeService = {
   /* ==========================================
      10. BACK OFFICE APPLICATION DOCUMENTS (STEPS 09, 10, 11)
   ========================================== */
+
+  /**
+   * Fetch applicable verification sections for an application (sorted by stepNo, displayOrder).
+   * @param {string|number} applicationProductDetailsId
+   */
+  getApplicableVerificationSections: async (applicationProductDetailsId) => {
+    const response = await axiosInstance.get(
+      BACK_OFFICE_ENDPOINTS.VERIFICATION_SECTION_APPLICABLE(applicationProductDetailsId)
+    );
+    return unwrapResponse(response);
+  },
 
   /**
    * Retrieve all uploaded Back Office documents for an application.
