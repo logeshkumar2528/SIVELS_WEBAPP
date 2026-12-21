@@ -1,0 +1,104 @@
+/*
+ * Sivels semantic status tokens.
+ *
+ * Status meaning is intentionally independent from the application brand.
+ * Components may keep their existing class names and labels; these tokens
+ * provide the shared colour source for their presentation layer.
+ */
+:root {
+  --sivels-status-new-text: #1D4ED8;
+  --sivels-status-new-bg: #EFF6FF;
+  --sivels-status-new-border: #BFDBFE;
+
+  --sivels-status-pending-text: #B45309;
+  --sivels-status-pending-bg: #FFFBEB;
+  --sivels-status-pending-border: #FDE68A;
+
+  --sivels-status-progress-text: #0369A1;
+  --sivels-status-progress-bg: #F0F9FF;
+  --sivels-status-progress-border: #BAE6FD;
+
+  --sivels-status-submitted-text: #6D28D9;
+  --sivels-status-submitted-bg: #F5F3FF;
+  --sivels-status-submitted-border: #DDD6FE;
+
+  --sivels-status-approved-text: #166534;
+  --sivels-status-approved-bg: #F0FDF4;
+  --sivels-status-approved-border: #BBF7D0;
+
+  --sivels-status-returned-text: #C2410C;
+  --sivels-status-returned-bg: #FFF7ED;
+  --sivels-status-returned-border: #FED7AA;
+
+  --sivels-status-rejected-text: #B91C1C;
+  --sivels-status-rejected-bg: #FEF2F2;
+  --sivels-status-rejected-border: #FECACA;
+
+  --sivels-status-draft-text: #475569;
+  --sivels-status-draft-bg: #F1F5F9;
+  --sivels-status-draft-border: #CBD5E1;
+
+  --sivels-status-disbursed-text: #0F766E;
+  --sivels-status-disbursed-bg: #F0FDFA;
+  --sivels-status-disbursed-border: #99F6E4;
+
+  --sivels-status-closed-text: var(--sivels-status-approved-text);
+  --sivels-status-closed-bg: var(--sivels-status-approved-bg);
+  --sivels-status-closed-border: var(--sivels-status-approved-border);
+
+  --sivels-status-cancelled-text: #52525B;
+  --sivels-status-cancelled-bg: #F4F4F5;
+  --sivels-status-cancelled-border: #D4D4D8;
+
+  --sivels-status-active-text: var(--sivels-status-approved-text);
+  --sivels-status-active-bg: var(--sivels-status-approved-bg);
+  --sivels-status-active-border: var(--sivels-status-approved-border);
+
+  --sivels-status-inactive-text: var(--sivels-status-cancelled-text);
+  --sivels-status-inactive-bg: var(--sivels-status-cancelled-bg);
+  --sivels-status-inactive-border: var(--sivels-status-cancelled-border);
+
+  /* Compatibility aliases for existing module status components. */
+  --color-status-new-text: var(--sivels-status-new-text);
+  --color-status-new-bg: var(--sivels-status-new-bg);
+  --color-status-new-border: var(--sivels-status-new-border);
+  --color-status-review-text: var(--sivels-status-pending-text);
+  --color-status-review-bg: var(--sivels-status-pending-bg);
+  --color-status-review-border: var(--sivels-status-pending-border);
+  --sivels-status-review-text: var(--sivels-status-pending-text);
+  --sivels-status-review-bg: var(--sivels-status-pending-bg);
+  --sivels-status-review-border: var(--sivels-status-pending-border);
+  --color-status-pending-text: var(--sivels-status-pending-text);
+  --color-status-pending-bg: var(--sivels-status-pending-bg);
+  --color-status-pending-border: var(--sivels-status-pending-border);
+  --color-status-progress-text: var(--sivels-status-progress-text);
+  --color-status-progress-bg: var(--sivels-status-progress-bg);
+  --color-status-progress-border: var(--sivels-status-progress-border);
+  --color-status-submitted-text: var(--sivels-status-submitted-text);
+  --color-status-submitted-bg: var(--sivels-status-submitted-bg);
+  --color-status-submitted-border: var(--sivels-status-submitted-border);
+  --color-status-returned-text: var(--sivels-status-returned-text);
+  --color-status-returned-bg: var(--sivels-status-returned-bg);
+  --color-status-returned-border: var(--sivels-status-returned-border);
+  --color-status-approved-text: var(--sivels-status-approved-text);
+  --color-status-approved-bg: var(--sivels-status-approved-bg);
+  --color-status-approved-border: var(--sivels-status-approved-border);
+  --color-status-disbursed-text: var(--sivels-status-disbursed-text);
+  --color-status-disbursed-bg: var(--sivels-status-disbursed-bg);
+  --color-status-disbursed-border: var(--sivels-status-disbursed-border);
+  --color-status-rejected-text: var(--sivels-status-rejected-text);
+  --color-status-rejected-bg: var(--sivels-status-rejected-bg);
+  --color-status-rejected-border: var(--sivels-status-rejected-border);
+  --color-status-closed-text: var(--sivels-status-closed-text);
+  --color-status-closed-bg: var(--sivels-status-closed-bg);
+  --color-status-closed-border: var(--sivels-status-closed-border);
+  --color-status-cancelled-text: var(--sivels-status-cancelled-text);
+  --color-status-cancelled-bg: var(--sivels-status-cancelled-bg);
+  --color-status-cancelled-border: var(--sivels-status-cancelled-border);
+  --color-status-active-text: var(--sivels-status-active-text);
+  --color-status-active-bg: var(--sivels-status-active-bg);
+  --color-status-active-border: var(--sivels-status-active-border);
+  --color-status-inactive-text: var(--sivels-status-inactive-text);
+  --color-status-inactive-bg: var(--sivels-status-inactive-bg);
+  --color-status-inactive-border: var(--sivels-status-inactive-border);
+}

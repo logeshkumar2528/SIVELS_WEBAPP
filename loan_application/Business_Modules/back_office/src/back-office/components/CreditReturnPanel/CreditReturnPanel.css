@@ -197,11 +197,11 @@
   white-space: nowrap;
 }
 
-.crp-pill--open { background: #fee2e2; color: #b91c1c; }
-.crp-pill--resolved { background: #e0f2fe; color: #0369a1; }
-.crp-pill--resubmitted { background: #fef3c7; color: #b45309; }
-.crp-pill--accepted { background: #dcfce7; color: #15803d; }
-.crp-pill--reopened { background: #f1f5f9; color: #475569; }
+.crp-pill--open { background: var(--sivels-status-rejected-bg); color: var(--sivels-status-rejected-text); border: 1px solid var(--sivels-status-rejected-border); }
+.crp-pill--resolved { background: var(--sivels-status-progress-bg); color: var(--sivels-status-progress-text); border: 1px solid var(--sivels-status-progress-border); }
+.crp-pill--resubmitted { background: var(--sivels-status-pending-bg); color: var(--sivels-status-pending-text); border: 1px solid var(--sivels-status-pending-border); }
+.crp-pill--accepted { background: var(--sivels-status-approved-bg); color: var(--sivels-status-approved-text); border: 1px solid var(--sivels-status-approved-border); }
+.crp-pill--reopened { background: var(--sivels-status-draft-bg); color: var(--sivels-status-draft-text); border: 1px solid var(--sivels-status-draft-border); }
 
 .crp-entry {
   margin-top: 8px;

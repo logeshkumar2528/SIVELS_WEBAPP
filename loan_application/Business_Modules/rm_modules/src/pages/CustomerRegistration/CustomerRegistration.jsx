@@ -24,7 +24,7 @@ import {
 } from '../applicationWizard/flowUtils';
 import Modal from '../../components/Modal/Modal';
 import ErrorPopup from '../../components/ErrorPopup/ErrorPopup';
-import { formatDateTime, toIstDateInput } from '../../utils/dateHelper';
+import { formatDateTime, normalizeDateOfBirth, serializeDateOfBirth, toIstDateInput } from '../../utils/dateHelper';
 import ApplicationTopSummary from '../../components/ApplicationTopSummary/ApplicationTopSummary';
 import ApplicationLockBanner from '../../components/ApplicationLockBanner/ApplicationLockBanner';
 import rmCustomerService from '../../services/rmCustomerService';
@@ -44,9 +44,8 @@ function isValidPan(value) {
 }
 
 function isValidDate(value) {
-  if (!value) return false;
-  const parsed = new Date(value);
-  return !Number.isNaN(parsed.getTime()) && parsed <= new Date();
+  const normalized = normalizeDateOfBirth(value);
+  return Boolean(normalized) && normalized <= toIstDateInput();
 }
 
 
@@ -73,7 +72,7 @@ function createEmptyPerson(overrides = {}) {
     lastName: overrides.lastName ?? '',
     fatherOrSpouseName: overrides.fatherOrSpouseName ?? '',
     mothersMaidenName: overrides.mothersMaidenName ?? '',
-    dateOfBirth: overrides.dateOfBirth ?? '',
+    dateOfBirth: normalizeDateOfBirth(overrides.dateOfBirth),
     religion: overrides.religion ?? '',
     category: overrides.category ?? '',
     gender: overrides.gender ?? '',
@@ -173,7 +172,7 @@ function buildPersonalInformationState(appData) {
       lastName: current.lastName ?? '',
       fatherOrSpouseName: current.fatherOrSpouseName ?? '',
       mothersMaidenName: current.mothersMaidenName ?? '',
-      dateOfBirth: current.dateOfBirth ?? current.dob ?? '',
+      dateOfBirth: current.dateOfBirth ?? current.DateOfBirth ?? current.dob ?? '',
       religion: current.religion ?? '',
       category: current.category ?? '',
       gender: current.gender ?? '',
@@ -235,7 +234,7 @@ function buildPersonalInformationState(appData) {
     lastName: initialLastName,
     fatherOrSpouseName: cleanApplicantRow.fatherOrSpouseName || '',
     mothersMaidenName: cleanApplicantRow.mothersMaidenName || '',
-    dateOfBirth: cleanApplicantRow.dateOfBirth || cleanApplicantRow.dob || '',
+    dateOfBirth: cleanApplicantRow.dateOfBirth || cleanApplicantRow.DateOfBirth || cleanApplicantRow.dob || '',
     religion: cleanApplicantRow.religion ?? '',
     category: cleanApplicantRow.category ?? '',
     gender: cleanApplicantRow.gender || appData.gender || '',
@@ -367,7 +366,7 @@ function PersonCard({
         <div className="cr-form-grid">
           <div className="cr-field">
             <label className="form-label">
-              Relationship with Applicant
+              Relationship with Applicant{isCoApplicant && <span className="rm-required-star">*</span>}
             </label>
             <div className="cr-input-wrapper">
               {relationshipMode === 'select' ? (
@@ -392,7 +391,7 @@ function PersonCard({
           </div>
 
           <div className="cr-field">
-            <label className="form-label">Title</label>
+            <label className="form-label">Title <span className="rm-required-star">*</span></label>
             <div className="cr-input-wrapper">
               <Select
                 error={!!errors.title}
@@ -409,7 +408,7 @@ function PersonCard({
 
           <div className="cr-field">
             <label className="form-label">
-              First Name <span className="cr-required-star">*</span>
+              First Name <span className="rm-required-star">*</span>
             </label>
             <div className="cr-input-wrapper">
               <User className="cr-input-icon" size={14} />
@@ -440,7 +439,7 @@ function PersonCard({
 
           <div className="cr-field cr-field--full">
             <label className="form-label">
-              Last Name <span className="cr-required-star">*</span>
+              Last Name <span className="rm-required-star">*</span>
             </label>
             <div className="cr-input-wrapper">
               <User className="cr-input-icon" size={14} />
@@ -456,7 +455,7 @@ function PersonCard({
 
           <div className="cr-field cr-field--full">
             <label className="form-label">
-              Father's / Spouse Name
+              Father's / Spouse Name <span className="rm-required-star">*</span>
             </label>
             <div className="cr-input-wrapper">
               <User className="cr-input-icon" size={14} />
@@ -471,7 +470,7 @@ function PersonCard({
           </div>
 
           <div className="cr-field cr-field--full">
-            <label className="form-label">Mother's Maiden Name</label>
+            <label className="form-label">Mother's Maiden Name <span className="rm-required-star">*</span></label>
             <div className="cr-input-wrapper">
               <User className="cr-input-icon" size={14} />
               <input
@@ -486,7 +485,7 @@ function PersonCard({
 
           <div className="cr-field">
             <label className="form-label">
-              Date of Birth
+              Date of Birth <span className="rm-required-star">*</span>
             </label>
             <div className="cr-input-wrapper">
               <DatePicker
@@ -494,6 +493,7 @@ function PersonCard({
                 value={person.dateOfBirth}
                 max={toIstDateInput()}
                 onChange={(val) => handleChange('dateOfBirth', val)}
+                calendarDate
                 placeholder="DD/MM/YYYY"
               />
             </div>
@@ -501,7 +501,7 @@ function PersonCard({
           </div>
 
           <div className="cr-field">
-            <label className="form-label">Religion</label>
+            <label className="form-label">Religion <span className="rm-required-star">*</span></label>
             <div className="cr-input-wrapper">
               <Select
                 error={!!errors.religion}
@@ -517,7 +517,7 @@ function PersonCard({
           </div>
 
           <div className="cr-field">
-            <label className="form-label">Category</label>
+            <label className="form-label">Category <span className="rm-required-star">*</span></label>
             <div className="cr-input-wrapper">
               <Select
                 error={!!errors.category}
@@ -533,7 +533,7 @@ function PersonCard({
           </div>
 
           <div className="cr-field">
-            <label className="form-label">Gender</label>
+            <label className="form-label">Gender <span className="rm-required-star">*</span></label>
             <div className="cr-input-wrapper">
               <Select
                 error={!!errors.gender}
@@ -549,7 +549,7 @@ function PersonCard({
           </div>
 
           <div className="cr-field">
-            <label className="form-label">Marital Status</label>
+            <label className="form-label">Marital Status <span className="rm-required-star">*</span></label>
             <div className="cr-input-wrapper">
               <Select
                 error={!!errors.maritalStatus}
@@ -566,7 +566,7 @@ function PersonCard({
 
           <div className="cr-field">
             <label className="form-label">
-              Mobile No.
+              Mobile No. <span className="rm-required-star">*</span>
             </label>
             <div className="cr-input-wrapper">
               <Phone className="cr-input-icon" size={14} />
@@ -768,7 +768,7 @@ export default function CustomerRegistration() {
               person.fatherSpouseName,
               person.FatherSpouseName,
             ),
-            dateOfBirth: person.dateOfBirth ?? person.DateOfBirth ?? latestForm.applicant.dateOfBirth,
+            dateOfBirth: normalizeDateOfBirth(person.dateOfBirth ?? person.DateOfBirth ?? latestForm.applicant.dateOfBirth),
             gender: person.genderId ?? person.GenderId ?? latestForm.applicant.gender,
             mobileNo: person.mobileNumber ?? person.MobileNumber ?? person.mobile ?? person.Mobile ?? person.aadhaarLinkedMobileNumber ?? person.AadhaarLinkedMobileNumber ?? latestForm.applicant.mobileNo,
           },
@@ -839,7 +839,7 @@ export default function CustomerRegistration() {
               person.fatherSpouseName,
               person.FatherSpouseName,
             ),
-            dateOfBirth: person.dateOfBirth ?? person.DateOfBirth ?? coApplicant.dateOfBirth,
+            dateOfBirth: normalizeDateOfBirth(person.dateOfBirth ?? person.DateOfBirth ?? coApplicant.dateOfBirth),
             gender: person.genderId ?? person.GenderId ?? coApplicant.gender,
             mobileNo: person.mobileNumber ?? person.MobileNumber ?? person.mobile ?? person.Mobile ?? person.aadhaarLinkedMobileNumber ?? person.AadhaarLinkedMobileNumber ?? coApplicant.mobileNo,
           };
@@ -937,8 +937,9 @@ export default function CustomerRegistration() {
 
   const updatePersonField = (scope, field, value, index = null) => {
     hasUserEditedRef.current = true;
+    const nextValue = field === 'dateOfBirth' ? normalizeDateOfBirth(value) : value;
     if (scope === 'applicant') {
-      const nextApplicant = { ...form.applicant, [field]: value };
+      const nextApplicant = { ...form.applicant, [field]: nextValue };
       const fullName = composeFullName(nextApplicant);
       if (fullName) {
         setApplicantHeaderName(fullName);
@@ -957,7 +958,7 @@ export default function CustomerRegistration() {
     }
 
     const nextCoApplicants = form.coApplicants.map((person, currentIndex) =>
-      currentIndex === index ? { ...person, [field]: value } : person
+      currentIndex === index ? { ...person, [field]: nextValue } : person
     );
     const nextForm = {
       ...form,
@@ -1117,7 +1118,7 @@ export default function CustomerRegistration() {
           MobileNumber: person.mobileNo || null,
           EmailId: person.emailId || null,
           ReligionId: religionId,
-          DateOfBirth: person.dateOfBirth ? new Date(person.dateOfBirth).toISOString() : null,
+          DateOfBirth: serializeDateOfBirth(person.dateOfBirth),
           MothersMaidenName: person.mothersMaidenName || null,
           CreatedBy: getCurrentRMContext().rmId
         };

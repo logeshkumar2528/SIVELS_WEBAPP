@@ -4,7 +4,6 @@
   display: flex;
   align-items: center;
   justify-content: space-between;
-  flex-wrap: wrap;
   gap: var(--spacing-4);
   padding: var(--spacing-4);
   background-color: var(--color-surface);

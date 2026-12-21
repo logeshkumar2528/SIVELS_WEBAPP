@@ -7,6 +7,7 @@ import { PERMISSIONS_CHANGED_EVENT } from './permissions';
 const MAX_CONCURRENT_IMAGE_REQUESTS = 3;
 const ERROR_RETRY_COOLDOWN_MS = 5_000;
 const RATE_LIMIT_COOLDOWN_MS = 30_000;
+const MAX_TRANSIENT_RETRIES = 1;
 const CACHE_IDLE_RELEASE_MS = 5 * 60 * 1_000;
 const OBJECT_URL_CACHE_CLEARED_EVENT = 'sivels:authed-object-url-cache-cleared';
 
@@ -29,6 +30,8 @@ function sessionScope() {
     getStoredRoleCode(),
     user?.operationsUserId ?? user?.OperationsUserId ?? user?.legacyId ?? user?.LegacyId ?? '',
     user?.staffId ?? user?.StaffId ?? user?.employeeCode ?? user?.EmployeeCode ?? '',
+    user?.rmId ?? user?.RMId ?? user?.RmId ?? user?.rmid ?? '',
+    user?.agentId ?? user?.AgentId ?? user?.AgentID ?? user?.agentID ?? '',
   ].map((value) => String(value ?? '').trim()).join(':');
 }
 
@@ -44,7 +47,8 @@ export function clearAuthedObjectUrlCache({ notify = true } = {}) {
     entry.cancelled = true;
     entry.controller?.abort();
     completeEntry(entry);
-    revokeEntry(entry);
+    entry.evictWhenUnused = true;
+    if (entry.consumers === 0) revokeEntry(entry);
   });
   objectUrlCache.clear();
   requestQueue.length = 0;
@@ -75,7 +79,10 @@ function syncSessionScope(scope) {
 function scheduleRelease(cacheKey, entry) {
   if (entry.releaseTimer) clearTimeout(entry.releaseTimer);
   if (entry.consumers > 0) return;
-  if (objectUrlCache.get(cacheKey) !== entry) return;
+  if (entry.evictWhenUnused || objectUrlCache.get(cacheKey) !== entry) {
+    revokeEntry(entry);
+    return;
+  }
   entry.releaseTimer = setTimeout(() => {
     if (entry.consumers > 0) return;
     if (objectUrlCache.get(cacheKey) !== entry) return;
@@ -107,13 +114,22 @@ function pumpRequests() {
         entry.objectUrl = objectUrl;
         entry.status = 'ready';
         entry.retryAt = 0;
+        entry.retryCount = 0;
+        entry.errorStatus = null;
       })
       .catch((error) => {
         if (entry.cancelled) return;
         entry.status = 'error';
-        entry.retryAt = Date.now() + (
-          error?.status === 429 ? RATE_LIMIT_COOLDOWN_MS : ERROR_RETRY_COOLDOWN_MS
-        );
+        entry.errorStatus = error?.status ?? null;
+        const transient = error?.status == null || error.status === 429 || error.status >= 500;
+        if (transient && entry.retryCount < MAX_TRANSIENT_RETRIES) {
+          entry.retryCount += 1;
+          entry.retryAt = Date.now() + (
+            error?.status === 429 ? RATE_LIMIT_COOLDOWN_MS : ERROR_RETRY_COOLDOWN_MS
+          );
+        } else {
+          entry.retryAt = 0;
+        }
       })
       .finally(() => {
         activeRequestCount -= 1;
@@ -159,6 +175,9 @@ function getCacheEntry(cacheKey, url) {
       objectUrl: null,
       consumers: 0,
       retryAt: 0,
+      retryCount: 0,
+      errorStatus: null,
+      evictWhenUnused: false,
       releaseTimer: null,
       controller: null,
       promise: null,
@@ -229,6 +248,26 @@ export function useAuthedObjectUrlState(url) {
       scheduleRelease(cacheKey, entry);
     };
   }, [cacheGeneration, cacheKey, needsFetch, url]);
+
+  useEffect(() => {
+    if (!needsFetch || resolved.key !== cacheKey || resolved.status !== 'error') return undefined;
+    const entry = objectUrlCache.get(cacheKey);
+    if (!entry || !entry.retryAt || entry.retryCount > MAX_TRANSIENT_RETRIES) return undefined;
+
+    const delay = Math.max(0, entry.retryAt - Date.now());
+    const timer = setTimeout(() => {
+      const current = objectUrlCache.get(cacheKey);
+      if (
+        current === entry
+        && current.status === 'error'
+        && current.retryAt > 0
+        && current.retryAt <= Date.now()
+      ) {
+        setCacheGeneration((generation) => generation + 1);
+      }
+    }, delay);
+    return () => clearTimeout(timer);
+  }, [cacheKey, needsFetch, resolved.key, resolved.status]);
 
   if (!needsFetch) {
     return {

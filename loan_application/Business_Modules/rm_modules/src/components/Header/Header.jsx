@@ -4,12 +4,12 @@ import { getProfileImageUrl, getInitials } from '../../utils/profileImageHelper'
 import './Header.css';
 import AuthImage from '../../../../../Core/src/auth/AuthImage';
 
-function UserAvatar({ name = '', role = 'RM', id = null, avatarUrl = null }) {
+function UserAvatar({ name = '', role = 'RM', id = null }) {
   const [imageFailed, setImageFailed] = useState(false);
   const [imageVersion, setImageVersion] = useState(Date.now());
 
-  const resolvedId = id || (typeof localStorage !== 'undefined' ? localStorage.getItem('rmId') : null);
-  const imageUrl = avatarUrl || (resolvedId ? getProfileImageUrl('RM', resolvedId, imageVersion) : null);
+  const resolvedId = id || null;
+  const imageUrl = resolvedId ? getProfileImageUrl('RM', resolvedId, imageVersion) : null;
 
   useEffect(() => {
     setImageFailed(false);
@@ -32,6 +32,7 @@ function UserAvatar({ name = '', role = 'RM', id = null, avatarUrl = null }) {
         src={imageUrl}
         alt={`${name || 'RM'} avatar`}
         className="header-avatar-img"
+        onLoad={() => setImageFailed(false)}
         onError={() => setImageFailed(true)}
       />
     );
@@ -118,8 +119,7 @@ const Header = memo(function Header({
             <UserAvatar
               name={user.name}
               role="RM"
-              id={user.id || user.rmId}
-              avatarUrl={user.avatarUrl}
+              id={user.rmId || user.RMId || user.RmId || user.rmid || user.rmID || user.id}
             />
           </div>
 

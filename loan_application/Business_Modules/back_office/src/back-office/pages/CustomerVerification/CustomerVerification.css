@@ -30,13 +30,16 @@
   padding: 0 24px;
   gap: 16px;
   box-shadow: 0 1px 2px rgba(0, 0, 0, 0.03);
+  box-sizing: border-box;
+  min-width: 0;
 }
 
 .bo-cv-header-left {
   display: flex;
   align-items: center;
   gap: 12px;
-  flex-shrink: 0;
+  flex: 0 0 auto;
+  min-width: 0;
 }
 
 .bo-cv-back-btn {
@@ -61,67 +64,70 @@
   color: #0f172a;
 }
 
-/* Center / Main Header Info */
-.bo-cv-header-center {
-  flex: 1;
-  display: flex;
-  align-items: center;
-  justify-content: center;
+.bo-cv-header-details {
+  flex: 1 1 auto;
   min-width: 0;
+  display: grid;
+  grid-template-columns: minmax(180px, 1.35fr) minmax(160px, 1fr) minmax(140px, 0.85fr) minmax(140px, 0.85fr);
+  align-items: center;
 }
 
-.bo-cv-lead-info {
+.bo-cv-header-group {
+  min-width: 0;
+  padding: 0 14px;
+  border-left: 1px solid #e2e8f0;
   display: flex;
-  align-items: center;
-  gap: 12px;
-  white-space: nowrap;
-  overflow: hidden;
-  text-overflow: ellipsis;
+  flex-direction: column;
+  justify-content: center;
+  gap: 1px;
+  line-height: 1.2;
 }
 
-.bo-cv-cust-title {
-  font-size: 15px;
-  font-weight: 700;
-  color: #0f172a;
-  margin: 0;
+.bo-cv-header-group:first-child {
+  border-left: 0;
+  padding-left: 0;
 }
 
-.bo-cv-meta-inline {
-  display: inline-flex;
-  align-items: center;
-  gap: 8px;
-  font-size: 12px;
+.bo-cv-header-label {
   color: #64748b;
+  font-size: 10px;
+  font-weight: 700;
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
 }
 
-.bo-cv-app-id {
-  font-family: monospace;
+.bo-cv-header-value {
+  min-width: 0;
+  overflow: hidden;
+  color: #0f172a;
+  font-size: 12.5px;
+  font-weight: 700;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.bo-cv-header-code {
+  min-width: 0;
+  overflow: hidden;
+  color: #64748b;
+  font-size: 10.5px;
   font-weight: 600;
-  color: #475569;
-  background: #f1f5f9;
-  padding: 2px 6px;
-  border-radius: 4px;
+  text-overflow: ellipsis;
+  white-space: nowrap;
 }
 
-.bo-cv-dot {
-  color: #cbd5e1;
-}
-
-.bo-cv-product-amount {
-  color: #334155;
-}
-
-.bo-cv-product-amount strong {
+.bo-cv-header-amount {
   color: var(--color-primary, #0F7A4C);
+  font-weight: 700;
 }
 
-/* Right: Verification Status Badges */
-.bo-cv-header-right {
+.bo-cv-header-actions {
   display: flex;
   align-items: center;
   justify-content: flex-end;
-  gap: 16px;
-  flex-shrink: 0;
+  gap: 12px;
+  flex: 0 0 auto;
+  min-width: 0;
 }
 
 .bo-cv-status-badge-item {
@@ -129,6 +135,8 @@
   align-items: center;
   gap: 6px;
   font-size: 12px;
+  min-width: 0;
+  white-space: nowrap;
 }
 
 .bo-cv-status-lbl {
@@ -137,9 +145,9 @@
 }
 
 .bo-cv-pill-pending {
-  background: #fef3c7;
-  color: #92400e;
-  border: 1px solid #fde68a;
+  background: var(--sivels-status-pending-bg);
+  color: var(--sivels-status-pending-text);
+  border: 1px solid var(--sivels-status-pending-border);
   font-size: 11px;
   font-weight: 600;
   padding: 2px 8px;
@@ -158,9 +166,9 @@
 }
 
 .bo-cv-pill-verified {
-  background: #dcfce7;
-  color: #15803d;
-  border: 1px solid #bbf7d0;
+  background: var(--sivels-status-approved-bg);
+  color: var(--sivels-status-approved-text);
+  border: 1px solid var(--sivels-status-approved-border);
   font-size: 11px;
   font-weight: 700;
   padding: 2px 8px;
@@ -168,9 +176,9 @@
 }
 
 .bo-cv-pill-fetching {
-  background: #eff6ff;
-  color: #1d4ed8;
-  border: 1px solid #bfdbfe;
+  background: var(--sivels-status-new-bg);
+  color: var(--sivels-status-new-text);
+  border: 1px solid var(--sivels-status-new-border);
   font-size: 11px;
   font-weight: 600;
   padding: 2px 8px;
@@ -1013,8 +1021,9 @@
 .bo-cv-badge-active {
   font-size: 10px;
   font-weight: 700;
-  background: #dcfce7;
-  color: #15803d;
+  background: var(--sivels-status-approved-bg);
+  color: var(--sivels-status-approved-text);
+  border: 1px solid var(--sivels-status-approved-border);
   padding: 2px 6px;
   border-radius: 4px;
 }
@@ -1361,6 +1370,26 @@
 
 /* ── Responsive Rules ──────────────────────────────────────────────── */
 @media (max-width: 1024px) {
+  .bo-cv-header {
+    height: auto;
+    min-height: 60px;
+    flex-wrap: wrap;
+    padding: 10px 16px;
+    gap: 10px;
+  }
+
+  .bo-cv-header-details {
+    order: 3;
+    flex-basis: 100%;
+    padding-top: 8px;
+    border-top: 1px solid #e2e8f0;
+    grid-template-columns: repeat(4, minmax(0, 1fr));
+  }
+
+  .bo-cv-header-actions {
+    margin-left: auto;
+  }
+
   .bo-cv-left-sidebar {
     width: 260px;
     min-width: 260px;
@@ -1384,7 +1413,42 @@
     height: auto;
     padding: 12px 16px;
     flex-direction: column;
-    align-items: flex-start;
+    align-items: stretch;
+    gap: 10px;
+  }
+
+  .bo-cv-header-left,
+  .bo-cv-header-actions,
+  .bo-cv-header-details {
+    width: 100%;
+  }
+
+  .bo-cv-header-left {
+    order: 1;
+  }
+
+  .bo-cv-header-actions {
+    order: 2;
+    margin-left: 0;
+    justify-content: flex-start;
+    flex-wrap: wrap;
+  }
+
+  .bo-cv-header-details {
+    order: 3;
+    padding-top: 0;
+    border-top: 0;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 10px 0;
+  }
+
+  .bo-cv-header-group:nth-child(3) {
+    border-left: 0;
+    padding-left: 0;
+  }
+
+  .bo-cv-header-group:nth-child(4) {
+    border-left: 1px solid #e2e8f0;
   }
 
   .bo-cv-workspace-body {
@@ -1447,6 +1511,30 @@
   .bo-cv-insight-head {
     flex-direction: column;
     align-items: flex-start;
+  }
+}
+
+@media (max-width: 560px) {
+  .bo-cv-header {
+    padding: 10px 12px;
+  }
+
+  .bo-cv-header-details {
+    grid-template-columns: 1fr;
+    gap: 0;
+  }
+
+  .bo-cv-header-group,
+  .bo-cv-header-group:nth-child(3),
+  .bo-cv-header-group:nth-child(4) {
+    border-left: 0;
+    border-top: 1px solid #e2e8f0;
+    padding: 8px 0 0;
+  }
+
+  .bo-cv-header-group:first-child {
+    border-top: 0;
+    padding-top: 0;
   }
 }
 
@@ -1573,7 +1661,7 @@
 .bo-cv-decision-textarea:focus {
   outline: none;
   background: #ffffff;
-  border-color: #0f7a4c;
+  border-color: var(--sivels-primary);
   box-shadow: 0 0 0 3px rgba(15, 122, 76, 0.12);
 }
 
@@ -1632,8 +1720,8 @@
   justify-content: center;
   height: 36px;
   padding: 0 18px;
-  background: #0f7a4c;
-  border: 1px solid #0f7a4c;
+  background: var(--sivels-primary);
+  border: 1px solid var(--sivels-primary);
   border-radius: 8px;
   color: #ffffff;
   font-size: 13px;
@@ -1947,55 +2035,6 @@
 }
 
 /* ── 1. Consistent Verification Remarks & Reject Action Bar ──────────────── */
-.verification-action-bar {
-  display: flex;
-  flex-direction: column;
-  gap: 12px;
-  width: 100%;
-  box-sizing: border-box;
-  margin-top: 16px;
-}
-
-.verification-remarks-field {
-  width: 100%;
-  min-width: 0;
-  display: flex;
-  flex-direction: column;
-  gap: 6px;
-  box-sizing: border-box;
-}
-
-.verification-remarks-field label {
-  font-size: 11px;
-  font-weight: 700;
-  text-transform: uppercase;
-  letter-spacing: 0.05em;
-  color: #64748b;
-}
-
-.bo-cv-remarks-input {
-  width: 100% !important;
-  max-width: 100%;
-  box-sizing: border-box;
-  padding: 10px 14px;
-  border: 1px solid #cbd5e1;
-  border-radius: 8px;
-  font-family: inherit;
-  font-size: 13px;
-  color: #0f172a;
-  background: #ffffff;
-  resize: vertical;
-  min-height: 80px;
-  line-height: 1.45;
-  transition: all 0.15s ease;
-}
-
-.bo-cv-remarks-input:focus {
-  outline: none;
-  border-color: var(--color-primary, #0f7a4c);
-  box-shadow: 0 0 0 3px rgba(15, 122, 76, 0.12);
-}
-
 .reject-rm-btn {
   display: inline-flex;
   align-items: center;
@@ -2043,18 +2082,6 @@
   display: flex;
   align-items: center;
   gap: 10px;
-}
-
-.bo-cv-feedback-alert.is-success {
-  background: #dcfce7;
-  border: 1px solid #bbf7d0;
-  color: #15803d;
-}
-
-.bo-cv-feedback-alert.is-error {
-  background: #fee2e2;
-  border: 1px solid #fecaca;
-  color: #b91c1c;
 }
 
 /* ── Steps 06-08, 15: Compact Placeholders ───────────────────────────────── */
@@ -2277,8 +2304,9 @@
   align-items: center;
   gap: 4px;
   padding: 1px 8px;
-  background: #dcfce7;
-  color: #15803d;
+  background: var(--sivels-status-approved-bg);
+  color: var(--sivels-status-approved-text);
+  border: 1px solid var(--sivels-status-approved-border);
   font-size: 11px;
   font-weight: 700;
   border-radius: 9999px;
@@ -2382,7 +2410,7 @@
 /* ── Step 09 (Internal Step 14): PD Sheet ─────────────────────────────────── */
 .bo-cv-pd-sheet-panel {
   border-color: #cfe5d7;
-  border-top: 4px solid #0f7a4c;
+  border-top: 4px solid var(--sivels-primary);
   display: flex;
   flex-direction: column;
   gap: 0;
@@ -2453,7 +2481,7 @@
 
 .bo-cv-pd-dropdown:focus {
   outline: none;
-  border-color: #0f7a4c;
+  border-color: var(--sivels-primary);
   box-shadow: 0 0 0 3px rgba(15, 122, 76, 0.12);
 }
 
@@ -2538,8 +2566,8 @@
   width: 20px;
   height: 20px;
   border-radius: 50%;
-  background: #eaf5ee;
-  color: #0f7a4c;
+  background: var(--sivels-primary-light);
+  color: var(--sivels-primary);
   font-size: 11px;
   font-weight: 800;
   flex-shrink: 0;
@@ -2583,7 +2611,7 @@
 .bo-cv-pd-field input:focus,
 .bo-cv-pd-field textarea:focus {
   outline: none;
-  border-color: #0f7a4c;
+  border-color: var(--sivels-primary);
   box-shadow: 0 0 0 3px rgba(15, 122, 76, 0.12);
 }
 
@@ -2645,7 +2673,7 @@
 
 .bo-cv-pd-subfield textarea:focus {
   outline: none;
-  border-color: #0f7a4c;
+  border-color: var(--sivels-primary);
   box-shadow: 0 0 0 3px rgba(15, 122, 76, 0.12);
 }
 
@@ -2695,8 +2723,8 @@
   font-weight: 600;
   border-radius: 7px;
   white-space: nowrap;
-  background: #0f7a4c;
-  border: 1px solid #0f7a4c;
+  background: var(--sivels-primary);
+  border: 1px solid var(--sivels-primary);
   color: #ffffff;
   cursor: pointer;
   transition: all 0.15s ease;
@@ -2707,11 +2735,6 @@
   background: #0d6941;
   border-color: #0d6941;
   box-shadow: 0 2px 6px rgba(15, 122, 76, 0.3);
-}
-
-.bo-cv-btn-send-credit-officer:disabled {
-  opacity: 0.65;
-  cursor: not-allowed;
 }
 
 @media (max-width: 768px) {
@@ -2812,9 +2835,9 @@
 }
 
 .is-fit .bo-cv-fit-badge {
-  background: #dcfce7;
-  color: #15803d;
-  border: 1px solid #86efac;
+  background: var(--sivels-status-approved-bg);
+  color: var(--sivels-status-approved-text);
+  border: 1px solid var(--sivels-status-approved-border);
 }
 
 .is-conditional-fit .bo-cv-fit-badge {
@@ -2931,7 +2954,7 @@
 }
 .bo-cv-remarks-input:focus {
   outline: none;
-  border-color: #0f7a4c;
+  border-color: var(--sivels-primary);
   box-shadow: 0 0 0 3px rgba(15, 122, 76, 0.12);
 }
 .verification-buttons-row {
@@ -2989,7 +3012,7 @@
 }
 
 .verify-resubmit-btn {
-  background: #0f7a4c;
+  background: var(--sivels-primary);
   color: #ffffff;
   border: none;
   padding: 9px 18px;
@@ -3004,7 +3027,7 @@
 }
 
 .verify-resubmit-btn:hover {
-  background: #15692f;
+  background: var(--sivels-primary-hover);
 }
 
 .verify-resubmit-btn:disabled {
@@ -3250,14 +3273,6 @@
   padding: 12px 14px;
 }
 
-.bo-cv-confirm-remarks-label {
-  font-size: 11px;
-  font-weight: 700;
-  color: #64748b;
-  letter-spacing: 0.05em;
-  text-transform: uppercase;
-}
-
 .bo-cv-confirm-remarks-preview {
   font-size: 13px;
   color: #0f172a;
@@ -3393,7 +3408,7 @@
 
 .bo-cv-final-remarks-textarea:focus {
   outline: none;
-  border-color: #0f7a4c;
+  border-color: var(--sivels-primary);
   box-shadow: 0 0 0 3px rgba(15, 122, 76, 0.12);
 }
 
@@ -3451,7 +3466,7 @@
 
 .bo-cv-pd-assessment-panel {
   border-color: #cfe5d7;
-  border-top: 4px solid #0f7a4c;
+  border-top: 4px solid var(--sivels-primary);
   padding: 0;
   overflow: hidden;
   gap: 0;
@@ -3677,8 +3692,8 @@
   display: flex;
   align-items: center;
   justify-content: center;
-  background: #eaf5ee;
-  color: #0f7a4c;
+  background: var(--sivels-primary-light);
+  color: var(--sivels-primary);
   border: 1px solid #c6e6d4;
 }
 
@@ -3706,8 +3721,8 @@
   flex-shrink: 0;
   font-size: 11px;
   font-weight: 700;
-  color: #0f7a4c;
-  background: #eaf5ee;
+  color: var(--sivels-primary);
+  background: var(--sivels-primary-light);
   border: 1px solid #c6e6d4;
   border-radius: 999px;
   padding: 4px 10px;
@@ -3811,7 +3826,7 @@
 .bo-cv-health-checks-select:focus,
 .bo-cv-health-checks-input:focus {
   outline: none;
-  border-color: #0f7a4c;
+  border-color: var(--sivels-primary);
   box-shadow: 0 0 0 3px rgba(15, 122, 76, 0.14);
 }
 
@@ -3834,7 +3849,7 @@
 }
 
 .bo-cv-health-findings-trigger:hover {
-  border-color: #0f7a4c;
+  border-color: var(--sivels-primary);
   background: #f3faf6;
   color: #0f172a;
 }
@@ -3864,8 +3879,8 @@
   flex-shrink: 0;
   font-size: 11px;
   font-weight: 700;
-  color: #0f7a4c;
-  background: #eaf5ee;
+  color: var(--sivels-primary);
+  background: var(--sivels-primary-light);
   border: 1px solid #c6e6d4;
   border-radius: 999px;
   padding: 3px 8px;
@@ -3902,7 +3917,7 @@
   align-items: center;
   gap: 8px;
   padding: 10px 22px;
-  background: #0f7a4c;
+  background: var(--sivels-primary);
   color: #ffffff;
   border: none;
   border-radius: 8px;
@@ -3970,7 +3985,7 @@
 
 .bo-cv-step-remarks-textarea:focus {
   outline: none;
-  border-color: #0f7a4c;
+  border-color: var(--sivels-primary);
   box-shadow: 0 0 0 3px rgba(15, 122, 76, 0.12);
 }
 
@@ -4005,7 +4020,7 @@
   font-size: 13px;
   font-weight: 600;
   border-radius: 6px;
-  background: #0f7a4c;
+  background: var(--sivels-primary);
   color: #ffffff;
   border: none;
   cursor: pointer;
@@ -4154,7 +4169,7 @@
 }
 
 .bo-cv-method-card.is-selected {
-  border-color: #0f7a4c;
+  border-color: var(--sivels-primary);
   background: #fcfdfd;
   box-shadow: 0 4px 14px rgba(15, 122, 76, 0.1);
 }
@@ -4179,8 +4194,8 @@
 }
 
 .bo-cv-method-card.is-selected .bo-cv-method-card-icon-wrap {
-  background: #eaf5ee;
-  color: #0f7a4c;
+  background: var(--sivels-primary-light);
+  color: var(--sivels-primary);
 }
 
 .bo-cv-method-radio {
@@ -4197,8 +4212,8 @@
 }
 
 .bo-cv-method-card.is-selected .bo-cv-method-radio {
-  border-color: #0f7a4c;
-  background: #0f7a4c;
+  border-color: var(--sivels-primary);
+  background: var(--sivels-primary);
   color: #ffffff;
 }
 
@@ -4278,7 +4293,7 @@
 
 .bo-cv-applicant-tab-btn.is-active {
   background: #ffffff;
-  border-color: #0f7a4c;
+  border-color: var(--sivels-primary);
   box-shadow: 0 2px 8px rgba(15, 122, 76, 0.12);
 }
 
@@ -4287,7 +4302,7 @@
 }
 
 .bo-cv-applicant-tab-btn.is-active .bo-cv-applicant-tab-icon {
-  color: #0f7a4c;
+  color: var(--sivels-primary);
 }
 
 .bo-cv-applicant-tab-info {
@@ -4304,7 +4319,7 @@
 }
 
 .bo-cv-applicant-tab-btn.is-active .bo-cv-applicant-tab-role {
-  color: #0f7a4c;
+  color: var(--sivels-primary);
 }
 
 .bo-cv-applicant-tab-name {
@@ -4317,7 +4332,7 @@
   width: 6px;
   height: 6px;
   border-radius: 50%;
-  background: #0f7a4c;
+  background: var(--sivels-primary);
   margin-left: 4px;
 }
 
@@ -4449,7 +4464,7 @@
   border-radius: 10px;
   background: #ffffff;
   border: 1px solid #e2e8f0;
-  color: #0f7a4c;
+  color: var(--sivels-primary);
   display: flex;
   align-items: center;
   justify-content: center;
@@ -4533,8 +4548,8 @@
 .bo-cv-salary-count-badge {
   font-size: 11px;
   font-weight: 700;
-  color: #0f7a4c;
-  background: #eaf5ee;
+  color: var(--sivels-primary);
+  background: var(--sivels-primary-light);
   padding: 3px 9px;
   border-radius: 999px;
   border: 1px solid #a8d5b5;
@@ -4548,8 +4563,8 @@
   font-weight: 700;
   padding: 6px 14px;
   border-radius: 6px;
-  border: 1.5px dashed #0f7a4c;
-  color: #0f7a4c;
+  border: 1.5px dashed var(--sivels-primary);
+  color: var(--sivels-primary);
   background: #f4fbf7;
   cursor: pointer;
   transition: all 0.2s ease;
@@ -4758,7 +4773,7 @@
 
 .bo-cv-salary-input:focus {
   outline: none;
-  border-color: #0f7a4c;
+  border-color: var(--sivels-primary);
   box-shadow: 0 0 0 3px rgba(15, 122, 76, 0.12);
 }
 
@@ -4911,8 +4926,8 @@
 .bo-cv-salary-summary-count {
   font-size: 11px;
   font-weight: 700;
-  color: #0f7a4c;
-  background: #eaf5ee;
+  color: var(--sivels-primary);
+  background: var(--sivels-primary-light);
   padding: 3px 8px;
   border-radius: 999px;
   border: 1px solid #a8d5b5;
@@ -4976,13 +4991,6 @@
   padding: 24px;
 }
 
-.bo-cv-income-workspace {
-  display: flex;
-  flex-direction: column;
-  gap: 24px;
-  width: 100%;
-}
-
 /* ── Workspace Header & Applicant Card (Card 1) ── */
 .bo-cv-income-header-card {
   display: flex;
@@ -5012,30 +5020,6 @@
   min-width: 0;
 }
 
-.bo-cv-income-back-btn {
-  display: inline-flex;
-  align-items: center;
-  gap: 7px;
-  padding: 8px 14px;
-  border-radius: 10px;
-  border: 1px solid #cbdad5;
-  background: #f8fbf9;
-  color: #0f7a4c;
-  font-size: 13px;
-  font-weight: 650;
-  white-space: nowrap;
-  cursor: pointer;
-  transition: all 0.15s ease;
-  flex-shrink: 0;
-}
-
-.bo-cv-income-back-btn:hover {
-  background: #e8f4ee;
-  border-color: #0f7a4c;
-  color: #0a5c39;
-  transform: translateX(-2px);
-}
-
 .bo-cv-income-title {
   margin: 0;
   font-size: 18px;
@@ -5051,15 +5035,6 @@
   align-items: center;
   gap: 12px;
   flex-wrap: wrap;
-}
-
-.bo-cv-income-bar-label {
-  font-size: 11px;
-  font-weight: 700;
-  text-transform: uppercase;
-  letter-spacing: 0.05em;
-  color: #64748b;
-  white-space: nowrap;
 }
 
 /* ── Income Sections (Cards) ── */
@@ -5091,44 +5066,10 @@
   flex: 1;
 }
 
-.bo-cv-income-section-title {
-  font-size: 15px;
-  font-weight: 700;
-  color: #0f172a;
-  margin: 0 0 3px 0;
-}
-
-.bo-cv-income-section-sub {
-  font-size: 12px;
-  color: #64748b;
-  margin: 0;
-  line-height: 1.45;
-}
-
-.bo-cv-income-add-btn {
-  display: inline-flex;
-  align-items: center;
-  gap: 6px;
-  font-size: 12px;
-  font-weight: 700;
-  padding: 7px 14px;
-  border-radius: 6px;
-  border: 1.5px dashed #0f7a4c;
-  color: #0f7a4c;
-  background: #f4fbf7;
-  cursor: pointer;
-  transition: all 0.2s ease;
-}
-
 .bo-cv-income-add-btn:hover:not(:disabled) {
   background: #e6f6ee;
   border-color: #0b5c38;
   color: #0b5c38;
-}
-
-.bo-cv-income-add-btn:disabled {
-  opacity: 0.5;
-  cursor: not-allowed;
 }
 
 /* ── Fixed-Width Salary Table ── */
@@ -5251,15 +5192,6 @@
   line-height: 1.35;
 }
 
-.bo-cv-toggle-btn-group {
-  display: inline-flex;
-  align-items: center;
-  background: #e2e8f0;
-  border-radius: 8px;
-  padding: 3px;
-  gap: 2px;
-}
-
 .bo-cv-toggle-btn {
   display: inline-flex;
   align-items: center;
@@ -5287,24 +5219,12 @@
   box-shadow: 0 1px 3px rgba(15, 122, 76, 0.3);
 }
 
-.bo-cv-toggle-btn.is-active.is-no {
-  background: #475569;
-  color: #ffffff;
-  box-shadow: 0 1px 3px rgba(71, 85, 105, 0.3);
-}
-
 .bo-cv-toggle-btn:disabled {
   cursor: not-allowed;
   opacity: 0.6;
 }
 
 /* ── Excel-Style Single Income Result Table ── */
-.bo-cv-income-results-container {
-  display: flex;
-  flex-direction: column;
-  gap: 16px;
-}
-
 .bo-cv-income-result-table {
   display: flex;
   flex-direction: column;
@@ -5413,8 +5333,8 @@
 .bo-cv-abb-count-badge {
   font-size: 11px;
   font-weight: 700;
-  color: #0f7a4c;
-  background: #eaf5ee;
+  color: var(--sivels-primary);
+  background: var(--sivels-primary-light);
   padding: 3px 9px;
   border-radius: 999px;
   border: 1px solid #a8d5b5;
@@ -5434,7 +5354,7 @@
 /* ── Inline Add Account Form Card ───────────────────────────────────────── */
 .bo-cv-abb-add-form-card {
   background: #ffffff;
-  border: 1.5px solid #0f7a4c;
+  border: 1.5px solid var(--sivels-primary);
   border-radius: 10px;
   padding: 18px 20px;
   box-shadow: 0 4px 16px rgba(15, 122, 76, 0.08);
@@ -5467,7 +5387,7 @@
   display: flex;
   align-items: center;
   gap: 8px;
-  color: #0f7a4c;
+  color: var(--sivels-primary);
 }
 
 .bo-cv-abb-form-header-title h5 {
@@ -5535,7 +5455,7 @@
 .bo-cv-abb-select:focus,
 .bo-cv-abb-input:focus {
   outline: none;
-  border-color: #0f7a4c;
+  border-color: var(--sivels-primary);
   box-shadow: 0 0 0 3px rgba(15, 122, 76, 0.12);
 }
 
@@ -5557,7 +5477,7 @@
 .bo-cv-abb-checkbox {
   width: 16px;
   height: 16px;
-  accent-color: #0f7a4c;
+  accent-color: var(--sivels-primary);
   cursor: pointer;
 }
 
@@ -5587,8 +5507,8 @@
   width: 52px;
   height: 52px;
   border-radius: 50%;
-  background: #eaf5ee;
-  color: #0f7a4c;
+  background: var(--sivels-primary-light);
+  color: var(--sivels-primary);
   display: flex;
   align-items: center;
   justify-content: center;
@@ -5648,8 +5568,8 @@
   width: 38px;
   height: 38px;
   border-radius: 8px;
-  background: #eaf5ee;
-  color: #0f7a4c;
+  background: var(--sivels-primary-light);
+  color: var(--sivels-primary);
   display: flex;
   align-items: center;
   justify-content: center;
@@ -5800,7 +5720,7 @@
 .bo-cv-setting-action-btn {
   background: transparent;
   border: none;
-  color: #0f7a4c;
+  color: var(--sivels-primary);
   font-size: 11px;
   font-weight: 700;
   cursor: pointer;
@@ -5811,13 +5731,13 @@
 }
 
 .bo-cv-setting-action-btn:hover {
-  background: #eaf5ee;
+  background: var(--sivels-primary-light);
   text-decoration: underline;
 }
 
 .bo-cv-setting-action-label {
   flex: 0 0 auto;
-  color: #0f7a4c;
+  color: var(--sivels-primary);
   font-size: 11px;
   font-weight: 700;
   line-height: 1.25;
@@ -5869,7 +5789,7 @@
 
 .bo-cv-setting-input:focus {
   outline: none;
-  border-color: #0f7a4c;
+  border-color: var(--sivels-primary);
   box-shadow: 0 0 0 3px rgba(15, 122, 76, 0.12);
 }
 
@@ -6004,11 +5924,11 @@
 .bo-cv-result-method-badge {
   font-size: 11px;
   font-weight: 700;
-  color: #0369a1;
-  background: #e0f2fe;
+  color: var(--sivels-status-progress-text);
+  background: var(--sivels-status-progress-bg);
   padding: 4px 10px;
   border-radius: 999px;
-  border: 1px solid #bae6fd;
+  border: 1px solid var(--sivels-status-progress-border);
 }
 
 .bo-cv-result-status-badge {
@@ -6216,7 +6136,7 @@
 
 .bo-cv-loan-add-card {
   background: #ffffff;
-  border: 1.5px solid #0f7a4c;
+  border: 1.5px solid var(--sivels-primary);
   border-radius: 10px;
   padding: 18px 20px;
   box-shadow: 0 4px 16px rgba(15, 122, 76, 0.08);
@@ -6239,7 +6159,7 @@
   display: flex;
   align-items: center;
   gap: 8px;
-  color: #0f7a4c;
+  color: var(--sivels-primary);
 }
 
 .bo-cv-loan-add-title-row h5 {
@@ -6307,7 +6227,7 @@
 
 .bo-cv-loan-select:focus,
 .bo-cv-loan-input:focus {
-  border-color: #0f7a4c;
+  border-color: var(--sivels-primary);
   box-shadow: 0 0 0 3px rgba(15, 122, 76, 0.12);
 }
 
@@ -6349,8 +6269,8 @@
 .bo-cv-obligations-count-pill {
   font-size: 11px;
   font-weight: 700;
-  color: #0f7a4c;
-  background: #eaf5ee;
+  color: var(--sivels-primary);
+  background: var(--sivels-primary-light);
   padding: 2px 8px;
   border-radius: 999px;
   border: 1px solid #a8d5b5;
@@ -6661,21 +6581,21 @@
 }
 
 .bo-cv-summary-strip-pill.is-persisted {
-  background: #eaf5ee;
-  color: #0f7a4c;
-  border: 1px solid #a8d5b5;
+  background: var(--sivels-status-approved-bg);
+  color: var(--sivels-status-approved-text);
+  border: 1px solid var(--sivels-status-approved-border);
 }
 
 .bo-cv-summary-strip-pill.is-preview {
-  background: #e0f2fe;
-  color: #0369a1;
-  border: 1px solid #bae6fd;
+  background: var(--sivels-status-progress-bg);
+  color: var(--sivels-status-progress-text);
+  border: 1px solid var(--sivels-status-progress-border);
 }
 
 .bo-cv-summary-strip-pill.is-backend {
-  background: #dcfce7;
-  color: #15803d;
-  border: 1px solid #86efac;
+  background: var(--sivels-status-approved-bg);
+  color: var(--sivels-status-approved-text);
+  border: 1px solid var(--sivels-status-approved-border);
 }
 
 .bo-cv-summary-strip-val {
@@ -6888,9 +6808,9 @@
 }
 
 .bo-cv-group-progress-badge.is-progressing {
-  background: #fef3c7;
-  color: #92400e;
-  border-color: #fde68a;
+  background: var(--sivels-status-pending-bg);
+  color: var(--sivels-status-pending-text);
+  border-color: var(--sivels-status-pending-border);
 }
 
 .bo-cv-group-progress-badge.is-completed {
@@ -6917,8 +6837,8 @@
 }
 
 .bo-cv-step-num-box.is-verified-num {
-  background: #dcfce7;
-  color: #15803d;
+  background: var(--sivels-status-approved-bg);
+  color: var(--sivels-status-approved-text);
   font-weight: 800;
 }
 
@@ -7047,15 +6967,15 @@
 }
 
 .bo-cv-sidebar-progress-pill.is-progressing {
-  background: #fef9c3;
-  color: #854d0e;
-  border-color: #fde047;
+  background: var(--sivels-status-pending-bg);
+  color: var(--sivels-status-pending-text);
+  border-color: var(--sivels-status-pending-border);
 }
 
 .bo-cv-sidebar-progress-pill.is-completed {
-  background: #dcfce7;
-  color: #15803d;
-  border-color: #86efac;
+  background: var(--sivels-status-approved-bg);
+  color: var(--sivels-status-approved-text);
+  border-color: var(--sivels-status-approved-border);
 }
 
 /* ── 2. Unified Workspace Shell ────────────────────────────────────── */
@@ -7221,8 +7141,9 @@
 }
 
 .bo-cv-doc-subtab-btn.is-verified .bo-cv-doc-subtab-badge {
-  background: #dcfce7 !important;
-  color: #15803d !important;
+  background: var(--sivels-status-approved-bg) !important;
+  color: var(--sivels-status-approved-text) !important;
+  border: 1px solid var(--sivels-status-approved-border) !important;
 }
 
 .bo-cv-doc-subtab-label {
@@ -7734,33 +7655,33 @@
 }
 
 .bo-cv-status-badge.is-resubmitted {
-  background: #fef3c7;
-  color: #b45309;
-  border-color: #fde68a;
+  background: var(--sivels-status-submitted-bg);
+  color: var(--sivels-status-submitted-text);
+  border-color: var(--sivels-status-submitted-border);
 }
 
 .bo-cv-status-badge.is-returned {
-  background: #fee2e2;
-  color: #b91c1c;
-  border-color: #fca5a5;
+  background: var(--sivels-status-returned-bg);
+  color: var(--sivels-status-returned-text);
+  border-color: var(--sivels-status-returned-border);
 }
 
 .bo-cv-status-badge.is-verified {
-  background: #dcfce7;
-  color: #15803d;
-  border-color: #86efac;
+  background: var(--sivels-status-approved-bg);
+  color: var(--sivels-status-approved-text);
+  border-color: var(--sivels-status-approved-border);
 }
 
 .bo-cv-status-badge.is-available {
-  background: #f1f5f9;
-  color: #334155;
-  border-color: #cbd5e1;
+  background: var(--sivels-status-new-bg);
+  color: var(--sivels-status-new-text);
+  border-color: var(--sivels-status-new-border);
 }
 
 .bo-cv-status-badge.is-missing {
-  background: #f8fafc;
-  color: #94a3b8;
-  border-color: #e2e8f0;
+  background: var(--sivels-status-draft-bg);
+  color: var(--sivels-status-draft-text);
+  border-color: var(--sivels-status-draft-border);
 }
 
 /* Action Icon Buttons */
@@ -8174,13 +8095,15 @@
 }
 
 .bo-cv-doc-verify-status-badge.is-verified {
-  background: #dcfce7;
-  color: #15803d;
+  background: var(--sivels-status-approved-bg);
+  color: var(--sivels-status-approved-text);
+  border: 1px solid var(--sivels-status-approved-border);
 }
 
 .bo-cv-doc-verify-status-badge.is-pending {
-  background: #f1f5f9;
-  color: #64748b;
+  background: var(--sivels-status-pending-bg);
+  color: var(--sivels-status-pending-text);
+  border: 1px solid var(--sivels-status-pending-border);
 }
 
 .bo-cv-doc-verify-remarks-row {
@@ -8463,8 +8386,9 @@
 }
 
 .bo-cv-preview-comp-badge.is-rejected {
-  background: #fee2e2;
-  color: #b91c1c;
+  background: var(--sivels-status-rejected-bg);
+  color: var(--sivels-status-rejected-text);
+  border: 1px solid var(--sivels-status-rejected-border);
 }
 
 .bo-cv-preview-comp-badge.is-resubmitted {
@@ -8706,59 +8630,59 @@
 
 /* Status Badge BEM Modifiers and Badge Dots */
 .bo-cv-status-badge--resubmitted {
-  background: #fef3c7 !important;
-  color: #b45309 !important;
-  border: 1px solid #fde68a !important;
+  background: var(--sivels-status-submitted-bg) !important;
+  color: var(--sivels-status-submitted-text) !important;
+  border: 1px solid var(--sivels-status-submitted-border) !important;
 }
 
 .bo-cv-status-badge--returned,
 .bo-cv-status-badge--returned-to-rm {
-  background: #fee2e2 !important;
-  color: #b91c1c !important;
-  border: 1px solid #fca5a5 !important;
+  background: var(--sivels-status-returned-bg) !important;
+  color: var(--sivels-status-returned-text) !important;
+  border: 1px solid var(--sivels-status-returned-border) !important;
 }
 
 .bo-cv-status-badge--returned .bo-cv-badge-dot,
 .bo-cv-status-badge--returned-to-rm .bo-cv-badge-dot {
-  background-color: #ef4444 !important;
+  background-color: var(--sivels-status-returned-text) !important;
 }
 
 .bo-cv-status-badge--verified {
-  background: #dcfce7 !important;
-  color: #15803d !important;
-  border: 1px solid #86efac !important;
+  background: var(--sivels-status-approved-bg) !important;
+  color: var(--sivels-status-approved-text) !important;
+  border: 1px solid var(--sivels-status-approved-border) !important;
 }
 
 .bo-cv-status-badge--available {
-  background: #f1f5f9 !important;
-  color: #334155 !important;
-  border: 1px solid #cbd5e1 !important;
+  background: var(--sivels-status-new-bg) !important;
+  color: var(--sivels-status-new-text) !important;
+  border: 1px solid var(--sivels-status-new-border) !important;
 }
 
 .bo-cv-status-badge--not-uploaded {
-  background: #f8fafc !important;
-  color: #94a3b8 !important;
-  border: 1px solid #e2e8f0 !important;
+  background: var(--sivels-status-draft-bg) !important;
+  color: var(--sivels-status-draft-text) !important;
+  border: 1px solid var(--sivels-status-draft-border) !important;
 }
 
 .bo-cv-status-badge--not-required {
-  background: #f1f5f9 !important;
-  color: #64748b !important;
-  border: 1px solid #cbd5e1 !important;
+  background: var(--sivels-status-cancelled-bg) !important;
+  color: var(--sivels-status-cancelled-text) !important;
+  border: 1px solid var(--sivels-status-cancelled-border) !important;
 }
 
 .bo-cv-status-badge--not-required .bo-cv-badge-dot {
-  background-color: #94a3b8 !important;
+  background-color: var(--sivels-status-cancelled-text) !important;
 }
 
 .bo-cv-status-badge--optional {
-  background: #f0fdf4 !important;
-  color: #166534 !important;
-  border: 1px solid #bbf7d0 !important;
+  background: var(--sivels-status-approved-bg) !important;
+  color: var(--sivels-status-approved-text) !important;
+  border: 1px solid var(--sivels-status-approved-border) !important;
 }
 
 .bo-cv-status-badge--optional .bo-cv-badge-dot {
-  background-color: #22c55e !important;
+  background-color: var(--sivels-status-approved-text) !important;
 }
 
 .bo-cv-badge-dot {
@@ -9451,15 +9375,15 @@
 }
 
 .bo-cv-status-badge.is-completed {
-  background: #dcfce7;
-  color: #15803d;
-  border: 1px solid #bbf7d0;
+  background: var(--sivels-status-approved-bg);
+  color: var(--sivels-status-approved-text);
+  border: 1px solid var(--sivels-status-approved-border);
 }
 
 .bo-cv-status-badge.is-incomplete {
-  background: #f1f5f9;
-  color: #64748b;
-  border: 1px solid #e2e8f0;
+  background: var(--sivels-status-draft-bg);
+  color: var(--sivels-status-draft-text);
+  border: 1px solid var(--sivels-status-draft-border);
 }
 
 .bo-cv-status-card-body {
@@ -9538,9 +9462,9 @@
   border-radius: 9999px;
   font-size: 11px;
   font-weight: 600;
-  background: #dcfce7;
-  color: #166534;
-  border: 1px solid #bbf7d0;
+  background: var(--sivels-status-approved-bg);
+  color: var(--sivels-status-approved-text);
+  border: 1px solid var(--sivels-status-approved-border);
 }
 
 .bo-cv-elig-final-summary-note {
@@ -9824,7 +9748,7 @@
   content: '';
   display: block;
   height: 5px;
-  background: linear-gradient(90deg, #0f7a4c, #36a269, #b8e5c9);
+  background: linear-gradient(90deg, var(--sivels-primary), #36a269, #b8e5c9);
 }
 .bo-cv-proposed-loan-header {
   padding: 26px 30px 24px;
@@ -9920,7 +9844,7 @@
 .bo-cv-proposed-loan-modal input[type="number"] { -moz-appearance: textfield; }
 .bo-cv-proposed-loan-modal .bo-cv-rtr-field-input::placeholder { color: #9aafa4; font-weight: 500; }
 .bo-cv-proposed-loan-modal .bo-cv-rtr-field-input:focus {
-  border-color: #0f7a4c;
+  border-color: var(--sivels-primary);
   background: #ffffff;
   box-shadow: 0 0 0 3px rgba(15, 122, 76, 0.12);
 }
@@ -9950,7 +9874,7 @@
   text-align: left;
   cursor: pointer;
 }
-.bo-cv-proposed-loan-launch:hover { border-color: #0f7a4c; box-shadow: 0 6px 18px rgba(15,122,76,.12); }
+.bo-cv-proposed-loan-launch:hover { border-color: var(--sivels-primary); box-shadow: 0 6px 18px rgba(15,122,76,.12); }
 .bo-cv-proposed-loan-launch-kicker { grid-column: 1 / -1; color: #4b8665; font-size: 10px; font-weight: 800; letter-spacing: .08em; text-transform: uppercase; }
 .bo-cv-proposed-loan-launch-title { font-size: 17px; font-weight: 800; }
 .bo-cv-proposed-loan-launch-arrow { grid-column: 2; grid-row: 2; align-self: center; font-size: 22px; font-weight: 700; }
@@ -10330,11 +10254,6 @@
   transform: translateY(-1px);
 }
 
-.bo-cv-rtr-add-btn:disabled {
-  opacity: 0.55;
-  cursor: not-allowed;
-}
-
 .bo-cv-rtr-empty {
   display: flex;
   flex-direction: column;
@@ -10344,7 +10263,7 @@
   padding: 22px 16px;
   border-radius: 14px;
   border: 1px dashed rgba(15, 122, 76, 0.35);
-  background: linear-gradient(180deg, #ffffff 0%, #eaf5ee 100%);
+  background: linear-gradient(180deg, #ffffff 0%, var(--sivels-primary-light) 100%);
 }
 
 .bo-cv-rtr-empty-icon {
@@ -10353,7 +10272,7 @@
   border-radius: 12px;
   display: grid;
   place-items: center;
-  color: #0f7a4c;
+  color: var(--sivels-primary);
   background: #ffffff;
   border: 1px solid rgba(15, 122, 76, 0.22);
   margin-bottom: 2px;
@@ -10376,7 +10295,7 @@
 
 .bo-cv-rtr-empty-cta {
   color: #ffffff !important;
-  background: linear-gradient(135deg, #0f7a4c 0%, #0a5c39 100%) !important;
+  background: linear-gradient(135deg, var(--sivels-primary) 0%, #0a5c39 100%) !important;
   box-shadow: 0 8px 16px rgba(15, 122, 76, 0.25) !important;
   padding: 9px 14px !important;
   font-size: 13px !important;
@@ -10450,7 +10369,7 @@
   font-size: 11px;
   font-weight: 800;
   color: #ffffff;
-  background: linear-gradient(135deg, #0f7a4c 0%, #0a5c39 100%);
+  background: linear-gradient(135deg, var(--sivels-primary) 0%, #0a5c39 100%);
   flex-shrink: 0;
   align-self: flex-end;
 }
@@ -10481,25 +10400,10 @@
   margin-bottom: 1px;
 }
 
-.bo-cv-rtr-badge {
-  display: inline-flex;
-  align-items: center;
-  padding: 3px 7px;
-  border-radius: 999px;
-  font-size: 10px;
-  font-weight: 700;
-}
-
 .bo-cv-rtr-badge.is-selected {
   color: #047857;
   background: #ecfdf5;
   border: 1px solid #a7f3d0;
-}
-
-.bo-cv-rtr-badge.is-draft {
-  color: #9a3412;
-  background: #fff7ed;
-  border: 1px solid #fed7aa;
 }
 
 .bo-cv-rtr-remove-btn {
@@ -10552,7 +10456,7 @@
 .bo-cv-rtr-field-input:focus {
   outline: none;
   background: #ffffff;
-  border-color: #0f7a4c;
+  border-color: var(--sivels-primary);
   box-shadow: 0 0 0 2px rgba(15, 122, 76, 0.14);
 }
 
@@ -10663,7 +10567,7 @@
   border-radius: 10px;
   border: 1px solid #cbdad5;
   background: #f8fbf9;
-  color: #0f7a4c;
+  color: var(--sivels-primary);
   font-size: 13px;
   font-weight: 650;
   white-space: nowrap;
@@ -10674,7 +10578,7 @@
 
 .bo-cv-banking-back-btn:hover {
   background: #e8f4ee;
-  border-color: #0f7a4c;
+  border-color: var(--sivels-primary);
   color: #0a5c39;
   transform: translateX(-2px);
 }
@@ -10690,7 +10594,7 @@
   align-self: flex-start;
   margin-bottom: 2px;
   background: #e8f4ee;
-  color: #0f7a4c;
+  color: var(--sivels-primary);
   border: 1px solid rgba(15, 122, 76, 0.2);
 }
 
@@ -10722,9 +10626,9 @@
   gap: 6px;
   padding: 9px 16px;
   border-radius: 10px;
-  border: 1px solid #0f7a4c;
+  border: 1px solid var(--sivels-primary);
   background: #f0faf5;
-  color: #0f7a4c;
+  color: var(--sivels-primary);
   font-size: 13px;
   font-weight: 700;
   cursor: pointer;
@@ -10732,7 +10636,7 @@
 }
 
 .bo-cv-banking-add-btn:hover:not(:disabled) {
-  background: #0f7a4c;
+  background: var(--sivels-primary);
   color: #ffffff;
   box-shadow: 0 4px 12px rgba(15, 122, 76, 0.2);
 }
@@ -10860,7 +10764,7 @@
 .bo-cv-banking-month-grid-tier1 input:focus,
 .bo-cv-banking-month-grid-tier2 input:focus {
   outline: none;
-  border-color: #0f7a4c;
+  border-color: var(--sivels-primary);
   background: #ffffff;
   box-shadow: 0 0 0 2px rgba(15, 122, 76, 0.14);
 }
@@ -10878,7 +10782,7 @@
   width: 16px !important;
   min-height: 16px !important;
   cursor: pointer;
-  accent-color: #0f7a4c;
+  accent-color: var(--sivels-primary);
 }
 
 .bo-cv-banking-check span {
@@ -10925,7 +10829,7 @@
   border-radius: 8px;
   border: 1px solid #cbdad5;
   background: #ffffff;
-  color: #0f7a4c;
+  color: var(--sivels-primary);
   font-size: 12px;
   font-weight: 650;
   cursor: pointer;
@@ -10933,7 +10837,7 @@
 }
 
 .bo-cv-banking-add-month-btn:hover:not(:disabled) {
-  border-color: #0f7a4c;
+  border-color: var(--sivels-primary);
   background: #f0faf5;
 }
 
@@ -11149,7 +11053,7 @@
   padding: 10px 22px;
   border-radius: 10px;
   border: none;
-  background: #0f7a4c;
+  background: var(--sivels-primary);
   color: #ffffff;
   font-size: 13.5px;
   font-weight: 700;
@@ -11922,7 +11826,7 @@
 /* Keep the Deviation step aligned with the PD Sheet green card treatment. */
 .bo-cv-deviation-step-panel {
   border-color: #cfe5d7;
-  border-top: 4px solid #0f7a4c;
+  border-top: 4px solid var(--sivels-primary);
   padding: 0;
   overflow: hidden;
   gap: 0;
@@ -11936,8 +11840,8 @@
 
 .bo-cv-deviation-step-panel .bo-cv-step-badge-num {
   border-color: #a7d9bd;
-  background: #eaf5ee;
-  color: #0f7a4c;
+  background: var(--sivels-primary-light);
+  color: var(--sivels-primary);
 }
 
 /* Keep the health-check status indicator in the main step header row. */
@@ -11984,7 +11888,7 @@
   border-radius: 10px;
   border: 1px solid #cbdad5;
   background: #f8fbf9;
-  color: #0f7a4c;
+  color: var(--sivels-primary);
   font-size: 13px;
   font-weight: 650;
   white-space: nowrap;
@@ -11995,7 +11899,7 @@
 
 .bo-cv-rtr-back-btn:hover {
   background: #e8f4ee;
-  border-color: #0f7a4c;
+  border-color: var(--sivels-primary);
   color: #0a5c39;
   transform: translateX(-2px);
 }
@@ -12061,7 +11965,7 @@
   height: 34px;
   border-radius: 10px;
   background: #f0faf5;
-  color: #0f7a4c;
+  color: var(--sivels-primary);
   border: 1px solid rgba(15, 122, 76, 0.2);
   font-size: 14px;
   font-weight: 800;
@@ -12095,9 +11999,9 @@
   gap: 6px;
   padding: 8px 15px;
   border-radius: 10px;
-  border: 1px solid #0f7a4c;
+  border: 1px solid var(--sivels-primary);
   background: #f0faf5;
-  color: #0f7a4c;
+  color: var(--sivels-primary);
   font-size: 12.5px;
   font-weight: 700;
   cursor: pointer;
@@ -12105,7 +12009,7 @@
 }
 
 .bo-cv-rtr-add-btn:hover:not(:disabled) {
-  background: #0f7a4c;
+  background: var(--sivels-primary);
   color: #ffffff;
   box-shadow: 0 4px 12px rgba(15, 122, 76, 0.2);
 }
@@ -12201,7 +12105,7 @@
 
 .bo-cv-rtr-matrix-col-th.is-selected {
   background: #f0faf5;
-  border-bottom-color: #0f7a4c;
+  border-bottom-color: var(--sivels-primary);
 }
 
 .bo-cv-rtr-matrix-col-th.is-draft {
@@ -12236,7 +12140,7 @@
 }
 
 .bo-cv-rtr-matrix-col-th.is-selected .bo-cv-rtr-matrix-facility-idx {
-  background: #0f7a4c;
+  background: var(--sivels-primary);
   color: #ffffff;
 }
 
@@ -12267,14 +12171,14 @@
 }
 
 .bo-cv-rtr-badge.is-selected {
-  background: #0f7a4c;
+  background: var(--sivels-primary);
   color: #ffffff;
 }
 
 .bo-cv-rtr-badge.is-draft {
-  background: #fef3c7;
-  color: #92400e;
-  border: 1px solid #fde68a;
+  background: var(--sivels-status-draft-bg);
+  color: var(--sivels-status-draft-text);
+  border: 1px solid var(--sivels-status-draft-border);
 }
 
 .bo-cv-rtr-remove-btn {
@@ -12342,7 +12246,7 @@
 
 .bo-cv-rtr-matrix-input:focus {
   outline: none;
-  border-color: #0f7a4c;
+  border-color: var(--sivels-primary);
   box-shadow: 0 0 0 2px rgba(15, 122, 76, 0.14);
 }
 
@@ -12388,7 +12292,7 @@
   height: 44px;
   border-radius: 50%;
   background: #e8f4ee;
-  color: #0f7a4c;
+  color: var(--sivels-primary);
   margin-bottom: 10px;
 }
 
@@ -12677,7 +12581,7 @@
   border-radius: 10px;
   border: 1px solid #cbdad5;
   background: #f8fbf9;
-  color: #0f7a4c;
+  color: var(--sivels-primary);
   font-size: 13px;
   font-weight: 650;
   white-space: nowrap;
@@ -12688,7 +12592,7 @@
 
 .bo-cv-income-back-btn:hover {
   background: #e8f4ee;
-  border-color: #0f7a4c;
+  border-color: var(--sivels-primary);
   color: #0a5c39;
   transform: translateX(-2px);
 }
@@ -12704,7 +12608,7 @@
   align-self: flex-start;
   margin-bottom: 2px;
   background: #e8f4ee;
-  color: #0f7a4c;
+  color: var(--sivels-primary);
   border: 1px solid rgba(15, 122, 76, 0.2);
 }
 
@@ -12811,7 +12715,7 @@
   height: 34px;
   border-radius: 10px;
   background: #f0faf5;
-  color: #0f7a4c;
+  color: var(--sivels-primary);
   border: 1px solid rgba(15, 122, 76, 0.2);
   font-size: 14px;
   font-weight: 800;
@@ -12845,9 +12749,9 @@
   gap: 6px;
   padding: 8px 15px;
   border-radius: 10px;
-  border: 1px solid #0f7a4c;
+  border: 1px solid var(--sivels-primary);
   background: #f0faf5;
-  color: #0f7a4c;
+  color: var(--sivels-primary);
   font-size: 12.5px;
   font-weight: 700;
   cursor: pointer;
@@ -12855,7 +12759,7 @@
 }
 
 .bo-cv-income-add-btn:hover:not(:disabled) {
-  background: #0f7a4c;
+  background: var(--sivels-primary);
   color: #ffffff;
   box-shadow: 0 4px 12px rgba(15, 122, 76, 0.2);
 }
@@ -13020,7 +12924,7 @@
 }
 
 .bo-cv-toggle-btn.is-active {
-  background: #0f7a4c;
+  background: var(--sivels-primary);
   color: #ffffff;
   box-shadow: 0 1px 4px rgba(15, 122, 76, 0.25);
 }
@@ -13313,9 +13217,9 @@
 }
 
 .bo-cv-workflow-panel .bo-cv-readiness-status-badge--ready {
-  background-color: #dcfce7;
-  color: #15803d;
-  border: 1px solid #86efac;
+  background-color: var(--sivels-status-approved-bg);
+  color: var(--sivels-status-approved-text);
+  border: 1px solid var(--sivels-status-approved-border);
 }
 
 .bo-cv-workflow-panel .bo-cv-readiness-status-badge--progress {
@@ -13432,8 +13336,8 @@
 .bo-cv-workflow-panel .bo-cv-action-warning {
   padding: 6px 10px;
   border-radius: 6px;
-  background-color: #fef3c7;
-  color: #92400e;
+  background-color: var(--sivels-status-pending-bg);
+  color: var(--sivels-status-pending-text);
   font-size: 0.76rem;
   margin-bottom: 12px;
   display: flex;
@@ -13476,7 +13380,7 @@
 }
 
 .bo-cv-workflow-panel .bo-cv-btn-action--send-active {
-  background: #0f7a4c;
+  background: var(--sivels-primary);
   color: #ffffff;
 }
 
@@ -13571,8 +13475,8 @@
 }
 
 .bo-cv-workflow-panel .bo-cv-audit-badge--return {
-  background-color: #fef3c7;
-  color: #b45309;
+  background-color: var(--sivels-status-returned-bg);
+  color: var(--sivels-status-returned-text);
 }
 
 .bo-cv-workflow-panel .bo-cv-audit-badge--credit {

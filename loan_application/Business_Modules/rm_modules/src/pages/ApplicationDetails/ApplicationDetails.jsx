@@ -1353,7 +1353,7 @@ export default function ApplicationDetails() {
               <div className="compact-section-title">Application Information</div>
               <div className="compact-form-row sourcing-details-row">
                 <div className="compact-field sourcing-field">
-                  <label className="compact-label">Sourcing Channel</label>
+                  <label className="compact-label">Sourcing Channel{!isRmSourced && <span className="rm-required-star">*</span>}</label>
                   <div className="compact-input-wrapper">
                     {isRmSourced ? (
                       <input
@@ -1409,7 +1409,7 @@ export default function ApplicationDetails() {
               <div className="compact-grid">
                 {/* Loan Type */}
                 <div className="compact-field">
-                  <label className="compact-label">Loan Type</label>
+                  <label className="compact-label">Loan Type <span className="rm-required-star">*</span></label>
                   <div className="compact-input-wrapper">
                     <Select
                       error={!!errors.loanType}
@@ -1426,7 +1426,7 @@ export default function ApplicationDetails() {
 
                 {/* Loan Product */}
                 <div className="compact-field">
-                  <label className="compact-label">Loan Product</label>
+                  <label className="compact-label">Loan Product <span className="rm-required-star">*</span></label>
                   <div className="compact-input-wrapper">
                     <Select
                       error={!!errors.loanProduct}
@@ -1450,7 +1450,7 @@ export default function ApplicationDetails() {
                 </div>
 
                 <div className="compact-field">
-                  <label className="compact-label">Loan Transaction Type</label>
+                  <label className="compact-label">Loan Transaction Type <span className="rm-required-star">*</span></label>
                   <div className="compact-input-wrapper">
                     <Select
                       error={!!errors.loanTransactionType}
@@ -1466,7 +1466,7 @@ export default function ApplicationDetails() {
                 </div>
 
                 <div className="compact-field">
-                  <label className="compact-label">Purpose of Loan</label>
+                  <label className="compact-label">Purpose of Loan <span className="rm-required-star">*</span></label>
                   <div className="compact-input-wrapper">
                     <Select
                       error={!!errors.purposeOfLoan}
@@ -1490,7 +1490,7 @@ export default function ApplicationDetails() {
                 </div>
 
                 <div className="compact-field">
-                  <label className="compact-label">Loan Amount (Rs.)</label>
+                  <label className="compact-label">Loan Amount (Rs.) <span className="rm-required-star">*</span></label>
                   <div className="compact-input-wrapper">
                     <span className="compact-input-icon">
                       <IndianRupee size={16} />
@@ -1508,7 +1508,7 @@ export default function ApplicationDetails() {
                 </div>
 
                 <div className="compact-field">
-                  <label className="compact-label">Loan Tenure (Months)</label>
+                  <label className="compact-label">Loan Tenure (Months) <span className="rm-required-star">*</span></label>
                   <div className="compact-input-wrapper">
                     <Select
                       error={!!errors.loanTenureMonths}
@@ -1532,7 +1532,7 @@ export default function ApplicationDetails() {
                 </div>
 
                 <div className="compact-field">
-                  <label className="compact-label">Rate of Interest</label>
+                  <label className="compact-label">Rate of Interest <span className="rm-required-star">*</span></label>
                   <div className="compact-input-wrapper">
                     <Select
                       error={!!errors.interestType}
@@ -1548,7 +1548,7 @@ export default function ApplicationDetails() {
                 </div>
 
                 <div className="compact-field">
-                  <label className="compact-label">ROI (%)</label>
+                  <label className="compact-label">ROI (%) <span className="rm-required-star">*</span></label>
                   <div className="compact-input-wrapper">
                     <Select
                       error={!!errors.roi}
@@ -1572,7 +1572,7 @@ export default function ApplicationDetails() {
                 </div>
 
                 <div className="compact-field">
-                  <label className="compact-label">No. of Co-Applicants</label>
+                  <label className="compact-label">No. of Co-Applicants <span className="rm-required-star">*</span></label>
                   <div className="compact-input-wrapper">
                     <span className="compact-input-icon">
                       <Users size={16} />
@@ -1608,7 +1608,7 @@ export default function ApplicationDetails() {
                 </div>
 
                 <div className="compact-field">
-                  <label className="compact-label">Distance from Branch (Km)</label>
+                  <label className="compact-label">Distance from Branch (Km) <span className="rm-required-star">*</span></label>
                   <div className="compact-input-wrapper">
                     <span className="compact-input-icon">
                       <MapPin size={16} />
@@ -1629,7 +1629,7 @@ export default function ApplicationDetails() {
 
                 {requiresVariation && (
                   <div className="compact-field">
-                    <label className="compact-label">HL / LAP Variation</label>
+                    <label className="compact-label">HL / LAP Variation <span className="rm-required-star">*</span></label>
                     <div className="compact-input-wrapper">
                       <Select
                         error={!!errors.loanVariation}

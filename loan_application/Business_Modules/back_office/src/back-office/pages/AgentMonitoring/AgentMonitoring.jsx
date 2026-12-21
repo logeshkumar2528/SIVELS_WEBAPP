@@ -81,7 +81,6 @@ export default function AgentMonitoring() {
   const [statusFilter, setStatusFilter] = useState('All');
 
   // 3. Icons
-  const UserCheckIcon = iconMap['UserCheck'] || iconMap['Users'];
   const SearchIcon = iconMap['Search'];
   const FilterIcon = iconMap['Filter'];
   const ArrowRightIcon = iconMap['ArrowRight'];
@@ -151,10 +150,10 @@ export default function AgentMonitoring() {
   }, [agents, districtFilter, rmFilter, statusFilter, searchTerm]);
 
   return (
-    <div className="bo-page-container">
+    <div className="bo-page-container sivels-page sivels-listing-page">
       {/* Filter and Search Controls */}
-      <div className="bo-agent-filter-panel">
-        <div className="bo-search-box">
+      <div className="bo-agent-filter-panel bo-listing-toolbar sivels-toolbar">
+        <div className="bo-search-box sivels-search">
           {SearchIcon && <SearchIcon size={16} className="bo-search-icon" />}
           <input
             type="text"
@@ -226,20 +225,10 @@ export default function AgentMonitoring() {
       </div>
 
       {/* Agents Table Card */}
-      <div className="bo-table-card">
-        <div className="bo-table-header">
-          <div className="bo-table-title-wrap">
-            {UserCheckIcon && <UserCheckIcon size={18} className="bo-table-icon" />}
-            <h3>Field Agents Network</h3>
-          </div>
-          <span className="bo-table-count">
-            Showing <strong>{filteredAgents.length}</strong> of {agents.length} Agents
-          </span>
-        </div>
-
+      <div className="bo-table-card sivels-listing-card">
         {/* Error State Banner */}
         {error && (
-          <div className="bo-table-error-container" role="alert">
+          <div className="bo-table-error-container sivels-error" role="alert">
             <div className="bo-error-flex">
               {AlertCircleIcon && <AlertCircleIcon size={24} className="bo-error-icon" />}
               <div className="bo-error-content">
@@ -256,7 +245,7 @@ export default function AgentMonitoring() {
 
         {/* Loading State */}
         {loading && (
-          <div className="bo-table-loading-container" aria-live="polite">
+          <div className="bo-table-loading-container sivels-loading" aria-live="polite">
             <div className="bo-loading-spinner" aria-hidden="true" />
             <p className="bo-loading-text">Loading field agents network from backend...</p>
           </div>
@@ -264,8 +253,8 @@ export default function AgentMonitoring() {
 
         {/* Table Content */}
         {!loading && !error && (
-          <div className="bo-table-scroll">
-            <table className="bo-table">
+          <div className="bo-table-scroll sivels-table-wrap">
+            <table className="bo-table sivels-table">
               <thead>
                 <tr>
                   <th>S.No</th>

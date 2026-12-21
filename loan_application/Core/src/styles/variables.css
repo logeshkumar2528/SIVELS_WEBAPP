@@ -4,34 +4,31 @@
    UI layer only. No component references anything hard-coded outside here.
    ===================================================================== */
 :root {
-  /* ---------------------------------------------------------------
-     Brand palette — one cohesive indigo/blue finance identity
-     (previously split across #1E3A8A / #335b7a / #4F46E5)
-     --------------------------------------------------------------- */
-  --brand-50:  #eef2ff;
-  --brand-100: #e0e7ff;
-  --brand-200: #c7d2fe;
-  --brand-300: #a5b4fc;
-  --brand-400: #818cf8;
-  --brand-500: #6366f1;
-  --brand-600: #4f46e5;
-  --brand-700: #4338ca;
-  --brand-800: #3730a3;
-  --brand-900: #312e81;
+  /* Centralized Sivels Finance brand scale. */
+  --brand-50:  var(--sivels-primary-light);
+  --brand-100: color-mix(in srgb, var(--sivels-primary) 20%, white);
+  --brand-200: color-mix(in srgb, var(--sivels-primary) 35%, white);
+  --brand-300: color-mix(in srgb, var(--sivels-primary) 50%, white);
+  --brand-400: color-mix(in srgb, var(--sivels-primary) 70%, white);
+  --brand-500: var(--sivels-primary);
+  --brand-600: var(--sivels-primary);
+  --brand-700: var(--sivels-primary-hover);
+  --brand-800: var(--sivels-primary-hover);
+  --brand-900: color-mix(in srgb, var(--sivels-primary-hover) 85%, black);
 
-  --primary:        var(--brand-600);
-  --primary-hover:  var(--brand-700);
-  --primary-active: var(--brand-800);
-  --primary-light:  var(--brand-50);
-  --primary-dark:   var(--brand-800);
+  --primary:        var(--sivels-primary);
+  --primary-hover:  var(--sivels-primary-hover);
+  --primary-active: var(--sivels-primary-hover);
+  --primary-light:  var(--sivels-primary-light);
+  --primary-dark:   var(--sivels-primary-hover);
   --secondary:      #2563eb;
   --accent:         #0d9488;   /* teal accent for highlights / success-ish chips */
   --accent-light:   #ccfbf1;
 
   /* Brand gradient — used on headers, primary buttons, hero panels */
-  --gradient-brand: linear-gradient(135deg, #4f46e5 0%, #4338ca 55%, #3730a3 100%);
-  --gradient-brand-soft: linear-gradient(135deg, #6366f1 0%, #4f46e5 100%);
-  --gradient-header: linear-gradient(135deg, #312e81 0%, #3730a3 45%, #4338ca 100%);
+  --gradient-brand: linear-gradient(135deg, var(--sivels-primary) 0%, var(--sivels-primary-hover) 100%);
+  --gradient-brand-soft: linear-gradient(135deg, var(--sivels-primary) 0%, var(--sivels-primary-hover) 100%);
+  --gradient-header: linear-gradient(135deg, var(--sivels-primary-hover) 0%, var(--sivels-primary) 100%);
 
   /* ---------------------------------------------------------------
      Neutral (slate) scale — text, borders, surfaces
@@ -64,7 +61,7 @@
   /* Borders */
   --border:        var(--slate-200);
   --border-strong: var(--slate-300);
-  --border-focus:  var(--brand-500);
+  --border-focus:  var(--sivels-primary);
 
   /* ---------------------------------------------------------------
      Semantic states
@@ -84,7 +81,7 @@
   /* ---------------------------------------------------------------
      Typography
      --------------------------------------------------------------- */
-  --font-family: 'Inter', 'Plus Jakarta Sans', -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Helvetica, Arial, sans-serif;
+  --font-family: var(--sivels-font-family);
   --font-mono: ui-monospace, "SF Mono", "Cascadia Code", Consolas, monospace;
 
   --text-xs:   0.75rem;    /* 12 */

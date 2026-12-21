@@ -1,13 +1,11 @@
 .status-badge {
-  display: inline-flex;
-  align-items: center;
   justify-content: center;
   gap: 6px;
   padding: 4px 10px;
   border-radius: var(--radius-full, 9999px);
   font-size: var(--font-size-xs, 11px);
   font-weight: var(--font-weight-semibold, 600);
-  line-height: 1.2;
+  line-height: var(--sivels-line-height-tight);
   white-space: nowrap;
   vertical-align: middle;
   box-sizing: border-box;
@@ -25,24 +23,25 @@
 
 .status-badge-text {
   display: inline-block;
-  line-height: 1.2;
+  line-height: var(--sivels-line-height-tight);
   white-space: nowrap;
 }
 
-.status-badge--new { background: var(--color-status-new-bg); color: var(--color-status-new-text); }
 .status-badge--new .status-badge-dot { background: var(--color-status-new-text); }
 
-.status-badge--review { background: var(--color-status-review-bg); color: var(--color-status-review-text); }
-.status-badge--review .status-badge-dot { background: var(--color-status-review-text); }
+.status-badge--review .status-badge-dot,
+.status-badge--pending .status-badge-dot { background: var(--sivels-status-pending-text); }
 
-.status-badge--returned { background: var(--color-status-returned-bg); color: var(--color-status-returned-text); }
-.status-badge--returned .status-badge-dot { background: var(--color-status-returned-text); }
+.status-badge--progress .status-badge-dot { background: var(--sivels-status-progress-text); }
 
-.status-badge--approved { background: var(--color-status-approved-bg); color: var(--color-status-approved-text); }
-.status-badge--approved .status-badge-dot { background: var(--color-status-approved-text); }
+.status-badge--submitted .status-badge-dot { background: var(--sivels-status-submitted-text); }
 
-.status-badge--disbursed { background: var(--color-status-disbursed-bg); color: var(--color-status-disbursed-text); }
-.status-badge--disbursed .status-badge-dot { background: var(--color-status-disbursed-text); }
+.status-badge--returned .status-badge-dot { background: var(--sivels-status-returned-text); }
 
-.status-badge--inactive { background: #f1f5f9; color: #64748b; }
-.status-badge--inactive .status-badge-dot { background: #94a3b8; }
+.status-badge--rejected .status-badge-dot { background: var(--sivels-status-rejected-text); }
+
+.status-badge--approved .status-badge-dot { background: var(--sivels-status-approved-text); }
+
+.status-badge--disbursed .status-badge-dot { background: var(--sivels-status-disbursed-text); }
+
+.status-badge--inactive .status-badge-dot { background: var(--sivels-status-inactive-text); }

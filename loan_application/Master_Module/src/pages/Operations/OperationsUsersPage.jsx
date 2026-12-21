@@ -487,14 +487,14 @@ export default function OperationsUsersPage() {
 
   if (!canView) {
     return (
-      <div className="people-directory-page">
+      <div className="people-directory-page sivels-page sivels-listing-page">
         <div className="people-directory-card"><p>You do not have permission to view Operations users.</p></div>
       </div>
     );
   }
 
   return (
-    <div className="people-directory-page">
+    <div className="people-directory-page sivels-page sivels-listing-page">
       <button type="button" className="people-dir-back-btn" onClick={() => navigate('/dashboard')}>
         <ArrowLeft size={16} /> Back to Dashboard
       </button>

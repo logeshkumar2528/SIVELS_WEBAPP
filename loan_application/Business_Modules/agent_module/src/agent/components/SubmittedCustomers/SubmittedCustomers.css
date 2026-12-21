@@ -136,10 +136,11 @@
   font-weight: 600;
 }
 
-.submitted-status--pending { color: #B45309; }
-.submitted-status--review { color: #2563EB; }
-.submitted-status--returned { color: #DC2626; }
-.submitted-status--approved, .submitted-status--submitted { color: #15803D; }
+.submitted-status--pending { color: var(--sivels-status-pending-text); background: var(--sivels-status-pending-bg); border-color: var(--sivels-status-pending-border); }
+.submitted-status--review { color: var(--sivels-status-progress-text); background: var(--sivels-status-progress-bg); border-color: var(--sivels-status-progress-border); }
+.submitted-status--returned { color: var(--sivels-status-returned-text); background: var(--sivels-status-returned-bg); border-color: var(--sivels-status-returned-border); }
+.submitted-status--approved { color: var(--sivels-status-approved-text); background: var(--sivels-status-approved-bg); border-color: var(--sivels-status-approved-border); }
+.submitted-status--submitted { color: var(--sivels-status-submitted-text); background: var(--sivels-status-submitted-bg); border-color: var(--sivels-status-submitted-border); }
 
 .submitted-view-button {
   display: inline-flex;

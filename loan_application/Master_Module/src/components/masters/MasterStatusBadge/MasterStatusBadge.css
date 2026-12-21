@@ -16,17 +16,19 @@
 }
 
 .master-status-badge--active {
-  background-color: #f0fdf4;
-  color: #15803d;
+  background-color: var(--sivels-status-active-bg);
+  color: var(--sivels-status-active-text);
+  border: 1px solid var(--sivels-status-active-border);
 }
 .master-status-badge--active .master-status-badge-dot {
-  background-color: #15803d;
+  background-color: var(--sivels-status-active-text);
 }
 
 .master-status-badge--inactive {
-  background-color: #f1f5f9;
-  color: #475569;
+  background-color: var(--sivels-status-inactive-bg);
+  color: var(--sivels-status-inactive-text);
+  border: 1px solid var(--sivels-status-inactive-border);
 }
 .master-status-badge--inactive .master-status-badge-dot {
-  background-color: #64748b;
+  background-color: var(--sivels-status-inactive-text);
 }

@@ -323,7 +323,7 @@
 .fv-gps-field input:focus,
 .fv-gps-field textarea:focus,
 .fv-gps-remarks-field textarea:focus {
-  border-color: #0f7a4c;
+  border-color: var(--sivels-primary);
   box-shadow: 0 0 0 3px rgba(15, 122, 76, 0.1);
   outline: none;
 }
@@ -680,7 +680,7 @@
 }
 
 .fv-gps-detail > a {
-  color: #0f7a4c;
+  color: var(--sivels-primary);
   font-weight: 700;
   text-decoration: none;
 }

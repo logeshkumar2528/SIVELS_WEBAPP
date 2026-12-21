@@ -21,7 +21,7 @@
   --wl-shadow-sm: 0 1px 2px rgba(15, 31, 46, 0.05);
   --wl-shadow: 0 1px 2px rgba(15, 31, 46, 0.04), 0 8px 24px -12px rgba(15, 31, 46, 0.12);
 
-  font-family: Inter, ui-sans-serif, system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
+  font-family: var(--sivels-font-family);
   color: var(--wl-text);
   background: var(--wl-bg);
   font-synthesis: none;
@@ -206,9 +206,9 @@ button { font: inherit; }
 
 .wl-pill-sm { margin-left: 8px; padding: 2px 8px; font-size: 11px; }
 .wl-pill-glass { background: rgba(255, 255, 255, 0.16); color: #e6f7ee; border: 1px solid rgba(255, 255, 255, 0.22); }
-.wl-pill-success { background: #ecfdf3; color: #067647; }
-.wl-pill-warning { background: #fffaeb; color: #b54708; }
-.wl-pill-neutral { background: #f1f4f7; color: var(--wl-text-2); }
+.wl-pill-success { background: var(--sivels-status-approved-bg); color: var(--sivels-status-approved-text); border: 1px solid var(--sivels-status-approved-border); }
+.wl-pill-warning { background: var(--sivels-status-pending-bg); color: var(--sivels-status-pending-text); border: 1px solid var(--sivels-status-pending-border); }
+.wl-pill-neutral { background: var(--sivels-status-draft-bg); color: var(--sivels-status-draft-text); border: 1px solid var(--sivels-status-draft-border); }
 
 /* ── Overview ───────────────────────────────────────── */
 

@@ -219,7 +219,7 @@ export default function DashboardPage({ onToast }) {
                       <td style={{ padding: "16px 0", fontSize: "12.5px", fontWeight: 600, color: "#0f172a" }}>{r.interest}</td>
                       <td style={{ padding: "16px 0", fontSize: "12.5px", fontWeight: 600, color: "#0f172a" }}>{r.roi}</td>
                       <td style={{ padding: "16px 0", textAlign: "center" }}>
-                        <span style={{ background: "#f0fdf4", color: "#16a34a", padding: "4px 12px", borderRadius: "99px", fontSize: "11px", fontWeight: 700 }}>{r.status}</span>
+                        <span style={{ background: "var(--sivels-status-approved-bg)", color: "var(--sivels-status-approved-text)", border: "1px solid var(--sivels-status-approved-border)", padding: "4px 12px", borderRadius: "99px", fontSize: "11px", fontWeight: 700 }}>{r.status}</span>
                       </td>
                     </tr>
                   )
@@ -264,7 +264,7 @@ export default function DashboardPage({ onToast }) {
                     <td style={{ padding: "16px 0", fontSize: "12.5px", fontWeight: 600, color: "#0f172a" }}>{r.interest}</td>
                     <td style={{ padding: "16px 0", fontSize: "12.5px", fontWeight: 600, color: "#0f172a" }}>{r.roi}</td>
                     <td style={{ padding: "16px 0", textAlign: "right" }}>
-                      <span style={{ background: "#f0fdf4", color: "#16a34a", padding: "4px 12px", borderRadius: "99px", fontSize: "11px", fontWeight: 700 }}>{r.status}</span>
+                      <span style={{ background: "var(--sivels-status-approved-bg)", color: "var(--sivels-status-approved-text)", border: "1px solid var(--sivels-status-approved-border)", padding: "4px 12px", borderRadius: "99px", fontSize: "11px", fontWeight: 700 }}>{r.status}</span>
                     </td>
                   </tr>
                 ))}

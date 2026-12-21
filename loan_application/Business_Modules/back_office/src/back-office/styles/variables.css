@@ -17,10 +17,10 @@
      BRAND COLORS
   ========================================== */
 
-  --color-primary:        #0F7A4C;   /* Main brand green — buttons, links, accents  */
-  --color-primary-hover:  #15692F;   /* Darker green — hover state                  */
-  --color-primary-light:  #EAF5EE;   /* Light green — hover bg, selected bg         */
-  --color-primary-muted:  #A8D5B5;   /* Muted green — secondary icons, borders      */
+  --color-primary:        var(--sivels-primary);       /* Main brand green */
+  --color-primary-hover:  var(--sivels-primary-hover); /* Darker green hover */
+  --color-primary-light:  var(--sivels-primary-light); /* Light green surface */
+  --color-primary-muted:  var(--sivels-primary-muted); /* Muted green border */
 
 
   /* ==========================================
@@ -46,8 +46,8 @@
      SURFACE & BACKGROUND
   ========================================== */
 
-  --color-bg:           #F4F7F5;                    /* Page / app background               */
-  --color-surface:      #FFFFFF;                    /* Card / panel background             */
+  --color-bg:           var(--sivels-bg);                    /* Page / app background               */
+  --color-surface:      var(--sivels-surface);                    /* Card / panel background             */
   --color-surface-hover:#F9FBF9;                    /* Card hover background               */
   --color-overlay:      rgba(22, 34, 25, 0.50);     /* Modal / drawer backdrop             */
 
@@ -56,7 +56,7 @@
      BORDERS
   ========================================== */
 
-  --color-border:       #E4EDE7;   /* Default card and input border               */
+  --color-border:       var(--sivels-border);   /* Default card and input border               */
   --color-border-light: #F0F5F1;   /* Subtle divider lines inside cards           */
 
 
@@ -64,33 +64,12 @@
      TEXT
   ========================================== */
 
-  --color-text-primary:   #1A2320;  /* Headings, values, primary labels            */
-  --color-text-secondary: #3D5245;  /* Sub-labels, table column headers            */
-  --color-text-muted:     #7A9485;  /* Placeholder, helper, timestamp text         */
+  --color-text-primary:   var(--sivels-text-primary);  /* Headings, values, primary labels            */
+  --color-text-secondary: var(--sivels-text-secondary);  /* Sub-labels, table column headers            */
+  --color-text-muted:     var(--sivels-text-muted);  /* Placeholder, helper, timestamp text         */
   --color-text-disabled:  #B0C4B8;  /* Disabled state text                         */
-  --color-text-inverse:   #FFFFFF;  /* Text on dark / primary backgrounds          */
-  --color-text-link:      #1A7A3C;  /* Inline anchor links                         */
-
-
-  /* ==========================================
-     STATUS BADGE COLORS
-     Each status has a text color and a background pill.
-  ========================================== */
-
-  --color-status-new-text:         #5A6472;
-  --color-status-new-bg:           #EEF0F2;
-
-  --color-status-review-text:      #B45309;
-  --color-status-review-bg:        #FEF3C7;
-
-  --color-status-returned-text:    #B91C1C;
-  --color-status-returned-bg:      #FEE2E2;
-
-  --color-status-approved-text:    #166534;
-  --color-status-approved-bg:      #DCFCE7;
-
-  --color-status-disbursed-text:   #5B21B6;
-  --color-status-disbursed-bg:     #EDE9FE;
+  --color-text-inverse:   var(--sivels-text-inverse);  /* Text on dark / primary backgrounds          */
+  --color-text-link:      var(--sivels-primary);  /* Inline anchor links */
 
 
   /* ==========================================
@@ -121,7 +100,7 @@
      Numeric counters on sidebar nav items.
   ========================================== */
 
-  --color-badge-new-bg:       #1A7A3C;
+  --color-badge-new-bg:       var(--sivels-primary);
   --color-badge-new-text:     #FFFFFF;
   --color-badge-review-bg:    #D97706;
   --color-badge-review-text:  #FFFFFF;
@@ -148,7 +127,7 @@
      TYPOGRAPHY
   ========================================== */
 
-  --font-family-base: 'Inter', -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif;
+  --font-family-base: var(--sivels-font-family);
 
   --font-size-xs:   11px;
   --font-size-sm:   12px;
@@ -160,12 +139,12 @@
   --font-size-3xl:  28px;
   --font-size-4xl:  36px;
 
-  --font-weight-regular:  400;
-  --font-weight-medium:   500;
-  --font-weight-semibold: 600;
-  --font-weight-bold:     700;
+  --font-weight-regular:  var(--sivels-font-weight-regular);
+  --font-weight-medium:   var(--sivels-font-weight-medium);
+  --font-weight-semibold: var(--sivels-font-weight-semibold);
+  --font-weight-bold:     var(--sivels-font-weight-bold);
 
-  --line-height-tight:  1.2;
+  --line-height-tight:  var(--sivels-line-height-tight);
   --line-height-normal: 1.5;
   --line-height-loose:  1.75;
 

@@ -16,6 +16,7 @@ import {
   isFinalOperationsStatus,
 } from '../../../../../../Core/src/utils/applicationWorkflowStatus';
 import { getWorkflowStatusName } from '../../../components/operationsDashboardUtils';
+import { getSivelsStatusClassName } from '../../../../../../Core/src/utils/statusPresentation';
 import {
   getLatestOperationsListingDateInfo,
   matchesOperationsDateInfoRange,
@@ -612,7 +613,7 @@ export default function CheckerApplications({ queueKey = 'new', title = 'New App
 
   return (
     <OperationsLayout title={title} subtitle="Operations Checker workflow">
-      <div className="operations-new-applications-page">
+      <div className="operations-new-applications-page sivels-page sivels-listing-page">
         <section className="operations-new-applications-card" aria-label={`${title} list`}>
           <div className="operations-new-applications-toolbar">
             <label className="operations-new-applications-search-field">
@@ -658,7 +659,7 @@ export default function CheckerApplications({ queueKey = 'new', title = 'New App
           ) : (
             <>
               <div className="operations-new-applications-table-wrap">
-                <table className={`operations-new-applications-table${isApprovedQueue ? ' operations-new-applications-table--approved' : ''}`}>
+                <table className={`operations-new-applications-table operations-new-applications-table--document-queue${isApprovedQueue ? ' operations-new-applications-table--approved' : ''}`}>
                   <thead>
                     <tr>
                       <th scope="col">S.NO</th>
@@ -706,7 +707,7 @@ export default function CheckerApplications({ queueKey = 'new', title = 'New App
                             </td>
                             <td>
                               <div className="operations-new-applications-status">
-                                <span className="operations-new-applications-status-chip">
+                                <span className={`operations-new-applications-status-chip ${getSivelsStatusClassName(parent?.workflowStatusCode || parent?.operationsStatus || parent?.status)}`}>
                                   {parent ? getStatusLabel(parent) : '—'}
                                 </span>
                               </div>
@@ -777,7 +778,7 @@ export default function CheckerApplications({ queueKey = 'new', title = 'New App
                           </td>
                           <td>
                             <div className="operations-new-applications-status">
-                              <span className="operations-new-applications-status-chip">
+                              <span className={`operations-new-applications-status-chip ${getSivelsStatusClassName(application.workflowStatusCode || application.operationsStatus || application.status)}`}>
                                 {getStatusLabel(application)}
                               </span>
                               {returnRemarks && queueKey === 'returned' && (

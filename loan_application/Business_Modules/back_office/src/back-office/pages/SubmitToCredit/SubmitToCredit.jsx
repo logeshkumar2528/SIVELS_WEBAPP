@@ -18,6 +18,7 @@ import { buildRoute } from '../../config/routeConfig';
 import { useCustomerQueue } from '../../hooks/useCustomerQueue';
 import Pagination from '../../components/Pagination/Pagination';
 import { matchesListingDateCriteria } from '../../../../../../Core/src/utils/dateHelper';
+import { getSivelsStatusClassName } from '../../../../../../Core/src/utils/statusPresentation';
 import './SubmitToCredit.css';
 
 function formatCurrency(amount) {
@@ -75,12 +76,10 @@ function getCurrentWorkflowCode(application) {
 function getStatusInfo(status, workflowStatusCode, workflowStatusName) {
   const workflowCode = String(workflowStatusCode || '').trim().toUpperCase();
   if (workflowCode) {
-    const className = workflowCode.includes('REJECTED') || workflowCode.includes('RETURNED')
-      ? 'stc-pill--pending'
-      : workflowCode.includes('APPROVED')
-        ? 'stc-pill--verified'
-        : 'stc-pill--progress';
-    return { label: workflowStatusName || workflowCode || 'Status unavailable', className };
+    return {
+      label: workflowStatusName || workflowCode || 'Status unavailable',
+      className: getSivelsStatusClassName(workflowCode),
+    };
   }
 
   if (status === null || status === undefined) {
@@ -106,15 +105,20 @@ function getStatusInfo(status, workflowStatusCode, workflowStatusName) {
         return { label: 'Status unavailable', className: 'stc-pill--pending' };
     }
   }
-  const s = String(status).toLowerCase().trim();
-  if (s === '2' || s.includes('logged to ho') || s.includes('received')) return { label: 'Status unavailable', className: 'stc-pill--progress' };
-  if (s === '3' || s.includes('cm pending') || s.includes('review') || s.includes('verification')) return { label: 'Status unavailable', className: 'stc-pill--progress' };
-  if (s === '4' || s.includes('approved')) return { label: 'Status unavailable', className: 'stc-pill--verified' };
-  if (s === '5' || s.includes('reject')) return { label: 'Status unavailable', className: 'stc-pill--pending' };
-  if (s === '6' || s.includes('bo returned') || s.includes('return')) return { label: 'Status unavailable', className: 'stc-pill--pending' };
-  if (s === '1' || s.includes('rm pending') || s.includes('pending') || s.includes('sourced')) return { label: 'Status unavailable', className: 'stc-pill--pending' };
-  if (s === '0' || s.includes('draft') || s.includes('new')) return { label: 'Status unavailable', className: 'stc-pill--pending' };
-  return { label: 'Status unavailable', className: 'stc-pill--pending' };
+  const normalizedStatus = String(status).trim().toUpperCase().replace(/[\s-]+/g, '_');
+  const legacyNumericClass = {
+    '0': 'stc-pill--pending',
+    '1': 'stc-pill--pending',
+    '2': 'stc-pill--progress',
+    '3': 'stc-pill--progress',
+    '4': 'stc-pill--verified',
+    '5': 'stc-pill--pending',
+    '6': 'stc-pill--pending',
+  }[normalizedStatus];
+  return {
+    label: 'Status unavailable',
+    className: legacyNumericClass || getSivelsStatusClassName(normalizedStatus),
+  };
 }
 
 export default function SubmitToCredit() {
@@ -138,7 +142,6 @@ export default function SubmitToCredit() {
   // Icons
   const SearchIcon = iconMap['Search'];
   const CalendarIcon = iconMap['Calendar'];
-  const FileTextIcon = iconMap['FileText'];
   const ArrowRightIcon = iconMap['ArrowRight'];
   const RefreshCwIcon = iconMap['RefreshCw'];
   const AlertTriangleIcon = iconMap['AlertTriangle'];
@@ -285,12 +288,10 @@ export default function SubmitToCredit() {
   };
 
   return (
-    <div className="stc-page-container">
+    <div className="stc-page-container sivels-page sivels-listing-page">
       {/* Search & Dynamic Filter Controls (Two-Tier Standard) */}
-      <div className="stc-controls-card">
-        {/* Tier 1: Search + Results Count */}
-        <div className="stc-filter-row-top">
-          <div className="stc-search-bar">
+      <div className="stc-controls-card bo-listing-toolbar sivels-toolbar">
+          <div className="stc-search-bar sivels-search">
             {SearchIcon && <SearchIcon size={16} className="stc-search-icon" />}
             <input
               type="text"
@@ -302,13 +303,6 @@ export default function SubmitToCredit() {
             />
           </div>
 
-          <div className="stc-count-badge">
-            Showing <strong>{filteredCustomers.length}</strong> of {tableCustomers.length} Applications
-          </div>
-        </div>
-
-        {/* Tier 2: Dynamic Multi-Dimensional Dropdowns & Unified Date Controls */}
-        <div className="stc-filter-row-bottom">
           <div className="stc-select-wrap">
             <select
               value={districtFilter}
@@ -410,21 +404,14 @@ export default function SubmitToCredit() {
               Reset
             </button>
           )}
-        </div>
+
+          <div className="stc-count-badge sivels-count">
+            Showing <strong>{filteredCustomers.length}</strong> of {tableCustomers.length} Applications
+          </div>
       </div>
 
       {/* Applications Table Card */}
-      <div className="stc-table-card">
-        <div className="stc-table-header">
-          <h2 className="stc-table-title">
-            {FileTextIcon && <FileTextIcon size={18} style={{ color: '#00593b' }} />}
-            <span>Underwriting Review Queue for Credit Manager Submission</span>
-          </h2>
-          <span style={{ fontSize: '0.825rem', color: '#64748b' }}>
-            Live Applications
-          </span>
-        </div>
-
+      <div className="stc-table-card sivels-listing-card">
         {identityError && (
           <div
             role="alert"
@@ -464,8 +451,8 @@ export default function SubmitToCredit() {
 
         {!loading && !error && (
           <>
-            <div className="stc-table-scroll">
-              <table className="stc-table">
+            <div className="stc-table-scroll sivels-table-wrap">
+              <table className="stc-table sivels-table">
                 <thead>
                   <tr>
                     <th>S.No</th>

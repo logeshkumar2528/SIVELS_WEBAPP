@@ -15,7 +15,7 @@ import ErrorPopup from '../../components/ErrorPopup/ErrorPopup';
 import { useLoading } from '../../../../../Core/src/context/LoadingContext';
 import { usePermissions } from '../../../../../Core/src/auth/permissions';
 import { getStoredRoleCode } from '../../../../../Core/src/auth/session';
-import { toIstDateInput } from '../../utils/dateHelper';
+import { formatDateOfBirth, toIstDateInput } from '../../utils/dateHelper';
 import { buildApplicationDisplayId } from '../applicationWizard/flowUtils';
 import { isApplicantDocumentTuple } from '../KycDocuments/kycDocumentState';
 import { resolveApplicationOwnership } from '../../utils/ownershipHelper';
@@ -1045,7 +1045,7 @@ export default function PdfView() {
               lastName: p.lastName ?? p.LastName ?? '',
               fatherOrSpouseName: p.fatherSpouseName ?? p.FatherSpouseName ?? p.fatherOrSpouseName ?? '',
               mothersMaidenName: p.mothersMaidenName ?? p.MothersMaidenName ?? '',
-              dateOfBirth: p.dateOfBirth ? String(p.dateOfBirth).slice(0, 10) : '',
+              dateOfBirth: formatDateOfBirth(p.dateOfBirth ?? p.DateOfBirth, ''),
               religion: p.religionId ?? p.ReligionId ?? '',
               religionName: p.religionName ?? p.ReligionName ?? '',
               category: p.casteId ?? p.CasteId ?? '',

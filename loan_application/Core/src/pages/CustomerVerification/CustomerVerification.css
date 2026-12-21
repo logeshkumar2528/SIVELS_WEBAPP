@@ -196,27 +196,27 @@
 }
 
 .status-pill--locked {
-  background-color: var(--bg-subtle);
-  color: var(--slate-400);
-  border-color: var(--border);
+  background-color: var(--sivels-status-draft-bg);
+  color: var(--sivels-status-draft-text);
+  border: 1px solid var(--sivels-status-draft-border);
 }
 
 .status-pill--pending {
-  background-color: var(--bg-subtle);
-  color: var(--slate-500);
-  border-color: var(--border);
+  background-color: var(--sivels-status-pending-bg);
+  color: var(--sivels-status-pending-text);
+  border: 1px solid var(--sivels-status-pending-border);
 }
 
 .status-pill--verifying {
-  background-color: var(--warning-bg);
-  color: var(--warning);
-  border-color: var(--warning-border);
+  background-color: var(--sivels-status-progress-bg);
+  color: var(--sivels-status-progress-text);
+  border: 1px solid var(--sivels-status-progress-border);
 }
 
 .status-pill--verified {
-  background-color: var(--success-bg);
-  color: var(--success);
-  border-color: var(--success-border);
+  background-color: var(--sivels-status-approved-bg);
+  color: var(--sivels-status-approved-text);
+  border: 1px solid var(--sivels-status-approved-border);
 }
 
 /* ---------------------------------------------------------------------

@@ -1,0 +1,1247 @@
+/*
+ * Sivels Finance shared presentation primitives.
+ *
+ * The .sivels-listing-page scope is intentional: it allows the first
+ * Back Office migration to consume the shared visual language without
+ * leaking styles into legacy module screens.
+ */
+
+.sivels-page {
+  width: 100%;
+  min-width: 0;
+  color: var(--sivels-text-primary);
+  font-family: var(--sivels-font-family);
+  line-height: var(--sivels-line-height-normal);
+}
+
+.sivels-listing-page {
+  display: flex;
+  flex-direction: column;
+  gap: var(--sivels-space-4);
+  min-width: 0;
+  max-width: 100%;
+  overflow-x: hidden;
+}
+
+/* Named primitives are available to later migrations as well as the
+ * contextual aliases below. */
+.sivels-toolbar,
+.sivels-listing-card {
+  background: var(--sivels-surface);
+  border: 1px solid var(--sivels-border);
+  border-radius: var(--sivels-radius-lg);
+  box-shadow: var(--sivels-shadow-sm);
+}
+
+.sivels-toolbar {
+  padding: var(--sivels-space-3) var(--sivels-space-4);
+}
+
+.sivels-table-wrap {
+  min-width: 0;
+  overflow-x: auto;
+}
+
+.sivels-table {
+  width: 100%;
+  border-collapse: collapse;
+  font-size: var(--sivels-font-sm);
+}
+
+.sivels-search {
+  min-width: 0;
+  border: 1px solid var(--sivels-border);
+  border-radius: var(--sivels-radius-md);
+}
+
+.sivels-count {
+  color: var(--sivels-text-muted);
+  font-size: var(--sivels-font-sm);
+}
+
+/* Back Office listing toolbar: one compact desktop row with controlled
+ * wrapping only at genuinely narrow widths. Legacy field class names remain
+ * intact so filtering and page-specific behaviour are unchanged. */
+.bo-listing-toolbar {
+  display: flex;
+  align-items: center;
+  min-width: 0;
+  width: 100%;
+}
+
+.bo-listing-toolbar > .bo-toolbar-search {
+  flex: 1 1 240px;
+  min-width: 180px;
+  max-width: none;
+  width: auto;
+  height: 42px;
+  box-sizing: border-box;
+}
+
+.bo-listing-toolbar > .bo-filter-group,
+.bo-listing-toolbar > .bo-toolbar-filters,
+.bo-listing-toolbar > .bo-district-chips {
+  display: flex;
+  align-items: center;
+  flex: 0 1 auto;
+  gap: 10px;
+  min-width: 0;
+}
+
+.bo-listing-toolbar > .bo-district-chips {
+  max-width: 48%;
+  flex-wrap: nowrap;
+  overflow-x: auto;
+  scrollbar-width: thin;
+}
+
+.bo-listing-toolbar .bo-select-wrap,
+.bo-listing-toolbar .stc-select-wrap {
+  display: flex;
+  align-items: center;
+  flex: 0 1 132px;
+  max-width: 156px;
+  padding: 0 8px;
+  gap: 6px;
+  overflow: hidden;
+}
+
+.bo-listing-toolbar .bo-filter-select,
+.bo-listing-toolbar .stc-filter-select,
+.bo-listing-toolbar .bo-select-wrap select {
+  font-family: var(--sivels-font-family);
+  font-size: var(--sivels-font-size-control);
+  line-height: var(--sivels-line-height-normal);
+  text-overflow: ellipsis;
+}
+
+.bo-listing-toolbar .bo-unified-date-box,
+.bo-listing-toolbar .stc-unified-date-box {
+  flex: 0 1 150px;
+  max-width: 166px;
+  padding: 0 8px;
+  gap: 5px;
+  overflow: hidden;
+}
+
+.bo-listing-toolbar .bo-date-input,
+.bo-listing-toolbar .stc-date-input {
+  min-width: 0;
+  width: 100%;
+  font-family: var(--sivels-font-family);
+  font-size: var(--sivels-font-size-control);
+}
+
+.bo-listing-toolbar .bo-date-prefix,
+.bo-listing-toolbar .stc-date-prefix {
+  flex: 0 0 auto;
+  font-size: var(--sivels-font-size-label);
+}
+
+.bo-listing-toolbar .bo-filter-summary,
+.bo-listing-toolbar .bo-agent-count-badge,
+.bo-listing-toolbar .bo-customer-count-badge,
+.bo-listing-toolbar .stc-count-badge,
+.bo-listing-toolbar .sivels-count {
+  flex: 0 0 auto;
+  white-space: nowrap;
+  margin-left: auto;
+}
+
+.bo-listing-toolbar .bo-btn-reset-filter,
+.bo-listing-toolbar .stc-btn-reset-filter {
+  flex: 0 0 auto;
+}
+
+@media (max-width: 1199px) {
+  .bo-listing-toolbar > .bo-toolbar-search {
+    flex: 1 1 260px;
+  }
+
+  .bo-listing-toolbar > .bo-filter-group,
+  .bo-listing-toolbar > .bo-toolbar-filters {
+    flex: 1 1 100%;
+  }
+
+  .bo-listing-toolbar > .bo-district-chips {
+    max-width: 100%;
+  }
+}
+
+@media (max-width: 640px) {
+  .bo-listing-toolbar > .bo-toolbar-search,
+  .bo-listing-toolbar > .bo-filter-group,
+  .bo-listing-toolbar > .bo-toolbar-filters {
+    flex-basis: 100%;
+  }
+
+  .bo-listing-toolbar .bo-select-wrap,
+  .bo-listing-toolbar .stc-select-wrap,
+  .bo-listing-toolbar .bo-unified-date-box,
+  .bo-listing-toolbar .stc-unified-date-box {
+    flex: 1 1 145px;
+    max-width: none;
+  }
+
+  .bo-listing-toolbar .bo-filter-summary,
+  .bo-listing-toolbar .bo-agent-count-badge,
+  .bo-listing-toolbar .bo-customer-count-badge,
+  .bo-listing-toolbar .stc-count-badge {
+    margin-left: 0;
+  }
+}
+
+.sivels-button {
+  min-height: 32px;
+  border-radius: var(--sivels-radius-md);
+  font-family: var(--sivels-font-family);
+  font-size: var(--sivels-font-size-button);
+  font-weight: var(--sivels-font-weight-bold);
+  line-height: var(--sivels-line-height-tight);
+}
+
+.sivels-button--primary {
+  background: var(--sivels-primary);
+  border-color: var(--sivels-primary);
+  color: var(--sivels-text-inverse);
+}
+
+.sivels-button--secondary {
+  background: var(--sivels-surface);
+  border-color: var(--sivels-border);
+  color: var(--sivels-primary);
+}
+
+.sivels-status,
+.status-badge {
+  display: inline-flex;
+  align-items: center;
+}
+
+.sivels-status {
+  min-height: 24px;
+  padding: 3px 9px;
+  border-radius: var(--sivels-radius-full);
+  font-family: var(--sivels-font-family);
+  font-size: var(--sivels-font-size-status);
+  font-weight: var(--sivels-font-weight-bold);
+  line-height: var(--sivels-line-height-tight);
+}
+
+/* Keep single-class specificity for badges outside listing pages. */
+:where(.status-badge).status-badge--new,
+.sivels-listing-page .status-badge--new,
+.sivels-listing-page .sivels-status--new {
+  color: var(--sivels-status-new-text);
+  background: var(--sivels-status-new-bg);
+  border: 1px solid var(--sivels-status-new-border);
+}
+
+:where(.status-badge).status-badge--review,
+:where(.status-badge).status-badge--pending,
+.sivels-listing-page .status-badge--review,
+.sivels-listing-page .status-badge--pending,
+.sivels-listing-page .sivels-status--pending {
+  color: var(--sivels-status-pending-text);
+  background: var(--sivels-status-pending-bg);
+  border: 1px solid var(--sivels-status-pending-border);
+}
+
+:where(.status-badge).status-badge--progress,
+.sivels-listing-page .status-badge--progress,
+.sivels-listing-page .sivels-status--progress {
+  color: var(--sivels-status-progress-text);
+  background: var(--sivels-status-progress-bg);
+  border: 1px solid var(--sivels-status-progress-border);
+}
+
+:where(.status-badge).status-badge--submitted,
+.sivels-listing-page .status-badge--submitted,
+.sivels-listing-page .sivels-status--submitted {
+  color: var(--sivels-status-submitted-text);
+  background: var(--sivels-status-submitted-bg);
+  border: 1px solid var(--sivels-status-submitted-border);
+}
+
+:where(.status-badge).status-badge--returned,
+.sivels-listing-page .status-badge--returned,
+.sivels-listing-page .sivels-status--returned {
+  color: var(--sivels-status-returned-text);
+  background: var(--sivels-status-returned-bg);
+  border: 1px solid var(--sivels-status-returned-border);
+}
+
+:where(.status-badge).status-badge--rejected,
+.sivels-listing-page .status-badge--rejected,
+.sivels-listing-page .sivels-status--rejected {
+  color: var(--sivels-status-rejected-text);
+  background: var(--sivels-status-rejected-bg);
+  border: 1px solid var(--sivels-status-rejected-border);
+}
+
+:where(.status-badge).status-badge--approved,
+.sivels-listing-page .status-badge--approved,
+.sivels-listing-page .sivels-status--approved,
+.sivels-listing-page .sivels-status--closed {
+  color: var(--sivels-status-approved-text);
+  background: var(--sivels-status-approved-bg);
+  border: 1px solid var(--sivels-status-approved-border);
+}
+
+:where(.status-badge).status-badge--disbursed,
+.sivels-listing-page .status-badge--disbursed,
+.sivels-listing-page .sivels-status--disbursed {
+  color: var(--sivels-status-disbursed-text);
+  background: var(--sivels-status-disbursed-bg);
+  border: 1px solid var(--sivels-status-disbursed-border);
+}
+
+:where(.status-badge).status-badge--inactive,
+.sivels-listing-page .status-badge--inactive,
+.sivels-listing-page .sivels-status--inactive {
+  color: var(--sivels-status-inactive-text);
+  background: var(--sivels-status-inactive-bg);
+  border: 1px solid var(--sivels-status-inactive-border);
+}
+
+/* Agent and RM history retain their own pill dimensions. */
+:where(.submission-history, .rm-csh-page) .status-pill {
+  display: inline-flex;
+  align-items: center;
+  font-size: 12px;
+  font-weight: var(--sivels-font-weight-semibold);
+  line-height: var(--sivels-line-height-tight);
+}
+
+:where(.submission-history, .rm-csh-page) .status-pill--pending-rm {
+  background-color: var(--sivels-status-pending-bg);
+  color: var(--sivels-status-pending-text);
+  border: 1px solid var(--sivels-status-pending-border);
+}
+
+:where(.submission-history, .rm-csh-page) .status-pill--under-review {
+  background-color: var(--sivels-status-progress-bg);
+  color: var(--sivels-status-progress-text);
+  border: 1px solid var(--sivels-status-progress-border);
+}
+
+:where(.submission-history, .rm-csh-page) .status-pill--submitted {
+  background-color: var(--sivels-status-submitted-bg);
+  color: var(--sivels-status-submitted-text);
+  border: 1px solid var(--sivels-status-submitted-border);
+}
+
+:where(.submission-history, .rm-csh-page) .status-pill--returned-rm {
+  background-color: var(--sivels-status-returned-bg);
+  color: var(--sivels-status-returned-text);
+  border: 1px solid var(--sivels-status-returned-border);
+}
+
+:where(.submission-history, .rm-csh-page) .status-pill--approved-rm {
+  background-color: var(--sivels-status-approved-bg);
+  color: var(--sivels-status-approved-text);
+  border: 1px solid var(--sivels-status-approved-border);
+}
+
+.sivels-customer-cell {
+  display: flex;
+  align-items: center;
+  min-width: 0;
+  gap: var(--sivels-space-2);
+}
+
+.sivels-loading,
+.sivels-empty,
+.sivels-error {
+  border-radius: var(--sivels-radius-md);
+}
+
+.sivels-listing-page .bo-filter-bar,
+.sivels-listing-page .bo-filter-section,
+.sivels-listing-page .bo-agent-filter-panel,
+.sivels-listing-page .bo-customer-filter-panel,
+.sivels-listing-page .stc-controls-card {
+  gap: var(--sivels-space-3);
+  padding: var(--sivels-space-3) var(--sivels-space-4);
+  background: var(--sivels-surface);
+  border: 1px solid var(--sivels-border);
+  border-radius: var(--sivels-radius-lg);
+  box-shadow: var(--sivels-shadow-sm);
+}
+
+.sivels-listing-page .bo-filter-group {
+  gap: var(--sivels-space-2);
+}
+
+.sivels-listing-page .bo-search-box,
+.sivels-listing-page .stc-search-bar {
+  min-width: 0;
+  height: var(--sivels-control-height);
+  max-width: 380px;
+  padding: 0 var(--sivels-space-3);
+  background: var(--sivels-surface);
+  border: 1px solid var(--sivels-border);
+  border-radius: var(--sivels-radius-md);
+  box-sizing: border-box;
+}
+
+.sivels-listing-page .bo-search-input,
+.sivels-listing-page .stc-search-input {
+  min-width: 0;
+  color: var(--sivels-text-primary);
+  font-size: var(--sivels-font-sm);
+}
+
+.sivels-listing-page .bo-select-wrap,
+.sivels-listing-page .bo-unified-date-box,
+.sivels-listing-page .stc-unified-date-box {
+  min-height: var(--sivels-control-height);
+  background: var(--sivels-surface);
+  border-color: var(--sivels-border);
+  border-radius: var(--sivels-radius-md);
+}
+
+.sivels-listing-page .bo-chip {
+  border-color: var(--sivels-border);
+  background: var(--sivels-surface);
+  color: var(--sivels-text-secondary);
+}
+
+.sivels-listing-page .bo-chip:hover {
+  border-color: var(--sivels-primary-muted);
+  background: var(--sivels-primary-light);
+  color: var(--sivels-primary);
+}
+
+.sivels-listing-page .bo-chip.is-active {
+  border-color: var(--sivels-primary);
+  background: var(--sivels-primary);
+  color: var(--sivels-text-inverse);
+}
+
+.sivels-listing-page .bo-filter-select,
+.sivels-listing-page .stc-filter-select,
+.sivels-listing-page .bo-date-input,
+.sivels-listing-page .stc-date-input {
+  font-size: var(--sivels-font-sm);
+  color: var(--sivels-text-secondary);
+}
+
+.sivels-listing-page .bo-filter-summary,
+.sivels-listing-page .bo-customer-count-badge,
+.sivels-listing-page .bo-agent-count-badge,
+.sivels-listing-page .stc-count-badge {
+  color: var(--sivels-text-muted);
+  font-size: var(--sivels-font-sm);
+}
+
+.sivels-listing-page .bo-filter-summary strong,
+.sivels-listing-page .bo-customer-count-badge strong,
+.sivels-listing-page .bo-agent-count-badge strong,
+.sivels-listing-page .stc-count-badge strong {
+  color: var(--sivels-primary);
+}
+
+.sivels-listing-page .bo-table-card,
+.sivels-listing-page .stc-table-card {
+  overflow: hidden;
+  background: var(--sivels-surface);
+  border: 1px solid var(--sivels-border);
+  border-radius: var(--sivels-radius-lg);
+  box-shadow: var(--sivels-shadow-sm);
+}
+
+.sivels-listing-page .bo-table-header,
+.sivels-listing-page .stc-table-header {
+  min-height: 48px;
+  padding: var(--sivels-space-3) var(--sivels-space-4);
+  border-bottom: 1px solid var(--sivels-border);
+}
+
+.sivels-listing-page .bo-table-header h3,
+.sivels-listing-page .stc-table-title {
+  color: var(--sivels-text-primary);
+  font-size: var(--sivels-font-md);
+}
+
+.sivels-listing-page .bo-table-icon,
+.sivels-listing-page .stc-table-title svg {
+  color: var(--sivels-primary) !important;
+}
+
+.sivels-listing-page .bo-table th,
+.sivels-listing-page .stc-table th {
+  height: 42px;
+  padding: 8px 10px;
+  background: var(--sivels-primary);
+  border-bottom: 1px solid var(--sivels-primary-hover);
+  color: var(--sivels-text-inverse);
+  font-size: var(--sivels-font-xs);
+  font-weight: var(--sivels-font-weight-bold);
+  letter-spacing: 0.03em;
+  text-transform: uppercase;
+  white-space: nowrap;
+}
+
+.sivels-listing-page .bo-user-cell,
+.sivels-listing-page .stc-customer-cell {
+  display: flex;
+  align-items: center;
+  min-width: 0;
+  gap: var(--sivels-space-2);
+}
+
+.sivels-listing-page .bo-avatar-badge,
+.sivels-listing-page .bo-agent-avatar {
+  width: var(--sivels-avatar-size);
+  height: var(--sivels-avatar-size);
+  flex: 0 0 var(--sivels-avatar-size);
+  background: var(--sivels-primary-light);
+  color: var(--sivels-primary);
+}
+
+.sivels-listing-page .bo-user-text {
+  min-width: 0;
+}
+
+.sivels-listing-page .bo-user-text strong,
+.sivels-listing-page .stc-customer-name {
+  display: block;
+  overflow: hidden;
+  color: var(--sivels-text-primary);
+  font-size: var(--sivels-font-sm);
+  font-weight: var(--sivels-font-weight-bold);
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.sivels-listing-page .bo-user-text small,
+.sivels-listing-page .stc-customer-sub {
+  display: block;
+  color: var(--sivels-text-muted);
+  font-size: var(--sivels-font-xs);
+}
+
+.sivels-listing-page .bo-status-pill,
+.sivels-listing-page .bo-cust-status-badge,
+.sivels-listing-page .stc-pill,
+.sivels-listing-page .submitted-status,
+.sivels-listing-page .status-badge,
+.sivels-listing-page .rm-csh-status-badge,
+.sivels-listing-page .operations-new-applications-status-chip {
+  display: inline-flex;
+  align-items: center;
+  min-height: 24px;
+  padding: 3px 9px;
+  border-radius: var(--sivels-radius-full);
+  font-size: var(--sivels-font-size-status);
+  font-weight: var(--sivels-font-weight-bold);
+}
+
+.sivels-listing-page .bo-status-pill,
+.sivels-listing-page .bo-cust-status-badge,
+.sivels-listing-page .stc-pill {
+  white-space: nowrap;
+  border: 1px solid transparent;
+}
+
+.sivels-listing-page .bo-status-pill.is-success,
+.sivels-listing-page .stc-pill.is-success,
+.sivels-listing-page .stc-pill--verified,
+.sivels-listing-page .bo-cust-status-badge.is-approved {
+  background: var(--sivels-success-bg);
+  color: var(--sivels-success-text);
+  border-color: var(--sivels-status-approved-border);
+}
+
+.sivels-listing-page .stc-pill--progress,
+.sivels-listing-page .bo-cust-status-badge.is-review {
+  background: var(--sivels-info-bg);
+  color: var(--sivels-info-text);
+  border-color: var(--sivels-status-progress-border);
+}
+
+.sivels-listing-page .bo-status-pill.is-warning,
+.sivels-listing-page .stc-pill.is-warning,
+.sivels-listing-page .stc-pill--pending,
+.sivels-listing-page .bo-cust-status-badge.is-pending {
+  background: var(--sivels-warning-bg);
+  color: var(--sivels-warning-text);
+  border-color: var(--sivels-status-pending-border);
+}
+
+.sivels-listing-page .bo-cust-status-badge.is-rejected {
+  background: var(--sivels-danger-bg);
+  color: var(--sivels-danger-text);
+  border-color: var(--sivels-status-rejected-border);
+}
+
+.sivels-listing-page .bo-btn-retry,
+.sivels-listing-page .bo-drilldown-btn,
+.sivels-listing-page .bo-verify-btn,
+.sivels-listing-page .stc-btn-review,
+.sivels-listing-page .stc-btn-view,
+.sivels-listing-page .rbc-btn-outline,
+.sivels-listing-page .stc-btn-reset-filter {
+  min-height: 32px;
+  border-radius: var(--sivels-radius-md);
+  font-size: var(--sivels-font-sm);
+  font-weight: var(--sivels-font-weight-bold);
+  transition: background-color 150ms ease, border-color 150ms ease, color 150ms ease;
+}
+
+.sivels-listing-page .stc-btn-view,
+.sivels-listing-page .rbc-btn-outline {
+  background: var(--sivels-surface);
+  border-color: var(--sivels-border);
+  color: var(--sivels-primary);
+}
+
+.sivels-listing-page .bo-table-error-container,
+.sivels-listing-page .rbc-error {
+  border-radius: var(--sivels-radius-md);
+}
+
+.sivels-listing-page .bo-district-card--interactive:hover {
+  border-color: var(--sivels-primary);
+  box-shadow: var(--sivels-shadow-sm);
+  transform: translateY(-1px);
+}
+
+.sivels-listing-page .bo-district-badge {
+  background: var(--sivels-primary-light);
+  color: var(--sivels-primary);
+}
+
+.sivels-listing-page .bo-progress-fill {
+  background: linear-gradient(90deg, var(--sivels-primary), var(--sivels-accent));
+}
+
+.sivels-listing-page .bo-district-action-btn {
+  color: var(--sivels-primary);
+  border-color: var(--sivels-border);
+}
+
+.sivels-listing-page .stc-btn-view:hover,
+.sivels-listing-page .rbc-btn-outline:hover,
+.sivels-listing-page .bo-district-action-btn:hover {
+  background: var(--sivels-primary-light);
+  border-color: var(--sivels-primary-muted);
+}
+
+.sivels-listing-page .bo-table-loading-container,
+.sivels-listing-page .bo-empty-state,
+.sivels-listing-page .bo-empty-table-cell {
+  color: var(--sivels-text-muted);
+}
+
+.sivels-listing-page .bo-loading-spinner {
+  border-top-color: var(--sivels-primary);
+}
+
+/* Back Office, Credit queues and Customer EMI share the same pagination markup. */
+:where(.bo-page-container, .stc-page-container, .emi-history-page) .pagination {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--spacing-4);
+  padding: var(--spacing-3) var(--spacing-4);
+  border-top: 1px solid var(--color-border-light);
+  background-color: var(--color-surface);
+  flex-wrap: wrap;
+}
+
+:where(.bo-page-container, .stc-page-container, .emi-history-page) .pagination-summary {
+  font-size: var(--font-size-sm);
+  font-family: var(--font-family-base);
+  color: var(--color-text-muted);
+  margin: 0;
+  white-space: nowrap;
+}
+
+:where(.bo-page-container, .stc-page-container, .emi-history-page) .pagination-summary strong {
+  color: var(--color-text-secondary);
+  font-weight: var(--font-weight-semibold);
+}
+
+:where(.bo-page-container, .stc-page-container, .emi-history-page) .pagination-controls {
+  display: flex;
+  align-items: center;
+  gap: var(--spacing-1);
+}
+
+:where(.bo-page-container, .stc-page-container, .emi-history-page) .pagination-btn {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  border: 1px solid var(--color-border);
+  background-color: var(--color-surface);
+  border-radius: var(--radius-sm);
+  font-size: var(--font-size-sm);
+  font-family: var(--font-family-base);
+  font-weight: var(--font-weight-medium);
+  color: var(--color-text-secondary);
+  cursor: pointer;
+  transition:
+    background-color var(--transition-fast),
+    color            var(--transition-fast),
+    border-color     var(--transition-fast);
+}
+
+:where(.bo-page-container, .stc-page-container, .emi-history-page) .pagination-btn:disabled {
+  opacity: 0.4;
+  cursor: not-allowed;
+}
+
+:where(.bo-page-container, .stc-page-container, .emi-history-page) .pagination-btn--nav {
+  width: 30px;
+  height: 30px;
+}
+
+:where(.bo-page-container, .stc-page-container, .emi-history-page) .pagination-btn--nav:not(:disabled):hover,
+:where(.bo-page-container, .stc-page-container, .emi-history-page) .pagination-btn--page:hover {
+  background-color: var(--color-primary-light);
+  color: var(--color-primary);
+  border-color: var(--color-primary-muted);
+}
+
+:where(.bo-page-container, .stc-page-container, .emi-history-page) .pagination-btn--page {
+  min-width: 30px;
+  height: 30px;
+  padding: 0 var(--spacing-2);
+}
+
+:where(.bo-page-container, .stc-page-container, .emi-history-page) .pagination-btn--active {
+  background-color: var(--color-primary);
+  color: var(--color-text-inverse);
+  border-color: var(--color-primary);
+}
+
+:where(.bo-page-container, .stc-page-container, .emi-history-page) .pagination-btn--active:hover {
+  background-color: var(--color-primary-hover);
+  border-color: var(--color-primary-hover);
+}
+
+:where(.bo-page-container, .stc-page-container, .emi-history-page) .pagination-ellipsis {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  min-width: 30px;
+  font-size: var(--font-size-sm);
+  color: var(--color-text-muted);
+  font-family: var(--font-family-base);
+  user-select: none;
+}
+
+:where(.bo-page-container, .stc-page-container, .emi-history-page) .pagination-page-size {
+  display: flex;
+  align-items: center;
+  gap: var(--spacing-2);
+  white-space: nowrap;
+}
+
+:where(.bo-page-container, .stc-page-container, .emi-history-page) .pagination-page-size-label {
+  font-size: var(--font-size-sm);
+  font-family: var(--font-family-base);
+  color: var(--color-text-muted);
+}
+
+:where(.bo-page-container, .stc-page-container, .emi-history-page) .pagination-select:hover {
+  border-color: var(--color-primary-muted);
+}
+
+:where(.bo-page-container, .stc-page-container, .emi-history-page) .pagination-btn:focus-visible,
+:where(.bo-page-container, .stc-page-container, .emi-history-page) .pagination-select:focus-visible {
+  outline: 2px solid var(--color-primary);
+  outline-offset: 2px;
+}
+
+@media (max-width: 768px) {
+  :where(.bo-page-container, .stc-page-container, .emi-history-page) .pagination {
+    flex-direction: column;
+    align-items: center;
+    gap: var(--spacing-3);
+  }
+
+  :where(.bo-page-container, .stc-page-container, .emi-history-page) .pagination-summary {
+    order: 2;
+  }
+
+  :where(.bo-page-container, .stc-page-container, .emi-history-page) .pagination-controls {
+    order: 1;
+  }
+
+  :where(.bo-page-container, .stc-page-container, .emi-history-page) .pagination-page-size {
+    order: 3;
+  }
+}
+
+.sivels-listing-page .pagination {
+  gap: var(--sivels-space-3);
+  padding: var(--sivels-space-3) var(--sivels-space-4);
+}
+
+.sivels-listing-page .pagination-btn--active {
+  background: var(--sivels-primary);
+  border-color: var(--sivels-primary);
+  color: var(--sivels-text-inverse);
+}
+
+.sivels-listing-page .pagination-btn:not(:disabled):hover {
+  border-color: var(--sivels-primary-muted);
+  color: var(--sivels-primary);
+}
+
+.sivels-listing-page .pagination-btn--active:hover {
+  background: var(--sivels-primary-hover);
+  border-color: var(--sivels-primary-hover);
+  color: var(--sivels-text-inverse);
+}
+
+@media (max-width: 1100px) {
+  .sivels-listing-page .bo-filter-bar {
+    flex-wrap: wrap;
+  }
+}
+
+@media (max-width: 760px) {
+  .sivels-listing-page {
+    gap: var(--sivels-space-3);
+  }
+
+  .sivels-listing-page .bo-filter-bar,
+  .sivels-listing-page .bo-filter-section,
+  .sivels-listing-page .bo-agent-filter-panel,
+  .sivels-listing-page .bo-customer-filter-panel,
+  .sivels-listing-page .stc-controls-card {
+    padding: var(--sivels-space-3);
+  }
+
+  .sivels-listing-page .bo-search-box,
+  .sivels-listing-page .stc-search-bar {
+    width: 100%;
+    max-width: none;
+  }
+
+  .sivels-listing-page .bo-table,
+  .sivels-listing-page .stc-table {
+    min-width: 780px;
+  }
+
+  .sivels-listing-page .pagination {
+    align-items: center;
+  }
+}
+
+/* Phase 3: Master reusable table presentation. The component keeps its
+   existing markup and actions; only the shared Sivels surface is applied. */
+.sivels-listing-page .master-table-container {
+  overflow-x: auto;
+  background: var(--sivels-surface);
+  border: 1px solid var(--sivels-border);
+  border-radius: var(--sivels-radius-md);
+  box-shadow: var(--sivels-shadow-sm);
+}
+
+.sivels-listing-page .master-table {
+  min-width: 720px;
+  border-collapse: collapse;
+}
+
+.sivels-listing-page .master-table-th {
+  padding: 8px 10px;
+  background: var(--sivels-primary);
+  border-bottom: 1px solid var(--sivels-primary-hover);
+  color: var(--sivels-text-inverse);
+  font-size: var(--sivels-font-xs);
+  font-weight: var(--sivels-font-weight-bold);
+  letter-spacing: 0.03em;
+}
+
+.sivels-listing-page .bo-table td,
+.sivels-listing-page .stc-table td,
+.sivels-listing-page .master-table-td {
+  padding: 8px 10px;
+  border-bottom: 1px solid var(--sivels-border-light);
+  color: var(--sivels-text-secondary);
+  font-size: var(--sivels-font-sm);
+  vertical-align: middle;
+}
+
+.sivels-listing-page .master-action-btn.edit-btn {
+  color: var(--sivels-primary);
+  background: var(--sivels-primary-light);
+  border-color: var(--sivels-primary-muted);
+}
+
+.sivels-listing-page .master-action-btn.edit-btn:hover {
+  background: var(--sivels-primary-muted);
+}
+
+.sivels-listing-page .master-table-spinner {
+  border-color: var(--sivels-border);
+  border-top-color: var(--sivels-primary);
+}
+
+.sivels-listing-page .master-table-empty,
+.sivels-listing-page .master-table-error-sub,
+.sivels-listing-page .master-table-empty-sub {
+  color: var(--sivels-text-muted);
+}
+
+/* Customer EMI history uses its existing markup while adopting the shared
+   listing surface and row treatment. */
+.sivels-listing-page .emi-table-card {
+  border-color: var(--sivels-border);
+  border-radius: var(--sivels-radius-md);
+  box-shadow: var(--sivels-shadow-sm);
+}
+
+.sivels-listing-page .emi-table-card th {
+  background: var(--sivels-primary);
+  color: var(--sivels-text-inverse);
+  border-bottom: 1px solid var(--sivels-primary-hover);
+}
+
+.sivels-listing-page .emi-table-card td {
+  border-top-color: var(--sivels-border-light);
+  color: var(--sivels-text-secondary);
+}
+
+.sivels-listing-page .emi-table-card tbody tr:nth-child(even) {
+  background: var(--sivels-primary-light);
+}
+
+.sivels-listing-page .emi-table-card tbody tr:hover {
+  background: var(--sivels-surface-hover);
+}
+
+/* -------------------------------------------------------------------------
+ * Phase 2 listing aliases
+ * -------------------------------------------------------------------------
+ * These selectors bridge existing module-specific markup to the shared
+ * presentation primitives. Business-specific classes and component APIs are
+ * intentionally retained.
+ */
+
+.sivels-listing-page .bo-district-card,
+.sivels-listing-page .listing-card-full,
+.sivels-listing-page .panel,
+.sivels-listing-page .submitted-customers,
+.sivels-listing-page .pending-loans,
+.sivels-listing-page .rm-csh-card,
+.sivels-listing-page .ag-main-panel,
+.sivels-listing-page .operations-new-applications-card {
+  background: var(--sivels-surface);
+  border-color: var(--sivels-border);
+  border-radius: var(--sivels-radius-lg);
+  box-shadow: var(--sivels-shadow-sm);
+}
+
+.sivels-listing-page .filter-bar,
+.sivels-listing-page .ag-filter-bar,
+.sivels-listing-page .rm-csh-filter-bar,
+.sivels-listing-page .operations-new-applications-toolbar {
+  gap: var(--sivels-space-3);
+  border-color: var(--sivels-border);
+}
+
+.sivels-listing-page .search-box,
+.sivels-listing-page .filter-search-box,
+.sivels-listing-page .rm-csh-search-box,
+.sivels-listing-page .operations-new-applications-search-field,
+.sivels-listing-page .operations-new-applications-search {
+  min-width: 0;
+  border-color: var(--sivels-border);
+  border-radius: var(--sivels-radius-md);
+  background: var(--sivels-surface);
+}
+
+.sivels-listing-page .bo-search-box:focus-within,
+.sivels-listing-page .stc-search-bar:focus-within,
+.sivels-listing-page .bo-select-wrap:focus-within,
+.sivels-listing-page .bo-unified-date-box:focus-within,
+.sivels-listing-page .stc-unified-date-box:focus-within,
+.sivels-listing-page .search-box:focus-within,
+.sivels-listing-page .filter-search-box:focus-within,
+.sivels-listing-page .rm-csh-search-box:focus-within,
+.sivels-listing-page .operations-new-applications-search-field:focus-within,
+.sivels-listing-page .operations-new-applications-search:focus-within {
+  border-color: var(--sivels-primary);
+  box-shadow: 0 0 0 3px color-mix(in srgb, var(--sivels-primary) 10%, transparent);
+}
+
+.sivels-listing-page .filter-unified-date-box,
+.sivels-listing-page .rm-csh-date-box,
+.sivels-listing-page .operations-new-applications-filter-label {
+  border-color: var(--sivels-border);
+  border-radius: var(--sivels-radius-md);
+  background: var(--sivels-surface);
+}
+
+.sivels-listing-page .bo-table,
+.sivels-listing-page .stc-table,
+.sivels-listing-page table.data-table,
+.sivels-listing-page .submitted-customers-table,
+.sivels-listing-page .pending-loans-table,
+.sivels-listing-page .history-table,
+.sivels-listing-page .rm-csh-table,
+.sivels-listing-page table[class*="operations-new-applications-table"],
+.sivels-listing-page table[class*="operations-further-disbursement-table"] {
+  width: 100%;
+  border-collapse: collapse;
+  color: var(--sivels-text-primary);
+  font-size: var(--sivels-font-sm);
+}
+
+.sivels-listing-page table.data-table th,
+.sivels-listing-page .submitted-customers-table th,
+.sivels-listing-page .pending-loans-table th,
+.sivels-listing-page .history-table th,
+.sivels-listing-page .rm-csh-table th,
+.sivels-listing-page table[class*="operations-new-applications-table"] th,
+.sivels-listing-page table[class*="operations-further-disbursement-table"] th,
+.sivels-listing-page .data-table-th {
+  height: 42px;
+  padding: 8px 10px;
+  background: var(--sivels-primary);
+  border-bottom: 1px solid var(--sivels-primary-hover);
+  color: var(--sivels-text-inverse);
+  font-family: var(--sivels-font-family);
+  font-size: var(--sivels-font-size-table-header);
+  font-weight: var(--sivels-font-weight-bold);
+  line-height: var(--sivels-line-height-tight);
+  letter-spacing: 0.03em;
+  text-transform: uppercase;
+  white-space: normal;
+  overflow-wrap: break-word;
+  vertical-align: middle;
+}
+
+.sivels-listing-page table.data-table td,
+.sivels-listing-page .submitted-customers-table td,
+.sivels-listing-page .pending-loans-table td,
+.sivels-listing-page .history-table td,
+.sivels-listing-page .rm-csh-table td,
+.sivels-listing-page table[class*="operations-new-applications-table"] td,
+.sivels-listing-page table[class*="operations-further-disbursement-table"] td,
+.sivels-listing-page .data-table-cell {
+  padding: 8px 10px;
+  border-bottom: 1px solid var(--sivels-border-light);
+  color: var(--sivels-text-secondary);
+  font-family: var(--sivels-font-family);
+  font-size: var(--sivels-font-size-table-body);
+  line-height: var(--sivels-line-height-normal);
+  vertical-align: middle;
+}
+
+.sivels-listing-page table.data-table tbody tr:nth-child(even),
+.sivels-listing-page .bo-table tbody tr:nth-child(even),
+.sivels-listing-page .stc-table tbody tr:nth-child(even),
+.sivels-listing-page .master-table-row:nth-child(even),
+.sivels-listing-page .submitted-customers-table tbody tr:nth-child(even),
+.sivels-listing-page .pending-loans-table tbody tr:nth-child(even),
+.sivels-listing-page .history-table tbody tr:nth-child(even),
+.sivels-listing-page .rm-csh-table tbody tr:nth-child(even),
+.sivels-listing-page table[class*="operations-new-applications-table"] tbody tr:nth-child(even),
+.sivels-listing-page table[class*="operations-further-disbursement-table"] tbody tr:nth-child(even) {
+  background: var(--sivels-primary-light);
+}
+
+.sivels-listing-page table.data-table tbody tr:hover,
+.sivels-listing-page .bo-table tbody tr:hover,
+.sivels-listing-page .stc-table tbody tr:hover,
+.sivels-listing-page .master-table-row:hover,
+.sivels-listing-page .submitted-customers-table tbody tr:hover,
+.sivels-listing-page .pending-loans-table tbody tr:hover,
+.sivels-listing-page .history-table tbody tr:hover,
+.sivels-listing-page .rm-csh-table tbody tr:hover,
+.sivels-listing-page table[class*="operations-new-applications-table"] tbody tr:hover,
+.sivels-listing-page table[class*="operations-further-disbursement-table"] tbody tr:hover {
+  background: var(--sivels-surface-hover);
+}
+
+.sivels-listing-page .bo-table-scroll,
+.sivels-listing-page .stc-table-scroll,
+.sivels-listing-page .data-table-scroll,
+.sivels-listing-page .submitted-customers-table-wrapper,
+.sivels-listing-page .pending-loans-table-wrapper,
+.sivels-listing-page .history-table-wrapper,
+.sivels-listing-page .rm-csh-table-container,
+.sivels-listing-page [class*="operations-new-applications-table-wrap"] {
+  min-width: 0;
+  overflow-x: auto;
+}
+
+.sivels-listing-page .customer-cell,
+.sivels-listing-page .submitted-customer-name,
+.sivels-listing-page .history-customer-cell,
+.sivels-listing-page .operations-new-applications-customer {
+  min-width: 0;
+}
+
+.sivels-listing-page .customer-avatar,
+.sivels-listing-page .submitted-customer-avatar,
+.sivels-listing-page .history-avatar,
+.sivels-listing-page .operations-new-applications-avatar,
+.sivels-listing-page .operations-new-applications-avatar-fallback {
+  flex: 0 0 var(--sivels-avatar-size);
+  width: var(--sivels-avatar-size);
+  height: var(--sivels-avatar-size);
+  border-radius: var(--sivels-radius-full);
+}
+
+.sivels-listing-page .submitted-status,
+.sivels-listing-page .status-badge,
+.sivels-listing-page .rm-csh-status-badge,
+.sivels-listing-page .operations-new-applications-status-chip {
+  white-space: normal;
+}
+
+.sivels-listing-page .btn-reset-filter,
+.sivels-listing-page .btn-search-filter,
+.sivels-listing-page .btn-add-customer-filter,
+.sivels-listing-page .submitted-view-button,
+.sivels-listing-page .pending-loans-view-all,
+.sivels-listing-page .operations-new-applications-verify-button,
+.sivels-listing-page .operations-new-applications-toolbar-action,
+.sivels-listing-page .operations-further-disbursement-clear-button {
+  min-height: 32px;
+  border-radius: var(--sivels-radius-md);
+  font-size: var(--sivels-font-sm);
+  font-weight: var(--sivels-font-weight-bold);
+}
+
+.sivels-listing-page .drawer-section-title svg,
+.sivels-listing-page .detail-value--amount,
+.sivels-listing-page .drawer-doc-tab-btn--active,
+.sivels-listing-page .drawer-doc-icon,
+.sivels-listing-page .drawer-doc-badge--original,
+.sivels-listing-page .btn-doc-view {
+  color: var(--sivels-primary);
+}
+
+.sivels-listing-page .drawer-doc-tab-btn--active,
+.sivels-listing-page .drawer-doc-icon,
+.sivels-listing-page .drawer-doc-badge--original,
+.sivels-listing-page .btn-doc-view:hover {
+  background: var(--sivels-primary-light);
+  border-color: var(--sivels-primary);
+}
+
+.sivels-listing-page .bo-drilldown-btn,
+.sivels-listing-page .bo-verify-btn,
+.sivels-listing-page .stc-btn-review,
+.sivels-listing-page .rm-csh-btn-create,
+.sivels-listing-page .rm-csh-btn-retry,
+.sivels-listing-page .btn-promote-app,
+.sivels-listing-page .btn-drawer-promote-app,
+.sivels-listing-page .btn-search-filter,
+.sivels-listing-page .btn-add-customer-filter,
+.sivels-listing-page .operations-new-applications-verify-button,
+.sivels-listing-page .operations-new-applications-toolbar-action {
+  background: var(--sivels-primary);
+  border-color: var(--sivels-primary);
+  color: var(--sivels-text-inverse);
+}
+
+.sivels-listing-page .bo-drilldown-btn:hover,
+.sivels-listing-page .bo-verify-btn:hover,
+.sivels-listing-page .stc-btn-review:hover,
+.sivels-listing-page .rm-csh-btn-create:hover,
+.sivels-listing-page .rm-csh-btn-retry:hover,
+.sivels-listing-page .btn-promote-app:hover:not(:disabled),
+.sivels-listing-page .btn-drawer-promote-app:hover:not(:disabled),
+.sivels-listing-page .btn-search-filter:hover,
+.sivels-listing-page .btn-add-customer-filter:hover,
+.sivels-listing-page .operations-new-applications-verify-button:hover,
+.sivels-listing-page .operations-new-applications-toolbar-action:hover {
+  background: var(--sivels-primary-hover);
+  border-color: var(--sivels-primary-hover);
+}
+
+.sivels-listing-page .listing-state,
+.sivels-listing-page .submitted-customers-message,
+.sivels-listing-page .cm-state,
+.sivels-listing-page .operations-new-applications-state,
+.sivels-listing-page .rm-csh-loading-state,
+.sivels-listing-page .rm-csh-error-state,
+.sivels-listing-page .rm-csh-empty-state {
+  color: var(--sivels-text-muted);
+}
+
+.sivels-listing-page .pagination,
+.sivels-listing-page .agent-pagination,
+.sivels-listing-page .operations-new-applications-pagination {
+  border-top-color: var(--sivels-border-light);
+}
+
+@media (max-width: 760px) {
+  .sivels-listing-page table.data-table,
+  .sivels-listing-page .submitted-customers-table,
+  .sivels-listing-page .pending-loans-table,
+  .sivels-listing-page .history-table,
+  .sivels-listing-page .rm-csh-table,
+  .sivels-listing-page table[class*="operations-new-applications-table"],
+  .sivels-listing-page table[class*="operations-further-disbursement-table"] {
+    min-width: 780px;
+  }
+}
+
+/* Keep the migrated Back Office toolbar compact after legacy page rules are
+ * loaded later in the module bundle. */
+.sivels-listing-page .bo-listing-toolbar {
+  flex-wrap: nowrap;
+  gap: 10px;
+  padding: 10px 12px;
+}
+
+.sivels-listing-page .bo-listing-toolbar > .bo-search-box,
+.sivels-listing-page .bo-listing-toolbar > .stc-search-bar {
+  flex: 1 1 240px;
+  min-width: 160px;
+  max-width: none;
+  width: auto;
+  height: 42px;
+  padding: 0 12px;
+}
+
+.sivels-listing-page .bo-listing-toolbar .bo-select-wrap,
+.sivels-listing-page .bo-listing-toolbar .stc-select-wrap,
+.sivels-listing-page .bo-listing-toolbar .bo-unified-date-box,
+.sivels-listing-page .bo-listing-toolbar .stc-unified-date-box {
+  height: 42px;
+  min-height: 42px;
+  box-sizing: border-box;
+}
+
+.sivels-listing-page .bo-listing-toolbar .bo-select-wrap,
+.sivels-listing-page .bo-listing-toolbar .stc-select-wrap {
+  min-width: 92px;
+}
+
+.sivels-listing-page .bo-listing-toolbar .bo-unified-date-box,
+.sivels-listing-page .bo-listing-toolbar .stc-unified-date-box {
+  min-width: 120px;
+}
+
+.sivels-listing-page .bo-listing-toolbar .bo-select-wrap select,
+.sivels-listing-page .bo-listing-toolbar .stc-select-wrap select,
+.sivels-listing-page .bo-listing-toolbar .bo-filter-select,
+.sivels-listing-page .bo-listing-toolbar .stc-filter-select {
+  height: 100%;
+  min-width: 0;
+  width: 100%;
+  padding: 0 4px;
+}
+
+.sivels-listing-page .bo-listing-toolbar .bo-btn-reset-filter,
+.sivels-listing-page .bo-listing-toolbar .stc-btn-reset-filter {
+  height: 42px;
+}
+
+@media (max-width: 1199px) {
+  .sivels-listing-page .bo-listing-toolbar {
+    flex-wrap: wrap;
+  }
+}

@@ -36,7 +36,7 @@
 }
 
 .master-page-size-select:focus {
-  border-color: #15803d;
+  border-color: var(--sivels-primary);
 }
 
 .master-pagination-text {
@@ -72,9 +72,9 @@
 }
 
 .master-pagination-btn.active {
-  background-color: #f0fdf4;
-  color: #15803d;
-  border-color: #dcfce7;
+  background-color: var(--sivels-primary-light);
+  color: var(--sivels-primary);
+  border-color: var(--sivels-primary-muted);
 }
 
 .master-pagination-btn:disabled {

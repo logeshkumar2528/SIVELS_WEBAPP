@@ -1,5 +1,3 @@
-@import url('https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&display=swap');
-
 html {
   scrollbar-gutter: stable;
 }
@@ -11,7 +9,7 @@ html {
 }
 
 body {
-  font-family: 'Inter', -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif;
+  font-family: var(--sivels-font-family);
   background-color: #F4F7F5;
   color: #1A2320;
   -webkit-font-smoothing: antialiased;

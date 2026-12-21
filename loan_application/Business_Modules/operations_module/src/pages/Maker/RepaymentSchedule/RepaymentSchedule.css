@@ -163,20 +163,23 @@
 .operations-repayment-kfs-status {
   margin: 0;
   padding: 8px 18px;
-  color: #315b40;
-  background: #f3faf4;
+  color: var(--sivels-status-approved-text);
+  background: var(--sivels-status-approved-bg);
+  border: 1px solid var(--sivels-status-approved-border);
   border-bottom: 1px solid #d5e3d8;
   font-size: 11px;
 }
 
 .operations-repayment-kfs-status--error {
-  color: #8f342f;
-  background: #fff2f0;
+  color: var(--sivels-status-rejected-text);
+  background: var(--sivels-status-rejected-bg);
+  border-color: var(--sivels-status-rejected-border);
 }
 
 .operations-repayment-kfs-status--warning {
-  color: #7b5b1c;
-  background: #fff9e8;
+  color: var(--sivels-status-pending-text);
+  background: var(--sivels-status-pending-bg);
+  border-color: var(--sivels-status-pending-border);
 }
 
 .operations-repayment-kfs-modal {
@@ -418,34 +421,39 @@
 
 .operations-repayment-payment-status--paid,
 .operations-repayment-payment-status--paid-frozen {
-  color: #166534;
-  background: #e4f1e8;
+  color: var(--sivels-status-approved-text);
+  background: var(--sivels-status-approved-bg);
+  border: 1px solid var(--sivels-status-approved-border);
 }
 
 .operations-repayment-payment-status--partial {
-  color: #8a5a00;
-  background: #fff3cd;
+  color: var(--sivels-status-pending-text);
+  background: var(--sivels-status-pending-bg);
+  border: 1px solid var(--sivels-status-pending-border);
 }
 
 .operations-repayment-payment-status--unpaid {
-  color: #52605a;
-  background: #eef2ef;
+  color: var(--sivels-status-draft-text);
+  background: var(--sivels-status-draft-bg);
+  border: 1px solid var(--sivels-status-draft-border);
 }
 
 .operations-repayment-payment-status--overdue {
-  color: #a33a2b;
-  background: #fde9e6;
+  color: var(--sivels-status-rejected-text);
+  background: var(--sivels-status-rejected-bg);
+  border: 1px solid var(--sivels-status-rejected-border);
 }
 
 .operations-repayment-payment-status--frozen {
-  color: #53627a;
-  background: #edf1f7;
+  color: var(--sivels-status-cancelled-text);
+  background: var(--sivels-status-cancelled-bg);
+  border: 1px solid var(--sivels-status-cancelled-border);
 }
 
 .operations-repayment-payment-status--unavailable {
-  color: #6b7d71;
-  background: #f4f6f4;
-  border: 1px solid #dfe6e0;
+  color: var(--sivels-status-draft-text);
+  background: var(--sivels-status-draft-bg);
+  border: 1px solid var(--sivels-status-draft-border);
 }
 
 .operations-repayment-history-table {
@@ -592,9 +600,9 @@
   gap: 8px;
   margin-bottom: 16px;
   padding: 12px 14px;
-  color: #315b40;
-  background: #eef7f0;
-  border: 1px solid #cfe2d3;
+  color: var(--sivels-status-approved-text);
+  background: var(--sivels-status-approved-bg);
+  border: 1px solid var(--sivels-status-approved-border);
   border-radius: 9px;
   font-size: 12px;
 }
@@ -610,15 +618,15 @@
 
 .operations-repayment-state--error,
 .operations-repayment-status--error {
-  color: #8f342f;
-  background: #fff2f0;
-  border-color: #efc4bf;
+  color: var(--sivels-status-rejected-text);
+  background: var(--sivels-status-rejected-bg);
+  border-color: var(--sivels-status-rejected-border);
 }
 
 .operations-repayment-status--warning {
-  color: #7b5b1c;
-  background: #fff9e8;
-  border-color: #ead8a5;
+  color: var(--sivels-status-pending-text);
+  background: var(--sivels-status-pending-bg);
+  border-color: var(--sivels-status-pending-border);
 }
 
 .operations-repayment-state--error button,

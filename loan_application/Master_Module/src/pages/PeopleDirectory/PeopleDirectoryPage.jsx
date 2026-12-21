@@ -2417,7 +2417,7 @@ export function PeopleDirectoryPage({ roleKey = 'agent' }) {
   };
 
   return (
-    <div className="people-directory-page">
+    <div className="people-directory-page sivels-page sivels-listing-page">
       <button
         type="button"
         className="people-dir-back-btn"

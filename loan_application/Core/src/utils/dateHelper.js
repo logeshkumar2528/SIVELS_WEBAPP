@@ -36,6 +36,85 @@ function toValidDate(value) {
   return date;
 }
 
+function isValidCalendarParts(year, month, day) {
+  if (!Number.isInteger(year) || !Number.isInteger(month) || !Number.isInteger(day)) return false;
+  if (month < 1 || month > 12 || day < 1 || day > 31) return false;
+
+  const date = new Date(Date.UTC(year, month - 1, day));
+  return date.getUTCFullYear() === year &&
+    date.getUTCMonth() === month - 1 &&
+    date.getUTCDate() === day;
+}
+
+function buildCalendarDateString(year, month, day) {
+  return `${String(year).padStart(4, '0')}-${String(month).padStart(2, '0')}-${String(day).padStart(2, '0')}`;
+}
+
+/**
+ * Normalizes a date-of-birth value to a calendar date without applying UTC
+ * conversion to date-only or timezone-less datetime values.
+ *
+ * Date-only values are intentionally handled before Date parsing. Timestamp
+ * values with an explicit offset are converted to the application's existing
+ * IST calendar convention, matching the existing Personal Information form.
+ */
+export function normalizeDateOfBirth(value) {
+  if (value === null || value === undefined || value === '') return '';
+
+  if (value instanceof Date) {
+    return getIstCalendarDateString(value) || '';
+  }
+
+  const raw = String(value).trim();
+  if (!raw) return '';
+
+  const isoPrefix = raw.match(/^(\d{4})-(\d{2})-(\d{2})(?:$|[T\s])/);
+  const ddMmYyyy = raw.match(/^(\d{2})-(\d{2})-(\d{4})(?:$|[T\s])/);
+
+  if (isoPrefix) {
+    const year = Number(isoPrefix[1]);
+    const month = Number(isoPrefix[2]);
+    const day = Number(isoPrefix[3]);
+    const hasExplicitTimezone = /(?:Z|[+-]\d{2}:?\d{2})$/i.test(raw);
+
+    // A date-only value or a timezone-less datetime carries its calendar date
+    // directly. Do not let Date parse it as UTC and shift the displayed day.
+    if (!hasExplicitTimezone && isValidCalendarParts(year, month, day)) {
+      return buildCalendarDateString(year, month, day);
+    }
+  }
+
+  if (ddMmYyyy) {
+    const day = Number(ddMmYyyy[1]);
+    const month = Number(ddMmYyyy[2]);
+    const year = Number(ddMmYyyy[3]);
+    if (isValidCalendarParts(year, month, day)) {
+      return buildCalendarDateString(year, month, day);
+    }
+  }
+
+  const parsed = toValidDate(raw);
+  return parsed ? (getIstCalendarDateString(parsed) || '') : '';
+}
+
+/** DD-MM-YYYY DOB display value. */
+export function formatDateOfBirth(value, fallback = '—') {
+  const normalized = normalizeDateOfBirth(value);
+  if (!normalized) return fallback;
+  const [year, month, day] = normalized.split('-');
+  return `${day}-${month}-${year}`;
+}
+
+/**
+ * Keeps the existing API timestamp shape while serializing a canonical DOB.
+ * Date-only values are represented at UTC midnight so their calendar date is
+ * stable across clients and the existing backend field contract is preserved.
+ */
+export function serializeDateOfBirth(value) {
+  const normalized = normalizeDateOfBirth(value);
+  return normalized ? `${normalized}T00:00:00.000Z` : null;
+}
+
 /** DD MMM YYYY — e.g. 04 Sep 2026 */
 export function formatDate(value, fallback = '—') {
   const date = toValidDate(value);

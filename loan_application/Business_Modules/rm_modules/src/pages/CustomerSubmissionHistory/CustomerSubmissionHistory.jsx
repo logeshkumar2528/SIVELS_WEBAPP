@@ -26,7 +26,7 @@ import { masterService } from '../../../../../Core/src/services/masterService';
 import axiosInstance from '../../../../../Core/src/api/axiosInstance';
 import { getCurrentRMContext } from '../../utils/rmContext';
 import { extractWorkflowStatus } from '../../../../../Core/src/utils/applicationWorkflowStatus';
-import { matchesRmStatusFilter, RM_WORKFLOW_CODES } from '../../utils/rmWorkflowStatus';
+import { getRmStatusVariant, matchesRmStatusFilter, RM_WORKFLOW_CODES } from '../../utils/rmWorkflowStatus';
 import { resolveApplicationOwnership } from '../../utils/ownershipHelper';
 import { resolveVerificationIdByCodeOrName } from '../../../../../Core/src/utils/verificationHelper';
 import { matchesListingDateCriteria } from '../../utils/dateHelper';
@@ -841,20 +841,28 @@ export default function CustomerSubmissionHistory() {
     navigate(ROUTES.ADD_CUSTOMER);
   };
 
-  const getStatusType = (status) => {
-    const s = String(status ?? '').toLowerCase();
-    if (s.includes('pending')) return 'pending-rm';
-    if (s.includes('review')) return 'under-review';
-    if (s.includes('return') || s.includes('reject')) return 'returned-rm';
-    if (s.includes('approve') || s.includes('success') || s.includes('logged to ho')) return 'approved-rm';
-    if (s.includes('submit')) return 'submitted';
-    if (s.includes('draft') || s.includes('new')) return 'new-rm';
-    return 'default';
+  const getStatusType = (workflowStatus) => {
+    switch (getRmStatusVariant(workflowStatus)) {
+      case 'pending':
+        return 'pending-rm';
+      case 'progress':
+        return 'under-review';
+      case 'returned':
+      case 'rejected':
+        return 'returned-rm';
+      case 'approved':
+        return 'approved-rm';
+      case 'submitted':
+      case 'new':
+        return 'submitted';
+      default:
+        return 'default';
+    }
   };
 
   const renderStatusBadge = (workflowStatus) => {
     const displayStatus = workflowStatus?.workflowStatusName || 'Status unavailable';
-    const type = getStatusType(displayStatus);
+    const type = getStatusType(workflowStatus);
 
     switch (type) {
       case 'pending-rm':
@@ -916,7 +924,7 @@ export default function CustomerSubmissionHistory() {
   };
 
   return (
-    <div className="rm-csh-page">
+    <div className="rm-csh-page sivels-page sivels-listing-page">
       {/* Session Identity Notice if RM ID is missing */}
       {!currentRmId && (
         <div className="rm-add-customer-banner rm-add-customer-banner--warning">

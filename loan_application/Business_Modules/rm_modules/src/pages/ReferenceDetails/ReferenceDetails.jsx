@@ -74,7 +74,7 @@ function ReferenceCard({
       <div className="aw-mini-card__body">
         <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(220px, 1fr))', gap: '14px', alignItems: 'start' }}>
           <div className="aw-field">
-            <label className="form-label">Name</label>
+            <label className="form-label">Name <span className="rm-required-star">*</span></label>
             <div className="aw-input-wrapper">
               <User className="aw-input-icon" size={14} />
               <input
@@ -86,7 +86,7 @@ function ReferenceCard({
             {errors.fullName && <span className="aw-field-error">{errors.fullName}</span>}
           </div>
           <div className="aw-field">
-            <label className="form-label">Relationship</label>
+            <label className="form-label">Relationship <span className="rm-required-star">*</span></label>
             <div className="aw-input-wrapper">
               <Select
                 error={!!errors.relationship}
@@ -101,7 +101,7 @@ function ReferenceCard({
             {errors.relationship && <span className="aw-field-error">{errors.relationship}</span>}
           </div>
           <div className="aw-field">
-            <label className="form-label">Mobile No.</label>
+            <label className="form-label">Mobile No. <span className="rm-required-star">*</span></label>
             <div className="aw-input-wrapper">
               <Phone className="aw-input-icon" size={14} />
               <input
@@ -115,7 +115,7 @@ function ReferenceCard({
             {errors.mobileNo && <span className="aw-field-error">{errors.mobileNo}</span>}
           </div>
           <div className="aw-field">
-            <label className="form-label">Address</label>
+            <label className="form-label">Address <span className="rm-required-star">*</span></label>
             <div className="aw-input-wrapper">
               <MapPin className="aw-input-icon" size={14} />
               <input

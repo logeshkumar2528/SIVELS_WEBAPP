@@ -298,24 +298,24 @@
   align-items: center;
   min-height: 25px;
   padding: 0 8px;
-  color: #14532d;
-  background: #ecfdf3;
-  border: 1px solid #bbf7d0;
+  color: var(--sivels-status-approved-text);
+  background: var(--sivels-status-approved-bg);
+  border: 1px solid var(--sivels-status-approved-border);
   border-radius: 999px;
   font-size: 0.68rem;
   font-weight: 700;
 }
 
 .operations-foreclosure-interim-chip {
-  color: #7c4a03;
-  background: #fffbeb;
-  border-color: #fde68a;
+  color: var(--sivels-status-disbursed-text);
+  background: var(--sivels-status-disbursed-bg);
+  border-color: var(--sivels-status-disbursed-border);
 }
 
 .operations-foreclosure-outdated-badge {
-  color: #92400e;
-  background: #fffbeb;
-  border-color: #fde68a;
+  color: var(--sivels-status-pending-text);
+  background: var(--sivels-status-pending-bg);
+  border-color: var(--sivels-status-pending-border);
 }
 
 .operations-foreclosure-empty,

@@ -257,7 +257,7 @@ function SubmittedCustomers() {
   }
 
   return (
-    <section className="submitted-customers" aria-labelledby="submitted-customers-title">
+    <section className="submitted-customers sivels-page sivels-listing-page" aria-labelledby="submitted-customers-title">
       <div className="submitted-customers-header">
         <div>
           <h2 id="submitted-customers-title">Submitted Customers</h2>

@@ -12,8 +12,8 @@
 }
 
 .master-search:focus-within {
-  border-color: #15803d;
-  box-shadow: 0 0 0 2px rgba(21, 128, 61, 0.1);
+  border-color: var(--sivels-primary);
+  box-shadow: 0 0 0 2px color-mix(in srgb, var(--sivels-primary) 10%, transparent);
 }
 
 .master-search-icon {
@@ -60,6 +60,6 @@
 }
 
 .master-search-clear:focus-visible {
-  outline: 2px solid #15803d;
+  outline: 2px solid var(--sivels-primary);
   outline-offset: 2px;
 }

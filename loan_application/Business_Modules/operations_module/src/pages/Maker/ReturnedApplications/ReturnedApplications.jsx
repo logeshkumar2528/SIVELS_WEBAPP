@@ -15,6 +15,7 @@ import {
   getWorkflowStatusName,
 } from '../../../components/operationsDashboardUtils';
 import { matchesOperationsDateRange } from '../../../components/operationsDateUtils';
+import { getSivelsStatusClassName } from '../../../../../../Core/src/utils/statusPresentation';
 import '../NewApplications/NewApplications.css';
 import './ReturnedApplications.css';
 
@@ -103,7 +104,7 @@ export default function ReturnedApplications() {
 
   return (
     <OperationsLayout title="Returned Applications" subtitle="Operations Maker workflow">
-      <div className="operations-new-applications-page">
+      <div className="operations-new-applications-page sivels-page sivels-listing-page">
         <section className="operations-new-applications-card" aria-label="Returned Applications list">
           <div className="operations-new-applications-toolbar">
             <label className="operations-new-applications-search-field">
@@ -171,7 +172,7 @@ export default function ReturnedApplications() {
                       <td>{getLoanAccountNumber(application) || '—'}</td>
                       <td>{readValue(application, 'returnRemarks', 'ReturnRemarks') || '—'}</td>
                       <td>{readValue(application, 'returnedSteps', 'ReturnedSteps') || '—'}</td>
-                      <td><span className="operations-new-applications-status"><span className="operations-new-applications-status-chip">{application.furtherDisbursementRequestId ? 'Further Disbursement Returned' : getWorkflowStatusName(application) || 'RETURNED_TO_MAKER'}</span></span></td>
+                      <td><span className="operations-new-applications-status"><span className={`operations-new-applications-status-chip ${getSivelsStatusClassName(application.furtherDisbursementRequestId ? 'RETURNED' : application.workflowStatusCode || application.status)}`}>{application.furtherDisbursementRequestId ? 'Further Disbursement Returned' : getWorkflowStatusName(application) || 'RETURNED_TO_MAKER'}</span></span></td>
                       <td><button type="button" className="operations-new-applications-document-button" onClick={() => openHistory(application)} aria-label={`View history for ${application.fullName || application.agentCustomerId}`}><History size={15} aria-hidden="true" /></button></td>
                       <td><button type="button" className="operations-new-applications-verify-button" onClick={() => application.furtherDisbursementRequestId
                         ? navigate(buildOperationsRoute(ROUTES.MAKER_LOAN_BASIC_DETAILS, {

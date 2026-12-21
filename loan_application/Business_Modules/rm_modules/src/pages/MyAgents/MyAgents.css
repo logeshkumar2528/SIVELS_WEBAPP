@@ -145,7 +145,7 @@
   padding: 10px 12px;
   font-size: 11px;
   font-weight: 700;
-  color: #0f7a4c;
+  color: var(--sivels-primary);
   text-transform: uppercase;
   letter-spacing: 0.4px;
   vertical-align: middle;
@@ -348,7 +348,7 @@
 .agent-detail-section-title {
   font-size: 12px;
   font-weight: 700;
-  color: #0f7a4c;
+  color: var(--sivels-primary);
   text-transform: uppercase;
   letter-spacing: 0.05em;
 }
@@ -359,9 +359,9 @@
   gap: 14px;
   padding: 16px 18px;
   border-radius: 16px;
-  background: linear-gradient(135deg, #0f7a4c 0%, #13613f 100%);
+  background: linear-gradient(135deg, var(--sivels-primary) 0%, var(--sivels-primary-hover) 100%);
   color: #ffffff;
-  box-shadow: 0 10px 24px rgba(15, 122, 76, 0.18);
+  box-shadow: 0 10px 24px color-mix(in srgb, var(--sivels-primary) 18%, transparent);
 }
 
 .agent-detail-avatar-wrap {

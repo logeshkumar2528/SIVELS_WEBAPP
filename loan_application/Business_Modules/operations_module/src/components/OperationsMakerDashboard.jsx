@@ -16,6 +16,7 @@ import {
 } from 'lucide-react';
 import { useNavigate } from 'react-router-dom';
 import { useOperationsApplication } from '../context/OperationsApplicationContext';
+import { getSivelsStatusClassName } from '../../../../Core/src/utils/statusPresentation';
 import { buildApplicationRoute, ROUTES } from '../config/routeConfig';
 import {
   combineDashboardApplications,
@@ -276,7 +277,7 @@ function RecentApplications({ applications, searchTerm, setSearchTerm, statusFil
                   <td>{getLoanAccountNumber(application) || '—'}</td>
                   <td>{getLoanProductName(application) || '—'}</td>
                   <td>{formatDashboardAmount(getSanctionedLoanAmount(application))}</td>
-                  <td><span className="operations-maker-dashboard-status">{getWorkflowStatusName(application) || '—'}</span></td>
+                  <td><span className={`operations-maker-dashboard-status ${getSivelsStatusClassName(application.workflowStatusCode || application.operationsStatus || application.status)}`}>{getWorkflowStatusName(application) || '—'}</span></td>
                   <td>{formatDashboardDate(getReceivedDate(application))}</td>
                   <td>
                     {application.queueType === 'New' ? (
