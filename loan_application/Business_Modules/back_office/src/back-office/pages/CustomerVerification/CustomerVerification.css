@@ -14837,3 +14837,15 @@
   margin: 16px 0 0;
   color: #64748b;
 }
+
+/* Hide browser number input spinners across Step 9 (Banking Workspace) */
+.bo-cv-banking-workspace input[type="number"]::-webkit-inner-spin-button,
+.bo-cv-banking-workspace input[type="number"]::-webkit-outer-spin-button {
+  -webkit-appearance: none;
+  margin: 0;
+}
+
+.bo-cv-banking-workspace input[type="number"] {
+  -moz-appearance: textfield;
+  appearance: textfield;
+}
