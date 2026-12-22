@@ -3386,6 +3386,7 @@ export default function CustomerVerification({
             ccaAmount: existing.ccaAmount ?? 0,
             taAmount: existing.taAmount ?? 0,
             incentiveAmount: existing.incentiveAmount ?? 0,
+            othersAmount: existing.othersAmount ?? 0,
             deductionAmount: existing.deductionAmount ?? 0,
             incentivePercentApplied: existing.incentivePercentApplied ?? 0,
             consideredIncentiveAmount: consInc,
@@ -3408,6 +3409,7 @@ export default function CustomerVerification({
             ccaAmount: '',
             taAmount: '',
             incentiveAmount: '',
+            othersAmount: '',
             deductionAmount: '',
             incentivePercentApplied: 50,
             consideredIncentiveAmount: null,
@@ -3436,6 +3438,7 @@ export default function CustomerVerification({
           ccaAmount: '',
           taAmount: '',
           incentiveAmount: '',
+          othersAmount: '',
           deductionAmount: '',
           incentivePercentApplied: 50,
           consideredIncentiveAmount: null,
@@ -3484,6 +3487,7 @@ export default function CustomerVerification({
         ccaAmount: '',
         taAmount: '',
         incentiveAmount: '',
+        othersAmount: '',
         deductionAmount: '',
         incentivePercentApplied: 50,
         consideredIncentiveAmount: null,
@@ -3549,6 +3553,7 @@ export default function CustomerVerification({
         (Number(row.ccaAmount) || 0) +
         (Number(row.taAmount) || 0) +
         consideredIncentive +
+        (Number(row.othersAmount) || 0) -
         (Number(row.deductionAmount) || 0);
 
       row.errorMsg = null;
@@ -3622,10 +3627,33 @@ export default function CustomerVerification({
           message: `Basic Salary is required for Row ${i + 1} (${row.monthDisplay || 'Selected Month'}).`,
         };
       }
-      if (Number(row.basicAmount) < 0) {
+      if (
+        Number(row.basicAmount) < 0 ||
+        (Number(row.hraAmount) || 0) < 0 ||
+        (Number(row.ccaAmount) || 0) < 0 ||
+        (Number(row.taAmount) || 0) < 0 ||
+        (Number(row.incentiveAmount) || 0) < 0 ||
+        (Number(row.othersAmount) || 0) < 0 ||
+        (Number(row.deductionAmount) || 0) < 0
+      ) {
         return {
           success: false,
-          message: `Basic Salary cannot be negative for Row ${i + 1}.`,
+          message: `Salary income values cannot be negative for Row ${i + 1} (${row.monthDisplay || 'Selected Month'}).`,
+        };
+      }
+      const rowConsideredIncentive =
+        ((Number(row.incentiveAmount) || 0) * (Number(row.incentivePercentApplied) || 0)) / 100;
+      const rowGrossIncome =
+        (Number(row.basicAmount) || 0) +
+        (Number(row.hraAmount) || 0) +
+        (Number(row.ccaAmount) || 0) +
+        (Number(row.taAmount) || 0) +
+        rowConsideredIncentive +
+        (Number(row.othersAmount) || 0);
+      if ((Number(row.deductionAmount) || 0) > rowGrossIncome) {
+        return {
+          success: false,
+          message: `Deductions cannot exceed the total salary income for Row ${i + 1} (${row.monthDisplay || 'Selected Month'}).`,
         };
       }
     }
@@ -3665,6 +3693,7 @@ export default function CustomerVerification({
         ccaAmount: Number(row.ccaAmount) || 0,
         taAmount: Number(row.taAmount) || 0,
         incentiveAmount: Number(row.incentiveAmount) || 0,
+        othersAmount: Number(row.othersAmount) || 0,
         deductionAmount: Number(row.deductionAmount) || 0,
         incentivePercentApplied: Number(row.incentivePercentApplied) || 0,
         salarySlipPath: resolvedSalarySlipPath || null,
@@ -3699,6 +3728,7 @@ export default function CustomerVerification({
         ccaAmount: Number(row.ccaAmount) || 0,
         taAmount: Number(row.taAmount) || 0,
         incentiveAmount: Number(row.incentiveAmount) || 0,
+        othersAmount: Number(row.othersAmount) || 0,
         deductionAmount: Number(row.deductionAmount) || 0,
         incentivePercentApplied: Number(row.incentivePercentApplied) || 0,
         salarySlipPath: resolvedSalarySlipPath || null,
@@ -16187,16 +16217,17 @@ export default function CustomerVerification({
                       <table className="bo-cv-salary-table" aria-label="Manual Salary Income Breakdown">
                         <thead>
                           <tr>
-                            <th className="th-month" style={{ width: '10.5%' }}>Month</th>
-                            <th className="th-num" style={{ width: '9.5%' }}>Basic (₹)</th>
-                            <th className="th-num" style={{ width: '8.5%' }}>HRA (₹)</th>
-                            <th className="th-num" style={{ width: '8%' }}>CCA (₹)</th>
-                            <th className="th-num" style={{ width: '8%' }}>TA (₹)</th>
-                            <th className="th-num" style={{ width: '9.5%' }}>Incentive (₹)</th>
-                            <th className="th-num" style={{ width: '7.5%' }}>Inc %</th>
-                            <th className="th-num" style={{ width: '9%' }}>Deductions (₹)</th>
-                            <th className="th-num th-readonly" style={{ width: '13%' }}>Cons. Incentive (₹)</th>
-                            <th className="th-num th-readonly" style={{ width: '13%' }}>Cons. Income (₹)</th>
+                            <th className="th-month" style={{ width: '9.5%' }}>Month</th>
+                            <th className="th-num" style={{ width: '8.5%' }}>Basic (₹)</th>
+                            <th className="th-num" style={{ width: '7.5%' }}>HRA (₹)</th>
+                            <th className="th-num" style={{ width: '7.5%' }}>CCA (₹)</th>
+                            <th className="th-num" style={{ width: '7.5%' }}>DA (₹)</th>
+                            <th className="th-num" style={{ width: '8.5%' }}>Incentive (₹)</th>
+                            <th className="th-num" style={{ width: '6.5%' }}>Inc %</th>
+                            <th className="th-num" style={{ width: '8%' }}>Others (₹)</th>
+                            <th className="th-num" style={{ width: '8.5%' }}>Deductions (₹)</th>
+                            <th className="th-num th-readonly" style={{ width: '12%' }}>Cons. Incentive (₹)</th>
+                            <th className="th-num th-readonly" style={{ width: '12.5%' }}>Cons. Income (₹)</th>
                             {salaryRows.length > 3 && <th className="th-action" style={{ width: '3.5%' }}>Action</th>}
                           </tr>
                         </thead>
@@ -16297,6 +16328,19 @@ export default function CustomerVerification({
                                     onChange={(e) => handleSalaryRowChange(idx, 'incentivePercentApplied', e.target.value)}
                                     disabled={salarySaving}
                                     aria-label={`Incentive Percent Applied for Row ${idx + 1}`}
+                                  />
+                                </td>
+                                <td className="td-num">
+                                  <input
+                                    type="number"
+                                    min="0"
+                                    step="100"
+                                    placeholder="0"
+                                    className="bo-cv-salary-input"
+                                    value={row.othersAmount === 0 ? '0' : row.othersAmount || ''}
+                                    onChange={(e) => handleSalaryRowChange(idx, 'othersAmount', e.target.value)}
+                                    disabled={salarySaving}
+                                    aria-label={`Others for Row ${idx + 1}`}
                                   />
                                 </td>
                                 <td className="td-num">
@@ -17567,9 +17611,10 @@ export default function CustomerVerification({
                               <th className="th-num">Basic (₹)</th>
                               <th className="th-num">HRA (₹)</th>
                               <th className="th-num">CCA (₹)</th>
-                              <th className="th-num">TA (₹)</th>
+                              <th className="th-num">DA (₹)</th>
                               <th className="th-num">Incentive (₹)</th>
                               <th className="th-num">Incentive Applied (%)</th>
+                              <th className="th-num">Others (₹)</th>
                               <th className="th-num">Deductions (₹)</th>
                               <th className="th-num th-readonly">Considered Incentive (₹)</th>
                               <th className="th-num th-readonly">Considered Income (₹)</th>
@@ -17673,6 +17718,19 @@ export default function CustomerVerification({
                                       onChange={(e) => handleSalaryRowChange(idx, 'incentivePercentApplied', e.target.value)}
                                       disabled={salarySaving}
                                       aria-label={`Incentive Percent Applied for Row ${idx + 1}`}
+                                    />
+                                  </td>
+                                  <td className="td-num">
+                                    <input
+                                      type="number"
+                                      min="0"
+                                      step="100"
+                                      placeholder="0"
+                                      className="bo-cv-salary-input"
+                                      value={row.othersAmount === 0 ? '0' : row.othersAmount || ''}
+                                      onChange={(e) => handleSalaryRowChange(idx, 'othersAmount', e.target.value)}
+                                      disabled={salarySaving}
+                                      aria-label={`Others for Row ${idx + 1}`}
                                     />
                                   </td>
                                   <td className="td-num">
@@ -20545,7 +20603,12 @@ export default function CustomerVerification({
                   <div style={{ textAlign: 'center', padding: '24px', color: '#64748b', fontSize: '0.84rem' }}>
                     Loading workflow transition logs...
                   </div>
-                ) : workflowHistory.length === 0 ? (
+                ) : (() => {
+                  const visibleWorkflowHistory = workflowHistory.filter((item) => {
+                    const roleVal = String(item.performedByRole || item.PerformedByRole || '').trim().toLowerCase();
+                    return roleVal !== 'agent';
+                  });
+                  return visibleWorkflowHistory.length === 0 ? (
                   <div style={{ textAlign: 'center', padding: '24px 16px', border: '1px dashed #cbd5e1', borderRadius: '7px', color: '#64748b' }}>
                     <div style={{ fontSize: '1.2rem', marginBottom: '4px' }}>📋</div>
                     <strong style={{ fontSize: '0.86rem', color: '#334155' }}>No Previous Workflow Transitions</strong>
@@ -20555,7 +20618,7 @@ export default function CustomerVerification({
                   </div>
                 ) : (
                   <div className="bo-cv-audit-list">
-                    {workflowHistory.map((item, idx) => {
+                    {visibleWorkflowHistory.map((item, idx) => {
                       const actionType = String(item.actionType || item.ActionType || '').toLowerCase();
                       const isReturn = actionType.includes('return') || item.nextStatus === 6;
                       const isCredit = actionType.includes('credit') || item.nextStatus === 3;
@@ -20633,7 +20696,8 @@ export default function CustomerVerification({
                       );
                     })}
                   </div>
-                )}
+                );
+                })()}
               </div>
             </div>
           )}
