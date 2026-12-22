@@ -6,7 +6,7 @@
  *
  * Responsibilities:
  *   - Render the hamburger menu toggle (controls sidebar on mobile/tablet).
- *   - Display the current page title and subtitle.
+ *   - Display the current page title.
  *   - Display a formatted date with calendar icon.
  *   - Render the notification bell with an unread count badge.
  *   - Render the user avatar, name, role, and a dropdown trigger.
@@ -14,7 +14,6 @@
  *
  * Props:
  *   title               {string}   — Current page heading (e.g. "Back Office Dashboard")
- *   subtitle            {string}   — Page subheading (e.g. "Welcome back!...")
  *   date                {string}   — Formatted date string (e.g. "05 Jun 2025")
  *   notificationCount   {number}   — Unread notification count; 0 hides the badge
  *   user                {Object}   — { name: string, role: string, avatarUrl?: string }
@@ -88,7 +87,6 @@ function UserAvatar({ name = '', imageRole = 'BackOffice', id = null, avatarUrl 
 ========================================== */
 const Header = memo(function Header({
   title               = '',
-  subtitle            = '',
   date                = '',
   notificationCount   = 0,
   user                = { name: '', role: '' },
@@ -123,7 +121,6 @@ const Header = memo(function Header({
 
         <div className="header-title-group">
           <h1 className="header-title">{title}</h1>
-          {subtitle && <p className="header-subtitle">{subtitle}</p>}
         </div>
       </div>
 

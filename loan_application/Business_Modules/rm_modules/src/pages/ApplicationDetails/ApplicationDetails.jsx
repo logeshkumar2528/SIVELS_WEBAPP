@@ -1323,7 +1323,9 @@ export default function ApplicationDetails() {
               </div>
             </div>
             <div style={{ display: 'flex', alignItems: 'center', gap: '10px' }}>
-              <StatusBadge workflowStatus={workflowStatus} />
+              {workflowStatus?.hasDetailedWorkflowStatus && (
+                <StatusBadge workflowStatus={workflowStatus} />
+              )}
               <Button
                 variant="secondary"
                 size="sm"

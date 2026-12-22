@@ -1,5 +1,5 @@
 import React, { useState, useEffect } from 'react';
-import { RefreshCw, Plus, Edit, Trash2, Search, FileText, CheckCircle2 } from 'lucide-react';
+import { Plus, Edit, Trash2, Search, FileText, CheckCircle2 } from 'lucide-react';
 import DashboardLayout from '../../components/layout/DashboardLayout/DashboardLayout';
 import { TableSkeleton, TableEmpty, TableError } from '../../components/common/TableStates/TableStates';
 import ConfirmModal from '../../components/common/ConfirmModal/ConfirmModal';
@@ -264,9 +264,6 @@ const EmploymentTypeDocumentMapping = () => {
               <option value="inactive">Inactive</option>
             </select>
 
-            <button className="std-btn" onClick={() => fetchMappings(empTypeFilter)} style={{ display: 'flex', alignItems: 'center', gap: '0.5rem' }}>
-              <RefreshCw size={14} /> Refresh
-            </button>
           </div>
           
           <div className="std-table-wrapper" style={{ overflowX: 'auto' }}>

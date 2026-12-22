@@ -9,6 +9,8 @@
 .sivels-page {
   width: 100%;
   min-width: 0;
+  min-height: 0;
+  max-width: 100%;
   color: var(--sivels-text-primary);
   font-family: var(--sivels-font-family);
   line-height: var(--sivels-line-height-normal);
@@ -65,6 +67,8 @@
 .bo-listing-toolbar {
   display: flex;
   align-items: center;
+  flex-wrap: wrap;
+  gap: 10px;
   min-width: 0;
   width: 100%;
 }
@@ -117,17 +121,19 @@
 
 .bo-listing-toolbar .bo-unified-date-box,
 .bo-listing-toolbar .stc-unified-date-box {
-  flex: 0 1 150px;
-  max-width: 166px;
+  flex: 0 1 190px;
+  min-width: 190px;
+  max-width: 220px;
   padding: 0 8px;
   gap: 5px;
-  overflow: hidden;
+  overflow: visible;
 }
 
 .bo-listing-toolbar .bo-date-input,
 .bo-listing-toolbar .stc-date-input {
+  flex: 1 1 auto;
   min-width: 0;
-  width: 100%;
+  width: auto;
   font-family: var(--sivels-font-family);
   font-size: var(--sivels-font-size-control);
 }
@@ -166,6 +172,12 @@
   .bo-listing-toolbar > .bo-district-chips {
     max-width: 100%;
   }
+
+  .bo-listing-toolbar .bo-unified-date-box,
+  .bo-listing-toolbar .stc-unified-date-box {
+    flex: 1 1 190px;
+    max-width: none;
+  }
 }
 
 @media (max-width: 640px) {
@@ -181,6 +193,12 @@
   .bo-listing-toolbar .stc-unified-date-box {
     flex: 1 1 145px;
     max-width: none;
+  }
+
+  .bo-listing-toolbar .bo-unified-date-box,
+  .bo-listing-toolbar .stc-unified-date-box {
+    min-width: 0;
+    flex-basis: 100%;
   }
 
   .bo-listing-toolbar .bo-filter-summary,
@@ -375,6 +393,9 @@
 
 .sivels-listing-page .bo-search-box,
 .sivels-listing-page .stc-search-bar {
+  position: relative;
+  display: flex;
+  align-items: center;
   min-width: 0;
   height: var(--sivels-control-height);
   max-width: 380px;
@@ -388,8 +409,30 @@
 .sivels-listing-page .bo-search-input,
 .sivels-listing-page .stc-search-input {
   min-width: 0;
+  width: 100%;
+  height: 100%;
+  margin: 0;
+  padding: 0 12px 0 34px;
   color: var(--sivels-text-primary);
   font-size: var(--sivels-font-sm);
+}
+
+.sivels-listing-page .stc-search-icon {
+  position: absolute;
+  left: 12px;
+  color: var(--sivels-text-muted);
+  pointer-events: none;
+}
+
+/* The toolbar wrapper is the visual owner of search-control borders. Keep
+ * the nested input transparent so legacy page rules cannot create a second
+ * inset border or focus ring. */
+.sivels-listing-page .bo-listing-toolbar .bo-search-input,
+.sivels-listing-page .bo-listing-toolbar .stc-search-input {
+  border: 0;
+  box-shadow: none;
+  background: transparent;
+  outline: 0;
 }
 
 .sivels-listing-page .bo-select-wrap,
@@ -399,6 +442,63 @@
   background: var(--sivels-surface);
   border-color: var(--sivels-border);
   border-radius: var(--sivels-radius-md);
+}
+
+.sivels-listing-page .stc-unified-date-box {
+  position: relative;
+  display: inline-flex;
+  align-items: center;
+  cursor: pointer;
+}
+
+.sivels-listing-page .stc-date-icon {
+  flex: 0 0 auto;
+  color: var(--sivels-text-muted);
+  pointer-events: none;
+}
+
+.sivels-listing-page .stc-date-prefix {
+  flex: 0 0 auto;
+  color: var(--sivels-text-secondary);
+  font-size: var(--sivels-font-size-label);
+  font-weight: var(--sivels-font-weight-semibold);
+  line-height: 1;
+  white-space: nowrap;
+  user-select: none;
+}
+
+/* Select and date wrappers own their single control border. Nested native
+ * controls remain transparent while retaining their native arrows/calendar
+ * affordances and accessible focus through :focus-within below. */
+.sivels-listing-page .bo-listing-toolbar .bo-select-wrap,
+.sivels-listing-page .bo-listing-toolbar .stc-select-wrap,
+.sivels-listing-page .bo-listing-toolbar .bo-unified-date-box,
+.sivels-listing-page .bo-listing-toolbar .stc-unified-date-box {
+  border: 1px solid var(--sivels-border);
+  box-shadow: none;
+  background: var(--sivels-surface);
+}
+
+.sivels-listing-page .bo-listing-toolbar .bo-select-wrap select,
+.sivels-listing-page .bo-listing-toolbar .stc-select-wrap select,
+.sivels-listing-page .bo-listing-toolbar .bo-filter-select,
+.sivels-listing-page .bo-listing-toolbar .stc-filter-select,
+.sivels-listing-page .bo-listing-toolbar .bo-date-input,
+.sivels-listing-page .bo-listing-toolbar .stc-date-input {
+  border: 0;
+  box-shadow: none;
+  background: transparent;
+  outline: 0;
+}
+
+.sivels-listing-page .bo-listing-toolbar .bo-search-box:focus-within,
+.sivels-listing-page .bo-listing-toolbar .stc-search-bar:focus-within,
+.sivels-listing-page .bo-listing-toolbar .bo-select-wrap:focus-within,
+.sivels-listing-page .bo-listing-toolbar .stc-select-wrap:focus-within,
+.sivels-listing-page .bo-listing-toolbar .bo-unified-date-box:focus-within,
+.sivels-listing-page .bo-listing-toolbar .stc-unified-date-box:focus-within {
+  border-color: var(--sivels-primary);
+  box-shadow: 0 0 0 3px color-mix(in srgb, var(--sivels-primary) 10%, transparent);
 }
 
 .sivels-listing-page .bo-chip {
@@ -1191,7 +1291,7 @@
 /* Keep the migrated Back Office toolbar compact after legacy page rules are
  * loaded later in the module bundle. */
 .sivels-listing-page .bo-listing-toolbar {
-  flex-wrap: nowrap;
+  flex-wrap: wrap;
   gap: 10px;
   padding: 10px 12px;
 }
@@ -1212,17 +1312,20 @@
 .sivels-listing-page .bo-listing-toolbar .stc-unified-date-box {
   height: 42px;
   min-height: 42px;
+  min-width: 190px;
+  max-width: 220px;
   box-sizing: border-box;
+  overflow: visible;
 }
 
 .sivels-listing-page .bo-listing-toolbar .bo-select-wrap,
 .sivels-listing-page .bo-listing-toolbar .stc-select-wrap {
-  min-width: 92px;
+  min-width: 132px;
 }
 
 .sivels-listing-page .bo-listing-toolbar .bo-unified-date-box,
 .sivels-listing-page .bo-listing-toolbar .stc-unified-date-box {
-  min-width: 120px;
+  min-width: 190px;
 }
 
 .sivels-listing-page .bo-listing-toolbar .bo-select-wrap select,
@@ -1240,8 +1343,165 @@
   height: 42px;
 }
 
+/* Module-neutral application queue toolbar. Credit Manager and other queue
+ * consumers keep the historical stc-filter-row wrappers for markup
+ * compatibility; flatten those wrappers so the shared controls participate
+ * in one horizontal toolbar instead of becoming stacked block rows. */
+.sivels-listing-page .stc-controls-card {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  width: 100%;
+  min-width: 0;
+  max-width: 100%;
+  gap: 10px;
+  box-sizing: border-box;
+}
+
+.sivels-listing-page .stc-controls-card > .stc-filter-row-top,
+.sivels-listing-page .stc-controls-card > .stc-filter-row-bottom {
+  display: contents;
+}
+
+.sivels-listing-page .stc-controls-card .stc-search-bar {
+  order: 1;
+  flex: 1 1 240px;
+  min-width: 160px;
+  max-width: none;
+  width: auto;
+  height: 42px;
+  box-sizing: border-box;
+}
+
+.sivels-listing-page .stc-controls-card .stc-select-wrap {
+  order: 2;
+  display: flex;
+  align-items: center;
+  flex: 0 1 128px;
+  min-width: 132px;
+  max-width: 170px;
+  height: 42px;
+  min-height: 42px;
+  padding: 0 8px;
+  gap: 6px;
+  overflow: visible;
+  box-sizing: border-box;
+  border: 1px solid var(--sivels-border);
+  border-radius: var(--sivels-radius-md);
+  background: var(--sivels-surface);
+  box-shadow: none;
+}
+
+.sivels-listing-page .stc-controls-card .stc-unified-date-box {
+  order: 2;
+  flex: 0 1 190px;
+  min-width: 190px;
+  max-width: 220px;
+  height: 42px;
+  min-height: 42px;
+  padding: 0 8px;
+  gap: 5px;
+  overflow: visible;
+  box-sizing: border-box;
+  border: 1px solid var(--sivels-border);
+  border-radius: var(--sivels-radius-md);
+  background: var(--sivels-surface);
+  box-shadow: none;
+}
+
+.sivels-listing-page .stc-controls-card .stc-search-input,
+.sivels-listing-page .stc-controls-card .stc-filter-select,
+.sivels-listing-page .stc-controls-card .stc-select-wrap select,
+.sivels-listing-page .stc-controls-card .stc-date-input {
+  min-width: 0;
+  border: 0;
+  box-shadow: none;
+  background: transparent;
+  outline: 0;
+}
+
+.sivels-listing-page .stc-controls-card .stc-filter-select,
+.sivels-listing-page .stc-controls-card .stc-select-wrap select {
+  width: 100%;
+  height: 100%;
+  padding: 0 4px;
+  font-family: var(--sivels-font-family);
+  font-size: var(--sivels-font-size-control);
+  line-height: var(--sivels-line-height-normal);
+  text-overflow: ellipsis;
+}
+
+.sivels-listing-page .stc-controls-card .stc-date-input {
+  flex: 1 1 auto;
+  width: auto;
+  min-width: 0;
+  height: 100%;
+  padding: 0;
+  font-family: var(--sivels-font-family);
+  font-size: var(--sivels-font-size-control);
+}
+
+.sivels-listing-page .stc-controls-card .stc-btn-reset-filter {
+  order: 2;
+  flex: 0 0 auto;
+  height: 42px;
+}
+
+.sivels-listing-page .stc-controls-card .stc-count-badge {
+  order: 3;
+  flex: 0 0 auto;
+  min-width: max-content;
+  margin-left: auto;
+  white-space: nowrap;
+}
+
+.sivels-listing-page .stc-controls-card .stc-search-bar:focus-within,
+.sivels-listing-page .stc-controls-card .stc-select-wrap:focus-within,
+.sivels-listing-page .stc-controls-card .stc-unified-date-box:focus-within {
+  border-color: var(--sivels-primary);
+  box-shadow: 0 0 0 3px color-mix(in srgb, var(--sivels-primary) 10%, transparent);
+}
+
+.sivels-listing-page .stc-controls-card .stc-select-wrap select:focus,
+.sivels-listing-page .stc-controls-card .stc-filter-select:focus,
+.sivels-listing-page .stc-controls-card .stc-date-input:focus,
+.sivels-listing-page .stc-controls-card .stc-search-input:focus {
+  border: 0;
+  box-shadow: none;
+  outline: 0;
+}
+
 @media (max-width: 1199px) {
   .sivels-listing-page .bo-listing-toolbar {
     flex-wrap: wrap;
+  }
+
+  .sivels-listing-page .stc-controls-card {
+    flex-wrap: wrap;
+  }
+
+  .sivels-listing-page .stc-controls-card .stc-search-bar {
+    flex-basis: 240px;
+  }
+
+  .sivels-listing-page .bo-listing-toolbar .bo-unified-date-box,
+  .sivels-listing-page .bo-listing-toolbar .stc-unified-date-box,
+  .sivels-listing-page .stc-controls-card .stc-unified-date-box {
+    flex: 1 1 190px;
+    max-width: none;
+  }
+}
+
+@media (max-width: 760px) {
+  .sivels-listing-page .stc-controls-card .stc-search-bar {
+    flex-basis: 100%;
+    min-width: 100%;
+  }
+
+  .sivels-listing-page .stc-controls-card .stc-select-wrap,
+  .sivels-listing-page .stc-controls-card .stc-unified-date-box {
+    flex: 1 1 145px;
+    max-width: none;
+    min-width: 0;
   }
 }

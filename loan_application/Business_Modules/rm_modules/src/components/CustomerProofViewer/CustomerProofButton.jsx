@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { Download, Eye, File, FileText, Maximize2 } from 'lucide-react';
 import Button from '../Button/Button';
 import Modal from '../Modal/Modal';
 import rmCustomerService from '../../services/rmCustomerService';
@@ -64,6 +65,7 @@ export default function CustomerProofButton({ appId, appData }) {
   const [proofs, setProofs] = useState([]);
   const [selectedId, setSelectedId] = useState(null);
   const [preview, setPreview] = useState({ status: 'idle', url: '', kind: '', error: '' });
+  const [downloadError, setDownloadError] = useState('');
   const previewUrlRef = useRef('');
 
   const productDetailsId = appData?.applicationProductDetailsId ?? appData?.sections?.productDetails?.applicationProductDetailsId;
@@ -137,6 +139,8 @@ export default function CustomerProofButton({ appId, appData }) {
           .filter((proof) => proof.id !== undefined && Number.isInteger(proof.sequence) && proof.sequence >= 0);
 
         setProofs(mapped);
+        setSelectedId(null);
+        setPreview({ status: 'idle', url: '', kind: '', error: '' });
       } catch (err) {
         if (active) setLoadError(err?.message || 'Unable to load customer proofs.');
       } finally {
@@ -169,9 +173,10 @@ export default function CustomerProofButton({ appId, appData }) {
 
   const selectedProof = proofs.find((proof) => proof.id === selectedId) || null;
 
-  const openProof = async (proof) => {
+  const openProof = useCallback(async (proof) => {
     setSelectedId(proof.id);
     releasePreviewUrl();
+    setDownloadError('');
     setPreview({ status: 'loading', url: '', kind: proof.kind, error: '' });
     try {
       const { blob, contentType } = await rmCustomerService.downloadApplicationCustomerProof(proof.id);
@@ -183,12 +188,40 @@ export default function CustomerProofButton({ appId, appData }) {
     } catch (err) {
       setPreview({ status: 'error', url: '', kind: proof.kind, error: err?.message || 'Unable to open this proof.' });
     }
-  };
+  }, [releasePreviewUrl]);
+
+  useEffect(() => {
+    if (!show || selectedId || proofs.length === 0) return;
+    setSelectedId(proofs[0].id);
+  }, [show, selectedId, proofs]);
+
+  useEffect(() => {
+    if (!show || !selectedProof || preview.status !== 'idle') return;
+    openProof(selectedProof);
+  }, [show, selectedProof, preview.status, openProof]);
+
+  const handleDownload = useCallback(() => {
+    if (!selectedProof || preview.status !== 'ready' || !preview.url) return;
+    try {
+      const rawName = String(selectedProof.fileName || selectedProof.proofName || 'customer-proof');
+      const fileName = rawName.split(/[\\/]/).pop() || 'customer-proof';
+      const link = document.createElement('a');
+      link.href = preview.url;
+      link.download = fileName;
+      document.body.appendChild(link);
+      link.click();
+      link.remove();
+      setDownloadError('');
+    } catch {
+      setDownloadError('Unable to download this proof.');
+    }
+  }, [preview.status, preview.url, selectedProof]);
 
   const close = () => {
     setShow(false);
     setSelectedId(null);
     releasePreviewUrl();
+    setDownloadError('');
     setPreview({ status: 'idle', url: '', kind: '', error: '' });
   };
 
@@ -210,7 +243,10 @@ export default function CustomerProofButton({ appId, appData }) {
             <div className="cpv-list">
               {groups.map((person) => (
                 <section key={person.sequence} className="cpv-person">
-                  <h4 className="cpv-person-title">{person.label}</h4>
+                  <h4 className="cpv-person-title">
+                    <span>{person.label}</span>
+                    <span className="cpv-person-count">{person.categories.reduce((count, category) => count + category.items.length, 0)}</span>
+                  </h4>
                   {person.categories.map((category) => (
                     <div key={category.name} className="cpv-category">
                       <div className="cpv-category-name">{category.name}</div>
@@ -221,10 +257,10 @@ export default function CustomerProofButton({ appId, appData }) {
                           className={`cpv-proof${proof.id === selectedId ? ' is-active' : ''}`}
                           onClick={() => openProof(proof)}
                         >
-                          <span className="cpv-proof-name">{proof.proofName}</span>
-                          <span className="cpv-proof-meta">
-                            {proof.kind === 'pdf' ? 'PDF' : proof.kind === 'image' ? 'Image' : 'File'}
-                            {proof.fileName ? ` · ${proof.fileName.split('/').pop()}` : ''}
+                          {proof.kind === 'pdf' ? <FileText size={16} /> : proof.kind === 'image' ? <Eye size={16} /> : <File size={16} />}
+                          <span className="cpv-proof-copy">
+                            <span className="cpv-proof-name">{proof.proofName}</span>
+                            <span className="cpv-proof-meta">{proof.kind === 'pdf' ? 'PDF' : proof.kind === 'image' ? 'Image' : 'File'}</span>
                           </span>
                         </button>
                       ))}
@@ -244,8 +280,18 @@ export default function CustomerProofButton({ appId, appData }) {
               ) : preview.status === 'ready' ? (
                 <>
                   <div className="cpv-preview-header">
-                    <span>{selectedProof.categoryName} · {selectedProof.proofName}</span>
-                    <a href={preview.url} target="_blank" rel="noreferrer">Open in new tab</a>
+                    <div className="cpv-preview-title">
+                      <strong>{personLabel(selectedProof.sequence, appData)}</strong>
+                      <span>{selectedProof.categoryName} · {selectedProof.proofName}</span>
+                    </div>
+                    <div className="cpv-preview-actions">
+                      <Button variant="outline" size="sm" onClick={handleDownload}>
+                        <Download size={14} /> Download
+                      </Button>
+                      <a className="cpv-full-view" href={preview.url} target="_blank" rel="noreferrer">
+                        <Maximize2 size={14} /> Full View
+                      </a>
+                    </div>
                   </div>
                   {preview.kind === 'image' ? (
                     <img className="cpv-preview-image" src={preview.url} alt={selectedProof.proofName} />
@@ -257,6 +303,7 @@ export default function CustomerProofButton({ appId, appData }) {
                       <a href={preview.url} download={selectedProof.fileName.split('/').pop() || 'proof'}>Download it</a>
                     </p>
                   )}
+                  {downloadError && <p className="cpv-download-error">{downloadError}</p>}
                 </>
               ) : null}
             </div>

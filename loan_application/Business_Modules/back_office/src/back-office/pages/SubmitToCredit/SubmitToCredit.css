@@ -10,6 +10,8 @@
   flex-direction: column;
   gap: var(--spacing-4, 16px);
   width: 100%;
+  min-width: 0;
+  max-width: 100%;
   box-sizing: border-box;
 }
 
@@ -19,6 +21,33 @@
   border-radius: var(--radius-lg);
   box-shadow: var(--shadow-sm);
   border: 1px solid var(--color-border);
+  min-width: 0;
+  max-width: 100%;
+  box-sizing: border-box;
+}
+
+/* ApplicationQueue has two legacy row wrappers. Make their fields participate
+ * in one responsive toolbar without changing the queue's filtering state. */
+.stc-controls-card:has(.stc-filter-row-top) {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 10px;
+  padding: 12px 16px;
+}
+
+.stc-controls-card:has(.stc-filter-row-top) > .stc-filter-row-top,
+.stc-controls-card:has(.stc-filter-row-top) > .stc-filter-row-bottom {
+  display: contents;
+}
+
+.stc-filter-row-bottom {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 10px;
+  min-width: 0;
+  width: 100%;
 }
 
 .stc-search-bar {
@@ -33,6 +62,7 @@
   width: 100%;
   max-width: 360px;
   box-sizing: border-box;
+  min-width: 0;
   transition: border-color 0.2s ease, box-shadow 0.2s ease;
 }
 
@@ -61,24 +91,31 @@
 
 .stc-select-wrap select,
 .stc-select-wrap select.stc-filter-select {
+  width: 100%;
   height: 38px;
   padding: 0 28px 0 10px;
-  border: 1px solid #D5DDE5;
   border-radius: 8px;
-  background-color: #ffffff;
   font-size: 13px;
   color: #334155;
   font-weight: 500;
   cursor: pointer;
   outline: none;
   box-sizing: border-box;
-  transition: border-color 0.2s ease, box-shadow 0.2s ease;
+}
+
+.stc-controls-card:has(.stc-filter-row-top) .stc-search-bar {
+  flex: 1 1 280px;
+  max-width: none;
+}
+
+.stc-controls-card:has(.stc-filter-row-top) .stc-select-wrap {
+  flex: 0 1 156px;
+  min-width: 132px;
 }
 
 .stc-select-wrap select:focus,
 .stc-select-wrap select.stc-filter-select:focus {
-  border-color: #00593b;
-  box-shadow: 0 0 0 3px rgba(0, 89, 59, 0.1);
+  outline: none;
 }
 
 /* Unified Date Filter Controls (Submit to Credit) */
@@ -95,6 +132,7 @@
   cursor: pointer;
   box-sizing: border-box;
   flex-shrink: 0;
+  min-width: 190px;
   transition: border-color 0.2s ease, box-shadow 0.2s ease;
 }
 
@@ -131,7 +169,9 @@
   margin: 0;
   font-size: 12px;
   color: #0F172A;
-  width: 110px;
+  flex: 1 1 auto;
+  min-width: 0;
+  width: auto;
   cursor: pointer;
   box-shadow: none;
 }
@@ -172,6 +212,10 @@
   white-space: nowrap;
 }
 
+.stc-controls-card:has(.stc-filter-row-top) .stc-count-badge {
+  margin-left: auto;
+}
+
 /* ── Queue Table ── */
 .stc-table-card {
   background: var(--color-surface);
@@ -179,6 +223,8 @@
   box-shadow: var(--shadow-sm);
   border: 1px solid var(--color-border);
   overflow: hidden;
+  min-width: 0;
+  max-width: 100%;
 }
 
 .stc-table-header {
@@ -201,7 +247,12 @@
 
 .stc-table-scroll {
   overflow-x: auto;
+  overflow-y: visible;
   width: 100%;
+  max-width: 100%;
+  min-width: 0;
+  overscroll-behavior-x: contain;
+  -webkit-overflow-scrolling: touch;
 }
 
 .stc-table {
@@ -221,6 +272,9 @@
   letter-spacing: 0.03em;
   padding: var(--spacing-3) var(--spacing-5);
   border-bottom: 1px solid var(--color-border);
+  vertical-align: middle;
+  white-space: normal;
+  overflow-wrap: anywhere;
 }
 
 .stc-table td {
@@ -228,6 +282,8 @@
   border-bottom: 1px solid var(--color-border-light);
   color: var(--color-text-primary);
   vertical-align: middle;
+  min-width: 0;
+  overflow-wrap: anywhere;
 }
 
 .stc-table tr:hover {
@@ -331,6 +387,23 @@
 }
 
 @media (max-width: 900px) {
+  .stc-controls-card:has(.stc-filter-row-top) {
+    align-items: stretch;
+  }
+
+  .stc-controls-card:has(.stc-filter-row-top) .stc-search-bar {
+    flex-basis: 100%;
+  }
+
+  .stc-controls-card:has(.stc-filter-row-top) .stc-select-wrap,
+  .stc-controls-card:has(.stc-filter-row-top) .stc-unified-date-box {
+    flex: 1 1 180px;
+  }
+
+  .stc-controls-card:has(.stc-filter-row-top) .stc-count-badge {
+    margin-left: 0;
+  }
+
   .stc-search-bar {
     max-width: none;
   }
@@ -339,6 +412,19 @@
     align-items: flex-start;
     flex-wrap: wrap;
     gap: var(--spacing-3, 12px);
+  }
+}
+
+@media (max-width: 600px) {
+  .stc-controls-card:has(.stc-filter-row-top) .stc-select-wrap,
+  .stc-controls-card:has(.stc-filter-row-top) .stc-unified-date-box {
+    flex: 1 1 100%;
+    min-width: 0;
+  }
+
+  .stc-controls-card:has(.stc-filter-row-top) .stc-count-badge {
+    width: 100%;
+    text-align: left;
   }
 }
 

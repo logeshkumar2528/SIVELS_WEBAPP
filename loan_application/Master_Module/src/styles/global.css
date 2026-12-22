@@ -39,3 +39,15 @@ input, textarea, select {
   outline: 2px solid var(--color-primary);
   outline-offset: 2px;
 }
+
+/* Master list data is refreshed by the page lifecycle and mutation invalidation.
+ * Keep the error-state Retry controls, but remove the redundant manual toolbar
+ * refresh affordance consistently from all master listing pages. */
+.masters-page-actions-area > button[title="Refresh"],
+.masters-page-actions-area > button[title="Refresh records"] {
+  display: none;
+}
+
+.masters-page-actions-area:has(> button:only-child[title="Refresh"], > button:only-child[title="Refresh records"]) {
+  display: none;
+}

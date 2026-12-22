@@ -7,6 +7,7 @@ import {
   TAB_USER_KEY,
 } from '../../../../../Core/src/auth/tokenStore';
 import { PERMISSIONS_CHANGED_EVENT } from '../../../../../Core/src/auth/permissions';
+import rmCustomerService from '../../services/rmCustomerService';
 export const KNOWN_DB_ID_FIELDS = [
   'personalInformationId',
   'PersonalInformationId',
@@ -1002,6 +1003,78 @@ export async function resolveLatestApplicantSalarySlip(params) {
     sequence: 0,
     documentCategory: 'Salary Slip',
   });
+}
+
+export async function resolveApplicantCustomerProofDocuments({
+  appId,
+  applicationProductDetailsId,
+  categoryAliases = [],
+  displayName = 'Customer Proof',
+}) {
+  const [records, categories] = await Promise.all([
+    rmCustomerService.getApplicationCustomerProofs({
+      agentCustomerId: appId,
+      applicationProductDetailsId,
+    }),
+    rmCustomerService.getProofCategories().catch(() => []),
+  ]);
+  const categoryNames = {};
+  (Array.isArray(categories) ? categories : []).forEach((row) => {
+    const id = row?.documentTypeId ?? row?.DocumentTypeId ?? row?.id ?? row?.Id;
+    const name = row?.documentTypeName ?? row?.DocumentTypeName ?? row?.name ?? row?.Name;
+    if (id !== undefined && name) categoryNames[String(id)] = String(name).trim();
+  });
+  const allowedCategories = new Set(categoryAliases.map((value) => String(value).toLowerCase().replace(/[^a-z]/g, '')));
+
+  const seenProofIds = new Set();
+  return (Array.isArray(records) ? records : [])
+    .filter((row) => (row?.isActive ?? row?.IsActive) !== false)
+    .filter((row) => {
+      const customerId = row?.agentCustomerId ?? row?.AgentCustomerId;
+      return customerId !== undefined && String(customerId) === String(appId);
+    })
+    .filter((row) => {
+      const productId = row?.applicationProductDetailsId ?? row?.ApplicationProductDetailsId;
+      return applicationProductDetailsId
+        && productId !== undefined
+        && String(productId) === String(applicationProductDetailsId);
+    })
+    .map((row) => {
+      const documentTypeId = row?.documentTypeId ?? row?.DocumentTypeId;
+      const categoryName = String(
+        row?.documentTypeName
+        ?? row?.DocumentTypeName
+        ?? categoryNames[String(documentTypeId)]
+        ?? ''
+      ).trim();
+      const proofId = row?.customerDocumentProofId ?? row?.CustomerDocumentProofId ?? row?.id ?? row?.Id;
+      const fileName = String(row?.originalFileName ?? row?.OriginalFileName ?? row?.fileName ?? row?.FileName ?? '');
+      return { row, proofId, categoryName, fileName };
+    })
+    .filter(({ row, proofId, categoryName }) => {
+      const sequence = Number(row?.applicantSequence ?? row?.ApplicantSequence ?? 0);
+      const normalizedCategory = categoryName.toLowerCase().replace(/[^a-z]/g, '');
+      return proofId !== undefined
+        && Number.isInteger(sequence)
+        && sequence === 0
+        && allowedCategories.has(normalizedCategory);
+    })
+    .filter(({ proofId }) => {
+      const key = String(proofId);
+      if (seenProofIds.has(key)) return false;
+      seenProofIds.add(key);
+      return true;
+    })
+    .map(({ proofId, categoryName, fileName }) => ({
+      id: `customer-proof-${proofId}`,
+      documentTypeCode: displayName === 'Bank Statement'
+        ? 'BANK_STATEMENT'
+        : (displayName === 'Aadhaar Document' ? 'AADHAAR' : 'SALARY_SLIP'),
+      documentTypeName: `Applicant — ${displayName}`,
+      fileName: fileName || `Applicant ${displayName}`,
+      downloadDocument: () => rmCustomerService.downloadApplicationCustomerProof(proofId),
+      proofCategoryName: categoryName,
+    }));
 }
 
 export async function resolveLatestCoApplicantSalarySlip(params) {

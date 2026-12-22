@@ -90,7 +90,7 @@ export default function Reports() {
     .reduce((total, row) => total + row.count, 0);
 
   return (
-    <div className="bo-dashboard">
+    <div className="bo-dashboard sivels-page sivels-listing-page">
       {error && (
         <div className="bo-table-error-container" role="alert">
           <div className="bo-error-flex">

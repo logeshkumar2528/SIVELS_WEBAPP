@@ -241,10 +241,6 @@
   font-weight: 600;
 }
 
-.stc-table-header--actions {
-  justify-content: flex-end;
-}
-
 .rbc-success button {
   margin-left: auto;
   display: flex;

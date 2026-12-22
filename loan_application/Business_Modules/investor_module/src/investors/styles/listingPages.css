@@ -2,21 +2,24 @@
  * listingPages.css
  * --------------------
  * Unified CSS for listing pages in the Investors module.
- * ZERO SCROLL — Content fills exact viewport height.
+ * Listing content uses the shared layout-content scroll owner. Wide tables
+ * retain their local horizontal scroll wrapper.
  */
 
-/* Prevent scroll on layout content when listing page is active */
+/* Keep vertical page scrolling available for pagination and bottom actions. */
 .layout-content:has(.listing-page-wrapper) {
-  overflow: hidden !important;
+  overflow-y: auto;
+  overflow-x: hidden;
 }
 
-/* Page wrapper — exact viewport fit */
+/* The page may grow beyond the viewport; the parent owns vertical scrolling. */
 .listing-page-wrapper {
   display: flex;
   flex-direction: column;
-  height: calc(100vh - var(--header-height, 56px) - 32px);
+  min-height: calc(100vh - var(--header-height, 56px) - 32px);
+  height: auto;
   gap: 10px;
-  overflow: hidden;
+  overflow: visible;
 }
 
 /* ==========================================
@@ -185,7 +188,7 @@
 }
 
 .listing-table-card .data-table-wrapper {
-  flex: 1;
+  flex: 0 1 auto;
   min-height: 0;
   display: flex;
   flex-direction: column;
@@ -196,16 +199,15 @@
 }
 
 .listing-table-card .data-table-scroll {
-  flex: 1;
+  flex: 0 1 auto;
   min-height: 0;
-  display: flex;
-  flex-direction: column;
-  overflow-y: auto;
+  display: block;
+  overflow-x: auto;
+  overflow-y: visible;
 }
 
 .listing-table-card .data-table {
-  flex: 1;
-  height: 100%;
+  height: auto;
 }
 
 .listing-table-card .data-table-cell {

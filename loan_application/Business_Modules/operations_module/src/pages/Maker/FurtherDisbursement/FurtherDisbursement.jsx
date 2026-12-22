@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { ChevronLeft, ChevronRight, RefreshCw, Search, SlidersHorizontal, TriangleAlert, X } from 'lucide-react';
+import { ChevronLeft, ChevronRight, Search, SlidersHorizontal, TriangleAlert, X } from 'lucide-react';
 import { useNavigate } from 'react-router-dom';
 import { buildOperationsRoute, ROUTES } from '../../../config/routeConfig';
 import OperationsLayout from '../../../layouts/OperationsLayout';
@@ -337,12 +337,6 @@ export default function FurtherDisbursement() {
 
   useEffect(() => { setPage(1); }, [searchTerm, scheduleFilter]);
 
-  const handleRefresh = () => {
-    setSelectedLoan(null);
-    setPage(1);
-    loadLoans();
-  };
-
   const clearFilters = () => {
     setSearchTerm('');
     setScheduleFilter('');
@@ -400,10 +394,6 @@ export default function FurtherDisbursement() {
                   </select>
                 </label>
                 <span className="operations-new-applications-count">{loanState.items.length} active loan{loanState.items.length === 1 ? '' : 's'}</span>
-                <button type="button" className="operations-new-applications-toolbar-action" onClick={handleRefresh} disabled={loanState.status === 'loading'}>
-                  <RefreshCw size={15} aria-hidden="true" />
-                  Refresh
-                </button>
                 {(searchTerm || scheduleFilter) && <button type="button" className="operations-further-disbursement-clear-button" onClick={clearFilters}><X size={14} aria-hidden="true" /> Clear</button>}
               </div>
 
