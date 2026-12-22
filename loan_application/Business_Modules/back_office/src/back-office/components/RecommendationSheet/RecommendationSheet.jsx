@@ -911,9 +911,9 @@ export default function RecommendationSheet({
               <tr><th>Location</th><td>{nil(location)}</td></tr>
               <tr><th>Branch</th><td>{nil(branch)}</td></tr>
               <tr><th>Zone</th><td>{nil(zone)}</td></tr>
+              <tr><th>Date</th><td>{fmtCoverDate(new Date())}</td></tr>
             </tbody>
           </table>
-          <div className="rs-cover-date">{fmtCoverDate(new Date())}</div>
         </SheetPage>
 
         {/* Page 2: Sourcing and key loan terms */}
