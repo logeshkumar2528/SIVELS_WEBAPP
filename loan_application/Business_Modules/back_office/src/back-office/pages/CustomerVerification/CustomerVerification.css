@@ -14838,14 +14838,17 @@
   color: #64748b;
 }
 
-/* Hide browser number input spinners across Step 9 (Banking Workspace) */
+/* Hide browser number input spinners across Step 9 (Banking Workspace) & Step 10 (Eligibility Assessment) */
 .bo-cv-banking-workspace input[type="number"]::-webkit-inner-spin-button,
-.bo-cv-banking-workspace input[type="number"]::-webkit-outer-spin-button {
+.bo-cv-banking-workspace input[type="number"]::-webkit-outer-spin-button,
+.bo-cv-elig-deck input[type="number"]::-webkit-inner-spin-button,
+.bo-cv-elig-deck input[type="number"]::-webkit-outer-spin-button {
   -webkit-appearance: none;
   margin: 0;
 }
 
-.bo-cv-banking-workspace input[type="number"] {
+.bo-cv-banking-workspace input[type="number"],
+.bo-cv-elig-deck input[type="number"] {
   -moz-appearance: textfield;
   appearance: textfield;
 }
