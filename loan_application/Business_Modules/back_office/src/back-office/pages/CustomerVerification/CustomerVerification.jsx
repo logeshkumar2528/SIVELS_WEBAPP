@@ -20603,7 +20603,12 @@ export default function CustomerVerification({
                   <div style={{ textAlign: 'center', padding: '24px', color: '#64748b', fontSize: '0.84rem' }}>
                     Loading workflow transition logs...
                   </div>
-                ) : workflowHistory.length === 0 ? (
+                ) : (() => {
+                  const visibleWorkflowHistory = workflowHistory.filter((item) => {
+                    const roleVal = String(item.performedByRole || item.PerformedByRole || '').trim().toLowerCase();
+                    return roleVal !== 'agent';
+                  });
+                  return visibleWorkflowHistory.length === 0 ? (
                   <div style={{ textAlign: 'center', padding: '24px 16px', border: '1px dashed #cbd5e1', borderRadius: '7px', color: '#64748b' }}>
                     <div style={{ fontSize: '1.2rem', marginBottom: '4px' }}>📋</div>
                     <strong style={{ fontSize: '0.86rem', color: '#334155' }}>No Previous Workflow Transitions</strong>
@@ -20613,7 +20618,7 @@ export default function CustomerVerification({
                   </div>
                 ) : (
                   <div className="bo-cv-audit-list">
-                    {workflowHistory.map((item, idx) => {
+                    {visibleWorkflowHistory.map((item, idx) => {
                       const actionType = String(item.actionType || item.ActionType || '').toLowerCase();
                       const isReturn = actionType.includes('return') || item.nextStatus === 6;
                       const isCredit = actionType.includes('credit') || item.nextStatus === 3;
@@ -20691,7 +20696,8 @@ export default function CustomerVerification({
                       );
                     })}
                   </div>
-                )}
+                );
+                })()}
               </div>
             </div>
           )}
