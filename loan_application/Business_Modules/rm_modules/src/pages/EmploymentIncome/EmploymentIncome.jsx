@@ -9,6 +9,7 @@ import Button from '../../components/Button/Button';
 import Select from '../../components/Select/Select';
 import Modal from '../../components/Modal/Modal';
 import CustomerProofButton from '../../components/CustomerProofViewer/CustomerProofButton';
+import UploadedDocumentsViewer from '../../components/UploadedDocumentsViewer/UploadedDocumentsViewer';
 import { ROUTES } from '../../config/routeConfig';
 import { APPLICATION_WIZARD_STEPS } from '../../config/applicationWizard';
 import { useApplicationDraftStore } from '../../state/ApplicationDraftContext';
@@ -19,8 +20,8 @@ import {
   createArray,
   getApplicantCount,
   getSectionState,
+  resolveApplicantCustomerProofDocuments,
   resolveLatestApplicantSalarySlip,
-  resolveLatestCoApplicantSalarySlip,
 } from '../applicationWizard/flowUtils';
 import { formatIndianAmount, getRawAmount, parseAmountToNumber } from '../../../../../Core/src/utils/amountHelper';
 import { resolveDocumentTypeId } from '../../../../../Core/src/utils/documentTypeHelper';
@@ -331,6 +332,8 @@ export default function EmploymentIncome() {
   const [showDocsModal, setShowDocsModal] = useState(false);
   const [fullViewDoc, setFullViewDoc] = useState(null);
   const [salarySlipPreviews, setSalarySlipPreviews] = useState({});
+  const [salarySlipDocuments, setSalarySlipDocuments] = useState([]);
+  const [salarySlipAvailability, setSalarySlipAvailability] = useState('loading');
   const blobUrlsRef = useRef([]);
 
   useEffect(() => {
@@ -402,38 +405,56 @@ export default function EmploymentIncome() {
 
     const baseUrl = API_BASE_URL;
 
-    // 1. Load Applicant Salary Slip
-    resolveLatestApplicantSalarySlip({
-      appData,
-      appId,
-      applicationProductDetailsId: resolvedApplicationProductDetailsId,
-      documentTypeId: salarySlipTypeId,
-      baseUrl,
-      headers,
-    }).then((doc) => {
-      if (isMounted && doc) {
-        if (doc.url) blobUrlsRef.current.push(doc.url);
-        setSalarySlipPreviews((prev) => ({ ...prev, applicant: doc }));
-      }
-    });
-
-    // 2. Load Co-Applicants Salary Slip
-    for (let idx = 0; idx < activeCount; idx++) {
-      resolveLatestCoApplicantSalarySlip({
-        coIndex: idx,
-        appData,
-        appId,
-        applicationProductDetailsId: resolvedApplicationProductDetailsId,
-        documentTypeId: salarySlipTypeId,
-        baseUrl,
-        headers,
-      }).then((doc) => {
-        if (isMounted && doc) {
-          if (doc.url) blobUrlsRef.current.push(doc.url);
-          setSalarySlipPreviews((prev) => ({ ...prev, [`co_${idx}`]: doc }));
+    setSalarySlipAvailability('loading');
+    setSalarySlipDocuments([]);
+    (async () => {
+      try {
+        const canonical = await resolveLatestApplicantSalarySlip({
+          appData,
+          appId,
+          applicationProductDetailsId: resolvedApplicationProductDetailsId,
+          documentTypeId: salarySlipTypeId,
+          baseUrl,
+          headers,
+        });
+        if (!isMounted) return;
+        if (canonical?.url) {
+          blobUrlsRef.current.push(canonical.url);
+          setSalarySlipPreviews((prev) => ({ ...prev, applicant: canonical }));
+          setSalarySlipDocuments([{
+            id: 'canonical-applicant-salary-slip',
+            documentTypeCode: 'SALARY_SLIP',
+            documentTypeName: 'Applicant — Salary Slip / Income Sheet',
+            fileName: `Applicant Salary Slip${canonical.isPdf ? '.pdf' : '.jpg'}`,
+            previewUrl: canonical.url,
+            fileType: canonical.isPdf ? 'pdf' : 'image',
+            mimeType: canonical.mimeType || '',
+          }]);
+          setSalarySlipAvailability('available');
+          return;
         }
-      });
-    }
+
+        const proofDocuments = await resolveApplicantCustomerProofDocuments({
+          appId,
+          applicationProductDetailsId: resolvedApplicationProductDetailsId,
+          categoryAliases: ['Salary Slip', 'Income Sheet', 'Salary Slip / Income Sheet'],
+          displayName: 'Salary Slip / Income Sheet',
+        });
+        if (!isMounted) return;
+        setSalarySlipDocuments(proofDocuments);
+        setSalarySlipAvailability(proofDocuments.length > 0 ? 'available' : 'absent');
+      } catch {
+        if (isMounted) {
+          setSalarySlipDocuments([{
+            id: 'salary-slip-availability-error',
+            documentTypeCode: 'SALARY_SLIP',
+            documentTypeName: 'Applicant — Salary Slip / Income Sheet',
+            error: 'Unable to determine Salary Slip availability. Please try again.',
+          }]);
+          setSalarySlipAvailability('error');
+        }
+      }
+    })();
 
     return () => {
       isMounted = false;
@@ -444,20 +465,17 @@ export default function EmploymentIncome() {
       });
       blobUrlsRef.current = [];
     };
-  }, [appId, resolvedApplicationProductDetailsId, activeCount, salarySlipTypeId]);
+  }, [appId, resolvedApplicationProductDetailsId, salarySlipTypeId]);
 
-  const salarySlipDocumentPeople = [
-    {
-      label: 'Applicant',
-      previewUrl: salarySlipPreviews['applicant']?.url || null,
-      isPdf: salarySlipPreviews['applicant']?.isPdf || false,
-    },
-    ...form.coApplicants.map((_, index) => ({
-      label: `Co-Applicant ${index + 1}`,
-      previewUrl: salarySlipPreviews[`co_${index}`]?.url || null,
-      isPdf: salarySlipPreviews[`co_${index}`]?.isPdf || false,
-    })),
-  ];
+  const salarySlipDocumentPeople = useMemo(() => [{
+    label: 'Applicant',
+    previewUrl: salarySlipPreviews.applicant?.url || null,
+    isPdf: salarySlipPreviews.applicant?.isPdf || false,
+  }], [salarySlipPreviews]);
+  const salarySlipViewerDocuments = useMemo(
+    () => salarySlipDocuments,
+    [salarySlipDocuments]
+  );
 
   useEffect(() => {
     setForm(buildEmploymentState(getApplication(appId)));
@@ -690,13 +708,16 @@ export default function EmploymentIncome() {
         metaAction={
           <>
             <CustomerProofButton appId={appId} appData={appData} />
-            <Button
-              variant="outline"
-              size="sm"
-              onClick={() => setShowDocsModal(true)}
-            >
-              View Salary Slip
-            </Button>
+            {salarySlipAvailability !== 'absent' && (
+              <Button
+                variant="outline"
+                size="sm"
+                disabled={salarySlipAvailability === 'loading'}
+                onClick={() => setShowDocsModal(true)}
+              >
+                Uploaded Documents
+              </Button>
+            )}
           </>
         }
         footerHint={`Employment and income data is stored for ${activeCount > 1 ? `${activeCount} applicant records` : 'the applicant record'} on the same application.`}
@@ -738,9 +759,9 @@ export default function EmploymentIncome() {
       </WizardSectionLayout>
 
       <Modal 
-        show={showDocsModal} 
+        show={false} 
         onHide={() => setShowDocsModal(false)} 
-        title="Salary Slip Document View"
+        title="Uploaded Documents"
         size="lg"
       >
         <div style={{ display: 'flex', flexDirection: 'column', gap: '16px', padding: '0 8px' }}>
@@ -813,6 +834,14 @@ export default function EmploymentIncome() {
           ))}
         </div>
       </Modal>
+
+      <UploadedDocumentsViewer
+        show={showDocsModal}
+        onHide={() => setShowDocsModal(false)}
+        appData={appData}
+        documents={salarySlipViewerDocuments}
+        allowedCategories={['SALARY_SLIP']}
+      />
 
       <Modal
         show={Boolean(fullViewDoc)}

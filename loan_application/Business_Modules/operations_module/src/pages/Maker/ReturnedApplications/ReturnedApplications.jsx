@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useState } from 'react';
-import { History, RefreshCw } from 'lucide-react';
+import { History } from 'lucide-react';
 import { useNavigate } from 'react-router-dom';
 import useAuthedObjectUrl from '../../../../../../Core/src/auth/useAuthedObjectUrl';
 import { resolveApiUrl } from '../../../../../../Core/src/api/apiConfig';
@@ -130,9 +130,6 @@ export default function ReturnedApplications() {
               }}
             />
             <span className="operations-new-applications-count">{filteredApplications.length} of {returnedApplicationCount ?? returnedApplications.length}</span>
-            <button className="operations-new-applications-toolbar-action" type="button" onClick={() => refreshQueue({ force: true })} disabled={loading}>
-              <RefreshCw size={15} aria-hidden="true" /> Refresh
-            </button>
           </div>
 
           {error ? (

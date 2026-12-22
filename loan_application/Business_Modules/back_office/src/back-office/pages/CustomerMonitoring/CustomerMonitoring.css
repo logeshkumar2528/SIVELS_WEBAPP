@@ -26,39 +26,31 @@
   width: 100%;
   height: 38px;
   padding: 0 12px 0 34px;
-  border: 1px solid #D5DDE5;
   border-radius: 8px;
   font-size: 13px;
-  background-color: #FFFFFF;
   color: var(--color-text-primary);
   outline: none;
   box-sizing: border-box;
-  transition: border-color 0.2s ease, box-shadow 0.2s ease;
 }
 
 .bo-search-input:focus {
-  border-color: var(--color-primary, #0F7A4C);
-  box-shadow: 0 0 0 3px rgba(15, 122, 76, 0.12);
+  outline: none;
 }
 
 .bo-select-wrap select.bo-filter-select {
   height: 38px;
   padding: 0 28px 0 10px;
-  border: 1px solid #D5DDE5;
   border-radius: 8px;
-  background-color: #FFFFFF;
   font-size: 13px;
   color: #334155;
   font-weight: 500;
   cursor: pointer;
   outline: none;
   box-sizing: border-box;
-  transition: border-color 0.2s ease, box-shadow 0.2s ease;
 }
 
 .bo-select-wrap select.bo-filter-select:focus {
-  border-color: var(--color-primary, #0F7A4C);
-  box-shadow: 0 0 0 3px rgba(15, 122, 76, 0.12);
+  outline: none;
 }
 
 /* Unified Date Filter Controls (Back Office) */

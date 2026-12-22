@@ -527,7 +527,6 @@ export default function OperationsUsersPage() {
               {ROLE_FILTERS.map((filter) => <option key={filter.value} value={filter.value}>{filter.label}</option>)}
             </select>
             <span className="people-dir-search-badge">{filteredRecords.length} matching users</span>
-            <button type="button" className="masters-btn-secondary" onClick={load} disabled={loading} title="Refresh"><RefreshCw size={16} className={loading ? 'master-spin' : ''} /></button>
           </div>
         </div>
 

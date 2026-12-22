@@ -11,7 +11,7 @@ import { ROUTES } from '../../config/routeConfig';
 import { APPLICATION_WIZARD_STEPS } from '../../config/applicationWizard';
 import { useApplicationDraftStore } from '../../state/ApplicationDraftContext';
 import WizardSectionLayout from '../../components/WizardSectionLayout/WizardSectionLayout';
-import Modal from '../../components/Modal/Modal';
+import UploadedDocumentsViewer from '../../components/UploadedDocumentsViewer/UploadedDocumentsViewer';
 import CustomerProofButton from '../../components/CustomerProofViewer/CustomerProofButton';
 import ErrorPopup from '../../components/ErrorPopup/ErrorPopup';
 import rmCustomerService from '../../services/rmCustomerService';
@@ -22,10 +22,7 @@ import {
   createArray,
   getApplicantCount,
   getSectionState,
-  resolveLatestApplicantAadhaar,
-  resolveLatestCoApplicantAadhaar,
-  loadApplicantAadhaarUrl,
-  loadCoApplicantAadhaarUrl,
+  resolveApplicantCustomerProofDocuments,
 } from '../applicationWizard/flowUtils';
 
 // One person's address state: the Aadhaar address (read-only, plus the
@@ -239,25 +236,55 @@ export default function AddressDetails() {
   const ArrowLeftIcon = iconMap['ArrowLeft'];
   const InfoIcon = iconMap['Info'];
 
-  const resolvedApplicationProductDetailsId = useMemo(() => {
-    const rawId =
-      appData?.applicationProductDetailsId ??
-      appData?.ApplicationProductDetailsId ??
-      appData?.sections?.productDetails?.applicationProductDetailsId ??
-      appData?.productDetails?.applicationProductDetailsId;
-    return rawId !== null && rawId !== undefined && !isNaN(Number(rawId)) && Number(rawId) > 0
-      ? Number(rawId)
-      : null;
-  }, [appData]);
-
   const [showDocsModal, setShowDocsModal] = useState(false);
-  const [fullViewDoc, setFullViewDoc] = useState(null);
-  const [aadhaarPreviews, setAadhaarPreviews] = useState({});
   const aadhaarPrefillLoadedRef = useRef('');
-  const blobUrlsRef = useRef([]);
+  const resolvedApplicationProductDetailsId = useMemo(() => {
+    const raw = appData?.applicationProductDetailsId
+      ?? appData?.ApplicationProductDetailsId
+      ?? appData?.sections?.productDetails?.applicationProductDetailsId
+      ?? appData?.sections?.productDetails?.ApplicationProductDetailsId
+      ?? appData?.productDetails?.applicationProductDetailsId
+      ?? appData?.productDetails?.ApplicationProductDetailsId;
+    const value = Number(raw);
+    return Number.isFinite(value) && value > 0 ? value : null;
+  }, [appData]);
+  const hasCanonicalApplicantAadhaar = Boolean(appData?.sections?.kycDocuments?.applicant?.aadharDocumentPath
+    || appData?.sections?.kycDocuments?.applicant?.AadharDocumentPath
+    || appData?.kycDocuments?.applicant?.aadharDocumentPath
+    || appData?.kycDocuments?.applicant?.AadharDocumentPath);
+  const [applicantAadhaarDocuments, setApplicantAadhaarDocuments] = useState(null);
+  const [applicantAadhaarAvailability, setApplicantAadhaarAvailability] = useState('loading');
 
-  const coApplicantCount = activeCount;
-  const applicantKycId = appData.sections?.kycDocuments?.applicant?.kycDocumentId || appData.kycDocuments?.applicant?.kycDocumentId;
+  useEffect(() => {
+    if (hasCanonicalApplicantAadhaar) {
+      setApplicantAadhaarDocuments(null);
+      setApplicantAadhaarAvailability('available');
+      return undefined;
+    }
+    if (!appData || !resolvedApplicationProductDetailsId) {
+      setApplicantAadhaarDocuments([]);
+      setApplicantAadhaarAvailability(appData ? 'absent' : 'loading');
+      return undefined;
+    }
+    let active = true;
+    setApplicantAadhaarAvailability('loading');
+    resolveApplicantCustomerProofDocuments({
+      appId,
+      applicationProductDetailsId: resolvedApplicationProductDetailsId,
+      categoryAliases: ['Aadhaar', 'Aadhar', 'Aadhaar Card', 'Aadhaar Document'],
+      displayName: 'Aadhaar Document',
+    }).then((documents) => {
+      if (!active) return;
+      setApplicantAadhaarDocuments(documents);
+      setApplicantAadhaarAvailability(documents.length > 0 ? 'available' : 'absent');
+    }).catch(() => {
+      if (!active) return;
+      setApplicantAadhaarDocuments([{ id: 'aadhaar-availability-error', documentTypeCode: 'AADHAAR', documentTypeName: 'Applicant — Aadhaar Document', error: 'Unable to determine Aadhaar availability. Please try again.' }]);
+      setApplicantAadhaarAvailability('error');
+    });
+    return () => { active = false; };
+  }, [appData, appId, hasCanonicalApplicantAadhaar, resolvedApplicationProductDetailsId]);
+
   const coApplicantKycIdsKey = (appData.sections?.kycDocuments?.coApplicants || appData.kycDocuments?.coApplicants || [])
     .map((c) => c?.kycDocumentId || '')
     .join('-');
@@ -352,72 +379,6 @@ export default function AddressDetails() {
 
     return () => { active = false; };
   }, [appData, appId, saveApplication, coApplicantKycIdsKey]);
-
-  useEffect(() => {
-    let isMounted = true;
-    const token = getAccessToken();
-    const headers = {};
-    if (token) headers['Authorization'] = `Bearer ${token}`;
-
-    const baseUrl = API_BASE_URL;
-    const kycDocs = appData.sections?.kycDocuments || appData.kycDocuments || {};
-
-    // 1. Load Applicant Aadhaar (Latest updated with original Agent-uploaded fallback)
-    resolveLatestApplicantAadhaar({
-      appData,
-      appId,
-      applicationProductDetailsId: resolvedApplicationProductDetailsId,
-      baseUrl,
-      headers,
-    }).then((doc) => {
-      if (isMounted && doc) {
-        if (doc.url) blobUrlsRef.current.push(doc.url);
-        setAadhaarPreviews((prev) => ({ ...prev, applicant: doc }));
-      }
-    });
-
-    // 2. Load Co-Applicants Aadhaar (Latest updated with original RM-uploaded fallback)
-    for (let idx = 0; idx < coApplicantCount; idx++) {
-      const coKyc = kycDocs.coApplicants?.[idx] || {};
-      const coPerson = form.coApplicants?.[idx] || {};
-      resolveLatestCoApplicantAadhaar({
-        coKyc,
-        coPersonalInfo: coPerson,
-        coIndex: idx,
-        appData,
-        appId,
-        applicationProductDetailsId: resolvedApplicationProductDetailsId,
-        baseUrl,
-        headers,
-      }).then((doc) => {
-        if (isMounted && doc) {
-          if (doc.url) blobUrlsRef.current.push(doc.url);
-          setAadhaarPreviews((prev) => ({ ...prev, [`co_${idx}`]: doc }));
-        }
-      });
-    }
-
-    return () => {
-      isMounted = false;
-      blobUrlsRef.current.forEach((url) => {
-        try { URL.revokeObjectURL(url); } catch {}
-      });
-      blobUrlsRef.current = [];
-    };
-  }, [appId, resolvedApplicationProductDetailsId, coApplicantCount, applicantKycId, coApplicantKycIdsKey]);
-
-  const aadhaarDocumentPeople = [
-    {
-      label: 'Applicant',
-      previewUrl: aadhaarPreviews['applicant']?.url || null,
-      isPdf: aadhaarPreviews['applicant']?.isPdf || false,
-    },
-    ...form.coApplicants.map((_, index) => ({
-      label: `Co-Applicant ${index + 1}`,
-      previewUrl: aadhaarPreviews[`co_${index}`]?.url || null,
-      isPdf: aadhaarPreviews[`co_${index}`]?.isPdf || false,
-    })),
-  ];
 
   useEffect(() => {
     setForm(buildAddressState(getApplication(appId)));
@@ -891,13 +852,16 @@ export default function AddressDetails() {
       metaAction={
         <>
           <CustomerProofButton appId={appId} appData={appData} />
-          <Button
-            variant="outline"
-            size="sm"
-            onClick={() => setShowDocsModal(true)}
-          >
-            View Aadhaar
-          </Button>
+          {applicantAadhaarAvailability !== 'absent' && (
+            <Button
+              variant="outline"
+              size="sm"
+              disabled={applicantAadhaarAvailability === 'loading'}
+              onClick={() => setShowDocsModal(true)}
+            >
+              Uploaded Documents
+            </Button>
+          )}
         </>
       }
       footerHint={`Address details are stored against the same application ID. ${activeCount > 1 ? `${activeCount} applicant records are linked.` : 'Only the applicant record is linked.'}`}
@@ -911,103 +875,14 @@ export default function AddressDetails() {
       </fieldset>
     </WizardSectionLayout>
 
-      <Modal 
-        show={showDocsModal} 
-        onHide={() => setShowDocsModal(false)} 
-        title="Aadhaar Document View"
-        size="lg"
-      >
-        <div style={{ display: 'flex', flexDirection: 'column', gap: '16px', padding: '0 8px' }}>
-          {aadhaarDocumentPeople.map((person) => (
-            <div key={person.label} style={{ background: '#f8fafc', border: '1px solid #e2e8f0', borderRadius: '8px', padding: '12px 16px' }}>
-              <h4 style={{ margin: '0 0 10px', fontSize: '14px', fontWeight: 600, color: '#1e293b' }}>{person.label}</h4>
-              {person.previewUrl ? (
-                person.isPdf ? (
-                  <div
-                    style={{
-                      width: '100%',
-                      height: '350px',
-                      backgroundColor: '#ffffff',
-                      borderRadius: '6px',
-                      overflow: 'hidden',
-                      border: '1px solid #e2e8f0',
-                    }}
-                  >
-                    <iframe
-                      src={person.previewUrl}
-                      title={`${person.label} Aadhaar`}
-                      style={{ width: '100%', height: '100%', border: 'none' }}
-                    />
-                  </div>
-                ) : (
-                  <div 
-                    style={{
-                      width: '100%',
-                      height: '240px',
-                      backgroundColor: '#ffffff',
-                      borderRadius: '6px',
-                      overflow: 'hidden',
-                      border: '1px solid #e2e8f0',
-                      cursor: 'pointer',
-                      display: 'flex',
-                      alignItems: 'center',
-                      justifyContent: 'center'
-                    }}
-                    onClick={() => setFullViewDoc({ url: person.previewUrl, isPdf: false })}
-                    title="Click to view full size"
-                  >
-                    <img
-                      src={person.previewUrl}
-                      alt={`${person.label} Aadhaar`}
-                      style={{ maxWidth: '100%', maxHeight: '100%', objectFit: 'contain', transition: 'transform 0.2s' }}
-                      onMouseOver={e => e.currentTarget.style.transform = 'scale(1.02)'}
-                      onMouseOut={e => e.currentTarget.style.transform = 'scale(1)'}
-                    />
-                  </div>
-                )
-              ) : (
-                <div
-                  style={{
-                    width: '100%',
-                    height: '100px',
-                    backgroundColor: '#ffffff',
-                    borderRadius: '6px',
-                    border: '1px dashed #cbd5e1',
-                    display: 'flex',
-                    alignItems: 'center',
-                    justifyContent: 'center',
-                    color: '#64748b',
-                    fontSize: '13px'
-                  }}
-                >
-                  Aadhaar document not available
-                </div>
-              )}
-            </div>
-          ))}
-        </div>
-      </Modal>
-
-      <Modal
-        show={Boolean(fullViewDoc)}
-        onHide={() => setFullViewDoc(null)}
-        title="Full View"
-        size="lg"
-      >
-        <div style={{ width: '100%', height: '70vh', display: 'flex', justifyContent: 'center', alignItems: 'center', backgroundColor: '#f8fafc', borderRadius: '8px' }}>
-          {fullViewDoc && (
-            fullViewDoc.isPdf ? (
-              <iframe
-                src={fullViewDoc.url}
-                title="Full View PDF"
-                style={{ width: '100%', height: '100%', border: 'none' }}
-              />
-            ) : (
-              <img src={fullViewDoc.url} alt="Full View" style={{ maxWidth: '100%', maxHeight: '100%', objectFit: 'contain' }} />
-            )
-          )}
-        </div>
-      </Modal>
+      <UploadedDocumentsViewer
+        show={showDocsModal}
+        onHide={() => setShowDocsModal(false)}
+        appData={appData}
+        target="applicant"
+        documents={applicantAadhaarDocuments}
+        allowedCategories={['AADHAAR']}
+      />
     </>
   );
 }

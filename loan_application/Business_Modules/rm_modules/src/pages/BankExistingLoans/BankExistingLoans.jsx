@@ -13,13 +13,14 @@ import { useApplicationDraftStore } from '../../state/ApplicationDraftContext';
 import WizardSectionLayout from '../../components/WizardSectionLayout/WizardSectionLayout';
 import Modal from '../../components/Modal/Modal';
 import CustomerProofButton from '../../components/CustomerProofViewer/CustomerProofButton';
+import UploadedDocumentsViewer from '../../components/UploadedDocumentsViewer/UploadedDocumentsViewer';
 import ErrorPopup from '../../components/ErrorPopup/ErrorPopup';
 import {
   buildSectionUpdate,
   getApplicantCount,
   getSectionState,
+  resolveApplicantCustomerProofDocuments,
   resolveLatestApplicantBankStatement,
-  resolveLatestCoApplicantBankStatement,
 } from '../applicationWizard/flowUtils';
 import { formatIndianAmount, parseAmountToNumber } from '../../../../../Core/src/utils/amountHelper';
 import { resolveDocumentTypeId } from '../../../../../Core/src/utils/documentTypeHelper';
@@ -734,6 +735,8 @@ export default function BankExistingLoans() {
   const [showDocsModal, setShowDocsModal] = useState(false);
   const [fullViewDoc, setFullViewDoc] = useState(null);
   const [bankStatementPreviews, setBankStatementPreviews] = useState({});
+  const [bankStatementDocuments, setBankStatementDocuments] = useState([]);
+  const [bankStatementAvailability, setBankStatementAvailability] = useState('loading');
   const blobUrlsRef = useRef([]);
 
   useEffect(() => {
@@ -991,38 +994,56 @@ export default function BankExistingLoans() {
 
     const baseUrl = API_BASE_URL;
 
-    // 1. Load Applicant Bank Statement
-    resolveLatestApplicantBankStatement({
-      appData,
-      appId,
-      applicationProductDetailsId: resolvedApplicationProductDetailsId,
-      documentTypeId: bankStatementTypeId,
-      baseUrl,
-      headers,
-    }).then((doc) => {
-      if (isMounted && doc) {
-        if (doc.url) blobUrlsRef.current.push(doc.url);
-        setBankStatementPreviews((prev) => ({ ...prev, applicant: doc }));
-      }
-    });
-
-    // 2. Load Co-Applicants Bank Statement
-    for (let idx = 0; idx < activeCount; idx++) {
-      resolveLatestCoApplicantBankStatement({
-        coIndex: idx,
-        appData,
-        appId,
-        applicationProductDetailsId: resolvedApplicationProductDetailsId,
-        documentTypeId: bankStatementTypeId,
-        baseUrl,
-        headers,
-      }).then((doc) => {
-        if (isMounted && doc) {
-          if (doc.url) blobUrlsRef.current.push(doc.url);
-          setBankStatementPreviews((prev) => ({ ...prev, [`co_${idx}`]: doc }));
+    setBankStatementAvailability('loading');
+    setBankStatementDocuments([]);
+    (async () => {
+      try {
+        const canonical = await resolveLatestApplicantBankStatement({
+          appData,
+          appId,
+          applicationProductDetailsId: resolvedApplicationProductDetailsId,
+          documentTypeId: bankStatementTypeId,
+          baseUrl,
+          headers,
+        });
+        if (!isMounted) return;
+        if (canonical?.url) {
+          blobUrlsRef.current.push(canonical.url);
+          setBankStatementPreviews((prev) => ({ ...prev, applicant: canonical }));
+          setBankStatementDocuments([{
+            id: 'canonical-applicant-bank-statement',
+            documentTypeCode: 'BANK_STATEMENT',
+            documentTypeName: 'Applicant — Bank Statement',
+            fileName: `Applicant Bank Statement${canonical.isPdf ? '.pdf' : '.jpg'}`,
+            previewUrl: canonical.url,
+            fileType: canonical.isPdf ? 'pdf' : 'image',
+            mimeType: canonical.mimeType || '',
+          }]);
+          setBankStatementAvailability('available');
+          return;
         }
-      });
-    }
+
+        const proofDocuments = await resolveApplicantCustomerProofDocuments({
+          appId,
+          applicationProductDetailsId: resolvedApplicationProductDetailsId,
+          categoryAliases: ['Bank Statement'],
+          displayName: 'Bank Statement',
+        });
+        if (!isMounted) return;
+        setBankStatementDocuments(proofDocuments);
+        setBankStatementAvailability(proofDocuments.length > 0 ? 'available' : 'absent');
+      } catch {
+        if (isMounted) {
+          setBankStatementDocuments([{
+            id: 'bank-statement-availability-error',
+            documentTypeCode: 'BANK_STATEMENT',
+            documentTypeName: 'Applicant — Bank Statement',
+            error: 'Unable to determine Bank Statement availability. Please try again.',
+          }]);
+          setBankStatementAvailability('error');
+        }
+      }
+    })();
 
     return () => {
       isMounted = false;
@@ -1033,20 +1054,17 @@ export default function BankExistingLoans() {
       });
       blobUrlsRef.current = [];
     };
-  }, [appId, resolvedApplicationProductDetailsId, activeCount, bankStatementTypeId]);
+  }, [appId, resolvedApplicationProductDetailsId, bankStatementTypeId]);
 
-  const bankStatementDocumentPeople = [
-    {
-      label: 'Applicant',
-      previewUrl: bankStatementPreviews['applicant']?.url || null,
-      isPdf: bankStatementPreviews['applicant']?.isPdf || false,
-    },
-    ...form.coApplicants.map((_, index) => ({
-      label: `Co-Applicant ${index + 1}`,
-      previewUrl: bankStatementPreviews[`co_${index}`]?.url || null,
-      isPdf: bankStatementPreviews[`co_${index}`]?.isPdf || false,
-    })),
-  ];
+  const bankStatementDocumentPeople = useMemo(() => [{
+    label: 'Applicant',
+    previewUrl: bankStatementPreviews.applicant?.url || null,
+    isPdf: bankStatementPreviews.applicant?.isPdf || false,
+  }], [bankStatementPreviews]);
+  const bankStatementViewerDocuments = useMemo(
+    () => bankStatementDocuments,
+    [bankStatementDocuments]
+  );
 
   const persist = (nextForm) => {
     setForm(nextForm);
@@ -2037,13 +2055,16 @@ export default function BankExistingLoans() {
         metaAction={
           <>
             <CustomerProofButton appId={appId} appData={appData} />
-            <Button
-              variant="outline"
-              size="sm"
-              onClick={() => setShowDocsModal(true)}
-            >
-              View Bank Statement
-            </Button>
+            {bankStatementAvailability !== 'absent' && (
+              <Button
+                variant="outline"
+                size="sm"
+                disabled={bankStatementAvailability === 'loading'}
+                onClick={() => setShowDocsModal(true)}
+              >
+                Uploaded Documents
+              </Button>
+            )}
           </>
         }
         footerHint={`Bank information is stored for the same application ID. ${activeCount > 0 ? `${activeCount + 1} applicant records are linked.` : 'Only the applicant record is linked.'}`}
@@ -2393,9 +2414,9 @@ export default function BankExistingLoans() {
       </WizardSectionLayout>
 
       <Modal 
-        show={showDocsModal} 
+        show={false} 
         onHide={() => setShowDocsModal(false)} 
-        title="Bank Statement Document View"
+        title="Uploaded Documents"
         size="lg"
       >
         <div style={{ display: 'flex', flexDirection: 'column', gap: '16px', padding: '0 8px' }}>
@@ -2468,6 +2489,14 @@ export default function BankExistingLoans() {
           ))}
         </div>
       </Modal>
+
+      <UploadedDocumentsViewer
+        show={showDocsModal}
+        onHide={() => setShowDocsModal(false)}
+        appData={appData}
+        documents={bankStatementViewerDocuments}
+        allowedCategories={['BANK_STATEMENT']}
+      />
 
       <Modal
         show={Boolean(fullViewDoc)}

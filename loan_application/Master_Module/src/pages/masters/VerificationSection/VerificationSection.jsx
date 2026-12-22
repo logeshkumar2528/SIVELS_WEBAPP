@@ -1,5 +1,5 @@
 import { useState, useEffect, useMemo } from 'react';
-import { RefreshCw, Edit, Trash2, ShieldCheck } from 'lucide-react';
+import { Edit, Trash2, ShieldCheck } from 'lucide-react';
 import { MasterSearch } from '../../../components/masters/MasterSearch/MasterSearch';
 import { MasterFilter } from '../../../components/masters/MasterFilter/MasterFilter';
 import { MasterPagination } from '../../../components/masters/MasterPagination/MasterPagination';
@@ -148,16 +148,6 @@ export function VerificationSection() {
             value={statusFilter}
             onChange={setStatusFilter}
           />
-          <button
-            type="button"
-            className="master-btn master-btn-secondary"
-            onClick={fetchData}
-            disabled={isLoading}
-            title="Refresh"
-          >
-            <RefreshCw size={16} className={isLoading ? 'spin' : ''} />
-            Refresh
-          </button>
           <button
             type="button"
             className="master-btn master-btn-primary"

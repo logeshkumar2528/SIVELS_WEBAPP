@@ -535,13 +535,6 @@ export default function ReturnedByCredit() {
       </div>
 
       <div className="stc-table-card sivels-listing-card">
-        <div className="stc-table-header stc-table-header--actions">
-          <button type="button" className="stc-btn-review" onClick={handleRefresh} disabled={loading}>
-            {RefreshCwIcon && <RefreshCwIcon size={14} />}
-            <span>Refresh</span>
-          </button>
-        </div>
-
         {error && !loading && (
           <div style={{ padding: '2rem', textAlign: 'center', color: '#dc2626' }}>
             <p>Unable to load returned applications: {error}</p>

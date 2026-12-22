@@ -11,6 +11,7 @@ import Pagination from '../../../back_office/src/back-office/components/Paginati
 import '../../../back_office/src/back-office/pages/SubmitToCredit/SubmitToCredit.css';
 import '../styles/creditManager.css';
 import { getApplicationNo, parseDate } from '../utils/formatters';
+import { getSivelsStatusClassName } from '../../../../Core/src/utils/statusPresentation';
 
 function uniqueSorted(values) {
   return [...new Set(values.filter(Boolean))].sort();
@@ -29,7 +30,7 @@ export function StatusPill({ status: _legacyStatus, workflowStatusCode, workflow
   if (escalation) {
     return (
       <span
-        className="stc-pill stc-pill--progress"
+        className={`stc-pill ${getSivelsStatusClassName('IN_PROGRESS')}`}
         title={escalation.toRoleName ? `Forwarded to ${escalation.toRoleName}` : undefined}
       >
         Forwarded
@@ -37,14 +38,10 @@ export function StatusPill({ status: _legacyStatus, workflowStatusCode, workflow
     );
   }
   if (workflowStatusName) {
-    const className = workflowStatusCode === 'APPLICATION_REJECTED'
-      ? 'cm-pill--rejected'
-      : workflowStatusCode === 'CREDIT_APPROVED_MAKER_PENDING'
-        ? 'stc-pill--verified'
-        : 'stc-pill--pending';
+    const className = getSivelsStatusClassName(workflowStatusCode || 'INACTIVE');
     return <span className={`stc-pill ${className}`}>{workflowStatusName}</span>;
   }
-  return <span className="stc-pill stc-pill--pending">{workflowStatusCode || 'Status unavailable'}</span>;
+  return <span className={`stc-pill ${getSivelsStatusClassName(workflowStatusCode || 'INACTIVE')}`}>{workflowStatusCode || 'Status unavailable'}</span>;
 }
 
 /**
@@ -78,7 +75,6 @@ export default function ApplicationQueue({
 
   const SearchIcon = iconMap['Search'];
   const CalendarIcon = iconMap['Calendar'];
-  const FileTextIcon = iconMap['FileText'];
   const RefreshCwIcon = iconMap['RefreshCw'];
 
   const districtOptions = useMemo(() => uniqueSorted(applications.map((a) => a.districtName)), [applications]);
@@ -144,10 +140,6 @@ export default function ApplicationQueue({
               className="stc-search-input"
               aria-label="Search applications"
             />
-          </div>
-
-          <div className="stc-count-badge">
-            Showing <strong>{filtered.length}</strong> of {applications.length} Applications
           </div>
         </div>
 
@@ -227,21 +219,14 @@ export default function ApplicationQueue({
               Reset
             </button>
           )}
+
+          <div className="stc-count-badge">
+            Showing <strong>{filtered.length}</strong> of {applications.length} Applications
+          </div>
         </div>
       </div>
 
       <div className="stc-table-card">
-        <div className="stc-table-header">
-          <h2 className="stc-table-title">
-            {FileTextIcon && <FileTextIcon size={18} style={{ color: '#00593b' }} />}
-            <span>{title}</span>
-          </h2>
-          <button type="button" className="stc-btn-reset-filter" onClick={onRetry} disabled={loading}>
-            {RefreshCwIcon && <RefreshCwIcon size={14} style={{ marginRight: 6 }} />}
-            Refresh
-          </button>
-        </div>
-
         {error && (
           <div className="cm-state cm-state--error">
             <p>Unable to load applications: {error}</p>
@@ -260,7 +245,7 @@ export default function ApplicationQueue({
         {!loading && !error && (
           <>
             <div className="stc-table-scroll">
-              <table className="stc-table">
+              <table className="stc-table" aria-label={title}>
                 <thead>
                   <tr>
                     {columns.map((col) => (

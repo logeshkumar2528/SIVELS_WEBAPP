@@ -21,7 +21,9 @@ let workflowSessionRevision = 0;
 function readSessionUser() {
   try {
     const tabUser = typeof sessionStorage !== 'undefined' ? sessionStorage.getItem(TAB_USER_KEY) : null;
-    const raw = tabUser || (typeof localStorage !== 'undefined' ? localStorage.getItem('sivels_currentUser') : null);
+    const raw = tabUser
+      || (typeof localStorage !== 'undefined' ? localStorage.getItem('sivels_currentUser') : null)
+      || (typeof localStorage !== 'undefined' ? localStorage.getItem('rmData') : null);
     const user = raw ? JSON.parse(raw) : null;
     return user && typeof user === 'object' ? user : {};
   } catch {
@@ -29,20 +31,14 @@ function readSessionUser() {
   }
 }
 
-function fingerprint(value) {
-  let hash = 0;
-  for (let index = 0; index < value.length; index += 1) {
-    hash = ((hash << 5) - hash + value.charCodeAt(index)) | 0;
-  }
-  return String(hash >>> 0);
-}
-
 function getSessionKey() {
   const token = getAccessToken() || '';
   const user = readSessionUser();
   const role = String(user.roleCode || user.role || getTabRole() || '').trim().toUpperCase();
   const identity = user.rmId ?? user.RmId ?? user.userId ?? user.id ?? user.legacyId ?? '';
-  const nextKey = token ? `${role}:${identity}:${fingerprint(token)}` : 'anonymous';
+  // Access-token rotation is part of the same authenticated session. Keep the
+  // cache identity tied to the authenticated user and role, not the token value.
+  const nextKey = token ? `${role}:${identity}` : 'anonymous';
 
   if (activeSessionKey !== nextKey) {
     workflowCache.clear();
@@ -54,23 +50,33 @@ function getSessionKey() {
   return nextKey;
 }
 
-function clearSessionScopedWorkflowCache() {
+function clearSessionScopedWorkflowCache(invalidateInFlight = true) {
   workflowCache.clear();
-  workflowRequests.clear();
-  activeSessionKey = null;
-  workflowSessionRevision += 1;
+  if (invalidateInFlight) {
+    workflowRequests.clear();
+    activeSessionKey = null;
+    workflowSessionRevision += 1;
+  }
 }
 
 if (typeof window !== 'undefined') {
-  window.addEventListener(PERMISSIONS_CHANGED_EVENT, clearSessionScopedWorkflowCache);
+  // Permission hydration during same-user session restoration must not cancel
+  // an in-flight workflow lookup. A changed authenticated identity is still
+  // detected by getSessionKey() and invalidated below.
+  window.addEventListener(PERMISSIONS_CHANGED_EVENT, () => {
+    clearSessionScopedWorkflowCache(!getAccessToken());
+  });
   window.addEventListener('storage', (event) => {
+    const tokenWasRemoved = (
+      (event.key === 'authToken' || event.key === 'refreshToken')
+      && event.newValue === null
+    );
     if (
       event.key === null ||
       event.key === LOGOUT_EVENT_KEY ||
       event.key === TAB_USER_KEY ||
       event.key === 'sivels_currentUser' ||
-      event.key === 'authToken' ||
-      event.key === 'refreshToken'
+      tokenWasRemoved
     ) {
       clearSessionScopedWorkflowCache();
     }
