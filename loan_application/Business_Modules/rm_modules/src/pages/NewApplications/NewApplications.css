@@ -211,6 +211,73 @@
   color: #166534;
 }
 
+/* Returned Application — Review Queries popup */
+.modal-container.return-query-modal {
+  width: min(600px, calc(100vw - 32px));
+  max-width: 600px;
+}
+
+.return-query-section {
+  margin-top: 0;
+}
+
+.return-query-section h4 {
+  margin: 0 0 8px;
+  color: #0f172a;
+  font-size: 13px;
+  font-weight: 700;
+}
+
+.return-query-remarks {
+  min-height: 82px;
+  padding: 12px 14px;
+  border: 1px solid #fed7aa;
+  border-left: 4px solid #f97316;
+  border-radius: 8px;
+  background: #fffaf5;
+  color: #334155;
+  font-size: 13px;
+  line-height: 1.5;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  max-height: min(42vh, 360px);
+  overflow-y: auto;
+}
+
+.return-query-state {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  min-height: 82px;
+  padding: 12px;
+  border: 1px dashed #cbd5e1;
+  border-radius: 8px;
+  color: #64748b;
+  font-size: 13px;
+  text-align: center;
+}
+
+.return-query-state--error {
+  flex-direction: column;
+  gap: 10px;
+  border-color: #fecaca;
+  background: #fffafa;
+  color: #991b1b;
+}
+
+.return-query-modal-footer {
+  display: flex;
+  justify-content: flex-end;
+  gap: 8px;
+  width: 100%;
+}
+
+@media (max-width: 560px) {
+  .return-query-modal-footer {
+    flex-wrap: wrap;
+  }
+}
+
 .return-detail-box {
   display: flex;
   flex-direction: column;

@@ -2,7 +2,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { Download, Eye, File, FileText, Maximize2 } from 'lucide-react';
 import Button from '../Button/Button';
 import Modal from '../Modal/Modal';
-import rmCustomerService from '../../services/rmCustomerService';
+import { downloadCustomerProofWithMeta, loadCustomerProofMetadata } from '../../pages/applicationWizard/flowUtils';
 import './CustomerProofViewer.css';
 
 const IMAGE_EXTENSIONS = { jpg: 'image/jpeg', jpeg: 'image/jpeg', png: 'image/png', webp: 'image/webp', gif: 'image/gif' };
@@ -68,7 +68,12 @@ export default function CustomerProofButton({ appId, appData }) {
   const [downloadError, setDownloadError] = useState('');
   const previewUrlRef = useRef('');
 
-  const productDetailsId = appData?.applicationProductDetailsId ?? appData?.sections?.productDetails?.applicationProductDetailsId;
+  const productDetailsId = appData?.applicationProductDetailsId
+    ?? appData?.ApplicationProductDetailsId
+    ?? appData?.sections?.productDetails?.applicationProductDetailsId
+    ?? appData?.sections?.productDetails?.ApplicationProductDetailsId
+    ?? appData?.productDetails?.applicationProductDetailsId
+    ?? appData?.productDetails?.ApplicationProductDetailsId;
 
   const releasePreviewUrl = useCallback(() => {
     if (previewUrlRef.current) {
@@ -86,15 +91,17 @@ export default function CustomerProofButton({ appId, appData }) {
     async function loadProofs() {
       setIsLoading(true);
       setLoadError('');
+      setProofs([]);
+      setSelectedId(null);
+      setPreview({ status: 'idle', url: '', kind: '', error: '' });
       try {
-        const [records, categories, proofMasters] = await Promise.all([
-          rmCustomerService.getApplicationCustomerProofs({
-            agentCustomerId: appId,
-            applicationProductDetailsId: productDetailsId,
-          }),
-          rmCustomerService.getProofCategories().catch(() => []),
-          rmCustomerService.getProofsByCategory().catch(() => []),
-        ]);
+        const metadata = await loadCustomerProofMetadata({
+          appId,
+          applicationProductDetailsId: productDetailsId,
+          includeProofMasters: true,
+        });
+        if (!metadata) return;
+        const { records, categories, proofMasters } = metadata;
         if (!active) return;
 
         const categoryNames = {};
@@ -134,6 +141,13 @@ export default function CustomerProofButton({ appId, appData }) {
               fileName,
               contentType,
               kind: previewKind(contentType, fileName),
+              customerDocumentProofId: firstValue(row, 'customerDocumentProofId', 'CustomerDocumentProofId', 'id', 'Id'),
+              agentCustomerId: firstValue(row, 'agentCustomerId', 'AgentCustomerId') ?? appId,
+              applicationProductDetailsId: firstValue(row, 'applicationProductDetailsId', 'ApplicationProductDetailsId') ?? productDetailsId,
+              documentVersionId: firstValue(row, 'documentVersionId', 'DocumentVersionId', 'versionId', 'VersionId'),
+              versionNumber: firstValue(row, 'versionNumber', 'VersionNumber'),
+              filePath: firstValue(row, 'filePath', 'FilePath', 'documentPath', 'DocumentPath'),
+              updatedAt: firstValue(row, 'updatedAt', 'UpdatedAt', 'modifiedAt', 'ModifiedAt'),
             };
           })
           .filter((proof) => proof.id !== undefined && Number.isInteger(proof.sequence) && proof.sequence >= 0);
@@ -179,7 +193,9 @@ export default function CustomerProofButton({ appId, appData }) {
     setDownloadError('');
     setPreview({ status: 'loading', url: '', kind: proof.kind, error: '' });
     try {
-      const { blob, contentType } = await rmCustomerService.downloadApplicationCustomerProof(proof.id);
+      const result = await downloadCustomerProofWithMeta(proof);
+      if (!result?.blob) throw new Error('The uploaded proof is no longer available.');
+      const { blob, contentType } = result;
       const kind = proof.kind === 'other' ? previewKind(contentType, proof.fileName) : proof.kind;
       const typed = new Blob([blob], { type: blobTypeFor(kind, contentType || proof.contentType, proof.fileName) });
       const url = URL.createObjectURL(typed);

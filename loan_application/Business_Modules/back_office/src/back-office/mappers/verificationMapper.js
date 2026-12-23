@@ -15,6 +15,19 @@
 
 import { getValue } from './hierarchyMapper';
 import { extractWorkflowStatus } from '../../../../../Core/src/utils/applicationWorkflowStatus';
+import { resolveDocumentTypeId } from '../../../../../Core/src/utils/documentTypeHelper';
+import {
+  agentDocumentCategory,
+  kycCoveredCategories,
+} from '../../../../../Core/src/services/customerDocumentService';
+
+const KYC_CATEGORY_LABELS = {
+  PROFILE: 'Profile Image',
+  AADHAAR: 'Aadhaar Card',
+  PAN: 'PAN Card',
+  SALARY_SLIP: 'Salary Slip',
+  BANK_STATEMENT: 'Bank Statement',
+};
 
 /**
  * Safely extracts the first element if the input is an array, otherwise returns the object or empty object.
@@ -58,7 +71,7 @@ function calculateEmi(principal, annualRatePercent, tenureMonths) {
  * Normalizes full backend application payload into the 12-step Back Office verification shape.
  *
  * @param {object} response - Composed customer/product payload or equivalent application payload
- * @param {Array} extraDocs - Optional documents list from /AgentCustomerDocument/bycustomer/:id
+ * @param {Array} extraDocs - Product-specific list from /AgentCustomerDocument/bycustomer/:id?applicationProductDetailsId=:productId
  * @param {object} identityOptions - Optional selected application-product identity
  * @returns {object|null} Standardized verification data object
  */
@@ -317,15 +330,73 @@ export function mapApplicationFullDetails(response, extraDocs = [], identityOpti
   const combinedDocs = [];
   const seenDocIds = new Set();
 
-  const sourceDocs = (Array.isArray(extraDocs) && extraDocs.length > 0)
-    ? extraDocs
-    : (Array.isArray(response?.documents) && response.documents.length > 0
-      ? response.documents
-      : []);
+  // Only the product-specific Agent document list is used; the generic full-details documents
+  // array can mix products for a multi-product customer.
+  const sourceDocs = Array.isArray(extraDocs) ? extraDocs : [];
+  const selectedProductId = getValue(productDetails, 'applicationProductDetailsId', 'ApplicationProductDetailsId');
+  const documentTypes = Array.isArray(identityOptions?.documentTypes) ? identityOptions.documentTypes : [];
+  // The application's own KYC document wins over the Agent document of the same category
+  // for the Main Applicant (sequence 0).
+  const kycCovered = kycCoveredCategories(identityOptions?.kycRows, {
+    applicationProductDetailsId: selectedProductId,
+    applicantSequence: 0,
+    salarySlipTypeId: resolveDocumentTypeId(documentTypes, 'Salary Slip'),
+    bankStatementTypeId: resolveDocumentTypeId(documentTypes, 'Bank Statement'),
+  });
+  const kycRowsForProduct = (Array.isArray(identityOptions?.kycRows) ? identityOptions.kycRows : [])
+    .filter((row) => row && row.isActive !== false && row.IsActive !== false
+      && Number(getValue(row, 'applicationProductDetailsId', 'ApplicationProductDetailsId')) === Number(selectedProductId)
+      && Number(getValue(row, 'applicantSequence', 'ApplicantSequence')) === 0);
+  const identityKycRow = kycRowsForProduct.find((row) => (
+    getValue(row, 'profileImagePath', 'ProfileImagePath')
+    || getValue(row, 'aadharDocumentPath', 'AadharDocumentPath')
+    || getValue(row, 'panCardPath', 'PanCardPath')
+  ));
+  const kycPathFor = (row, category) => {
+    if (category === 'PROFILE') return getValue(row, 'profileImagePath', 'ProfileImagePath');
+    if (category === 'AADHAAR') return getValue(row, 'aadharDocumentPath', 'AadharDocumentPath');
+    if (category === 'PAN') return getValue(row, 'panCardPath', 'PanCardPath');
+    return getValue(row, 'documentPath', 'DocumentPath');
+  };
+  const kycTypeFor = (category) => category === 'SALARY_SLIP'
+    ? resolveDocumentTypeId(documentTypes, 'Salary Slip')
+    : category === 'BANK_STATEMENT'
+      ? resolveDocumentTypeId(documentTypes, 'Bank Statement')
+      : null;
 
-  // 1. Process authentic uploaded documents from AgentCustomerDocument first
+  kycCovered.forEach((category) => {
+    const typeId = kycTypeFor(category);
+    const sourceRow = category === 'PROFILE' || category === 'AADHAAR' || category === 'PAN'
+      ? identityKycRow
+      : kycRowsForProduct.find((row) => Number(getValue(row, 'documentTypeId', 'DocumentTypeId')) === Number(typeId)
+        && Boolean(kycPathFor(row, category)));
+    const sourcePath = kycPathFor(sourceRow, category);
+    const fileName = sourcePath
+      ? String(sourcePath).replace(/\\/g, '/').split('/').pop()
+      : '';
+    combinedDocs.push({
+      id: getValue(sourceRow, 'applicationKYCDocumentId', 'ApplicationKYCDocumentId', 'kycDocumentId') || `KYC_${category}`,
+      agentCustomerDocumentId: null,
+      source: 'ApplicationKYCDocuments',
+      canonicalCategory: category,
+      name: KYC_CATEGORY_LABELS[category] || category,
+      fileName,
+      filePath: sourcePath || '',
+      type: KYC_CATEGORY_LABELS[category] || category,
+      documentNumber: '—',
+      uploadStatus: 'Uploaded',
+      verificationStatus: 'Uploaded',
+      fileSize: 'Uploaded',
+      uploadedOn: appliedDate ? String(appliedDate).slice(0, 10) : 'Not Available',
+      raw: sourceRow || null,
+    });
+  });
+
+  // 1. Agent documents for categories the application KYC does not already hold
   sourceDocs.forEach((doc, idx) => {
     if (!doc || doc.isActive === false) return;
+    const category = agentDocumentCategory(doc);
+    if (category && kycCovered.has(category)) return;
     const docId = doc.agentCustomerDocumentId ?? doc.id;
     const key = docId ? `id_${docId}` : `idx_${idx}_${doc.fileName || ''}`;
     if (seenDocIds.has(key)) return;
@@ -340,6 +411,8 @@ export function mapApplicationFullDetails(response, extraDocs = [], identityOpti
     combinedDocs.push({
       id: docId || `DOC_${idx + 1}`,
       agentCustomerDocumentId: docId || null,
+      source: 'AgentCustomerDocument',
+      canonicalCategory: category,
       agentCustomerId: doc.agentCustomerId || agentCustomerId,
       documentTypeId: doc.documentTypeId || null,
       name: docName,
@@ -378,6 +451,7 @@ export function mapApplicationFullDetails(response, extraDocs = [], identityOpti
   const kycDocuments = {
     verificationMode: 'e-KYC & Physical Document Inspection',
     documents: combinedDocs,
+    documentsError: identityOptions?.documentsError || null,
     raw: kycList,
   };
 

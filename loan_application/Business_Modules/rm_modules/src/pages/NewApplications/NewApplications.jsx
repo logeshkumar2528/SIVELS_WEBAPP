@@ -1,8 +1,9 @@
 import { apiFetch } from '../../../../../Core/src/api/apiFetch';
 import { API_BASE_URL } from '../../../../../Core/src/api/apiConfig';
 import { getAccessToken } from '../../../../../Core/src/auth/tokenStore';
-import { handleSessionExpired } from '../../../../../Core/src/auth/authEvents';
-import { useState, useMemo, useEffect, useCallback } from 'react';
+import { APPLICATION_LOCKED_CODE, handleSessionExpired } from '../../../../../Core/src/auth/authEvents';
+import { PERMISSIONS_CHANGED_EVENT } from '../../../../../Core/src/auth/permissions';
+import { useState, useMemo, useEffect, useCallback, useRef } from 'react';
 import { useLocation, useNavigate } from 'react-router-dom';
 import { FileText, Eye, Pencil, Calendar } from 'lucide-react';
 import iconMap from '../../config/iconMap';
@@ -13,24 +14,31 @@ import Button from '../../components/Button/Button';
 import Pagination from '../../components/Pagination/Pagination';
 import Select from '../../components/Select/Select';
 import Modal from '../../components/Modal/Modal';
-import { ROUTES, buildFieldVerificationRoute } from '../../config/routeConfig';
+import { ROUTES, buildApplicationRoute, buildFieldVerificationRoute } from '../../config/routeConfig';
 import { formatDate, matchesListingDateCriteria } from '../../utils/dateHelper';
 import {
   buildAllowedAgentIdSet,
   filterAgentsForRm,
   getCurrentRMContext,
+  getCurrentRMSessionSignature,
   resolveApiArray,
 } from '../../utils/rmContext';
 import { resolveApplicationOwnership } from '../../utils/ownershipHelper';
-import { fetchRmSharedJson } from '../../services/rmSharedDataService';
+import { fetchRmSharedJson, resolveCurrentRmProfileWithStatus } from '../../services/rmSharedDataService';
 import { clearLockForcedView } from '../../utils/lockForcedView';
 import rmCustomerService from '../../services/rmCustomerService';
 import './NewApplications.css';
-import { buildApplicationDisplayId } from '../applicationWizard/flowUtils';
+import { buildApplicationDisplayId, invalidateApplicationAgentDocuments } from '../applicationWizard/flowUtils';
 import { resolveDocumentTypeId, validateApplicantDocumentFile } from '../../../../../Core/src/utils/documentTypeHelper';
 import { resolveVerificationIdByCodeOrName } from '../../../../../Core/src/utils/verificationHelper';
+import { documentPaths, isApplicantDocumentTuple, isExactApplicantDocumentTuple } from '../KycDocuments/kycDocumentState';
 import {
+  isApplicantDocumentAbsence,
   isCustomerFlowRejection,
+  isReplacementOutcomeUncertain,
+  isStaleAgentDocumentConflict,
+  replaceAgentCustomerDocument,
+  resolveCurrentAgentDocument,
   resubmitRejection,
   uploadCorrectionForRejection,
 } from '../../../../../Core/src/services/customerDocumentService';
@@ -48,10 +56,93 @@ import {
   cacheWorkflowRecord,
   getRmVerificationAction,
 } from '../../utils/rmWorkflowEligibility';
+import {
+  invalidateApplicationEditState,
+  invalidateInitialProductEditState,
+  isApplicationEditAllowed,
+  isDocumentReplacementAllowed,
+  revalidateApplicationEditState,
+  useApplicationEditState,
+} from '../../state/ApplicationDraftContext';
 
 const API_BASE = API_BASE_URL;
+const MAX_RM_IDENTITY_RECOVERY_RETRIES = 2;
+
+function positiveIdentity(value) {
+  if (value === undefined || value === null || String(value).trim() === '') return null;
+  const id = Number(value);
+  return Number.isInteger(id) && id > 0 ? id : null;
+}
+
+function isAgentDocumentRejection(rejection) {
+  return isCustomerFlowRejection(rejection)
+    && positiveIdentity(rejection.customerDocumentProofId ?? rejection.CustomerDocumentProofId) === null;
+}
+
+// Thrown to end a resubmission once the server reports APPLICATION_LOCKED; apiFetch and the
+// shared axios instance have already shown the lock notice and refreshed edit permissions.
+const APPLICATION_LOCKED_STOP = { applicationLocked: true };
+
+async function stopIfApplicationLocked(response) {
+  if (response?.status !== 409) return;
+  const body = await response.clone().json().catch(() => null);
+  if (body?.code === APPLICATION_LOCKED_CODE) throw APPLICATION_LOCKED_STOP;
+}
+
+function isApplicationLockedError(error) {
+  return error === APPLICATION_LOCKED_STOP
+    || (error?.response?.status === 409 && error.response.data?.code === APPLICATION_LOCKED_CODE);
+}
 
 const normalizeMobile = (value) => String(value || '').replace(/\D/g, '');
+
+function getWorkflowHistoryProductId(record) {
+  return positiveIdentity(record?.applicationProductDetailsId ?? record?.ApplicationProductDetailsId);
+}
+
+function isBackOfficeReturnHistoryRecord(record) {
+  const action = String(
+    record?.actionType
+      ?? record?.ActionType
+      ?? record?.action
+      ?? record?.Action
+      ?? record?.actionName
+      ?? record?.ActionName
+      ?? '',
+  ).trim().toLowerCase();
+  const toStatus = Number(record?.toStatus ?? record?.ToStatus ?? record?.nextStatus ?? record?.NextStatus);
+  return action.includes('return') || toStatus === 6;
+}
+
+function getWorkflowHistorySortValue(record) {
+  const historyId = Number(record?.applicationWorkflowHistoryId ?? record?.historyId ?? record?.HistoryId ?? 0);
+  if (Number.isFinite(historyId) && historyId > 0) return historyId;
+  const timestamp = new Date(
+    record?.createdDate
+      ?? record?.CreatedDate
+      ?? record?.createdAt
+      ?? record?.CreatedAt
+      ?? record?.performedAt
+      ?? record?.PerformedAt
+      ?? record?.actionDate
+      ?? record?.ActionDate
+      ?? 0,
+  ).getTime();
+  return Number.isFinite(timestamp) ? timestamp : 0;
+}
+
+function resolveLatestProductReturn(history, customerId, applicationProductDetailsId) {
+  const matching = (Array.isArray(history) ? history : [])
+    .filter((record) => {
+      if (!isBackOfficeReturnHistoryRecord(record)) return false;
+      const historyProductId = getWorkflowHistoryProductId(record);
+      if (!historyProductId || historyProductId !== applicationProductDetailsId) return false;
+      const historyCustomerId = positiveIdentity(record?.agentCustomerId ?? record?.AgentCustomerId ?? record?.customerId ?? record?.CustomerId);
+      return !historyCustomerId || historyCustomerId === customerId;
+    })
+    .sort((a, b) => getWorkflowHistorySortValue(b) - getWorkflowHistorySortValue(a));
+  return matching[0] || null;
+}
 
 const formatCurrency = (value) => {
   if (value === null || value === undefined || value === '') return '';
@@ -303,6 +394,21 @@ function correlateApplicationProduct(item, appProdList = [], ownership = {}, cur
   return { matchedProduct: null, candidates: eligibleCandidates, reason: 'ambiguous' };
 }
 
+// The product carried into the wizard must be the one correlateApplicationProduct resolved
+// for this customer; ambiguous or missing products are never guessed.
+const resolvedRowProductId = (row) => {
+  if (!row || row.productIdentityState !== 'resolved') return '';
+  const productId = String(row.applicationProductDetailsId ?? '').trim();
+  return /^\d+$/.test(productId) && Number(productId) > 0 ? productId : '';
+};
+
+const buildApplicationDetailsRoute = (row, applicationId, options) => buildApplicationRoute(
+  ROUTES.APPLICATION_DETAILS,
+  applicationId,
+  resolvedRowProductId(row),
+  options,
+);
+
 const mapBackendApplication = (item, index, agentsById = {}, rmsById = {}, rejections = [], productResolution = {}, loanProductsById = {}) => {
   const matchedProduct = productResolution.matchedProduct || null;
   const productCandidates = (productResolution.candidates || []).map((candidate) => {
@@ -329,6 +435,17 @@ const mapBackendApplication = (item, index, agentsById = {}, rmsById = {}, rejec
   const ownership = resolveApplicationOwnership(item, agentsById, rmsById);
   const workflowStatus = extractWorkflowStatus(item);
   const legacyStatus = workflowStatus.legacyStatus;
+  const rawEditState = item.editState || item.EditState || item.applicationEditState || item.ApplicationEditState
+    || matchedProduct?.editState || matchedProduct?.EditState || matchedProduct?.applicationEditState || matchedProduct?.ApplicationEditState
+    || null;
+  const editAuthorization = {
+    canEditApplication: rawEditState?.canEditApplication ?? rawEditState?.CanEditApplication
+      ?? item.canEditApplication ?? item.CanEditApplication
+      ?? matchedProduct?.canEditApplication ?? matchedProduct?.CanEditApplication,
+    enforced: rawEditState?.enforced ?? rawEditState?.Enforced
+      ?? item.editStateEnforced ?? item.EditStateEnforced
+      ?? matchedProduct?.editStateEnforced ?? matchedProduct?.EditStateEnforced,
+  };
 
   const officialAppId = item.appId || item.AppId || item.App_Id || null;
   const rawCustomerCode = item.customerCode || item.CustomerCode || '';
@@ -481,6 +598,7 @@ const mapBackendApplication = (item, index, agentsById = {}, rmsById = {}, rejec
     productCandidates,
     productIdentityState: productResolution.reason || (matchedProduct ? 'resolved' : 'missing'),
     agentId: ownership.agentId,
+    editAuthorization,
     rejections: rejections || [],
   };
 };
@@ -506,15 +624,41 @@ export default function NewApplications({ initialFilter = 'All', fieldVerificati
   const [selectedProductByApp, setSelectedProductByApp] = useState({});
   const [verificationStatusByApp, setVerificationStatusByApp] = useState({});
   const [verifyingId, setVerifyingId] = useState(null);
+  const [editCheckingId, setEditCheckingId] = useState(null);
   const [isLoading, setIsLoading] = useState(false);
   const [errorPopup, setErrorPopup] = useState('');
   const pageSizeOptions = [7, 10, 15, 20];
 
   // Returned Application Review & Correction Modal state
   const [selectedReturnApp, setSelectedReturnApp] = useState(null);
+  const [returnQueryModal, setReturnQueryModal] = useState({
+    open: false,
+    row: null,
+    record: null,
+    loading: false,
+    error: '',
+  });
+  const returnQueryRequestRef = useRef(0);
+  const returnQueryNavigationRef = useRef(false);
+  const applicationLoadRef = useRef({
+    inFlight: false,
+    pending: false,
+    generation: 0,
+    retryTimer: null,
+    identityRetries: 0,
+  });
+  const mountedRef = useRef(true);
   const [selectedFiles, setSelectedFiles] = useState({});
   const [isSubmittingRejection, setIsSubmittingRejection] = useState({});
   const [rejectionFeedback, setRejectionFeedback] = useState({});
+  const resubmitInFlightRef = useRef(new Set());
+  // Agent replacements already stored for a rejection whose resubmit has not succeeded yet,
+  // so a retry only resubmits instead of replacing the document again.
+  const replacedAgentDocumentsRef = useRef(new Map());
+  const returnEditState = useApplicationEditState(
+    selectedReturnApp?.agentCustomerId ?? '',
+    selectedReturnApp?.applicationProductDetailsId ?? ''
+  );
 
   const handlePageSizeChange = (newSize) => {
     setPageSize(newSize);
@@ -540,18 +684,81 @@ export default function NewApplications({ initialFilter = 'All', fieldVerificati
     navigate(location.pathname, { replace: true, state: null });
   }, [location.pathname, location.state, navigate]);
 
-  const loadApplications = useCallback(async () => {
-    const rmContext = getCurrentRMContext();
+  useEffect(() => {
+    mountedRef.current = true;
+    return () => {
+    mountedRef.current = false;
+    applicationLoadRef.current.generation += 1;
+    if (applicationLoadRef.current.retryTimer) {
+      window.clearTimeout(applicationLoadRef.current.retryTimer);
+      applicationLoadRef.current.retryTimer = null;
+    }
+    };
+  }, []);
 
-    if (!rmContext.rmId) {
-      setApplications([]);
-      setErrorPopup('No RM context found in session. Please sign in again.');
+  const loadApplications = useCallback(async () => {
+    const loadState = applicationLoadRef.current;
+    if (loadState.inFlight) {
+      loadState.pending = true;
       return;
     }
-
+    loadState.inFlight = true;
+    loadState.pending = false;
+    const requestGeneration = ++loadState.generation;
+    let keepLoading = false;
     setIsLoading(true);
+    setErrorPopup('');
 
     try {
+      const sessionBeforeIdentity = getCurrentRMSessionSignature();
+      const identityResult = await resolveCurrentRmProfileWithStatus();
+      if (!mountedRef.current || requestGeneration !== loadState.generation) return;
+
+      if (!identityResult?.identity?.rmId) {
+        if (identityResult?.retryable && loadState.identityRetries < MAX_RM_IDENTITY_RECOVERY_RETRIES) {
+          loadState.identityRetries += 1;
+          keepLoading = true;
+          const retryDelay = 250 * loadState.identityRetries;
+          if (loadState.retryTimer) window.clearTimeout(loadState.retryTimer);
+          loadState.retryTimer = window.setTimeout(() => {
+            loadState.retryTimer = null;
+            if (mountedRef.current) loadApplications();
+          }, retryDelay);
+          return;
+        }
+
+        setApplications([]);
+        setVerificationStatusByApp({});
+        setErrorPopup(identityResult?.reason === 'unmatched'
+          ? 'The authenticated RM could not be matched to an RM profile.'
+          : 'Unable to restore the authenticated RM session. Please sign in again.');
+        return;
+      }
+
+      const currentContext = getCurrentRMContext();
+      if (currentContext.rmId && Number(currentContext.rmId) !== Number(identityResult.identity.rmId)) {
+        loadState.pending = true;
+        setApplications([]);
+        setVerificationStatusByApp({});
+        return;
+      }
+
+      const resolvedSessionSignature = getCurrentRMSessionSignature();
+      if (sessionBeforeIdentity && resolvedSessionSignature !== sessionBeforeIdentity && currentContext.rmId) {
+        loadState.pending = true;
+        setApplications([]);
+        setVerificationStatusByApp({});
+        return;
+      }
+
+      loadState.identityRetries = 0;
+      const rmContext = {
+        ...currentContext,
+        rmId: Number(identityResult.identity.rmId),
+        fullName: currentContext.fullName || identityResult.identity.profile?.fullName || '',
+        branch: currentContext.branch || identityResult.identity.profile?.branch || '',
+      };
+
       const [agentRes, customerRes, rmRes, rejectionsRes, appProdRes, loanProductsRes] = await Promise.all([
         fetchRmSharedJson('/AgentMaster/my'),
         fetchRmSharedJson('/AgentAddCustomer/my'),
@@ -694,6 +901,13 @@ export default function NewApplications({ initialFilter = 'All', fieldVerificati
         return mapBackendApplication(item, index, agentsById, rmsById, itemRejections, productResolution, loanProductsById);
       });
 
+      if (!mountedRef.current
+        || requestGeneration !== loadState.generation
+        || resolvedSessionSignature !== getCurrentRMSessionSignature()) {
+        loadState.pending = true;
+        return;
+      }
+
       setApplications(mapped);
       setSelectedProductByApp({});
       setSelectedReturnApp((prev) => {
@@ -739,17 +953,33 @@ export default function NewApplications({ initialFilter = 'All', fieldVerificati
             };
           }
         });
+        if (!mountedRef.current
+          || requestGeneration !== loadState.generation
+          || resolvedSessionSignature !== getCurrentRMSessionSignature()) {
+          loadState.pending = true;
+          return;
+        }
         setVerificationStatusByApp(verifMap);
       } else {
         setVerificationStatusByApp({});
       }
     } catch (error) {
+      if (!mountedRef.current || requestGeneration !== loadState.generation) return;
       console.error('Failed to fetch applications or rejections:', error);
       setApplications([]);
       setVerificationStatusByApp({});
       setErrorPopup('Unable to load live applications for this RM. Please try again.');
     } finally {
-      setIsLoading(false);
+      loadState.inFlight = false;
+      if (mountedRef.current) {
+        if (!keepLoading) setIsLoading(false);
+        if (loadState.pending) {
+          loadState.pending = false;
+          window.setTimeout(() => {
+            if (mountedRef.current) loadApplications();
+          }, 0);
+        }
+      }
     }
   }, []);
 
@@ -757,43 +987,203 @@ export default function NewApplications({ initialFilter = 'All', fieldVerificati
     loadApplications();
   }, [loadApplications]);
 
-  // New customer document flow: the corrected file is uploaded as a new AgentCustomerDocument or
-  // CustomerDocumentProof, then the rejection is resubmitted. Original files are never overwritten.
+  useEffect(() => {
+    const refreshForSessionChange = () => {
+      const loadState = applicationLoadRef.current;
+      loadState.generation += 1;
+      loadState.pending = true;
+      loadState.identityRetries = 0;
+      if (loadState.retryTimer) {
+        window.clearTimeout(loadState.retryTimer);
+        loadState.retryTimer = null;
+      }
+      setApplications([]);
+      setVerificationStatusByApp({});
+      setErrorPopup('');
+      setIsLoading(true);
+      if (!loadState.inFlight) loadApplications();
+    };
+
+    const handleStorage = (event) => {
+      if (
+        event.key === null
+        || event.key === 'sivels_currentUser'
+        || event.key === 'sivels_logout_event'
+        || event.key?.startsWith('sivels_session_')
+        || event.key === 'rmData'
+        || event.key === 'rmId'
+      ) {
+        refreshForSessionChange();
+      }
+    };
+
+    window.addEventListener(PERMISSIONS_CHANGED_EVENT, refreshForSessionChange);
+    window.addEventListener('storage', handleStorage);
+    return () => {
+      window.removeEventListener(PERMISSIONS_CHANGED_EVENT, refreshForSessionChange);
+      window.removeEventListener('storage', handleStorage);
+    };
+  }, [loadApplications]);
+
+  // The server has already shown the lock notice; clear this card's message, keep the selected
+  // file and reload the list so the locked state is reflected.
+  const handleResubmitLocked = async (rejId) => {
+    setRejectionFeedback((prev) => ({ ...prev, [rejId]: null }));
+    await loadApplications();
+  };
+
+  // Replaces the rejected Agent document for the rejection's application product only, after
+  // re-checking the authoritative edit-state against the product's current document.
+  const replaceRejectedAgentDocument = async (rejection, file, rmId) => {
+    const rejectedId = positiveIdentity(rejection.agentCustomerDocumentId ?? rejection.AgentCustomerDocumentId);
+    const productId = positiveIdentity(rejection.applicationProductDetailsId ?? rejection.ApplicationProductDetailsId);
+    const appCustomerId = positiveIdentity(selectedReturnApp?.agentCustomerId);
+    const appProductId = positiveIdentity(selectedReturnApp?.applicationProductDetailsId);
+    const customerId = positiveIdentity(rejection.agentCustomerId ?? rejection.AgentCustomerId) ?? appCustomerId;
+
+    if (!rejectedId) {
+      throw new Error('This rejection does not identify the rejected customer document, so it cannot be replaced here. Please ask Back Office to reject the specific document.');
+    }
+    if (!productId || !customerId
+      || (appCustomerId && appCustomerId !== customerId)
+      || (appProductId && appProductId !== productId)) {
+      throw new Error('The application for this rejection could not be confirmed. Please refresh and try again.');
+    }
+
+    const editState = await revalidateApplicationEditState(customerId, productId);
+    // Reloads the product's list and resolves the rejected document's current version through
+    // its root lineage. Permission below is still checked against the rejected identity only.
+    const { current, rootDocumentId } = await resolveCurrentAgentDocument({
+      agentCustomerId: customerId,
+      applicationProductDetailsId: productId,
+      targetDocumentId: rejectedId,
+    });
+    if (!current) {
+      throw new Error('The rejected customer document is not current for this application. Please refresh and try again.');
+    }
+    const allowed = isDocumentReplacementAllowed(editState, {
+      agentCustomerId: customerId,
+      applicationProductDetailsId: productId,
+      applicantSequence: 0,
+      agentCustomerDocumentId: rejectedId,
+      ownerAgentCustomerId: current.agentCustomerId,
+    });
+    if (!allowed) {
+      throw new Error(editState?.documentsReason || 'Replacing this document is not permitted for this application.');
+    }
+
+    const result = await replaceAgentCustomerDocument({
+      agentCustomerDocumentId: current.agentCustomerDocumentId,
+      agentCustomerId: customerId,
+      applicationProductDetailsId: productId,
+      file,
+      modifiedBy: rmId,
+      customerDocumentTypeId: current.customerDocumentTypeId ?? null,
+      rootDocumentId,
+    });
+    invalidateApplicationAgentDocuments(productId);
+    return { ...result, agentCustomerId: customerId, applicationProductDetailsId: productId };
+  };
+
+  // Customer-page (AgentCustomerDocument) rejections are replaced for their application product;
+  // proof rejections upload a new CustomerDocumentProof. The rejection is then resubmitted.
   const handleResubmitCustomerFlowDocument = async (rejection) => {
     const rejId = rejection.backOfficeDocumentRejectionId ?? rejection.BackOfficeDocumentRejectionId ?? rejection.id;
     const file = selectedFiles[rejId];
     const setFeedback = (type, message) => setRejectionFeedback((prev) => ({ ...prev, [rejId]: { type, message } }));
 
-    if (!file) {
+    // A replacement already stored for this rejection only needs the resubmission retried.
+    const alreadyReplaced = isAgentDocumentRejection(rejection) && replacedAgentDocumentsRef.current.has(rejId);
+    if (!file && !alreadyReplaced) {
       setFeedback('error', 'Please select a replacement document file before resubmitting.');
       return;
     }
-    const valRes = validateApplicantDocumentFile(file);
-    if (!valRes.valid) {
-      setFeedback('error', valRes.error);
-      return;
+    if (file && !alreadyReplaced) {
+      const valRes = validateApplicantDocumentFile(file);
+      if (!valRes.valid) {
+        setFeedback('error', valRes.error);
+        return;
+      }
     }
     const rmId = getCurrentRMContext().rmId;
     if (!rmId) {
       setFeedback('error', 'No RM context found in session. Please sign in again.');
       return;
     }
+    if (resubmitInFlightRef.current.has(rejId)) return;
+    resubmitInFlightRef.current.add(rejId);
 
+    const isAgentDocument = isAgentDocumentRejection(rejection);
     setIsSubmittingRejection((prev) => ({ ...prev, [rejId]: true }));
     setRejectionFeedback((prev) => ({ ...prev, [rejId]: null }));
     try {
-      await uploadCorrectionForRejection(rejection, file, {
-        agentCustomerId: selectedReturnApp?.agentCustomerId,
-        createdBy: rmId,
-      });
-      await resubmitRejection(rejId, rmId);
-      setFeedback('success', 'Corrected document uploaded as a new file and resubmitted to Back Office.');
+      if (isAgentDocument) {
+        let replacement = replacedAgentDocumentsRef.current.get(rejId);
+        if (!replacement) {
+          try {
+            replacement = await replaceRejectedAgentDocument(rejection, file, rmId);
+          } catch (replaceError) {
+            if (isApplicationLockedError(replaceError)) throw replaceError;
+            if (isStaleAgentDocumentConflict(replaceError, APPLICATION_LOCKED_CODE)) {
+              // The target was replaced meanwhile. Reload; the next confirmed attempt resolves the
+              // current version again. The PUT is never retried automatically.
+              const staleProductId = positiveIdentity(rejection.applicationProductDetailsId ?? rejection.ApplicationProductDetailsId);
+              if (staleProductId) invalidateApplicationAgentDocuments(staleProductId);
+              await loadApplications();
+              setFeedback('error', 'This document was replaced by a newer version. The application has been reloaded; ' +
+                'review the current document and resubmit again to replace it.');
+              return;
+            }
+            if (!isReplacementOutcomeUncertain(replaceError)) throw replaceError;
+            // The server may have stored the file. Reload instead of repeating the PUT; a later
+            // attempt re-reads the product's documents and stops if the target is no longer current.
+            const productId = positiveIdentity(rejection.applicationProductDetailsId ?? rejection.ApplicationProductDetailsId);
+            const customerId = positiveIdentity(rejection.agentCustomerId ?? rejection.AgentCustomerId)
+              ?? positiveIdentity(selectedReturnApp?.agentCustomerId);
+            if (productId) invalidateApplicationAgentDocuments(productId);
+            if (customerId && productId) invalidateApplicationEditState(customerId, productId);
+            await loadApplications();
+            setFeedback('error', `${await readApiError(replaceError, 'The replacement could not be confirmed.')} ` +
+              'The application has been reloaded; review the document before trying again.');
+            return;
+          }
+          replacedAgentDocumentsRef.current.set(rejId, replacement);
+          // The replacement is stored: refresh permissions and the list before resubmitting.
+          invalidateApplicationEditState(replacement.agentCustomerId, replacement.applicationProductDetailsId);
+          await loadApplications();
+        }
+        try {
+          await resubmitRejection(rejId, rmId);
+        } catch (resubmitError) {
+          if (isApplicationLockedError(resubmitError)) throw resubmitError;
+          console.error('Corrected document replaced but resubmission failed:', resubmitError);
+          setFeedback('error', 'The corrected document was replaced for this application, but resubmission to Back Office failed: ' +
+            `${await readApiError(resubmitError, 'Please try again.')} Resubmitting again will not upload the file again.`);
+          await loadApplications();
+          return;
+        }
+        replacedAgentDocumentsRef.current.delete(rejId);
+        invalidateApplicationEditState(replacement.agentCustomerId, replacement.applicationProductDetailsId);
+      } else {
+        await uploadCorrectionForRejection(rejection, file, {
+          agentCustomerId: selectedReturnApp?.agentCustomerId,
+        });
+        await resubmitRejection(rejId, rmId);
+      }
+      setFeedback('success', isAgentDocument
+        ? 'Corrected document replaced for this application and resubmitted to Back Office.'
+        : 'Corrected document uploaded as a new file and resubmitted to Back Office.');
       setSelectedFiles((prev) => ({ ...prev, [rejId]: null }));
       await loadApplications();
     } catch (err) {
+      if (isApplicationLockedError(err)) {
+        await handleResubmitLocked(rejId);
+        return;
+      }
       console.error('Error during customer document resubmission:', err);
       setFeedback('error', await readApiError(err, 'Failed to resubmit document. Please try again.'));
     } finally {
+      resubmitInFlightRef.current.delete(rejId);
       setIsSubmittingRejection((prev) => ({ ...prev, [rejId]: false }));
     }
   };
@@ -847,22 +1237,30 @@ export default function NewApplications({ initialFilter = 'All', fieldVerificati
         rejection.applicationProductDetailsId ??
         rejection.ApplicationProductDetailsId ??
         selectedReturnApp?.applicationProductDetailsId ??
-        selectedReturnApp?.ApplicationProductDetailsId ??
-        selectedReturnApp?.id;
+        selectedReturnApp?.ApplicationProductDetailsId;
 
-      const isCoApp =
-        rawType.includes('CO_APPLICANT') ||
-        rawType.includes('COAPPLICANT') ||
-        rawType.startsWith('CO_') ||
-        rawType.startsWith('CO-') ||
-        (rawSeq !== undefined && rawSeq !== null && rawSeq !== '' && Number(rawSeq) > 0);
-
-      const seq =
-        (rawSeq !== undefined && rawSeq !== null && rawSeq !== '')
-          ? Number(rawSeq)
-          : (isCoApp ? 1 : 0);
+      if (rawSeq === undefined || rawSeq === null || rawSeq === '') {
+        throw new Error('This rejection does not identify the applicant sequence. Resubmission is blocked.');
+      }
+      const seq = Number(rawSeq);
+      if (!Number.isInteger(seq) || seq < 0) {
+        throw new Error(`Invalid applicant sequence: ${rawSeq}. Resubmission is blocked.`);
+      }
 
       const appProdId = rawAppProdId;
+      const resubmissionCustomerId = positiveIdentity(
+        rejection.agentCustomerId ?? rejection.AgentCustomerId ?? selectedReturnApp?.agentCustomerId
+      );
+      if (!resubmissionCustomerId) {
+        throw new Error('Customer identity is missing. Resubmission is blocked.');
+      }
+      if (!positiveIdentity(appProdId)) {
+        throw new Error('Application Product Details ID is missing. Resubmission is blocked.');
+      }
+      const resubmissionEditState = await revalidateApplicationEditState(resubmissionCustomerId, appProdId);
+      if (!resubmissionEditState.applicable || !isApplicationEditAllowed(resubmissionEditState)) {
+        throw new Error(resubmissionEditState.documentsReason || 'Document correction is not authorized for this application.');
+      }
 
       const isProfile = rawType.includes('PROFILE') || rawType.includes('PHOTO') || rawType.includes('IMAGE');
       const isAadhaar = rawType.includes('AADHAAR') || rawType.includes('AADHAR') || rawType.includes('ADHAAR') || rawType.includes('UID');
@@ -877,52 +1275,69 @@ export default function NewApplications({ initialFilter = 'All', fieldVerificati
         rawType === 'ZIP_ARCHIVE';
 
       if (isIdentityDoc || isZipManual) {
-        // Step 1: Resolve KYC Document ID from Direct Rejection field or Primary KYC Row fallback
+        // Step 1: Resolve the exact product/applicant KYC row. A missing sequence or a
+        // product-mismatched row is never inferred from document type or array position.
         let kycId = (rawKycId !== undefined && rawKycId !== null && rawKycId !== '') ? Number(rawKycId) : null;
-        if (!kycId && appProdId) {
-          try {
-            const kycRes = await apiFetch(`${API_BASE}/ApplicationKYCDocuments/by-application/${appProdId}`, { headers });
-            if (kycRes.ok) {
-              const kycData = await kycRes.json();
-              const kycArr = resolveApiArray(kycData);
-              const matchedKyc = kycArr.find((k) => {
-                if (!k || k.isActive === false || k.IsActive === false) return false;
-                // Exclude applicant document tuples (financial records)
-                if (k.documentStatus || k.DocumentStatus || k.originalFileName || k.OriginalFileName) return false;
-                const kSeq = (k.applicantSequence !== undefined && k.applicantSequence !== null)
-                  ? Number(k.applicantSequence)
-                  : ((k.ApplicantSequence !== undefined && k.ApplicantSequence !== null) ? Number(k.ApplicantSequence) : 0);
-                return kSeq === seq;
-              });
-              if (matchedKyc) {
-                const foundKycId =
-                  matchedKyc.applicationKYCDocumentId ??
-                  matchedKyc.ApplicationKYCDocumentId ??
-                  matchedKyc.kycDocumentId ??
-                  matchedKyc.KYCDocumentId ??
-                  matchedKyc.id ??
-                  matchedKyc.Id;
-                if (foundKycId !== undefined && foundKycId !== null && foundKycId !== '') {
-                  kycId = Number(foundKycId);
-                }
-              }
-            }
-          } catch {}
+        let authoritativeKyc = null;
+        const kycRes = await apiFetch(`${API_BASE}/ApplicationKYCDocuments/by-application/${appProdId}`, { headers });
+        if (!kycRes.ok) throw new Error(`Application KYC records could not be loaded (HTTP ${kycRes.status}). Resubmission blocked.`);
+        const kycData = await kycRes.json();
+        const kycArr = resolveApiArray(kycData);
+        authoritativeKyc = kycArr.find((k) => {
+          if (!k || k.isActive === false || k.IsActive === false || isApplicantDocumentTuple(k)) return false;
+          const kProduct = k.applicationProductDetailsId ?? k.ApplicationProductDetailsId;
+          const kSequence = k.applicantSequence ?? k.ApplicantSequence;
+          const kId = k.applicationKYCDocumentId ?? k.ApplicationKYCDocumentId ?? k.kycDocumentId ?? k.KYCDocumentId ?? k.id ?? k.Id;
+          return Number(kProduct) === Number(appProdId)
+            && Number(kSequence) === seq
+            && (!kycId || Number(kId) === Number(kycId));
+        });
+        if (authoritativeKyc) {
+          kycId = Number(authoritativeKyc.applicationKYCDocumentId ?? authoritativeKyc.ApplicationKYCDocumentId ?? authoritativeKyc.kycDocumentId ?? authoritativeKyc.KYCDocumentId ?? authoritativeKyc.id ?? authoritativeKyc.Id);
         }
 
         if (!kycId) {
           throw new Error(`Application KYC Document ID could not be resolved for applicant sequence ${seq}. Please ensure KYC record exists before resubmitting.`);
         }
+        if (!authoritativeKyc) throw new Error('The selected KYC record does not match this application product and applicant. Resubmission blocked.');
+
+        const identityCategory = isProfile ? 'PROFILE' : (isAadhaar ? 'AADHAAR' : (isPan ? 'PAN' : 'MANUAL'));
+        if (!isDocumentReplacementAllowed(resubmissionEditState, {
+          agentCustomerId: resubmissionCustomerId,
+          applicationProductDetailsId: appProdId,
+          applicantSequence: seq,
+          kycDocumentId: kycId,
+          ownerApplicationProductDetailsId: authoritativeKyc.applicationProductDetailsId ?? authoritativeKyc.ApplicationProductDetailsId,
+          ownerApplicantSequence: authoritativeKyc.applicantSequence ?? authoritativeKyc.ApplicantSequence,
+          rejectedDocumentType: identityCategory,
+          ...(isZipManual ? { manualDocumentIndex: rejection.manualDocumentIndex ?? rejection.ManualDocumentIndex } : {}),
+        })) {
+          throw new Error(resubmissionEditState.documentsReason || 'This KYC document is not authorized for replacement.');
+        }
 
         if (isZipManual) {
           // Confirmed backend contract: Slot-level manual document replacement
           // PUT /api/ApplicationKYCDocuments/{kycDocumentId}/manual/{manualDocumentIndex} with multipart 'file'
+          // Only a rejection naming its exact slot may replace a manual document; a missing
+          // index must never be treated as slot 0.
           const rawManualIdx = rejection.manualDocumentIndex ?? rejection.ManualDocumentIndex;
-          const manualDocumentIndex =
-            rawManualIdx !== undefined && rawManualIdx !== null ? Number(rawManualIdx) : 0;
+          if (rawManualIdx === undefined || rawManualIdx === null || rawManualIdx === '') {
+            throw new Error('This rejection does not identify which manual document was rejected, so it cannot be replaced here. Please ask Back Office to reject the specific manual document.');
+          }
+          const manualDocumentIndex = Number(rawManualIdx);
 
-          if (isNaN(manualDocumentIndex) || manualDocumentIndex < 0) {
+          if (!Number.isInteger(manualDocumentIndex) || manualDocumentIndex < 0) {
             throw new Error(`Invalid manual document slot index: ${rawManualIdx}. Resubmission blocked.`);
+          }
+          const manualBeforePaths = documentPaths(authoritativeKyc.documentPath ?? authoritativeKyc.DocumentPath);
+          if (manualDocumentIndex >= manualBeforePaths.length || !manualBeforePaths[manualDocumentIndex]) {
+            throw new Error('The rejected manual document slot is no longer present on the authoritative KYC record. Resubmission blocked.');
+          }
+          const rejectedCurrentPath = rejection.currentDocumentPath ?? rejection.CurrentDocumentPath;
+          if (rejectedCurrentPath
+            && String(manualBeforePaths[manualDocumentIndex]).replace(/\\/g, '/').trim()
+              !== String(rejectedCurrentPath).replace(/\\/g, '/').trim()) {
+            throw new Error('The rejected manual document changed after it was selected. Reload the application before resubmitting.');
           }
 
           const formData = new FormData();
@@ -934,10 +1349,22 @@ export default function NewApplications({ initialFilter = 'All', fieldVerificati
             headers,
             body: formData,
           });
+          await stopIfApplicationLocked(uploadRes);
 
           if (!uploadRes.ok) {
             const errTxt = await uploadRes.text().catch(() => '');
             throw new Error(`Failed to upload replacement manual document slot ${manualDocumentIndex + 1} (${uploadRes.status}): ${errTxt}`);
+          }
+          const manualVerifyRes = await apiFetch(`${API_BASE}/ApplicationKYCDocuments/${kycId}`, { headers });
+          if (!manualVerifyRes.ok) throw new Error(`Manual document replacement could not be confirmed (HTTP ${manualVerifyRes.status}).`);
+          const manualVerifyRow = await manualVerifyRes.json();
+          const manualProduct = manualVerifyRow.applicationProductDetailsId ?? manualVerifyRow.ApplicationProductDetailsId;
+          const manualSequence = manualVerifyRow.applicantSequence ?? manualVerifyRow.ApplicantSequence;
+          const manualId = manualVerifyRow.applicationKYCDocumentId ?? manualVerifyRow.ApplicationKYCDocumentId;
+          const manualSlots = documentPaths(manualVerifyRow.documentPath ?? manualVerifyRow.DocumentPath);
+          if (Number(manualId) !== Number(kycId) || Number(manualProduct) !== Number(appProdId)
+            || Number(manualSequence) !== seq || manualDocumentIndex >= manualSlots.length) {
+            throw new Error('The manual document replacement could not be confirmed for this applicant and product.');
           }
         } else {
           // Identity Documents: profile-image, aadhar, pan
@@ -950,23 +1377,49 @@ export default function NewApplications({ initialFilter = 'All', fieldVerificati
           formData.append('File', file);
 
           const uploadUrl = `${API_BASE}/ApplicationKYCDocuments/${kycId}/${route}`;
+          const existingIdentityPath = isProfile
+            ? (authoritativeKyc.profileImagePath ?? authoritativeKyc.ProfileImagePath)
+            : isAadhaar
+              ? (authoritativeKyc.aadharDocumentPath ?? authoritativeKyc.AadharDocumentPath)
+              : (authoritativeKyc.panCardPath ?? authoritativeKyc.PanCardPath);
+          const rejectedIdentityPath = rejection.currentDocumentPath ?? rejection.CurrentDocumentPath;
+          if (rejectedIdentityPath && existingIdentityPath
+            && String(rejectedIdentityPath).replace(/\\/g, '/').trim()
+              !== String(existingIdentityPath).replace(/\\/g, '/').trim()) {
+            throw new Error('The rejected identity document changed after it was selected. Reload the application before resubmitting.');
+          }
           let uploadRes = await apiFetch(uploadUrl, {
-            method: 'POST',
+            method: existingIdentityPath ? 'PUT' : 'POST',
             headers,
             body: formData,
           });
-
-          if (!uploadRes.ok && uploadRes.status === 405) {
-            uploadRes = await apiFetch(uploadUrl, {
-              method: 'PUT',
-              headers,
-              body: formData,
-            });
-          }
+          await stopIfApplicationLocked(uploadRes);
 
           if (!uploadRes.ok) {
             const errTxt = await uploadRes.text().catch(() => '');
             throw new Error(`Failed to upload replacement identity document (${uploadRes.status}): ${errTxt}`);
+          }
+          const identityVerifyRes = await apiFetch(`${API_BASE}/ApplicationKYCDocuments/${kycId}`, { headers });
+          if (!identityVerifyRes.ok) throw new Error(`Identity document replacement could not be confirmed (HTTP ${identityVerifyRes.status}).`);
+          const identityVerifyRow = await identityVerifyRes.json();
+          const identityProduct = identityVerifyRow.applicationProductDetailsId ?? identityVerifyRow.ApplicationProductDetailsId;
+          const identitySequence = identityVerifyRow.applicantSequence ?? identityVerifyRow.ApplicantSequence;
+          const identityPath = isProfile
+            ? (identityVerifyRow.profileImagePath ?? identityVerifyRow.ProfileImagePath)
+            : isAadhaar
+              ? (identityVerifyRow.aadharDocumentPath ?? identityVerifyRow.AadharDocumentPath)
+              : (identityVerifyRow.panCardPath ?? identityVerifyRow.PanCardPath);
+          const identityResponseBody = await uploadRes.clone().json().catch(() => null);
+          const identityResponsePath = identityResponseBody?.path
+            ?? identityResponseBody?.Path
+            ?? identityResponseBody?.filePath
+            ?? identityResponseBody?.FilePath
+            ?? null;
+          if (Number(identityVerifyRow.applicationKYCDocumentId ?? identityVerifyRow.ApplicationKYCDocumentId) !== Number(kycId)
+            || Number(identityProduct) !== Number(appProdId) || Number(identitySequence) !== seq || !identityPath
+            || (identityResponsePath && String(identityResponsePath).replace(/\\/g, '/').trim()
+              !== String(identityPath).replace(/\\/g, '/').trim())) {
+            throw new Error('The identity document replacement could not be confirmed for this applicant and product.');
           }
         }
       } else {
@@ -1013,18 +1466,36 @@ export default function NewApplications({ initialFilter = 'All', fieldVerificati
         }
 
         // Step 3: Check whether tuple already exists in ApplicationKYCDocuments
+        // Only the confirmed "no active document" 404 means absent; any other failure or a row for
+        // another product, applicant or type stops the resubmission instead of creating a duplicate.
+        const checkRes = await apiFetch(
+          `${API_BASE}/ApplicationKYCDocuments/applicant-document?applicationProductDetailsId=${appProdId}&applicantSequence=${seq}&documentTypeId=${docTypeId}`,
+          { headers }
+        );
+        const checkData = await checkRes.clone().json().catch(() => null);
         let tupleExists = false;
-        try {
-          const checkRes = await apiFetch(
-            `${API_BASE}/ApplicationKYCDocuments/applicant-document?applicationProductDetailsId=${appProdId}&applicantSequence=${seq}&documentTypeId=${docTypeId}`,
-            { headers }
-          );
-          if (checkRes.ok) {
-            const checkData = await checkRes.json().catch(() => null);
-            if (checkData) tupleExists = true;
+        if (checkRes.ok) {
+          if (!isExactApplicantDocumentTuple(checkData, appProdId, seq, docTypeId)) {
+            throw new Error('The stored document does not match this applicant and document type. Resubmission blocked.');
           }
-        } catch {
-          tupleExists = false;
+          tupleExists = true;
+        } else if (!isApplicantDocumentAbsence(checkRes.status, checkData)) {
+          throw new Error(`The existing document could not be checked (HTTP ${checkRes.status}). Please try again.`);
+        }
+
+        if (!isDocumentReplacementAllowed(resubmissionEditState, {
+          agentCustomerId: resubmissionCustomerId,
+          applicationProductDetailsId: appProdId,
+          applicantSequence: seq,
+          documentTypeId: docTypeId,
+          rejectedDocumentType: rejection.rejectedDocumentType ?? rejection.RejectedDocumentType,
+          ...(tupleExists ? {
+            kycDocumentId: checkData.applicationKYCDocumentId ?? checkData.ApplicationKYCDocumentId,
+            ownerApplicationProductDetailsId: checkData.applicationProductDetailsId ?? checkData.ApplicationProductDetailsId,
+            ownerApplicantSequence: checkData.applicantSequence ?? checkData.ApplicantSequence,
+          } : {}),
+        })) {
+          throw new Error(resubmissionEditState.documentsReason || 'This document is not authorized for replacement.');
         }
 
         // Step 4: Construct FormData
@@ -1041,37 +1512,26 @@ export default function NewApplications({ initialFilter = 'All', fieldVerificati
         const uploadUrl = `${API_BASE}/ApplicationKYCDocuments/applicant-document/upload`;
         let uploadRes;
 
-        if (tupleExists) {
-          uploadRes = await apiFetch(uploadUrl, {
-            method: 'PUT',
-            headers,
-            body: formData,
-          });
-
-          // Fallback to POST only if 404 or "No active document was found"
-          if (!uploadRes.ok) {
-            const errTxt = await uploadRes.text().catch(() => '');
-            if (uploadRes.status === 404 || errTxt.includes('No active document was found') || uploadRes.status === 405) {
-              uploadRes = await apiFetch(uploadUrl, {
-                method: 'POST',
-                headers,
-                body: formData,
-              });
-            } else {
-              throw new Error(`Failed to update replacement document (${uploadRes.status}): ${errTxt}`);
-            }
-          }
-        } else {
-          uploadRes = await apiFetch(uploadUrl, {
-            method: 'POST',
-            headers,
-            body: formData,
-          });
-        }
+        uploadRes = await apiFetch(uploadUrl, {
+          method: tupleExists ? 'PUT' : 'POST',
+          headers,
+          body: formData,
+        });
+        await stopIfApplicationLocked(uploadRes);
 
         if (!uploadRes.ok) {
           const errTxt = await uploadRes.text().catch(() => '');
           throw new Error(`Failed to upload replacement document (${uploadRes.status}): ${errTxt}`);
+        }
+        const financialVerifyRes = await apiFetch(
+          `${API_BASE}/ApplicationKYCDocuments/applicant-document?applicationProductDetailsId=${appProdId}&applicantSequence=${seq}&documentTypeId=${docTypeId}`,
+          { headers }
+        );
+        if (!financialVerifyRes.ok) throw new Error(`Replacement document could not be confirmed (HTTP ${financialVerifyRes.status}).`);
+        const financialVerifyRow = await financialVerifyRes.json();
+        if (!isExactApplicantDocumentTuple(financialVerifyRow, appProdId, seq, docTypeId)
+          || !(financialVerifyRow.documentPath || financialVerifyRow.DocumentPath)) {
+          throw new Error('The replacement document could not be confirmed for this product, applicant and document type.');
         }
       }
 
@@ -1084,6 +1544,7 @@ export default function NewApplications({ initialFilter = 'All', fieldVerificati
         },
         body: JSON.stringify({ rmId }),
       });
+      await stopIfApplicationLocked(resubmitRes);
 
       if (!resubmitRes.ok) {
         const errTxt = await resubmitRes.text().catch(() => '');
@@ -1098,6 +1559,10 @@ export default function NewApplications({ initialFilter = 'All', fieldVerificati
       // Refresh application list from backend (source of truth)
       await loadApplications();
     } catch (err) {
+      if (isApplicationLockedError(err)) {
+        await handleResubmitLocked(rejId);
+        return;
+      }
       console.error('Error during resubmission:', err);
       setRejectionFeedback((prev) => ({
         ...prev,
@@ -1169,7 +1634,7 @@ export default function NewApplications({ initialFilter = 'All', fieldVerificati
   }, [filteredData, currentPage, pageSize]);
 
   const getCanEdit = useCallback((row) => {
-    // Only BO verification pending / legacy status 2 can ever be edited.
+    // Only BO verification pending / legacy status 2 can ever be considered for editing.
     const isLoggedToHo =
       row.workflowStatusCode === RM_WORKFLOW_CODES.BO_PENDING ||
       row.rawStatus === 2 ||
@@ -1189,17 +1654,143 @@ export default function NewApplications({ initialFilter = 'All', fieldVerificati
     if (!verifState || verifState.status !== 'loaded') return false;
     if (verifState.hasActiveVerification === true) return false;
 
-    return true;
+    // The listing must carry an explicit, enforced product-level grant. A workflow status
+    // or absence of active verification records is never an authorization grant.
+    return row.editAuthorization?.canEditApplication === true
+      && row.editAuthorization?.enforced === true;
   }, [verificationStatusByApp]);
+
+  const handleOpenEditableApplication = async (row, applicationId) => {
+    if (editCheckingId) return;
+    if (!getCanEdit(row)) {
+      setErrorPopup('Application edit permissions could not be confirmed for this product.');
+      return;
+    }
+
+    const productId = row.applicationProductDetailsId;
+    const customerId = row.agentCustomerId || applicationId;
+    if (!customerId || !productId) {
+      setErrorPopup('The application product could not be identified, so editing is blocked.');
+      return;
+    }
+
+    setEditCheckingId(String(applicationId));
+    try {
+      const latestEditState = await revalidateApplicationEditState(customerId, productId);
+      if (!isApplicationEditAllowed(latestEditState)) {
+        throw new Error(latestEditState?.applicationReason || 'Application editing is not authorized for this product.');
+      }
+      navigate(buildApplicationDetailsRoute(row, applicationId));
+    } catch (error) {
+      setErrorPopup(error?.message || 'Application edit permissions could not be confirmed for this product.');
+    } finally {
+      setEditCheckingId(null);
+    }
+  };
+
+  const handleOpenReturnedApplication = async (row, applicationId) => {
+    if (editCheckingId) return;
+    const productId = row.applicationProductDetailsId;
+    const customerId = row.agentCustomerId || applicationId;
+    if (!customerId || !productId) {
+      setErrorPopup('The returned application product could not be identified, so correction is blocked.');
+      return;
+    }
+    setEditCheckingId(String(applicationId));
+    try {
+      const latestEditState = await revalidateApplicationEditState(customerId, productId);
+      if (!isApplicationEditAllowed(latestEditState)) {
+        throw new Error(latestEditState?.applicationReason || 'Application correction is not authorized for this product.');
+      }
+      navigate(buildApplicationDetailsRoute(row, applicationId));
+    } catch (error) {
+      setErrorPopup(error?.message || 'Application correction could not be authorized for this product.');
+    } finally {
+      setEditCheckingId(null);
+    }
+  };
+
+  const loadReturnQueryDetails = async (row, applicationId) => {
+    const requestId = ++returnQueryRequestRef.current;
+    const customerId = positiveIdentity(row?.agentCustomerId ?? applicationId);
+    const applicationProductDetailsId = positiveIdentity(row?.applicationProductDetailsId);
+
+    setReturnQueryModal({
+      open: true,
+      row,
+      record: null,
+      loading: true,
+      error: '',
+    });
+
+    if (!customerId || !applicationProductDetailsId) {
+      setReturnQueryModal((current) => (returnQueryRequestRef.current === requestId
+        ? {
+          ...current,
+          loading: false,
+          error: 'The returned application product could not be identified, so Back Office queries cannot be loaded safely.',
+        }
+        : current));
+      return;
+    }
+
+    try {
+      const history = await rmCustomerService.getApplicationWorkflowHistory(customerId);
+      if (returnQueryRequestRef.current !== requestId) return;
+      const record = resolveLatestProductReturn(history, customerId, applicationProductDetailsId);
+      setReturnQueryModal((current) => ({
+        ...current,
+        loading: false,
+        record,
+        error: record
+          ? ''
+          : 'Back Office return history did not contain a product-matched return event. The queries cannot be displayed without an authoritative application product identity.',
+      }));
+    } catch (error) {
+      if (returnQueryRequestRef.current !== requestId) return;
+      setReturnQueryModal((current) => ({
+        ...current,
+        loading: false,
+        error: extractApiErrorMessage(error, 'Unable to load Back Office queries. Please retry.'),
+      }));
+    }
+  };
+
+  const handleOpenReturnQueries = (row, applicationId) => {
+    if (editCheckingId || returnQueryModal.open || returnQueryNavigationRef.current) return;
+    loadReturnQueryDetails(row, applicationId);
+  };
+
+  const handleCloseReturnQueries = () => {
+    returnQueryRequestRef.current += 1;
+    setReturnQueryModal({ open: false, row: null, record: null, loading: false, error: '' });
+  };
+
+  const handleProceedFromReturnQueries = async () => {
+    if (returnQueryNavigationRef.current || returnQueryModal.loading || returnQueryModal.error || !returnQueryModal.record) return;
+    const row = returnQueryModal.row;
+    const applicationId = row?.agentCustomerId || row?.id;
+    if (!row || !applicationId || !positiveIdentity(row.applicationProductDetailsId)) return;
+    returnQueryNavigationRef.current = true;
+    handleCloseReturnQueries();
+    try {
+      await handleOpenReturnedApplication(row, applicationId);
+    } finally {
+      returnQueryNavigationRef.current = false;
+    }
+  };
 
   const handleVerifyNow = async (row, selectedProductId = '') => {
     const applicationId = row.agentCustomerId || row.id;
     const applicationProductDetailsId = selectedProductId || row.applicationProductDetailsId;
     const verificationAction = getRmVerificationAction(row.workflowStatus || row);
-    const applicationDetailsRoute = ROUTES.APPLICATION_DETAILS.replace(':applicationId', applicationId);
 
     const hasValidApplicationId = /^\d+$/.test(String(applicationId ?? '').trim()) && Number(applicationId) > 0;
     const hasValidApplicationProductId = /^\d+$/.test(String(applicationProductDetailsId ?? '').trim()) && Number(applicationProductDetailsId) > 0;
+    // An explicitly selected candidate or the list-resolved product; otherwise no product.
+    const applicationDetailsRoute = selectedProductId && hasValidApplicationProductId
+      ? buildApplicationRoute(ROUTES.APPLICATION_DETAILS, applicationId, applicationProductDetailsId)
+      : buildApplicationDetailsRoute(row, applicationId);
     if (fieldVerificationSelection && (!hasValidApplicationId || !hasValidApplicationProductId)) {
       setErrorPopup(
         !hasValidApplicationId
@@ -1252,6 +1843,8 @@ export default function NewApplications({ initialFilter = 'All', fieldVerificati
         throw new Error('RM verification could not be confirmed by the server. Please refresh and try again.');
       }
       cacheWorkflowRecord(applicationId, latestRecord);
+      invalidateApplicationEditState(applicationId, applicationProductDetailsId);
+      invalidateInitialProductEditState(applicationId);
       await loadApplications();
       navigate(
         fieldVerificationSelection ? fieldVerificationRoute : applicationDetailsRoute,
@@ -1469,11 +2062,9 @@ export default function NewApplications({ initialFilter = 'All', fieldVerificati
                 <Button
                   size="sm"
                   variant="primary"
-                  onClick={() => {
-                    navigate(ROUTES.APPLICATION_DETAILS.replace(':applicationId', applicationId));
-                  }}
+                  onClick={() => handleOpenReturnQueries(row, applicationId)}
                 >
-                  Correct Application
+                  Review Queries
                 </Button>
               </div>
             );
@@ -1486,11 +2077,9 @@ export default function NewApplications({ initialFilter = 'All', fieldVerificati
                 <Button
                   size="sm"
                   variant="primary"
-                  onClick={() => {
-                    navigate(ROUTES.APPLICATION_DETAILS.replace(':applicationId', applicationId));
-                  }}
+                  onClick={() => handleOpenReturnQueries(row, applicationId)}
                 >
-                  Correct Application
+                  Review Queries
                 </Button>
                 <Button
                   size="sm"
@@ -1553,7 +2142,7 @@ export default function NewApplications({ initialFilter = 'All', fieldVerificati
                 className="new-apps-action-btn"
                 onClick={() => {
                   clearLockForcedView(applicationId);
-                  navigate(`${ROUTES.APPLICATION_DETAILS.replace(':applicationId', applicationId)}?mode=view`);
+                  navigate(buildApplicationDetailsRoute(row, applicationId, { mode: 'view' }));
                 }}
               >
                 <Eye size={16} />
@@ -1565,7 +2154,8 @@ export default function NewApplications({ initialFilter = 'All', fieldVerificati
                   title="Edit Application"
                   aria-label="Edit Application"
                   className="new-apps-action-btn"
-                  onClick={() => navigate(ROUTES.APPLICATION_DETAILS.replace(':applicationId', applicationId))}
+                  onClick={() => handleOpenEditableApplication(row, applicationId)}
+                  disabled={editCheckingId === String(applicationId)}
                 >
                   <Pencil size={16} />
                 </Button>
@@ -1605,6 +2195,10 @@ export default function NewApplications({ initialFilter = 'All', fieldVerificati
       },
     },
   ];
+
+  const returnQueryRecord = returnQueryModal.record;
+  const returnQueryRemarks = returnQueryRecord?.remarks ?? returnQueryRecord?.Remarks ?? '';
+  const ArrowRightIcon = iconMap['ArrowRight'];
 
   return (
     <div className="listing-page-wrapper sivels-page sivels-listing-page">
@@ -1729,6 +2323,58 @@ export default function NewApplications({ initialFilter = 'All', fieldVerificati
         </div>
       </div>
 
+      {/* Returned Application Review Queries Modal */}
+      {returnQueryModal.open && (
+        <Modal
+          show
+          onHide={handleCloseReturnQueries}
+          title="Review Queries"
+          size="md"
+          className="return-query-modal"
+          footer={(
+            <div className="return-query-modal-footer">
+              <Button size="sm" variant="outline" onClick={handleCloseReturnQueries}>
+                Close
+              </Button>
+              <Button
+                size="sm"
+                variant="primary"
+                icon={ArrowRightIcon ? <ArrowRightIcon size={14} /> : null}
+                disabled={returnQueryModal.loading || Boolean(returnQueryModal.error) || !returnQueryModal.record || returnQueryNavigationRef.current}
+                onClick={handleProceedFromReturnQueries}
+              >
+                Proceed to Changes
+              </Button>
+            </div>
+          )}
+        >
+          <section className="return-query-section" aria-labelledby="back-office-queries-title">
+            <h4 id="back-office-queries-title">Back Office Queries</h4>
+            {returnQueryModal.loading ? (
+              <div className="return-query-state" role="status">Loading return queries…</div>
+            ) : returnQueryModal.error ? (
+              <div className="return-query-state return-query-state--error" role="alert">
+                <span>{returnQueryModal.error}</span>
+                <Button
+                  size="sm"
+                  variant="outline"
+                  onClick={() => loadReturnQueryDetails(
+                    returnQueryModal.row,
+                    returnQueryModal.row?.agentCustomerId || returnQueryModal.row?.id,
+                  )}
+                >
+                  Retry
+                </Button>
+              </div>
+            ) : (
+              <div className="return-query-remarks">
+                {returnQueryRemarks || 'No return remarks were provided by Back Office.'}
+              </div>
+            )}
+          </section>
+        </Modal>
+      )}
+
       {/* Returned Application Review & Correction Modal */}
       {selectedReturnApp && (
         <Modal
@@ -1747,7 +2393,7 @@ export default function NewApplications({ initialFilter = 'All', fieldVerificati
                 variant="outline"
                 onClick={() => {
                   const appId = selectedReturnApp.agentCustomerId || selectedReturnApp.id;
-                  navigate(ROUTES.APPLICATION_DETAILS.replace(':applicationId', appId));
+                  navigate(buildApplicationDetailsRoute(selectedReturnApp, appId));
                 }}
               >
                 Open Full Application
@@ -1782,6 +2428,14 @@ export default function NewApplications({ initialFilter = 'All', fieldVerificati
               const isSubmitting = isSubmittingRejection[rejId];
               const feedback = rejectionFeedback[rejId];
               const isCustomerFlow = isCustomerFlowRejection(rej);
+              const isAgentDocument = isAgentDocumentRejection(rej);
+              const agentReplacementBlocked = isAgentDocument && !isDocumentReplacementAllowed(returnEditState, {
+                agentCustomerId: selectedReturnApp.agentCustomerId,
+                applicationProductDetailsId: rej.applicationProductDetailsId ?? rej.ApplicationProductDetailsId,
+                applicantSequence: 0,
+                agentCustomerDocumentId: rej.agentCustomerDocumentId ?? rej.AgentCustomerDocumentId,
+                ownerAgentCustomerId: rej.agentCustomerId ?? rej.AgentCustomerId ?? selectedReturnApp.agentCustomerId,
+              });
 
               return (
                 <div
@@ -1807,9 +2461,11 @@ export default function NewApplications({ initialFilter = 'All', fieldVerificati
                   {!isResubmitted ? (
                     <div className="return-upload-section">
                       <label className="return-upload-label" htmlFor={`return-file-input-${rejId}`}>
-                        {isCustomerFlow
-                          ? 'Select Corrected Document (PDF, JPG, JPEG, PNG) — saved as a new file:'
-                          : 'Select Replacement Document (PDF, JPEG, PNG, ZIP):'}
+                        {isAgentDocument
+                          ? 'Select Corrected Document (PDF, JPG, JPEG, PNG) — replaces it for this application only:'
+                          : isCustomerFlow
+                            ? 'Select Corrected Document (PDF, JPG, JPEG, PNG) — saved as a new file:'
+                            : 'Select Replacement Document (PDF, JPEG, PNG, ZIP):'}
                       </label>
                       <input
                         id={`return-file-input-${rejId}`}
@@ -1829,12 +2485,17 @@ export default function NewApplications({ initialFilter = 'All', fieldVerificati
                         <Button
                           size="sm"
                           variant="primary"
-                          disabled={!selectedFiles[rejId] || isSubmitting}
+                          disabled={!selectedFiles[rejId] || isSubmitting || agentReplacementBlocked}
                           onClick={() => handleResubmitDocument(rej)}
                         >
                           {isSubmitting ? 'Resubmitting...' : 'Upload & Resubmit to Back Office'}
                         </Button>
                       </div>
+                      {agentReplacementBlocked && !returnEditState.loading && (
+                        <div className="return-modal-feedback is-error">
+                          {returnEditState.documentsReason || 'Replacing this document is not permitted for this application.'}
+                        </div>
+                      )}
                     </div>
                   ) : (
                     <div style={{ fontSize: '13px', color: '#166534', fontWeight: 600, display: 'flex', alignItems: 'center', gap: '6px' }}>

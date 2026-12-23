@@ -3191,6 +3191,10 @@
   background: #ffffff;
 }
 
+.bo-cv-send-credit-header {
+  align-items: center;
+}
+
 .bo-cv-confirm-modal-icon-badge {
   width: 38px;
   height: 38px;
@@ -3339,7 +3343,31 @@
   border-color: #b91c1c;
 }
 
+.bo-cv-confirm-btn-send {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  height: 36px;
+  padding: 0 18px;
+  border: 1px solid var(--sivels-primary);
+  border-radius: 8px;
+  background: var(--sivels-primary);
+  color: #ffffff;
+  font-size: 13px;
+  font-weight: 600;
+  cursor: pointer;
+  transition: all 0.15s ease;
+  font-family: inherit;
+  box-shadow: 0 2px 6px rgba(15, 122, 76, 0.2);
+}
+
+.bo-cv-confirm-btn-send:hover:not(:disabled) {
+  background: #0d6840;
+  border-color: #0d6840;
+}
+
 .bo-cv-confirm-btn-reject:disabled,
+.bo-cv-confirm-btn-send:disabled,
 .bo-cv-confirm-btn-cancel:disabled {
   opacity: 0.6;
   cursor: not-allowed;
@@ -13122,7 +13150,7 @@
   }
 }
 
-/* Step 16 Application Workflow & Disposition Styles */
+/* Step 13 Application Workflow & Disposition Styles */
 .bo-spin {
   animation: boCvSpin 0.8s linear infinite;
 }
@@ -13153,6 +13181,68 @@
   font-size: 1.05rem;
   font-weight: 700;
   margin: 0;
+}
+
+.bo-cv-final-header-actions {
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+
+.bo-cv-start-verification-trigger {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-height: 30px;
+  padding: 5px 10px;
+  border: 1px solid var(--sivels-primary);
+  border-radius: 6px;
+  background: var(--sivels-primary);
+  color: #ffffff;
+  cursor: pointer;
+  font: inherit;
+  font-size: 0.78rem;
+  font-weight: 600;
+}
+
+.bo-cv-start-verification-trigger:hover:not(:disabled) {
+  background: #0d6840;
+  border-color: #0d6840;
+}
+
+.bo-cv-start-verification-trigger:disabled {
+  opacity: 0.65;
+  cursor: not-allowed;
+}
+
+.bo-cv-history-trigger,
+.bo-cv-history-close {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 5px;
+  border: 1px solid #cbd5e1;
+  border-radius: 6px;
+  background: #ffffff;
+  color: #334155;
+  cursor: pointer;
+  font: inherit;
+}
+
+.bo-cv-history-trigger {
+  padding: 5px 9px;
+  font-size: 0.78rem;
+  font-weight: 600;
+}
+
+.bo-cv-history-trigger:hover,
+.bo-cv-history-close:hover {
+  background: #f8fafc;
+  border-color: #94a3b8;
+}
+
+.bo-cv-return-rm-header {
+  align-items: center;
 }
 
 /* Step 16 Readiness Summary Card */
@@ -13205,156 +13295,120 @@
   cursor: not-allowed;
 }
 
-.bo-cv-workflow-panel .bo-cv-readiness-status-badge {
-  display: inline-flex;
-  align-items: center;
-  gap: 5px;
-  padding: 4px 12px;
-  border-radius: 999px;
-  font-size: 0.78rem;
-  font-weight: 600;
-  white-space: nowrap;
-}
-
-.bo-cv-workflow-panel .bo-cv-readiness-status-badge--ready {
-  background-color: var(--sivels-status-approved-bg);
-  color: var(--sivels-status-approved-text);
-  border: 1px solid var(--sivels-status-approved-border);
-}
-
-.bo-cv-workflow-panel .bo-cv-readiness-status-badge--progress {
-  background-color: #fef3c7;
-  color: #b45309;
-  border: 1px solid #fde68a;
-}
-
-/* Step 16 Readiness Responsive Grid: 3 col desktop, 2 col tablet, 1 col mobile */
-.bo-cv-workflow-panel .bo-cv-readiness-grid {
+/* Step 13 compact requirement cards and footer actions. */
+.bo-cv-workflow-panel .bo-cv-readiness-summary-grid {
   display: grid;
-  grid-template-columns: repeat(3, 1fr);
-  gap: 10px;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 12px;
+  margin-bottom: 12px;
 }
 
-.bo-cv-workflow-panel .bo-cv-readiness-item {
-  background: #f8fafc;
+.bo-cv-workflow-panel .bo-cv-readiness-summary-card-item {
+  min-width: 0;
+  min-height: 76px;
+  padding: 10px 12px;
   border: 1px solid #e2e8f0;
-  border-radius: 7px;
-  padding: 8px 11px;
-}
-
-.bo-cv-workflow-panel .bo-cv-readiness-label {
-  font-size: 0.73rem;
-  color: #64748b;
-  font-weight: 500;
-  text-transform: uppercase;
-  letter-spacing: 0.02em;
-}
-
-.bo-cv-workflow-panel .bo-cv-readiness-data-row {
+  border-radius: 8px;
+  background: #f8fafc;
   display: flex;
-  align-items: center;
-  justify-content: space-between;
-  margin-top: 4px;
+  flex-direction: column;
+  justify-content: center;
+  gap: 2px;
 }
 
-.bo-cv-workflow-panel .bo-cv-readiness-val {
-  font-size: 0.85rem;
-  color: #1e293b;
+.bo-cv-readiness-summary-card-item > span,
+.bo-cv-readiness-summary-card-item > small {
+  color: #64748b;
+  font-size: 0.72rem;
+  line-height: 1.2;
+}
+
+.bo-cv-readiness-summary-card-item > span {
   font-weight: 600;
 }
 
-.bo-cv-workflow-panel .bo-cv-readiness-status {
-  font-size: 0.74rem;
-  font-weight: 600;
+.bo-cv-readiness-summary-card-item > strong {
+  color: #0f172a;
+  font-size: 1.05rem;
+  line-height: 1.2;
 }
 
-/* Step 16 Dual Action Cards: 2 col desktop, 1 col mobile */
-.bo-cv-workflow-panel .bo-cv-actions-grid {
+.bo-cv-workflow-panel .bo-cv-readiness-requirements {
   display: grid;
-  grid-template-columns: repeat(2, 1fr);
-  gap: 14px;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 12px;
 }
 
-.bo-cv-workflow-panel .bo-cv-action-card {
+.bo-cv-workflow-panel .bo-cv-readiness-requirement-card {
+  min-width: 0;
+  min-height: 58px;
+  padding: 9px 11px;
+  border: 1px solid #e2e8f0;
+  border-radius: 8px;
   background: #ffffff;
-  border-radius: 9px;
-  padding: 16px;
   display: flex;
   flex-direction: column;
   justify-content: space-between;
-  box-sizing: border-box;
+  gap: 8px;
 }
 
-.bo-cv-workflow-panel .bo-cv-action-card--return {
-  border: 1px solid #fde68a;
-  border-top: 3px solid #f59e0b;
-  box-shadow: 0 1px 3px rgba(245, 158, 11, 0.06);
+.bo-cv-readiness-requirement-name {
+  color: #334155;
+  font-size: 0.78rem;
+  font-weight: 600;
+  line-height: 1.25;
 }
 
-.bo-cv-workflow-panel .bo-cv-action-card--send {
-  border: 1px solid #e2e8f0;
-  border-top: 3px solid #94a3b8;
-  box-shadow: 0 1px 3px rgba(0, 0, 0, 0.04);
-}
-
-.bo-cv-workflow-panel .bo-cv-action-card--send-ready {
-  border: 1px solid #86efac;
-  border-top: 3px solid #16a34a;
-  box-shadow: 0 1px 3px rgba(22, 163, 74, 0.06);
-}
-
-.bo-cv-workflow-panel .bo-cv-action-card-header {
-  display: flex;
-  align-items: center;
-  gap: 9px;
-  margin-bottom: 8px;
-}
-
-.bo-cv-workflow-panel .bo-cv-action-card-icon {
-  width: 30px;
-  height: 30px;
-  border-radius: 6px;
+.bo-cv-readiness-requirement-status {
+  align-self: flex-start;
   display: inline-flex;
   align-items: center;
-  justify-content: center;
-  flex-shrink: 0;
+  min-height: 22px;
+  padding: 3px 8px;
+  border: 1px solid transparent;
+  border-radius: 999px;
+  font-size: 0.7rem;
+  font-weight: 700;
+  line-height: 1;
 }
 
-.bo-cv-workflow-panel .bo-cv-action-card-title {
-  margin: 0;
-  font-size: 0.95rem;
-  font-weight: 600;
+.bo-cv-readiness-requirement-status--pending {
+  background: var(--sivels-status-pending-bg);
+  color: var(--sivels-status-pending-text);
+  border-color: var(--sivels-status-pending-border);
+}
+
+.bo-cv-readiness-requirement-status--completed {
+  background: var(--sivels-status-approved-bg);
+  color: var(--sivels-status-approved-text);
+  border-color: var(--sivels-status-approved-border);
+}
+
+.bo-cv-readiness-requirement-status--loading,
+.bo-cv-readiness-requirement-status--unavailable {
+  background: #f8fafc;
+  color: #64748b;
+  border-color: #cbd5e1;
+}
+
+.bo-cv-step13-actions-footer {
+  display: flex;
+  justify-content: flex-end;
+  align-items: center;
+  gap: 12px;
+  width: 100%;
+  padding-top: 2px;
 }
 
 .bo-cv-workflow-panel .bo-cv-action-card-desc {
-  font-size: 0.81rem;
-  color: #475569;
-  line-height: 1.4;
   margin: 0 0 12px;
-}
-
-.bo-cv-workflow-panel .bo-cv-action-warning {
-  padding: 6px 10px;
-  border-radius: 6px;
-  background-color: var(--sivels-status-pending-bg);
-  color: var(--sivels-status-pending-text);
-  font-size: 0.76rem;
-  margin-bottom: 12px;
-  display: flex;
-  align-items: center;
-  gap: 6px;
-}
-
-.bo-cv-workflow-panel .bo-cv-readiness-gaps {
-  margin: -6px 0 12px;
-  padding-left: 18px;
-  color: #92400e;
-  font-size: 0.74rem;
-  line-height: 1.5;
+  color: #475569;
+  font-size: 0.81rem;
+  line-height: 1.4;
 }
 
 .bo-cv-workflow-panel .bo-cv-btn-action {
-  width: 100%;
+  width: auto;
   border: none;
   border-radius: 7px;
   padding: 9px 14px;
@@ -13368,20 +13422,23 @@
   transition: all 0.15s ease;
   font-family: inherit;
   box-sizing: border-box;
+  align-self: flex-start;
 }
 
 .bo-cv-workflow-panel .bo-cv-btn-action--return {
-  background: #d97706;
-  color: #ffffff;
+  background: transparent;
+  color: var(--sivels-status-returned-text);
+  border: 1px solid var(--sivels-status-returned-border);
 }
 
 .bo-cv-workflow-panel .bo-cv-btn-action--return:hover {
-  background: #b45309;
+  background: var(--sivels-status-returned-bg);
 }
 
 .bo-cv-workflow-panel .bo-cv-btn-action--send-active {
   background: var(--sivels-primary);
   color: #ffffff;
+  border: 1px solid var(--sivels-primary);
 }
 
 .bo-cv-workflow-panel .bo-cv-btn-action--send-active:hover {
@@ -13394,13 +13451,32 @@
   cursor: not-allowed;
 }
 
-/* Step 16 Workflow History Card */
+/* Step 13 Workflow History popup */
+.bo-cv-history-backdrop {
+  position: fixed;
+  inset: 0;
+  z-index: 1200;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 20px;
+  background: rgba(15, 23, 42, 0.42);
+}
+
 .bo-cv-workflow-panel .bo-cv-history-card {
   background: #ffffff;
   border: 1px solid #e2e8f0;
   border-radius: 10px;
   padding: 16px;
   box-shadow: 0 1px 3px rgba(0, 0, 0, 0.04);
+}
+
+.bo-cv-history-modal {
+  width: min(800px, calc(100vw - 40px));
+  max-height: min(720px, calc(100vh - 40px));
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
 }
 
 .bo-cv-workflow-panel .bo-cv-history-head {
@@ -13410,6 +13486,25 @@
   margin-bottom: 12px;
 }
 
+.bo-cv-history-head-actions {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.bo-cv-history-close {
+  width: 30px;
+  height: 30px;
+  padding: 0;
+}
+
+.bo-cv-history-modal .bo-cv-history-timeline {
+  flex: 1 1 auto;
+  min-height: 0;
+  overflow-y: auto;
+  padding-right: 4px;
+}
+
 .bo-cv-workflow-panel .bo-cv-history-title {
   margin: 0;
   font-size: 0.95rem;
@@ -13417,127 +13512,208 @@
   color: #0f172a;
 }
 
-/* Step 16 Audit Row List */
-.bo-cv-workflow-panel .bo-cv-audit-list {
-  display: flex;
-  flex-direction: column;
-  gap: 8px;
+/* Step 13 compact workflow timeline. */
+.bo-cv-history-empty {
+  padding: 24px 12px;
+  color: #64748b;
+  text-align: center;
 }
 
-.bo-cv-workflow-panel .bo-cv-audit-row {
+.bo-cv-history-empty-icon {
+  margin-bottom: 6px;
+  font-size: 1.35rem;
+}
+
+.bo-cv-history-empty strong {
+  display: block;
+  color: #334155;
+  font-size: 0.84rem;
+}
+
+.bo-cv-history-empty p {
+  margin: 4px 0 0;
+  font-size: 0.78rem;
+}
+
+.bo-cv-history-timeline {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  min-height: 0;
+  padding: 2px 6px 2px 4px;
+}
+
+.bo-cv-history-event {
+  position: relative;
+  display: grid;
+  grid-template-columns: 18px minmax(0, 1fr);
+  gap: 10px;
+}
+
+.bo-cv-history-event:not(:last-child)::after {
+  position: absolute;
+  top: 20px;
+  bottom: -10px;
+  left: 8px;
+  width: 2px;
+  content: '';
+  background: #e2e8f0;
+}
+
+.bo-cv-history-event-marker {
+  z-index: 1;
+  width: 16px;
+  height: 16px;
+  margin-top: 12px;
+  border: 3px solid #f8fafc;
+  border-radius: 50%;
+  background: #94a3b8;
+  box-shadow: 0 0 0 1px #cbd5e1;
+}
+
+.bo-cv-history-event-card {
+  min-width: 0;
+  padding: 10px 12px;
   border: 1px solid #e2e8f0;
+  border-left: 3px solid #94a3b8;
   border-radius: 7px;
-  padding: 9px 12px;
-  background-color: #ffffff;
+  background: #ffffff;
+}
+
+.bo-cv-history-event--return .bo-cv-history-event-marker,
+.bo-cv-history-event--return .bo-cv-history-event-card {
+  border-left-color: var(--sivels-status-returned-border);
+}
+
+.bo-cv-history-event--return .bo-cv-history-event-marker {
+  background: var(--sivels-status-returned-text);
+}
+
+.bo-cv-history-event--credit .bo-cv-history-event-marker,
+.bo-cv-history-event--credit .bo-cv-history-event-card {
+  border-left-color: var(--sivels-status-approved-border);
+}
+
+.bo-cv-history-event--credit .bo-cv-history-event-marker {
+  background: var(--sivels-status-approved-text);
+}
+
+.bo-cv-history-event--resubmit .bo-cv-history-event-marker,
+.bo-cv-history-event--resubmit .bo-cv-history-event-card {
+  border-left-color: var(--sivels-status-progress-border);
+}
+
+.bo-cv-history-event--resubmit .bo-cv-history-event-marker {
+  background: var(--sivels-status-progress-text);
+}
+
+.bo-cv-history-event-header {
   display: flex;
-  flex-direction: column;
-  gap: 5px;
-  transition: background-color 0.15s ease;
-}
-
-.bo-cv-workflow-panel .bo-cv-audit-row:hover {
-  background-color: #f8fafc;
-}
-
-.bo-cv-workflow-panel .bo-cv-audit-row--return {
-  border-left: 3px solid #f59e0b;
-}
-
-.bo-cv-workflow-panel .bo-cv-audit-row--credit {
-  border-left: 3px solid #0f7a4c;
-}
-
-.bo-cv-workflow-panel .bo-cv-audit-row--resubmit {
-  border-left: 3px solid #3b82f6;
-}
-
-.bo-cv-workflow-panel .bo-cv-audit-row-header {
-  display: flex;
+  align-items: flex-start;
   justify-content: space-between;
-  align-items: center;
-  flex-wrap: wrap;
-  gap: 6px;
+  gap: 10px;
 }
 
-.bo-cv-workflow-panel .bo-cv-audit-row-meta {
-  display: inline-flex;
-  align-items: center;
-  gap: 6px;
-  flex-wrap: wrap;
-}
-
-.bo-cv-workflow-panel .bo-cv-audit-badge {
-  padding: 2px 7px;
-  border-radius: 999px;
-  font-size: 0.72rem;
+.bo-cv-history-event-title {
+  margin: 0;
+  color: #0f172a;
+  font-size: 0.84rem;
   font-weight: 700;
-  white-space: nowrap;
 }
 
-.bo-cv-workflow-panel .bo-cv-audit-badge--return {
-  background-color: var(--sivels-status-returned-bg);
-  color: var(--sivels-status-returned-text);
-}
-
-.bo-cv-workflow-panel .bo-cv-audit-badge--credit {
-  background-color: #dcfce7;
-  color: #15803d;
-}
-
-.bo-cv-workflow-panel .bo-cv-audit-badge--resubmit {
-  background-color: #dbeafe;
-  color: #1d4ed8;
-}
-
-.bo-cv-workflow-panel .bo-cv-audit-actor {
-  font-size: 0.77rem;
+.bo-cv-history-event-officer {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 5px;
+  margin-top: 3px;
   color: #64748b;
+  font-size: 0.73rem;
 }
 
-.bo-cv-workflow-panel .bo-cv-audit-actor strong {
+.bo-cv-history-event-officer strong {
   color: #334155;
 }
 
-.bo-cv-workflow-panel .bo-cv-audit-time {
-  font-size: 0.74rem;
-  color: #94a3b8;
-  white-space: nowrap;
-}
-
-.bo-cv-workflow-panel .bo-cv-audit-remarks {
-  font-size: 0.81rem;
-  color: #334155;
-  line-height: 1.35;
-  overflow-wrap: break-word;
-  word-break: break-word;
-}
-
-.bo-cv-workflow-panel .bo-cv-audit-remarks-lbl {
+.bo-cv-history-event-officer span {
+  padding: 2px 6px;
+  border-radius: 999px;
+  background: #f1f5f9;
+  color: #475569;
+  font-size: 0.68rem;
   font-weight: 600;
-  color: #64748b;
-  margin-right: 5px;
 }
 
-/* Step 16 Responsive Media Queries */
+.bo-cv-history-event-time {
+  flex: 0 0 auto;
+  color: #64748b;
+  font-size: 0.72rem;
+  white-space: nowrap;
+}
+
+.bo-cv-history-event-remarks {
+  margin-top: 8px;
+  padding-top: 8px;
+  border-top: 1px solid #f1f5f9;
+  color: #334155;
+  font-size: 0.79rem;
+  line-height: 1.45;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+
+.bo-cv-history-event-remarks-label {
+  display: block;
+  margin-bottom: 3px;
+  color: #64748b;
+  font-size: 0.68rem;
+  font-weight: 700;
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+}
+
+/* Step 13 Responsive Media Queries */
 @media (max-width: 991px) {
-  .bo-cv-workflow-panel .bo-cv-readiness-grid {
+  .bo-cv-workflow-panel .bo-cv-readiness-summary-grid,
+  .bo-cv-workflow-panel .bo-cv-readiness-requirements {
     grid-template-columns: repeat(2, 1fr);
   }
 }
 
 @media (max-width: 640px) {
-  .bo-cv-workflow-panel .bo-cv-readiness-grid {
+  .bo-cv-workflow-panel .bo-cv-readiness-summary-grid,
+  .bo-cv-workflow-panel .bo-cv-readiness-requirements {
     grid-template-columns: 1fr;
   }
 
-  .bo-cv-workflow-panel .bo-cv-actions-grid {
-    grid-template-columns: 1fr;
+  .bo-cv-step13-actions-footer {
+    flex-direction: column-reverse;
+    align-items: stretch;
   }
 
-  .bo-cv-workflow-panel .bo-cv-audit-row-header {
+  .bo-cv-step13-actions-footer .bo-cv-btn-action {
+    width: 100%;
+  }
+
+  .bo-cv-history-event-header {
     flex-direction: column;
     align-items: flex-start;
     gap: 3px;
+  }
+
+  .bo-cv-final-header-actions {
+    width: 100%;
+    justify-content: space-between;
+  }
+
+  .bo-cv-history-backdrop {
+    padding: 10px;
+  }
+
+  .bo-cv-history-modal {
+    width: calc(100vw - 20px);
+    max-height: calc(100vh - 20px);
   }
 }
 

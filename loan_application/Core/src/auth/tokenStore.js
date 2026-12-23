@@ -214,4 +214,7 @@ export function clearSession() {
   try {
     localStorage.setItem(LOGOUT_EVENT_KEY, String(Date.now()));
   } catch {}
+  if (typeof window !== 'undefined') {
+    window.dispatchEvent(new Event(LOGOUT_EVENT_KEY));
+  }
 }

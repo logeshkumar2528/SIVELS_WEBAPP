@@ -34,8 +34,8 @@ const DOWNSTREAM_CODES = new Set([
 ]);
 
 const STATUS_FILTER_CODES = {
-  New: new Set([RM_WORKFLOW_CODES.NEW]),
-  Pending: new Set([RM_WORKFLOW_CODES.RM_PENDING, RM_WORKFLOW_CODES.RM_IN_PROGRESS]),
+  New: new Set([RM_WORKFLOW_CODES.NEW, RM_WORKFLOW_CODES.RM_PENDING]),
+  Pending: new Set([RM_WORKFLOW_CODES.RM_IN_PROGRESS]),
   'Logged to HO': DOWNSTREAM_CODES,
   'Under Review': new Set([
     RM_WORKFLOW_CODES.CM_APPROVAL_PENDING,
@@ -54,6 +54,9 @@ export function getRmWorkflowStatus(record) {
 }
 
 export function getRmWorkflowStatusLabel(workflowStatus) {
+  if (workflowStatus?.workflowStatusCode === RM_WORKFLOW_CODES.RETURNED_TO_RM) {
+    return 'Returned to RM – Under Review';
+  }
   return workflowStatus?.workflowStatusName || 'Status unavailable';
 }
 

@@ -7,7 +7,8 @@
  *
  * Capabilities:
  *   - Fetches the customer and product-detail records independently.
- *   - Fetches uploaded documents from `/AgentCustomerDocument/bycustomer/:agentCustomerId`.
+ *   - Fetches uploaded documents from `/AgentCustomerDocument/bycustomer/:agentCustomerId?applicationProductDetailsId=:id`
+ *     for the selected (or resolved) product only.
  *   - Normalizes the composed customer/product payload through verificationMapper.
  *   - Provides reactive loading, error, verificationData, and refetch states.
  */
@@ -192,10 +193,13 @@ export function useVerificationWorkspace(agentCustomerId, selectedApplicationPro
         addressResult,
         personalInfoResult,
         kycDocsResult,
+        documentTypesResult,
       ] = await Promise.allSettled([
         backOfficeService.getCustomerById(agentCustomerId),
         backOfficeService.getApplicationProductDetailsByCustomer(agentCustomerId),
-        backOfficeService.getCustomerDocuments(agentCustomerId),
+        requestedProductId
+          ? backOfficeService.getCustomerDocuments(agentCustomerId, requestedProductId)
+          : Promise.resolve(null),
         requestedProductId
           ? backOfficeService.getFieldVerificationByApplication(requestedProductId)
           : Promise.resolve([]),
@@ -203,6 +207,7 @@ export function useVerificationWorkspace(agentCustomerId, selectedApplicationPro
         backOfficeService.getAddressDetails(),
         backOfficeService.getApplicationPersonalInformation(),
         backOfficeService.getApplicationKycDocuments(),
+        backOfficeService.getDocumentTypes(),
       ]);
 
       if (customerResult.status === 'rejected') throw customerResult.reason;
@@ -210,11 +215,22 @@ export function useVerificationWorkspace(agentCustomerId, selectedApplicationPro
 
       const customerRecord = customerResult.value;
       const productRecord = productResult.value;
-      const extraDocs = documentResult.status === 'fulfilled'
-        ? (Array.isArray(documentResult.value)
-          ? documentResult.value
-          : (documentResult.value?.data || documentResult.value?.value || documentResult.value?.result || [documentResult.value]).filter(Boolean))
+      const documentLoadError = (reason) =>
+        reason?.message || 'Application documents could not be loaded.';
+      let documentsError = null;
+      if (documentResult.status === 'rejected') {
+        documentsError = documentLoadError(documentResult.reason);
+      }
+      let extraDocs = documentResult.status === 'fulfilled' && Array.isArray(documentResult.value)
+        ? documentResult.value
         : [];
+      // Precedence needs both the product's KYC rows and the master IDs; without them the
+      // documents cannot be shown as canonical, so the step reports an error instead.
+      if (kycDocsResult.status === 'rejected' || documentTypesResult.status === 'rejected') {
+        documentsError = documentsError
+          || 'Application KYC records could not be loaded, so the document list cannot be confirmed.';
+      }
+      const documentTypes = documentTypesResult.status === 'fulfilled' ? documentTypesResult.value : [];
       const fieldVerification = fieldVerificationResult.status === 'fulfilled'
         ? fieldVerificationResult.value
         : [];
@@ -233,9 +249,27 @@ export function useVerificationWorkspace(agentCustomerId, selectedApplicationPro
         employmentIncome,
       };
 
+      // Without a requested product, documents are loaded only after the product is resolved.
+      if (!requestedProductId) {
+        const resolved = mapApplicationFullDetails(rawPayload, [], { applicationProductDetailsId: null });
+        const resolvedProductId = resolved && !resolved.applicationProductDetailsIdAmbiguous
+          ? resolved.applicationProductDetailsId
+          : null;
+        if (resolvedProductId) {
+          try {
+            extraDocs = await backOfficeService.getCustomerDocuments(agentCustomerId, resolvedProductId);
+          } catch (docError) {
+            documentsError = documentsError || documentLoadError(docError);
+          }
+        }
+      }
+
       if (isMountedRef.current && requestVersion === requestVersionRef.current) {
         const mapped = mapApplicationFullDetails(rawPayload, extraDocs, {
           applicationProductDetailsId: requestedProductId || null,
+          kycRows: kycDocsResult.status === 'fulfilled' ? toList(kycDocsResult.value) : [],
+          documentTypes,
+          documentsError,
         });
         if (requestedProductId && (!mapped || Number(mapped.applicationProductDetailsId) !== Number(requestedProductId))) {
           setVerificationData(null);

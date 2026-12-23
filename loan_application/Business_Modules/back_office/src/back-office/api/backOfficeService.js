@@ -12,9 +12,17 @@
 
 import axiosInstance from '../../../../../Core/src/api/axiosInstance';
 import { getAccessToken } from '../../../../../Core/src/auth/tokenStore';
+import {
+  applicationAgentDocumentsPath,
+  readApplicationAgentDocuments,
+} from '../../../../../Core/src/services/customerDocumentService';
 import { BACK_OFFICE_ENDPOINTS } from './endpoints';
 
 const inFlightReadinessRequests = new Map();
+const applicationEditStateCache = new Map();
+const applicationEditStateRequests = new Map();
+const APPLICATION_EDIT_STATE_CACHE_TTL_MS = 15_000;
+let lastApplicationEditStateSessionKey = null;
 
 function readinessRequestKey(agentCustomerId) {
   return `${getAccessToken() || ''}:${String(agentCustomerId ?? '').trim()}`;
@@ -39,9 +47,127 @@ export function unwrapResponse(res) {
   return data;
 }
 
+function normalizeEditStateId(value) {
+  const id = Number(value);
+  return Number.isInteger(id) && id > 0 ? id : null;
+}
+
+function normalizeEditStateCode(value) {
+  if (value === null || value === undefined || String(value).trim() === '') return null;
+  return String(value).trim().toUpperCase().replace(/[\s-]+/g, '_');
+}
+
+function editStateSessionKey() {
+  const token = getAccessToken() || '';
+  if (lastApplicationEditStateSessionKey !== null && lastApplicationEditStateSessionKey !== token) {
+    applicationEditStateCache.clear();
+  }
+  lastApplicationEditStateSessionKey = token;
+  return token;
+}
+
+function normalizeApplicationEditState(payload, customerId, productId, sessionKey) {
+  const data = unwrapResponse(payload);
+  if (!data || typeof data !== 'object' || Array.isArray(data)) {
+    throw new Error('The Back Office application edit-state response is missing.');
+  }
+
+  const responseCustomerId = normalizeEditStateId(data.agentCustomerId ?? data.AgentCustomerId);
+  const responseProductId = normalizeEditStateId(
+    data.applicationProductDetailsId ?? data.ApplicationProductDetailsId,
+  );
+  if (responseCustomerId !== null && responseCustomerId !== customerId) {
+    throw new Error('The Back Office edit-state response does not match the selected customer.');
+  }
+  if (responseProductId !== null && responseProductId !== productId) {
+    throw new Error('The Back Office edit-state response does not match the selected application product.');
+  }
+
+  const status = Number(data.status ?? data.Status);
+  const workflowStatusCode = normalizeEditStateCode(
+    data.workflowStatusCode ?? data.WorkflowStatusCode,
+  );
+  const canEdit = data.canEdit ?? data.CanEdit;
+  const canEditApplication = data.canEditApplication ?? data.CanEditApplication;
+  const canReplaceDocuments = data.canReplaceDocuments ?? data.CanReplaceDocuments;
+  const enforced = data.enforced ?? data.Enforced;
+
+  if (!Number.isInteger(status) || typeof canEdit !== 'boolean'
+    || typeof canEditApplication !== 'boolean'
+    || typeof canReplaceDocuments !== 'boolean'
+    || enforced !== true || !workflowStatusCode) {
+    throw new Error('The Back Office application edit-state response is incomplete or unenforced.');
+  }
+  if (getAccessToken() !== sessionKey) {
+    throw new Error('The authenticated session changed while verifying Back Office edit permissions.');
+  }
+
+  return {
+    agentCustomerId: customerId,
+    applicationProductDetailsId: productId,
+    status,
+    workflowStatusCode,
+    canEdit,
+    canEditApplication,
+    canReplaceDocuments,
+    reason: data.reason ?? data.Reason ?? '',
+    enforced: true,
+    loading: false,
+    error: null,
+  };
+}
+
+async function getApplicationEditState(agentCustomerId, applicationProductDetailsId, { force = false } = {}) {
+  const customerId = normalizeEditStateId(agentCustomerId);
+  const productId = normalizeEditStateId(applicationProductDetailsId);
+  if (!customerId || !productId) {
+    throw new Error('A customer and application product are required to verify Back Office edit permissions.');
+  }
+
+  const sessionKey = editStateSessionKey();
+  const cacheKey = `${sessionKey}:${customerId}:${productId}`;
+  const cached = applicationEditStateCache.get(cacheKey);
+  if (!force && cached && Date.now() - cached.createdAt < APPLICATION_EDIT_STATE_CACHE_TTL_MS) {
+    return cached.state;
+  }
+
+  let entry = applicationEditStateRequests.get(cacheKey);
+  if (!entry) {
+    const requestPromise = (async () => {
+      const response = await axiosInstance.get(
+        `${BACK_OFFICE_ENDPOINTS.APPLICATION_WORKFLOW_EDIT_STATE(customerId)}?applicationProductDetailsId=${encodeURIComponent(productId)}`,
+      );
+      const state = normalizeApplicationEditState(response, customerId, productId, sessionKey);
+      applicationEditStateCache.set(cacheKey, { state, createdAt: Date.now() });
+      return state;
+    })();
+    entry = { promise: requestPromise };
+    applicationEditStateRequests.set(cacheKey, entry);
+  }
+
+  try {
+    return await entry.promise;
+  } finally {
+    if (applicationEditStateRequests.get(cacheKey) === entry) {
+      applicationEditStateRequests.delete(cacheKey);
+    }
+  }
+}
+
+function invalidateApplicationEditState(agentCustomerId, applicationProductDetailsId) {
+  const customerId = normalizeEditStateId(agentCustomerId);
+  const productId = normalizeEditStateId(applicationProductDetailsId);
+  if (!customerId || !productId) return;
+  const sessionKey = editStateSessionKey();
+  applicationEditStateCache.delete(`${sessionKey}:${customerId}:${productId}`);
+}
+
 let inFlightDistrictsPromise = null;
 
 export const backOfficeService = {
+  getApplicationEditState,
+  invalidateApplicationEditState,
+
   /* ==========================================
      1. MASTER / DISTRICT APIs
   ========================================== */
@@ -241,14 +367,20 @@ export const backOfficeService = {
   ========================================== */
 
   /**
-   * Retrieve all uploaded documents metadata for a customer.
+   * Retrieve the Agent documents for one application product: the product's replacements plus
+   * the customer's shared, unreplaced documents. A row for another customer or product, or a
+   * row without its product field, rejects the whole response.
    * @param {string|number} agentCustomerId - Root customer ID
+   * @param {string|number} applicationProductDetailsId - Selected application product
    */
-  getCustomerDocuments: async (agentCustomerId) => {
+  getCustomerDocuments: async (agentCustomerId, applicationProductDetailsId) => {
+    if (!applicationAgentDocumentsPath(agentCustomerId, applicationProductDetailsId)) {
+      throw new Error('A valid customer and application product are required to load application documents.');
+    }
     const response = await axiosInstance.get(
-      BACK_OFFICE_ENDPOINTS.CUSTOMER_DOCUMENTS(agentCustomerId)
+      BACK_OFFICE_ENDPOINTS.CUSTOMER_DOCUMENTS(agentCustomerId, applicationProductDetailsId)
     );
-    return unwrapResponse(response);
+    return readApplicationAgentDocuments(response.data, agentCustomerId, applicationProductDetailsId);
   },
 
   /** Retrieve RM Field Verification records for one application product. */
@@ -1270,6 +1402,14 @@ export const backOfficeService = {
    * @param {number} applicantSequence
    * @param {number} documentTypeId
    */
+  /** DocumentTypeMaster rows (same list Customer Verification reads for type resolution). */
+  getDocumentTypes: async () => {
+    const response = await axiosInstance.get('/DocumentTypeMaster');
+    const data = unwrapResponse(response);
+    if (!Array.isArray(data)) throw new Error('Document type master data could not be read.');
+    return data;
+  },
+
   getApplicantDocument: async (applicationProductDetailsId, applicantSequence, documentTypeId) => {
     const response = await axiosInstance.get(
       BACK_OFFICE_ENDPOINTS.APPLICANT_DOCUMENT(applicationProductDetailsId, applicantSequence, documentTypeId)
@@ -1414,7 +1554,7 @@ export const backOfficeService = {
   /**
    * Return application to Relationship Manager (Status 2 -> 6).
    * @param {string|number} agentCustomerId
-   * @param {object} payload - { performedByUserId, performedByRole: "BackOffice", remarks }
+   * @param {object} payload - { applicationProductDetailsId, performedByUserId, performedByRole: "BackOffice", remarks }
    */
   returnApplicationToRM: async (agentCustomerId, payload) => {
     const response = await axiosInstance.post(

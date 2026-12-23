@@ -24,6 +24,7 @@ import html2canvas from 'html2canvas';
 import jsPDF from 'jspdf';
 import backOfficeService from '../../api/backOfficeService';
 import { mapApplicationFullDetails } from '../../mappers/verificationMapper';
+import { getApplicationKycRows } from '../../../../../../Core/src/services/customerDocumentService';
 import iconMap from '../../config/iconMap';
 import './VerificationReportPdf.css';
 
@@ -98,20 +99,12 @@ export default function VerificationReportPdf({
 
     try {
       let fullPayload = null;
-      let extraDocs = [];
 
       try {
         fullPayload = await backOfficeService.getApplicationFullDetails(targetCustomerId);
       } catch (e) {
         console.warn('FullDetails fallback in VerificationReportPdf:', e?.message);
       }
-
-      try {
-        const docRes = await backOfficeService.getCustomerDocuments(targetCustomerId);
-        if (docRes) {
-          extraDocs = Array.isArray(docRes) ? docRes : (docRes?.data || docRes?.value || [docRes]);
-        }
-      } catch {}
 
       if (!fullPayload) {
         const custRecord = await backOfficeService.getCustomerById(targetCustomerId);
@@ -125,7 +118,29 @@ export default function VerificationReportPdf({
         throw new Error(`No application record found for Customer ID: ${targetCustomerId}`);
       }
 
-      const mapped = mapApplicationFullDetails(fullPayload, extraDocs);
+      let mapped = mapApplicationFullDetails(fullPayload, []);
+      const documentProductId = mapped && !mapped.applicationProductDetailsIdAmbiguous
+        ? mapped.applicationProductDetailsId
+        : null;
+      if (documentProductId) {
+        const [docsResult, kycResult, typesResult] = await Promise.allSettled([
+          backOfficeService.getCustomerDocuments(targetCustomerId, documentProductId),
+          getApplicationKycRows(documentProductId),
+          backOfficeService.getDocumentTypes(),
+        ]);
+        const failed = [docsResult, kycResult, typesResult].find((r) => r.status === 'rejected');
+        mapped = mapApplicationFullDetails(
+          fullPayload,
+          docsResult.status === 'fulfilled' ? docsResult.value : [],
+          {
+            kycRows: kycResult.status === 'fulfilled' ? kycResult.value : [],
+            documentTypes: typesResult.status === 'fulfilled' ? typesResult.value : [],
+            documentsError: failed
+              ? (failed.reason?.message || 'Application documents could not be loaded for the report.')
+              : null,
+          }
+        );
+      }
       setVerificationData(mapped);
 
       const appProdId = Number(

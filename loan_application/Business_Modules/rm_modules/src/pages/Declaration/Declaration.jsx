@@ -8,7 +8,14 @@ import Button from '../../components/Button/Button';
 import Modal from '../../components/Modal/Modal';
 import { ROUTES, buildApplicationRoute } from '../../config/routeConfig';
 import { APPLICATION_WIZARD_STEPS } from '../../config/applicationWizard';
-import { useApplicationDraftStore } from '../../state/ApplicationDraftContext';
+import {
+  useApplicationDraftStore,
+  useApplicationEditState,
+  invalidateApplicationEditState,
+  isApplicationEditAllowed,
+  getApplicationEditDeniedMessage,
+  revalidateApplicationEditState,
+} from '../../state/ApplicationDraftContext';
 import WizardSectionLayout from '../../components/WizardSectionLayout/WizardSectionLayout';
 import ErrorPopup from '../../components/ErrorPopup/ErrorPopup';
 import { useLoading } from '../../../../../Core/src/context/LoadingContext';
@@ -17,6 +24,7 @@ import { extractWorkflowStatus } from '../../../../../Core/src/utils/application
 import { getCurrentRMContext } from '../../utils/rmContext';
 import { RM_WORKFLOW_CODES } from '../../utils/rmWorkflowStatus';
 import { getDeclarationSubmissionState } from '../../utils/rmWorkflowEligibility';
+import { RM_DASHBOARD_REFRESH_EVENT } from '../../hooks/useRmDashboardData';
 import { buildApplicationDisplayId, buildSectionUpdate, getSectionState, getApplicantCount, createArray, resolveApplicantName } from '../applicationWizard/flowUtils';
 
 const API_BASE = API_BASE_URL;
@@ -275,6 +283,8 @@ export default function Declaration() {
     appData?.ApplicationProductDetailsId ||
     '',
   ).trim();
+  const applicationEditState = useApplicationEditState(appId, applicationProductDetailsId);
+  const applicationEditAllowed = isApplicationEditAllowed(applicationEditState);
   const applicationDisplayId = buildApplicationDisplayId(appData, appId);
   const coApplicantCount = getApplicantCount(appData);
   const ArrowLeftIcon = iconMap['ArrowLeft'];
@@ -419,7 +429,7 @@ export default function Declaration() {
   };
 
   const finalizeSubmit = async () => {
-    if (isFinalizing) return;
+    if (isFinalizing || isViewMode) return;
     setIsFinalizing(true);
 
     try {
@@ -453,12 +463,22 @@ export default function Declaration() {
             : (Array.isArray(statusData?.data) ? statusData.data[0] : (statusData?.value ?? statusData?.data ?? statusData)));
         const submissionState = getDeclarationSubmissionState(customer);
         if (submissionState.alreadySubmitted) {
+          invalidateApplicationEditState(agentCustomerId, applicationProductDetailsId);
           saveApplication(appId, { status: 'Logged to HO' });
+          window.dispatchEvent(new CustomEvent(RM_DASHBOARD_REFRESH_EVENT));
           setOtpStep('success');
+          navigate(ROUTES.APPROVED_APPLICATIONS, { replace: true });
           return;
         }
         if (!submissionState.eligible) {
           throw new Error(submissionState.reason);
+        }
+
+        // Re-confirm against the server so a confirmation modal opened before a lock cannot submit.
+        const latestEditState = await revalidateApplicationEditState(agentCustomerId, applicationProductDetailsId);
+        if (!isApplicationEditAllowed(latestEditState)) {
+          invalidateApplicationEditState(agentCustomerId, applicationProductDetailsId);
+          throw new Error(getApplicationEditDeniedMessage(latestEditState));
         }
 
         const payload = {
@@ -510,8 +530,11 @@ export default function Declaration() {
           throw new Error('Application submission could not be confirmed by the server. Please refresh and try again.');
         }
 
+        invalidateApplicationEditState(agentCustomerId, applicationProductDetailsId);
         saveApplication(appId, { status: confirmedStatus.workflowStatusName || 'Logged to HO' });
+        window.dispatchEvent(new CustomEvent(RM_DASHBOARD_REFRESH_EVENT));
         setOtpStep('success');
+        navigate(ROUTES.APPROVED_APPLICATIONS, { replace: true });
       }, { message: 'Submitting application...' });
     } catch (err) {
       console.error('Error finalizing application submission:', err);
@@ -552,6 +575,14 @@ export default function Declaration() {
 
   const handleSubmit = () => {
     if (isViewMode) return;
+    if (!applicationEditAllowed) {
+      setErrorPopup({
+        title: 'Application editing is not available',
+        message: getApplicationEditDeniedMessage(applicationEditState),
+        variant: 'error',
+      });
+      return;
+    }
     const validationErrors = validateDeclaration();
     setErrors(validationErrors);
 
@@ -621,7 +652,7 @@ export default function Declaration() {
         }
         footerHint={isViewMode ? 'Application view mode. Click Exit View to return to Logged to HO.' : 'This is the final section before review and submission.'}
       >
-      <fieldset disabled={isViewMode} style={{ border: 'none', padding: 0, margin: 0 }}>
+      <fieldset disabled={isViewMode || !applicationEditAllowed} style={{ border: 'none', padding: 0, margin: 0 }}>
         {/* SECTION 1: DECLARATION & APPLICANT SIGNATURE */}
         <div className="aw-mini-card" style={{ marginBottom: '24px' }}>
           <div className="aw-mini-card__header">
@@ -919,7 +950,7 @@ export default function Declaration() {
                 style={{ width: '100%', justifyContent: 'center' }}
                 onClick={() => {
                   setShowSubmitModal(false);
-                  navigate(ROUTES.APPROVED_APPLICATIONS);
+                  navigate(ROUTES.APPROVED_APPLICATIONS, { replace: true });
                 }}
               >
                 Continue

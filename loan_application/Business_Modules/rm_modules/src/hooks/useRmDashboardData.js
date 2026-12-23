@@ -1,16 +1,18 @@
-import { useEffect, useMemo, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import { formatDate } from '../utils/dateHelper';
 import {
   buildAllowedAgentIdSet,
   filterAgentsForRm,
   getCurrentRMContext,
+  getCurrentRMSessionSignature,
   resolveApiArray,
 } from '../utils/rmContext';
+import { PERMISSIONS_CHANGED_EVENT } from '../../../../Core/src/auth/permissions';
 import { extractWorkflowStatus } from '../../../../Core/src/utils/applicationWorkflowStatus';
-import { RM_WORKFLOW_CODES, isRmDownstreamStatus } from '../utils/rmWorkflowStatus';
+import { RM_WORKFLOW_CODES, isRmDownstreamStatus, matchesRmStatusFilter } from '../utils/rmWorkflowStatus';
 import { resolveApplicationOwnership } from '../utils/ownershipHelper';
 import { buildApplicationDisplayId } from '../pages/applicationWizard/flowUtils';
-import { fetchRmSharedJson } from '../services/rmSharedDataService';
+import { fetchRmSharedJson, resolveCurrentRmProfileWithStatus } from '../services/rmSharedDataService';
 
 const EMPTY_DASHBOARD = {
   badgeCounts: {
@@ -33,6 +35,9 @@ const EMPTY_DASHBOARD = {
   submissionHistoryCount: 0,
   rmProfile: { rmCode: '—', fullName: 'Relationship Manager', branch: 'Branch Details & Targets' },
 };
+
+export const RM_DASHBOARD_REFRESH_EVENT = 'sivels:rm-dashboard-refresh';
+const MAX_RM_IDENTITY_RECOVERY_RETRIES = 2;
 
 const normalizeText = (value) => String(value || '').trim().toLowerCase();
 
@@ -149,19 +154,76 @@ export function useRmDashboardData() {
   const [state, setState] = useState(EMPTY_DASHBOARD);
   const [isLoading, setIsLoading] = useState(true);
   const [error, setError] = useState('');
+  const requestStateRef = useRef({
+    inFlight: false,
+    pending: false,
+    generation: 0,
+    retryTimer: null,
+    identityRetries: 0,
+  });
 
   useEffect(() => {
     let active = true;
 
     async function loadDashboardData() {
+      const requestState = requestStateRef.current;
+      if (requestState.inFlight) {
+        requestState.pending = true;
+        return;
+      }
+      requestState.inFlight = true;
+      requestState.pending = false;
+      const requestGeneration = ++requestState.generation;
+      let keepLoading = false;
       setIsLoading(true);
       setError('');
 
       try {
-        const rmContext = getCurrentRMContext();
-        if (!rmContext.rmId) {
-          throw new Error('No RM context found in session.');
+        const sessionBeforeIdentity = getCurrentRMSessionSignature();
+        const identityResult = await resolveCurrentRmProfileWithStatus();
+        if (!active || requestGeneration !== requestState.generation) return;
+
+        if (!identityResult?.identity?.rmId) {
+          if (identityResult?.retryable && requestState.identityRetries < MAX_RM_IDENTITY_RECOVERY_RETRIES) {
+            requestState.identityRetries += 1;
+            keepLoading = true;
+            const retryDelay = 250 * requestState.identityRetries;
+            if (requestState.retryTimer) window.clearTimeout(requestState.retryTimer);
+            requestState.retryTimer = window.setTimeout(() => {
+              requestState.retryTimer = null;
+              if (active) loadDashboardData();
+            }, retryDelay);
+            return;
+          }
+
+          setState(EMPTY_DASHBOARD);
+          setError(identityResult?.reason === 'unmatched'
+            ? 'The authenticated RM could not be matched to an RM profile.'
+            : 'Unable to restore the authenticated RM session. Please sign in again.');
+          return;
         }
+
+        const currentContext = getCurrentRMContext();
+        if (currentContext.rmId && Number(currentContext.rmId) !== Number(identityResult.identity.rmId)) {
+          requestState.pending = true;
+          setState(EMPTY_DASHBOARD);
+          return;
+        }
+
+        const resolvedSessionSignature = getCurrentRMSessionSignature();
+        if (sessionBeforeIdentity && resolvedSessionSignature !== sessionBeforeIdentity && currentContext.rmId) {
+          requestState.pending = true;
+          setState(EMPTY_DASHBOARD);
+          return;
+        }
+
+        requestState.identityRetries = 0;
+        const rmContext = {
+          ...currentContext,
+          rmId: Number(identityResult.identity.rmId),
+          fullName: currentContext.fullName || identityResult.identity.profile?.fullName || '',
+          branch: currentContext.branch || identityResult.identity.profile?.branch || '',
+        };
 
         const [agentRes, customerRes, rmRes, rejectionsRes, appProdRes] = await Promise.all([
           fetchRmSharedJson('/AgentMaster/my'),
@@ -381,8 +443,8 @@ export function useRmDashboardData() {
         const totalApplications = applications.length;
 
         const badgeCounts = {
-          newApplications: applications.filter((app) => app.workflowStatusCode === RM_WORKFLOW_CODES.NEW).length,
-          verification: applications.filter((app) => app.workflowStatusCode === RM_WORKFLOW_CODES.RM_PENDING).length,
+          newApplications: applications.filter((app) => matchesRmStatusFilter(app.workflowStatus, 'New')).length,
+          verification: applications.filter((app) => matchesRmStatusFilter(app.workflowStatus, 'Pending')).length,
           returned: applications.filter((app) => app.workflowStatusCode === RM_WORKFLOW_CODES.RETURNED_TO_RM).length,
           approved: applications.filter((app) => app.workflowStatusCode === RM_WORKFLOW_CODES.BO_PENDING).length,
           customerSubmissionHistory: myDirectCustomers.length,
@@ -447,6 +509,13 @@ export function useRmDashboardData() {
           })
           .slice(0, 5);
 
+        if (!active
+          || requestGeneration !== requestState.generation
+          || resolvedSessionSignature !== getCurrentRMSessionSignature()) {
+          requestState.pending = true;
+          return;
+        }
+
         if (active) {
           setState({
             badgeCounts,
@@ -464,19 +533,67 @@ export function useRmDashboardData() {
         }
       } catch (err) {
         console.error('Failed to load RM dashboard data:', err);
-        if (active) {
+        if (active && requestGeneration === requestState.generation) {
           setError('Unable to load live RM dashboard data right now.');
           setState(EMPTY_DASHBOARD);
         }
       } finally {
-        if (active) setIsLoading(false);
+        requestState.inFlight = false;
+        if (active) {
+          if (!keepLoading) setIsLoading(false);
+          if (requestState.pending) {
+            requestState.pending = false;
+            window.setTimeout(() => {
+              if (active) loadDashboardData();
+            }, 0);
+          }
+        }
       }
     }
 
+    const refreshForSessionChange = () => {
+      const requestState = requestStateRef.current;
+      requestState.generation += 1;
+      requestState.pending = true;
+      requestState.identityRetries = 0;
+      if (requestState.retryTimer) {
+        window.clearTimeout(requestState.retryTimer);
+        requestState.retryTimer = null;
+      }
+      setState(EMPTY_DASHBOARD);
+      setError('');
+      setIsLoading(true);
+      if (!requestState.inFlight) loadDashboardData();
+    };
+
+    const handleStorage = (event) => {
+      if (
+        event.key === null
+        || event.key === 'sivels_currentUser'
+        || event.key === 'sivels_logout_event'
+        || event.key?.startsWith('sivels_session_')
+        || event.key === 'rmData'
+        || event.key === 'rmId'
+      ) {
+        refreshForSessionChange();
+      }
+    };
+
     loadDashboardData();
+    window.addEventListener(RM_DASHBOARD_REFRESH_EVENT, loadDashboardData);
+    window.addEventListener(PERMISSIONS_CHANGED_EVENT, refreshForSessionChange);
+    window.addEventListener('storage', handleStorage);
 
     return () => {
       active = false;
+      requestStateRef.current.generation += 1;
+      if (requestStateRef.current.retryTimer) {
+        window.clearTimeout(requestStateRef.current.retryTimer);
+        requestStateRef.current.retryTimer = null;
+      }
+      window.removeEventListener(RM_DASHBOARD_REFRESH_EVENT, loadDashboardData);
+      window.removeEventListener(PERMISSIONS_CHANGED_EVENT, refreshForSessionChange);
+      window.removeEventListener('storage', handleStorage);
     };
   }, []);
 

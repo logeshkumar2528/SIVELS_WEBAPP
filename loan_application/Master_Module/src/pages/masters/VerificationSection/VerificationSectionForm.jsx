@@ -151,11 +151,12 @@ export function VerificationSectionForm({
       isOpen={isOpen}
       onClose={onClose}
       title={isEdit ? 'Edit Verification Section' : 'Add Verification Section'}
+      className="verification-section-modal"
     >
       {isLoadingDetails ? (
         <div style={{ padding: '24px', textAlign: 'center' }}>Loading...</div>
       ) : (
-        <form onSubmit={handleSubmit} className="master-form">
+        <form onSubmit={handleSubmit} className="masters-form">
           {error && (
             <div className="form-error-msg" role="alert" style={{ marginBottom: '12px' }}>
               {error}
@@ -164,7 +165,7 @@ export function VerificationSectionForm({
 
           <div className="form-group">
             <label htmlFor="verificationSectionId" className="form-label">
-              Verification Section ID *
+              Verification Section ID <span className="text-danger">*</span>
             </label>
             <input
               id="verificationSectionId"
@@ -180,7 +181,7 @@ export function VerificationSectionForm({
 
           <div className="form-group">
             <label htmlFor="sectionCode" className="form-label">
-              Section Code *
+              Section Code <span className="text-danger">*</span>
             </label>
             <input
               id="sectionCode"
@@ -196,7 +197,7 @@ export function VerificationSectionForm({
 
           <div className="form-group">
             <label htmlFor="sectionName" className="form-label">
-              Section Name *
+              Section Name <span className="text-danger">*</span>
             </label>
             <input
               id="sectionName"
@@ -210,10 +211,10 @@ export function VerificationSectionForm({
             />
           </div>
 
-          <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '12px' }}>
+          <div className="verification-section-form-grid">
             <div className="form-group">
               <label htmlFor="stepNo" className="form-label">
-                Step No *
+                Step No <span className="text-danger">*</span>
               </label>
               <input
                 id="stepNo"
@@ -229,7 +230,7 @@ export function VerificationSectionForm({
 
             <div className="form-group">
               <label htmlFor="displayOrder" className="form-label">
-                Display Order *
+                Display Order <span className="text-danger">*</span>
               </label>
               <input
                 id="displayOrder"
@@ -246,7 +247,7 @@ export function VerificationSectionForm({
 
           <div className="form-group">
             <label htmlFor="sectionType" className="form-label">
-              Section Type *
+              Section Type <span className="text-danger">*</span>
             </label>
             <select
               id="sectionType"
@@ -265,7 +266,8 @@ export function VerificationSectionForm({
 
           <div className="form-group">
             <label htmlFor="documentTypeCode" className="form-label">
-              Document Type Code {sectionType === 'DOCUMENT_UPLOAD' ? '*' : '(Optional)'}
+              Document Type Code{' '}
+              {sectionType === 'DOCUMENT_UPLOAD' ? <span className="text-danger">*</span> : '(Optional)'}
             </label>
             <input
               id="documentTypeCode"
@@ -281,12 +283,12 @@ export function VerificationSectionForm({
 
           <div className="form-group">
             <label className="form-label">Applicable Loan Types</label>
-            <div style={{ display: 'flex', flexWrap: 'wrap', gap: '12px', paddingTop: '4px' }}>
+            <div className="verification-section-loan-types-options">
               {loanTypes.map((lt) => {
                 const id = Number(lt.loanTypeId ?? lt.LoanTypeId ?? lt.id);
                 const label = lt.loanTypeName ?? lt.LoanTypeName ?? lt.loanTypeCode ?? `Loan Type #${id}`;
                 return (
-                  <label key={id} style={{ display: 'inline-flex', alignItems: 'center', gap: '6px', cursor: 'pointer' }}>
+                  <label key={id} className="verification-section-loan-type-option">
                     <input
                       type="checkbox"
                       checked={loanTypeIds.includes(id)}
@@ -300,8 +302,8 @@ export function VerificationSectionForm({
             </div>
           </div>
 
-          <div style={{ display: 'flex', gap: '20px', marginTop: '8px', marginBottom: '16px' }}>
-            <label style={{ display: 'inline-flex', alignItems: 'center', gap: '6px', cursor: 'pointer' }}>
+          <div className="verification-section-checkbox-row">
+            <label className="verification-section-checkbox-option">
               <input
                 type="checkbox"
                 checked={isMandatory}
@@ -310,7 +312,7 @@ export function VerificationSectionForm({
               />
               <span>Mandatory</span>
             </label>
-            <label style={{ display: 'inline-flex', alignItems: 'center', gap: '6px', cursor: 'pointer' }}>
+            <label className="verification-section-checkbox-option">
               <input
                 type="checkbox"
                 checked={isActive}
@@ -321,10 +323,10 @@ export function VerificationSectionForm({
             </label>
           </div>
 
-          <div className="master-modal-footer">
+          <div className="form-actions verification-section-form-actions">
             <button
               type="button"
-              className="master-btn master-btn-secondary"
+              className="masters-btn-secondary"
               onClick={onClose}
               disabled={isSubmitting}
             >
@@ -332,7 +334,7 @@ export function VerificationSectionForm({
             </button>
             <button
               type="submit"
-              className="master-btn master-btn-primary"
+              className="masters-btn-primary"
               disabled={isSubmitting}
             >
               {isSubmitting ? 'Saving...' : isEdit ? 'Update' : 'Create'}

@@ -409,10 +409,38 @@ export function persistRoleSession(result, userData) {
  * or null when the backend did not return a recognised role.
  */
 export async function restoreSession(allowedRoles = []) {
+  const normalizedAllowedRoles = Array.isArray(allowedRoles)
+    ? allowedRoles.map((role) => String(role).trim().toUpperCase()).filter(Boolean)
+    : [];
+  const requestAccessToken = getAccessToken();
+  const requestRefreshToken = getRefreshToken();
+  const requestTabRole = getTabRole();
   const response = await axiosInstance.get('/auth/me');
   const me = response?.data || {};
   const roleCode = normalizeRoleCode(me.roleCode, me.role);
-  if (!roleCode) return null;
+  const currentAccessToken = getAccessToken();
+  const currentRefreshToken = getRefreshToken();
+  const currentTabRole = getTabRole();
+
+  // Do not let a late /auth/me response overwrite a newer login, refresh or role switch.
+  if (
+    currentAccessToken !== requestAccessToken
+    || currentRefreshToken !== requestRefreshToken
+    || currentTabRole !== requestTabRole
+  ) {
+    return getStoredRoleCode(normalizedAllowedRoles);
+  }
+
+  if (!roleCode) {
+    clearSession();
+    return null;
+  }
+
+  // Validate the route role before writing any tab or global authenticated identity.
+  if (normalizedAllowedRoles.length > 0 && !normalizedAllowedRoles.includes(roleCode)) {
+    clearSession();
+    return null;
+  }
 
   const existing = getStoredUser(allowedRoles) || {};
   const backendRole = me.role || ROLE_CONFIG[roleCode].legacyRole;

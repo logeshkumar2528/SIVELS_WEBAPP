@@ -1,7 +1,18 @@
 import { apiFetch } from '../../../../../Core/src/api/apiFetch';
 import { API_BASE_URL } from '../../../../../Core/src/api/apiConfig';
 import { getAccessToken } from '../../../../../Core/src/auth/tokenStore';
+import { APPLICATION_LOCKED_CODE } from '../../../../../Core/src/auth/authEvents';
 import { needsAuthedFetch } from '../../../../../Core/src/auth/useAuthedObjectUrl';
+import { invalidateApplicationDocumentHistory } from '../../../../../Core/src/services/applicationDocumentHistoryService';
+import {
+  applicationAgentDocumentsPath,
+  findCurrentAgentDocument,
+  isReplacementOutcomeUncertain,
+  isStaleAgentDocumentConflict,
+  normalizeAgentCustomerDocument,
+  readApplicationAgentDocuments,
+  replaceAgentCustomerDocument,
+} from '../../../../../Core/src/services/customerDocumentService';
 import { useEffect, useMemo, useState, useRef, useCallback } from 'react';
 import { useLocation, useNavigate, useParams, useSearchParams } from 'react-router-dom';
 import {
@@ -14,6 +25,7 @@ import {
   Download,
   AlertCircle,
   RefreshCw,
+  Trash2,
   FolderOpen,
   FolderArchive,
   Clock,
@@ -25,22 +37,31 @@ import Modal from '../../components/Modal/Modal';
 import Select from '../../components/Select/Select';
 import { ROUTES } from '../../config/routeConfig';
 import { APPLICATION_WIZARD_STEPS } from '../../config/applicationWizard';
-import { useApplicationDraftStore } from '../../state/ApplicationDraftContext';
+import {
+  useApplicationDraftStore,
+  useApplicationEditState,
+  isDocumentReplacementAllowed,
+  isApplicationEditAllowed,
+  getApplicationEditDeniedMessage,
+  invalidateApplicationEditState,
+  revalidateApplicationEditState,
+} from '../../state/ApplicationDraftContext';
 import WizardSectionLayout from '../../components/WizardSectionLayout/WizardSectionLayout';
 import {
   buildSectionUpdate,
   createArray,
   getApplicantCount,
   getSectionState,
+  invalidateApplicationAgentDocuments,
   resolveApplicantName,
 } from '../applicationWizard/flowUtils';
 import ErrorPopup from '../../components/ErrorPopup/ErrorPopup';
 import { parseApiErrorBody } from '../../utils/formatUserFacingError';
-import { resolveDocumentTypeId, getDocumentApplicability } from '../../../../../Core/src/utils/documentTypeHelper';
+import { resolveDocumentTypeId, getDocumentApplicability, validateApplicantDocumentFile } from '../../../../../Core/src/utils/documentTypeHelper';
 import { resolveVerificationIdByCodeOrName } from '../../../../../Core/src/utils/verificationHelper';
 import { getCurrentRMContext } from '../../utils/rmContext';
 import rmCustomerService from '../../services/rmCustomerService';
-import { replaceManualDocument, manualDocumentPath, documentPaths, overlayPendingManualDocument, syncManualDocuments, isApplicantDocumentTuple, persistManualUploads, KYC_CATEGORIES, storedCategoryDocuments, updateApplicantSlot, clearUploadedSlot, slotReference, persistIdentitySlot, overlayPendingDocuments, documentHistoryKey } from './kycDocumentState';
+import { replaceManualDocument, documentPaths, uploadResponsePaths, overlayPendingManualDocument, syncManualDocuments, isApplicantDocumentTuple, isExactApplicantDocumentTuple, persistManualUploads, KYC_CATEGORIES, storedCategoryDocuments, updateApplicantSlot, clearUploadedSlot, slotReference, persistIdentitySlot, overlayPendingDocuments, documentHistoryKey } from './kycDocumentState';
 import CustomerProofModal from './CustomerProofModal';
 import './KycDocuments.css';
 
@@ -70,6 +91,34 @@ export function normalizeToCanonicalCategory(typeStr) {
   if (clean.includes('ZIP') || clean.includes('ARCHIVE') || clean.includes('MANUAL')) return 'MANUAL';
   return clean;
 }
+
+// Only the backend's APPLICATION_LOCKED code marks a lock; other 409s keep their own handling.
+// apiFetch has already shown the server message and invalidated the edit-state for it.
+async function isApplicationLockedResponse(response) {
+  if (!response || response.status !== 409) return false;
+  const body = await response.clone().json().catch(() => null);
+  return body?.code === APPLICATION_LOCKED_CODE;
+}
+
+function isApplicationLockedAxiosError(error) {
+  return error?.response?.status === 409 && error?.response?.data?.code === APPLICATION_LOCKED_CODE;
+}
+
+const EMPTY_MODAL_REPLACE = { docId: null, file: null, fileInvalid: false, error: '', notice: '', busy: false, blockedDocIds: [] };
+
+// "Uploaded Documents" storage sources that have a confirmed in-place replacement endpoint.
+const MODAL_REPLACEABLE_SOURCES = new Set([
+  'AGENT_CUSTOMER_DOCUMENT',
+  'APPLICATION_KYC_IDENTITY',
+  'APPLICATION_KYC_FINANCIAL',
+  'APPLICATION_KYC_MANUAL',
+]);
+
+const IDENTITY_REPLACE_ROUTES = {
+  PROFILE: { key: 'profile', route: 'profile-image', field: 'profileImagePath' },
+  AADHAAR: { key: 'aadhaar', route: 'aadhar', field: 'aadharDocumentPath' },
+  PAN: { key: 'pan', route: 'pan', field: 'panCardPath' },
+};
 
 function fullAadhaarFromValue(value = '') {
   const digits = String(value).replace(/[^\d]/g, '');
@@ -530,6 +579,9 @@ function KycCard({
   employmentTypeDocMappings = [],
   coApplicantEmploymentTypeId = null,
   isReadOnly = false,
+  isDocumentReadOnly = false,
+  applicantSequence = 0,
+  canReplaceDocument = () => false,
   onEnsureKycRecordId,
 }) {
   const [otpStep, setOtpStep] = useState(person.verificationStatus === 'Verified' ? 'verified' : 'idle');
@@ -715,9 +767,21 @@ function KycCard({
     onChange('identityDocumentType', value);
   };
 
+  const canEditManualSlot = (slotIdx) => !isDocumentReadOnly && canReplaceDocument({
+    kycDocumentId: person?.kycDocumentId,
+    applicantSequence,
+    manualDocumentIndex: slotIdx,
+    rejectedDocumentType: 'MANUAL',
+  });
+
   const handleSlotFileChange = async (slotIdx, event) => {
     const file = event.target.files?.[0];
     if (!file) return;
+    if (!canEditManualSlot(slotIdx)) {
+      event.target.value = '';
+      setSlotError((prev) => ({ ...prev, [slotIdx]: 'This manual document cannot be uploaded or replaced for the selected application.' }));
+      return;
+    }
 
     if (file.size > 150 * 1024 * 1024) {
       setFileSizeError(`File "${file.name}" exceeds the 150 MB limit`);
@@ -733,7 +797,10 @@ function KycCard({
       try {
         await onReplacePersistedSlot(slotIdx, file);
       } catch (err) {
-        setSlotError((prev) => ({ ...prev, [slotIdx]: err.message || 'Failed to replace file.' }));
+        // A locked application was already reported by the central 409 handler.
+        if (!err?.applicationLocked) {
+          setSlotError((prev) => ({ ...prev, [slotIdx]: err.message || 'Failed to replace file.' }));
+        }
       } finally {
         setReplacingSlot(null);
       }
@@ -981,6 +1048,8 @@ function KycCard({
                   const persistedFile = persistedFiles[slotIdx];
                   const slotLabel = numberOfDocs > 1 ? `Manual Document ${slotIdx + 1}` : 'Manual Document 1';
 
+                  const slotCanEdit = canEditManualSlot(slotIdx);
+
                   return (
                     <div className="kyc-doc-slot" key={`manual-slot-${slotIdx}`}>
                       <div className="kyc-doc-slot-header">
@@ -1047,7 +1116,7 @@ function KycCard({
                               <Download size={12} />
                               <span>Download</span>
                             </button>
-                            {!isReadOnly && (
+                            {slotCanEdit && (
                               <button
                                 type="button"
                                 className="co-doc-btn co-doc-btn--replace"
@@ -1071,7 +1140,7 @@ function KycCard({
                             />
                           </div>
                         </div>
-                      ) : !isReadOnly ? (
+                      ) : slotCanEdit ? (
                         <div className="kyc-file-input-wrapper">
                           <input
                             ref={(el) => {
@@ -1109,9 +1178,9 @@ function KycCard({
           "Attached Documents -> View Documents" above and are deliberately NOT
           duplicated as cards here.
 
-          Agent source state (agentSourceDocs) and the Save & Continue
-          Agent -> Application promotion remain fully active; only the duplicate
-          presentation was removed.
+          Agent source state (agentSourceDocs) still satisfies the Save & Continue
+          availability check; Agent files are replaced in place from "Uploaded
+          Documents" and are never copied into the application KYC automatically.
         */}
       </div>
     </div>
@@ -1131,12 +1200,15 @@ export default function KycDocuments() {
   const [errorPopup, setErrorPopup] = useState(null);
   const [isSaving, setIsSaving] = useState(false);
   const savingRef = useRef(false);
+  const manualUploadUncertainRef = useRef(false);
 
   // Main Applicant identity upload state. These are selected browser File objects only;
   // persisted previews are kept separately and are never used as upload input.
   const [applicantDocs, setApplicantDocs] = useState({});
   const [applicantPersistedDocs, setApplicantPersistedDocs] = useState({});
   const [agentSourceDocs, setAgentSourceDocs] = useState({});
+  const [agentSourceDocsError, setAgentSourceDocsError] = useState('');
+  const [agentDocumentsNonce, setAgentDocumentsNonce] = useState(0);
 
   const handleViewAgentDoc = async (agentDoc, docLabel) => {
     if (!agentDoc) return;
@@ -1243,6 +1315,11 @@ export default function KycDocuments() {
   const [customerDocs, setCustomerDocs] = useState([]);
   const docsRequestRef = useRef(0);
   const [activeDocsTab, setActiveDocsTab] = useState('original'); // 'original' | 'updated'
+  // Replacement from "Uploaded Documents": one card at a time, single-flight.
+  const [modalReplace, setModalReplace] = useState(EMPTY_MODAL_REPLACE);
+  const modalReplaceInFlightRef = useRef(false);
+  const modalReplaceInputRef = useRef(null);
+  const modalReplaceTargetRef = useRef(null);
   const [isLoadingDocs, setIsLoadingDocs] = useState(false);
   const [docsLoadError, setDocsLoadError] = useState('');
   const [selectedPreviewDoc, setSelectedPreviewDoc] = useState(null);
@@ -1414,12 +1491,74 @@ export default function KycDocuments() {
   // invalidating them the moment the real id changes.
   const resolvedProductDetailsId = useMemo(() => {
     const raw =
-      appData?.applicationProductDetailsId ??
-      appData?.ApplicationProductDetailsId ??
+      searchParams.get('applicationProductDetailsId') ||
+      appData?.applicationProductDetailsId ||
+      appData?.ApplicationProductDetailsId ||
       null;
     const num = Number(raw);
     return Number.isFinite(num) && num > 0 ? num : null;
-  }, [appData]);
+  }, [appData, searchParams]);
+
+  const documentEditState = useApplicationEditState(appId, resolvedProductDetailsId, 'documents');
+  const applicationFieldsReadOnly = isViewMode || (
+    documentEditState.applicable && documentEditState.canEditApplication !== true
+  );
+  const documentPermissionUnavailable = documentEditState.applicable && (
+    documentEditState.loading
+    || Boolean(documentEditState.error)
+    || documentEditState.canReplaceDocuments !== true
+    || !['ALL', 'REJECTED_ONLY', 'NONE'].includes(String(documentEditState.documentReplacementScope || '').toUpperCase())
+  );
+  // Owner of an existing ApplicationKYCDocuments primary row, taken only from the
+  // server-loaded KYC list. Unknown rows resolve to no owner and are rejected.
+  const kycRowOwner = useCallback((kycDocumentId) => {
+    if (!kycDocumentId) return {};
+    const row = (kycRecordsList || []).find((k) => k
+      && !isApplicantDocumentTuple(k)
+      && Number(k.applicationKYCDocumentId ?? k.ApplicationKYCDocumentId) === Number(kycDocumentId));
+    if (!row) return {};
+    return {
+      ownerApplicationProductDetailsId: row.applicationProductDetailsId ?? row.ApplicationProductDetailsId,
+      ownerApplicantSequence: row.applicantSequence ?? row.ApplicantSequence,
+    };
+  }, [kycRecordsList]);
+  // `editState` lets a caller authorize against a freshly revalidated state.
+  const canReplaceDocument = useCallback((descriptor = {}, editState = documentEditState) => {
+    if (isViewMode) return false;
+    if (!editState.applicable) return true;
+    // A caller-supplied write target must be the selected customer and product.
+    const targetCustomerId = descriptor.agentCustomerId;
+    const targetProductId = descriptor.applicationProductDetailsId;
+    if (targetCustomerId !== undefined && String(targetCustomerId) !== String(appId)) return false;
+    if (targetProductId !== undefined && Number(targetProductId) !== Number(resolvedProductDetailsId)) return false;
+    const owner = descriptor.kycDocumentId && descriptor.ownerApplicationProductDetailsId === undefined
+      ? kycRowOwner(descriptor.kycDocumentId)
+      : {};
+    return isDocumentReplacementAllowed(editState, {
+      ...descriptor,
+      ...owner,
+      agentCustomerId: appId,
+      applicationProductDetailsId: resolvedProductDetailsId,
+    });
+  }, [isViewMode, documentEditState, kycRowOwner, appId, resolvedProductDetailsId]);
+  const canUploadCustomerProof = useCallback((descriptor = {}) => {
+    if (isViewMode) return false;
+    if (!documentEditState.applicable) return true;
+    return String(documentEditState.documentReplacementScope || '').toUpperCase() === 'ALL'
+      && canReplaceDocument({
+        agentCustomerId: descriptor.agentCustomerId,
+        applicationProductDetailsId: descriptor.applicationProductDetailsId,
+        applicantSequence: descriptor.applicantSequence,
+      });
+  }, [isViewMode, documentEditState, canReplaceDocument]);
+  const canReplaceCustomerProof = useCallback((descriptor = {}) => canReplaceDocument(descriptor), [canReplaceDocument]);
+  const canRemoveCustomerProof = useCallback((descriptor = {}) => {
+    if (isViewMode) return false;
+    if (!documentEditState.applicable) return true;
+    return documentEditState.canEditApplication === true
+      && documentEditState.documentReplacementScope === 'ALL'
+      && canReplaceDocument(descriptor);
+  }, [isViewMode, documentEditState, canReplaceDocument]);
 
   // ── Helper: Normalize server path ─────────────────────────────────────────
   const normalizeDocPath = useCallback((rawPath) => {
@@ -2101,44 +2240,36 @@ export default function KycDocuments() {
     };
   }, [customerProofFor, appData, appId, resolvedProductDetailsId]);
 
-  // Load real AgentCustomerDocuments for Main Applicant
+  // Load the selected product's AgentCustomerDocuments for the Main Applicant
   useEffect(() => {
     let isMounted = true;
     async function loadAgentSourceDocuments() {
       const agentCustId = await resolveAgentCustomerId();
-      if (!agentCustId) return;
+      const documentsPath = applicationAgentDocumentsPath(agentCustId, resolvedProductDetailsId);
+      if (!documentsPath) {
+        if (isMounted) setAgentSourceDocs((prev) => (prev && Object.keys(prev).length === 0 ? prev : {}));
+        return;
+      }
 
       try {
         const token = getAccessToken();
         const headers = {};
         if (token) headers['Authorization'] = `Bearer ${token}`;
 
-        const res = await apiFetch(`${API_BASE}/AgentCustomerDocument/bycustomer/${agentCustId}`, { headers });
-        if (!res.ok || !isMounted) return;
+        const res = await apiFetch(`${API_BASE}${documentsPath}`, { headers });
+        if (!isMounted) return;
+        if (!res.ok) throw new Error(`Agent documents could not be loaded (HTTP ${res.status}).`);
 
         const data = await res.json();
-        const docList = Array.isArray(data) ? data : (data?.data || data?.value || data?.items || []);
-        const activeDocs = docList.filter((d) => d && d.isActive !== false);
+        const activeDocs = readApplicationAgentDocuments(data, agentCustId, resolvedProductDetailsId)
+          .filter((d) => d && d.isActive !== false)
+          .map((d) => ({ ...d, sourceAgentCustomerId: agentCustId }));
 
+        // Agent documents belong to the Main Applicant (sequence 0) only. Co-applicant
+        // documents come from their own KYC rows or Customer Document Proofs.
         const mapped = {};
         activeDocs.forEach((doc) => {
-          const rawSeq = doc.applicantSequence ?? doc.ApplicantSequence;
-          let seq = 0;
-          if (rawSeq !== undefined && rawSeq !== null && Number.isFinite(Number(rawSeq)) && Number(rawSeq) >= 0) {
-            seq = Number(rawSeq);
-          } else {
-            const rawName = String(doc.documentTypeName || doc.customerDocumentTypeName || doc.documentType || doc.name || '').trim();
-            const rawCode = String(doc.documentTypeCode || doc.code || '').trim().toUpperCase();
-            const fileName = String(doc.fileName || '').trim();
-            const text = `${rawCode} ${rawName} ${fileName}`.toUpperCase();
-            const coMatch = text.match(/CO[-_ ]?APP(?:LICANT)?[-_ ]?([1-9]\d*)/i);
-            if (coMatch && coMatch[1]) {
-              seq = Number(coMatch[1]);
-            } else if (/CO[-_ ]?APP(?:LICANT)?/i.test(text)) {
-              seq = 1;
-            }
-          }
-
+          const seq = 0;
           if (!mapped[seq]) mapped[seq] = {};
 
           const rawName = String(doc.documentTypeName || doc.customerDocumentTypeName || doc.documentType || doc.name || '').trim();
@@ -2224,9 +2355,12 @@ export default function KycDocuments() {
 
             return unchanged ? prev : mapped;
           });
+          setAgentSourceDocsError('');
         }
       } catch (err) {
-        console.warn('Failed to load Agent customer documents for promotion:', err);
+        if (isMounted) {
+          setAgentSourceDocsError(err?.message || 'Agent documents could not be loaded.');
+        }
       }
     }
 
@@ -2234,7 +2368,7 @@ export default function KycDocuments() {
     return () => {
       isMounted = false;
     };
-  }, [resolveAgentCustomerId, documentTypeOptions]);
+  }, [resolveAgentCustomerId, resolvedProductDetailsId, documentTypeOptions, agentDocumentsNonce]);
 
   // Display saved identity references immediately; previews are downloaded on demand.
   useEffect(() => {
@@ -2318,11 +2452,17 @@ export default function KycDocuments() {
 
           const revision = coDocumentRevisionRef.current[i] || 0;
           try {
+            // getApplicantDocument returns null only for the endpoint's 404 "no active
+            // document" answer; that absence is cached. Any other failure throws and is
+            // not cached, so the slot is retried instead of being treated as empty.
             const docRes = await rmCustomerService.getApplicantDocument(resolvedProductDetailsId, seq, typeId);
-            const docData = docRes?.data || docRes?.value || docRes;
+            const docData = docRes ? (docRes?.data || docRes?.value || docRes) : null;
             if (!docData) {
               hydratedCoFinancialKeysRef.current.add(cacheKey);
               continue;
+            }
+            if (!isExactApplicantDocumentTuple(docData, resolvedProductDetailsId, seq, typeId)) {
+              throw new Error('The returned document does not match this co-applicant and document type.');
             }
             const path = docData?.documentPath || docData?.DocumentPath || docData?.filePath || null;
             if (path && isMounted && !savingRef.current && revision === (coDocumentRevisionRef.current[i] || 0)) {
@@ -2357,7 +2497,7 @@ export default function KycDocuments() {
 
             }
           } catch (e) {
-            // Document not found or not uploaded yet
+            console.warn(`Co-Applicant ${seq} ${defaultBase} could not be loaded and was not marked as absent.`, e);
           }
         }
       }
@@ -2440,12 +2580,13 @@ export default function KycDocuments() {
         let resolvedDocId = optDocId;
         if (!resolvedDocId) {
           const matchCust = cleanPath.match(/AgentCustomers\/(\d+)\//i);
-          if (matchCust && matchCust[1]) {
+          const documentsPath = matchCust ? applicationAgentDocumentsPath(matchCust[1], resolvedProductDetailsId) : null;
+          if (documentsPath) {
             try {
-              const agentListRes = await apiFetch(`${API_BASE}/AgentCustomerDocument/bycustomer/${matchCust[1]}`, { headers });
+              const agentListRes = await apiFetch(`${API_BASE}${documentsPath}`, { headers });
               if (agentListRes.ok) {
                 const listData = await agentListRes.json();
-                const list = Array.isArray(listData) ? listData : (listData?.data || listData?.value || []);
+                const list = readApplicationAgentDocuments(listData, matchCust[1], resolvedProductDetailsId);
                 const cleanLower = cleanPath.toLowerCase();
                 const matched = list.find((d) => normalizeDocPath(d.filePath || d.documentPath || d.path || '').toLowerCase() === cleanLower);
                 if (matched?.agentCustomerDocumentId || matched?.id) {
@@ -2558,7 +2699,7 @@ export default function KycDocuments() {
         error: 'Previous version file is no longer available on the server.',
       };
     }
-  }, [normalizeDocPath]);
+  }, [normalizeDocPath, resolvedProductDetailsId]);
 
   // Centralized archive / manual document download helper respecting storage provenance
   const handleDownloadArchiveDoc = useCallback(
@@ -2657,23 +2798,34 @@ export default function KycDocuments() {
         headers['Authorization'] = `Bearer ${token}`;
       }
 
-      // 1. Fetch document metadata for customer
+      // 1. Fetch the selected product's Agent document metadata
+      const productDetailsId = resolvedProductDetailsId;
       let documentList = [];
-      try {
-        const targetUrl = `${API_BASE}/AgentCustomerDocument/bycustomer/${agentCustomerId}`;
-        const res = agentCustomerId ? await apiFetch(targetUrl, { headers }) : null;
-        if (res?.ok) {
-          const data = await res.json();
-          documentList = Array.isArray(data) ? data : (data?.data || data?.value || data?.items || []);
+      let agentDocumentsError = '';
+      const documentsPath = applicationAgentDocumentsPath(agentCustomerId, productDetailsId);
+      if (!documentsPath) {
+        agentDocumentsError = 'Customer documents could not be loaded because the application product is not identified.';
+      } else {
+        try {
+          const res = await apiFetch(`${API_BASE}${documentsPath}`, { headers });
+          // 200 with [] is the empty contract; 400 means the product is not this customer's.
+          if (res.ok) {
+            documentList = readApplicationAgentDocuments(await res.json(), agentCustomerId, productDetailsId);
+          } else if (res.status === 400) {
+            agentDocumentsError = 'Customer documents were not loaded because this application product does not belong to the selected customer.';
+          } else {
+            agentDocumentsError = `Customer documents could not be loaded (${res.status}). Please retry.`;
+          }
+        } catch (err) {
+          agentDocumentsError = err?.malformedResponse
+            ? `${err.message} Please retry.`
+            : 'Customer documents could not be loaded. Please retry.';
         }
-      } catch (err) {
-        console.warn('Could not fetch AgentCustomerDocument list:', err);
       }
 
       const activeDocs = documentList.filter((doc) => doc.isActive !== false);
 
       // 2. Fetch live BackOfficeDocumentRejection history for the application to reconstruct updated versions.
-      const productDetailsId = resolvedProductDetailsId;
 
       let allRejections = [];
       if (productDetailsId) {
@@ -2706,7 +2858,7 @@ export default function KycDocuments() {
 
       const loadedAgentDocs = (await Promise.all(
         activeDocs.map(async (doc) => {
-          const docId = doc.agentCustomerDocumentId || doc.agentCustomerId || doc.id;
+          const docId = doc.agentCustomerDocumentId || doc.AgentCustomerDocumentId || doc.id;
           const fileName = doc.fileName || 'document';
           const ext = fileName.split('.').pop()?.toLowerCase();
           const isPdf = ext === 'pdf';
@@ -2921,7 +3073,7 @@ export default function KycDocuments() {
       // 6. Manual document (ZIP / Images) from documentPath
       const manualApplicantDocs = [];
       const allMainManualPaths = documentPaths(mainKycDocPath);
-      if (allMainManualPaths.length > 0 && !agentCategoryMap.has('MANUAL')) {
+      if (allMainManualPaths.length > 0) {
         allMainManualPaths.forEach((manualPath, mIdx) => {
           const cleanM = normalizeDocPath(manualPath);
           if (cleanM) {
@@ -2933,6 +3085,8 @@ export default function KycDocuments() {
             const manualItem = {
               id: `main_manual_${mIdx}`,
               agentCustomerDocumentId: null,
+              kycDocumentId: mainKycId,
+              manualDocumentIndex: mIdx,
               canonicalCategory: 'MANUAL',
               applicantSequence: 0,
               storageSource: 'APPLICATION_KYC_MANUAL',
@@ -2975,25 +3129,21 @@ export default function KycDocuments() {
         [category.key, resolveDocumentTypeId(documentTypeOptions, category.name)]));
 
       if (productDetailsId) {
+        // null is the endpoint's 404 "no active document"; any other failure means the KYC
+        // tuple is unknown, so the Agent document must not be shown as if it were current.
         await Promise.all(['salarySlip', 'bankStatement'].map(async (key) => {
           if (!typeIds[key]) return;
-          try {
-            const result = await rmCustomerService.getApplicantDocument(productDetailsId, 0, typeIds[key]);
-            if (result) {
-              financialRows[key] = result?.data ?? result?.value ?? result;
-            }
-          } catch {
-            // Optional sequence-0 financial tuple lookup failure should not break modal loading
+          const result = await rmCustomerService.getApplicantDocument(productDetailsId, 0, typeIds[key]);
+          if (!result) return;
+          const row = result?.data ?? result?.value ?? result;
+          if (!isExactApplicantDocumentTuple(row, productDetailsId, 0, typeIds[key])) {
+            throw new Error('The KYC document service returned a document that does not match this applicant and document type.');
           }
+          financialRows[key] = row;
         }));
       }
 
-      const coveredCategories = new Set([
-        ...uniqueAgentOriginals.map((d) => d.canonicalCategory),
-        ...manualApplicantDocs.map((d) => d.canonicalCategory),
-      ]);
-
-      const missingCanonicalDocs = storedCategoryDocuments(mainKycRow, financialRows, typeIds)
+      const canonicalKycDocs = storedCategoryDocuments(mainKycRow, financialRows, typeIds)
         .map((doc) => {
           const cat = normalizeToCanonicalCategory(doc.documentTypeCode || doc.documentTypeName);
           const isIdentity = ['PROFILE', 'AADHAAR', 'PAN'].includes(cat);
@@ -3019,9 +3169,14 @@ export default function KycDocuments() {
           const effectiveFilePath = immutableOrigPath || doc.filePath;
           const effectiveFileName = immutableOrigPath ? immutableOrigPath.split('/').pop() : doc.fileName;
 
+          const financialKey = cat === 'SALARY_SLIP' ? 'salarySlip' : (cat === 'BANK_STATEMENT' ? 'bankStatement' : null);
           return {
             ...doc,
             agentCustomerDocumentId: null,
+            kycDocumentId: isIdentity ? mainKycId : null,
+            applicantDocumentTuple: financialKey && financialRows[financialKey]
+              ? { row: financialRows[financialKey], documentTypeId: typeIds[financialKey] }
+              : null,
             canonicalCategory: cat,
             applicantSequence: 0,
             storageSource: isIdentity ? 'APPLICATION_KYC_IDENTITY' : 'APPLICATION_KYC_FINANCIAL',
@@ -3038,12 +3193,18 @@ export default function KycDocuments() {
             createdAt: firstRej?.createdAt || doc.createdAt,
             error: null,
           };
-        })
-        .filter((doc) => !coveredCategories.has(doc.canonicalCategory));
+        });
+
+      // ApplicationKYCDocuments is canonical; Agent documents fill only categories it does not cover.
+      const kycCategories = new Set([
+        ...canonicalKycDocs.map((d) => d.canonicalCategory),
+        ...manualApplicantDocs.map((d) => d.canonicalCategory),
+      ]);
+      const agentOnlyOriginals = uniqueAgentOriginals.filter((d) => !kycCategories.has(d.canonicalCategory));
 
       await Promise.allSettled([
         ...downloadRejPromises,
-        ...missingCanonicalDocs.map(async (doc) => {
+        ...canonicalKycDocs.map(async (doc) => {
           const preview = await fetchCoAppDocBlobByPath(doc.filePath, doc.fileName);
           doc.previewUrl = preview.url;
           doc.fileType = preview.fileType || (/\.pdf$/i.test(doc.fileName) ? 'pdf' : 'image');
@@ -3053,13 +3214,14 @@ export default function KycDocuments() {
       ]);
 
       const allApplicantDocs = [
-        ...uniqueAgentOriginals,
+        ...agentOnlyOriginals,
         ...manualApplicantDocs,
-        ...missingCanonicalDocs,
+        ...canonicalKycDocs,
         ...updatedDocsFromRej,
       ];
 
       if (requestId === docsRequestRef.current) {
+        if (agentDocumentsError) setDocsLoadError(agentDocumentsError);
         setCustomerDocs(
           overlayPendingManualDocument(
             allApplicantDocs,
@@ -3130,15 +3292,13 @@ export default function KycDocuments() {
           const kycData = await kycRes.json();
           if (kycData) {
             const serverDocPath = kycData.documentPath || kycData.DocumentPath || null;
-            const combinedDocPath = manualDocumentPath(serverDocPath);
-
             latestKyc = {
               ...coApp,
               ...kycData,
               aadharDocumentPath: kycData.aadharDocumentPath || kycData.AadharDocumentPath || coApp.aadharDocumentPath || null,
               panCardPath: kycData.panCardPath || kycData.PanCardPath || coApp.panCardPath || null,
               profileImagePath: kycData.profileImagePath || kycData.ProfileImagePath || coApp.profileImagePath || null,
-              documentPath: combinedDocPath || null,
+              documentPath: serverDocPath || null,
               createdAt: kycData.createdAt || kycData.CreatedAt || coApp.createdAt || null,
               modifiedAt: kycData.modifiedAt || kycData.ModifiedAt || coApp.modifiedAt || null,
             };
@@ -3194,6 +3354,8 @@ export default function KycDocuments() {
       // Fetch latest applicant-level documents for Salary Slip & Bank Statement if not in local persisted state
       let salarySlipPath = persistedDocs.salarySlip?.documentPath || null;
       let bankStatementPath = persistedDocs.bankStatement?.documentPath || null;
+      let salarySlipTuple = null;
+      let bankStatementTuple = null;
 
       if (productDetailsId && documentTypeOptions.length > 0) {
         const salarySlipTypeId = resolveDocumentTypeId(documentTypeOptions, 'Salary Slip');
@@ -3207,24 +3369,30 @@ export default function KycDocuments() {
           mappings: employmentTypeDocMappings,
         });
 
+        // getApplicantDocument returns null for the endpoint's 404 "no active document";
+        // any other failure leaves the co-applicant's documents unknown and stops the load.
         if (salarySlipTypeId && !salaryApplicability.isNotRequired) {
-          try {
-            const res = await rmCustomerService.getApplicantDocument(productDetailsId, seq, salarySlipTypeId);
-            const d = res?.data || res?.value || res;
-            if (d?.documentPath || d?.DocumentPath) {
-              salarySlipPath = d.documentPath || d.DocumentPath;
-            }
-          } catch {}
+          const res = await rmCustomerService.getApplicantDocument(productDetailsId, seq, salarySlipTypeId);
+          const d = res ? (res?.data || res?.value || res) : null;
+          if (d && !isExactApplicantDocumentTuple(d, productDetailsId, seq, salarySlipTypeId)) {
+            throw new Error('The KYC document service returned a document that does not match this co-applicant and document type.');
+          }
+          if (d?.documentPath || d?.DocumentPath) {
+            salarySlipPath = d.documentPath || d.DocumentPath;
+          }
+          salarySlipTuple = d ? { row: d, documentTypeId: salarySlipTypeId } : null;
         }
 
         if (bankStatementTypeId) {
-          try {
-            const res = await rmCustomerService.getApplicantDocument(productDetailsId, seq, bankStatementTypeId);
-            const d = res?.data || res?.value || res;
-            if (d?.documentPath || d?.DocumentPath) {
-              bankStatementPath = d.documentPath || d.DocumentPath;
-            }
-          } catch {}
+          const res = await rmCustomerService.getApplicantDocument(productDetailsId, seq, bankStatementTypeId);
+          const d = res ? (res?.data || res?.value || res) : null;
+          if (d && !isExactApplicantDocumentTuple(d, productDetailsId, seq, bankStatementTypeId)) {
+            throw new Error('The KYC document service returned a document that does not match this co-applicant and document type.');
+          }
+          if (d?.documentPath || d?.DocumentPath) {
+            bankStatementPath = d.documentPath || d.DocumentPath;
+          }
+          bankStatementTuple = d ? { row: d, documentTypeId: bankStatementTypeId } : null;
         }
       }
 
@@ -3498,6 +3666,7 @@ export default function KycDocuments() {
               id: `${kycId}_manual_${mIdx}`,
               agentCustomerDocumentId: null,
               kycDocumentId: kycId,
+              manualDocumentIndex: mIdx,
               canonicalCategory: 'MANUAL',
               applicantSequence: coSeq,
               storageSource: 'APPLICATION_KYC_MANUAL',
@@ -3532,6 +3701,14 @@ export default function KycDocuments() {
           }
         });
       }
+
+      // Financial cards are written through their exact applicant-document tuple.
+      const financialTuples = { SALARY_SLIP: salarySlipTuple, BANK_STATEMENT: bankStatementTuple };
+      reconstructedDocs.forEach((doc) => {
+        if (doc.storageSource === 'APPLICATION_KYC_FINANCIAL') {
+          doc.applicantDocumentTuple = financialTuples[doc.canonicalCategory] || null;
+        }
+      });
 
       await Promise.allSettled(downloadPromises);
       if (requestId !== docsRequestRef.current) return;
@@ -3574,6 +3751,7 @@ export default function KycDocuments() {
   const handleOpenDocsModal = (target) => {
     setViewingDocsFor(target);
     setActiveDocsTab('original');
+    setModalReplace(EMPTY_MODAL_REPLACE);
     if (target === 'applicant') {
       loadCustomerDocuments();
     } else if (typeof target === 'number') {
@@ -3583,6 +3761,9 @@ export default function KycDocuments() {
 
   // Close modal handler
   const handleCloseDocsModal = () => {
+    // Closing while a replacement is in flight would hide its outcome.
+    if (modalReplaceInFlightRef.current) return;
+    setModalReplace(EMPTY_MODAL_REPLACE);
     docsRequestRef.current += 1;
     setViewingDocsFor(null);
     setSelectedPreviewDoc(null);
@@ -3625,6 +3806,9 @@ export default function KycDocuments() {
       : coApplicantKycIds[personIndex] || person?.kycDocumentId;
     if (existingId) return Number(existingId);
 
+    if (isViewMode || (documentEditState.applicable && !isApplicationEditAllowed(documentEditState))) {
+      throw new Error(getApplicationEditDeniedMessage(documentEditState));
+    }
     if (isApplicant && (mainApplicantKycResolution.ambiguous || mainApplicantKycResolution.sequenceFieldMissing)) {
       throw new Error('The Main Applicant KYC record could not be identified. Please reload the page and try again.');
     }
@@ -3698,9 +3882,25 @@ export default function KycDocuments() {
     return newId;
   };
 
-  const handleReplacePersistedManualSlot = async (personType, personIndex, slotIdx, file) => {
+  const handleReplacePersistedManualSlot = async (personType, personIndex, slotIdx, file, expectedPath = null) => {
+    if (manualUploadUncertainRef.current) {
+      throw new Error('A previous manual-document upload needs reconciliation before another document mutation can be attempted.');
+    }
     const person = personType === 'applicant' ? form.applicant : form.coApplicants[personIndex];
     const kycId = person?.kycDocumentId;
+    const sequence = personType === 'applicant' ? 0 : personIndex + 1;
+    if (!Number.isInteger(slotIdx) || slotIdx < 0) {
+      throw new Error('A valid manual document slot is required. The replacement was stopped.');
+    }
+    const freshState = await revalidateApplicationEditState(appId, resolvedProductDetailsId);
+    if (!freshState.applicable || !canReplaceDocument({
+      kycDocumentId: kycId,
+      applicantSequence: sequence,
+      manualDocumentIndex: slotIdx,
+      rejectedDocumentType: 'MANUAL',
+    }, freshState)) {
+      throw new Error(freshState.documentsReason || 'This manual document cannot be replaced for the selected application.');
+    }
     if (!kycId) {
       updatePerson(personType, 'identityDocumentRawFiles', (current) => {
         const raw = Array.isArray(current.identityDocumentRawFiles) ? [...current.identityDocumentRawFiles] : [];
@@ -3717,55 +3917,533 @@ export default function KycDocuments() {
     const formData = new FormData();
     formData.append('file', file);
 
+    const beforeRes = await apiFetch(`${API_BASE}/ApplicationKYCDocuments/${kycId}`, { headers: authHeaders });
+    if (!beforeRes.ok) throw new Error(`KYC record could not be read (HTTP ${beforeRes.status}).`);
+    const beforeRow = await beforeRes.json();
+    const ownerProduct = beforeRow.applicationProductDetailsId ?? beforeRow.ApplicationProductDetailsId;
+    const ownerSequence = beforeRow.applicantSequence ?? beforeRow.ApplicantSequence;
+    const liveKycId = beforeRow.applicationKYCDocumentId ?? beforeRow.ApplicationKYCDocumentId;
+    if (Number(liveKycId) !== Number(kycId)
+      || Number(ownerProduct) !== Number(resolvedProductDetailsId)
+      || Number(ownerSequence) !== sequence) {
+      throw new Error('The selected KYC record does not belong to this application and applicant. Reload before replacing the document.');
+    }
+    const beforeSlots = documentPaths(beforeRow.documentPath ?? beforeRow.DocumentPath);
+    if (slotIdx >= beforeSlots.length || !beforeSlots[slotIdx]) {
+      throw new Error('The selected manual document slot is no longer stored. Reload the documents before trying again.');
+    }
+    if (expectedPath
+      && String(beforeSlots[slotIdx]).replace(/\\/g, '/').trim() !== String(expectedPath).replace(/\\/g, '/').trim()) {
+      throw new Error('The selected manual document slot changed while it was open. Reload the documents and confirm the current slot before replacing it.');
+    }
+
     const replaceUrl = `${API_BASE}/ApplicationKYCDocuments/${kycId}/manual/${slotIdx}`;
     const res = await apiFetch(replaceUrl, {
       method: 'PUT',
       headers: authHeaders,
       body: formData,
     });
+    // The central 409 handler already notified the RM; stop without a retry or another write.
+    if (await isApplicationLockedResponse(res)) {
+      const lockedError = new Error('This application is locked and can no longer be changed.');
+      lockedError.applicationLocked = true;
+      throw lockedError;
+    }
 
     if (!res.ok) {
       const errTxt = await res.text().catch(() => '');
-      throw new Error(`Failed to replace Manual Document ${slotIdx + 1} (${res.status}): ${errTxt || res.statusText}`);
+      const replaceError = new Error(`Failed to replace Manual Document ${slotIdx + 1} (${res.status}): ${errTxt || res.statusText}`);
+      if (res.status >= 500) replaceError.replacementUncertain = true;
+      else replaceError.definite = true;
+      throw replaceError;
     }
+    // Confirmed response: comma-separated documentPath with the replaced slot updated.
+    const replaceBody = await res.clone().json().catch(() => null);
+    const responseDocPath = uploadResponsePaths(replaceBody).join(',') || null;
 
     // Re-fetch Primary KYC row to refresh DocumentPath while preserving NumberOfDocuments
     const getRes = await apiFetch(`${API_BASE}/ApplicationKYCDocuments/${kycId}`, { headers: authHeaders });
-    if (getRes.ok) {
-      const updatedRow = await getRes.json();
-      const newDocPath = updatedRow.documentPath ?? updatedRow.DocumentPath ?? null;
-      const preservedNumDocs = updatedRow.numberOfDocuments ?? updatedRow.NumberOfDocuments ?? person.numberOfDocuments;
+    if (!getRes.ok) {
+      const rereadError = new Error(
+        `Manual Document ${slotIdx + 1} was sent, but the saved KYC record could not be re-read (${getRes.status}). ` +
+        'The documents have been reloaded; review them before trying again.'
+      );
+      rereadError.replacementUncertain = true;
+      throw rereadError;
+    }
+    const updatedRow = await getRes.json();
+    const newDocPath = updatedRow.documentPath ?? updatedRow.DocumentPath ?? null;
+    const afterSlots = documentPaths(newDocPath);
+    const responseSlots = documentPaths(responseDocPath);
+    const otherSlotsUnchanged = afterSlots.length === beforeSlots.length
+      && afterSlots.every((path, index) => index === slotIdx || path === beforeSlots[index]);
+    if (!afterSlots[slotIdx] || !otherSlotsUnchanged
+      || responseSlots.length === 0 || responseSlots.join(',') !== afterSlots.join(',')) {
+      const uncertain = new Error('The server did not confirm that only the selected manual document slot changed. Review the documents before trying again.');
+      uncertain.replacementUncertain = true;
+      throw uncertain;
+    }
+    const preservedNumDocs = updatedRow.numberOfDocuments ?? updatedRow.NumberOfDocuments ?? person.numberOfDocuments;
 
-      updatePerson(personType, 'documentPath', newDocPath, personIndex);
-      updatePerson(personType, 'numberOfDocuments', preservedNumDocs, personIndex);
-      updatePerson(personType, 'identityDocumentRawFiles', (current) => {
-        const raw = Array.isArray(current.identityDocumentRawFiles) ? [...current.identityDocumentRawFiles] : [];
-        raw[slotIdx] = null;
-        return { ...current, identityDocumentRawFiles: raw, documentPath: newDocPath, numberOfDocuments: preservedNumDocs };
-      }, personIndex);
+    updatePerson(personType, 'documentPath', newDocPath, personIndex);
+    updatePerson(personType, 'numberOfDocuments', preservedNumDocs, personIndex);
+    updatePerson(personType, 'identityDocumentRawFiles', (current) => {
+      const raw = Array.isArray(current.identityDocumentRawFiles) ? [...current.identityDocumentRawFiles] : [];
+      raw[slotIdx] = null;
+      return { ...current, identityDocumentRawFiles: raw, documentPath: newDocPath, numberOfDocuments: preservedNumDocs };
+    }, personIndex);
 
-      // Keep the persisted application draft in sync with the local form.
-      // `setDraftSection` is not part of the application draft store; using it
-      // here caused a ReferenceError after a successful manual-document upload.
-      const currentApplication = getApplication(appId) || appData;
-      const currentKycSection = getSectionState(currentApplication, 'kycDocuments', {});
-      const nextKycSection = {
-        ...currentKycSection,
-        ...(personType === 'applicant'
-          ? {
-              applicant: {
-                ...(currentKycSection.applicant || {}),
-                documentPath: newDocPath,
-                numberOfDocuments: preservedNumDocs,
-              },
-            }
-          : {
-              coApplicants: (currentKycSection.coApplicants || []).map((co, i) =>
-                i === personIndex ? { ...co, documentPath: newDocPath, numberOfDocuments: preservedNumDocs } : co
-              ),
-            }),
+    // Keep the persisted application draft in sync with the local form.
+    // `setDraftSection` is not part of the application draft store; using it
+    // here caused a ReferenceError after a successful manual-document upload.
+    const currentApplication = getApplication(appId) || appData;
+    const currentKycSection = getSectionState(currentApplication, 'kycDocuments', {});
+    const nextKycSection = {
+      ...currentKycSection,
+      ...(personType === 'applicant'
+        ? {
+            applicant: {
+              ...(currentKycSection.applicant || {}),
+              documentPath: newDocPath,
+              numberOfDocuments: preservedNumDocs,
+            },
+          }
+        : {
+            coApplicants: (currentKycSection.coApplicants || []).map((co, i) =>
+              i === personIndex ? { ...co, documentPath: newDocPath, numberOfDocuments: preservedNumDocs } : co
+            ),
+          }),
+    };
+    saveApplication(appId, buildSectionUpdate(currentApplication, 'kycDocuments', nextKycSection));
+    return { responseDocPath, newDocPath };
+  };
+
+  // ── Replacement from "Uploaded Documents" ─────────────────────────────────
+  // Write descriptor for one modal card, or null when the card has no confirmed
+  // in-place replacement target. Owners come only from server-loaded rows.
+  const modalReplacementDescriptor = (doc) => {
+    if (!doc || !MODAL_REPLACEABLE_SOURCES.has(doc.storageSource)) return null;
+    const sequence = Number(doc.applicantSequence);
+    if (!Number.isInteger(sequence) || sequence < 0) return null;
+    const base = { applicantSequence: sequence, rejectedDocumentType: doc.canonicalCategory };
+
+    if (doc.storageSource === 'AGENT_CUSTOMER_DOCUMENT') {
+      const ownerAgentCustomerId = doc.agentCustomerId ?? doc.AgentCustomerId;
+      if (sequence !== 0 || !doc.agentCustomerDocumentId || ownerAgentCustomerId == null) return null;
+      return { ...base, agentCustomerDocumentId: doc.agentCustomerDocumentId, ownerAgentCustomerId };
+    }
+    if (doc.storageSource === 'APPLICATION_KYC_IDENTITY') {
+      if (!doc.kycDocumentId || !IDENTITY_REPLACE_ROUTES[doc.canonicalCategory]) return null;
+      return { ...base, kycDocumentId: doc.kycDocumentId };
+    }
+    if (doc.storageSource === 'APPLICATION_KYC_MANUAL') {
+      if (!doc.kycDocumentId || !Number.isInteger(doc.manualDocumentIndex)) return null;
+      return {
+        ...base,
+        kycDocumentId: doc.kycDocumentId,
+        manualDocumentIndex: doc.manualDocumentIndex,
+        rejectedDocumentType: 'MANUAL',
       };
-      saveApplication(appId, buildSectionUpdate(currentApplication, 'kycDocuments', nextKycSection));
+    }
+    // Financial tuple: the row must carry exactly this product, sequence and type.
+    const tuple = doc.applicantDocumentTuple;
+    const row = tuple?.row;
+    if (!isExactApplicantDocumentTuple(row, resolvedProductDetailsId, sequence, tuple?.documentTypeId)) return null;
+    return {
+      ...base,
+      documentTypeId: tuple.documentTypeId,
+      kycDocumentId: row.applicationKYCDocumentId ?? row.ApplicationKYCDocumentId,
+      ownerApplicationProductDetailsId: row.applicationProductDetailsId ?? row.ApplicationProductDetailsId,
+      ownerApplicantSequence: row.applicantSequence ?? row.ApplicantSequence,
+    };
+  };
+
+  const modalDocSequence = viewingDocsFor === 'applicant'
+    ? 0
+    : (typeof viewingDocsFor === 'number' ? viewingDocsFor + 1 : null);
+
+  const isModalDocReplaceable = (doc) => {
+    if (isViewMode || !documentEditState.applicable || docsLoadError || !doc || doc.isPending) return false;
+    if (modalDocSequence === null || Number(doc.applicantSequence) !== modalDocSequence) return false;
+    if (modalReplace.blockedDocIds.includes(doc.id)) return false;
+    const descriptor = modalReplacementDescriptor(doc);
+    return Boolean(descriptor) && canReplaceDocument(descriptor);
+  };
+
+  const handlePickModalReplacement = (doc) => {
+    if (modalReplaceInFlightRef.current || !isModalDocReplaceable(doc)) return;
+    const input = modalReplaceInputRef.current;
+    if (!input) return;
+    modalReplaceTargetRef.current = doc;
+    input.value = '';
+    if (doc.storageSource === 'APPLICATION_KYC_MANUAL') {
+      input.accept = '.zip,.rar,.7z,image/*,application/pdf';
+    } else if (doc.storageSource === 'APPLICATION_KYC_IDENTITY' && doc.canonicalCategory === 'PROFILE') {
+      input.accept = 'image/*';
+    } else {
+      input.accept = '.pdf,.jpg,.jpeg,.png';
+    }
+    input.click();
+  };
+
+  const handleModalReplacementFileChange = (event) => {
+    const file = event.target.files?.[0] || null;
+    event.target.value = '';
+    const doc = modalReplaceTargetRef.current;
+    if (!file || !doc || modalReplaceInFlightRef.current) return;
+
+    let error = '';
+    if (doc.storageSource === 'APPLICATION_KYC_MANUAL') {
+      if (file.size > 150 * 1024 * 1024) error = `File "${file.name}" exceeds the 150 MB limit`;
+    } else if (!(doc.storageSource === 'APPLICATION_KYC_IDENTITY' && doc.canonicalCategory === 'PROFILE')) {
+      // The profile image is validated and normalized by normalizeProfileImageFile on confirm.
+      const validation = validateApplicantDocumentFile(file);
+      if (!validation.valid) error = validation.error;
+    }
+    setModalReplace((prev) => ({ ...prev, docId: doc.id, file, fileInvalid: Boolean(error), error, notice: '' }));
+  };
+
+  const handleCancelModalReplacement = () => {
+    if (modalReplaceInFlightRef.current) return;
+    modalReplaceTargetRef.current = null;
+    setModalReplace((prev) => ({ ...EMPTY_MODAL_REPLACE, blockedDocIds: prev.blockedDocIds }));
+  };
+
+  const definiteReplaceError = (message) => {
+    const error = new Error(message);
+    error.definite = true;
+    return error;
+  };
+
+  // Response from a KYC write: throws for lock (stop), 4xx (definite) and 5xx (uncertain).
+  const assertKycWriteResponse = async (response, label) => {
+    if (await isApplicationLockedResponse(response)) {
+      const lockedError = new Error('This application is locked and can no longer be changed.');
+      lockedError.applicationLocked = true;
+      throw lockedError;
+    }
+    if (response.ok) return;
+    const errText = await response.text().catch(() => '');
+    let errorBody = {};
+    try {
+      errorBody = errText ? JSON.parse(errText) : {};
+    } catch {
+      errorBody = { message: errText };
+    }
+    const parsed = parseApiErrorBody(errorBody, `${label} could not be replaced (HTTP ${response.status}).`);
+    const error = new Error(parsed.message || `${label} could not be replaced (HTTP ${response.status}).`);
+    if (response.status >= 500) error.replacementUncertain = true;
+    else error.definite = true;
+    throw error;
+  };
+
+  // The card's document when a fresh, strictly validated product list still resolves it as the
+  // unique current version of its root lineage; null when another version is current.
+  const readCurrentAgentDocument = async (doc) => {
+    const documentsPath = applicationAgentDocumentsPath(appId, resolvedProductDetailsId);
+    if (!documentsPath) throw new Error('The application product is not identified.');
+    const token = getAccessToken();
+    const headers = token ? { Authorization: `Bearer ${token}` } : {};
+    const listRes = await apiFetch(`${API_BASE}${documentsPath}`, { headers });
+    if (!listRes.ok) throw new Error(`Customer documents could not be reloaded (${listRes.status}). Please retry.`);
+    const documents = readApplicationAgentDocuments(await listRes.json(), appId, resolvedProductDetailsId)
+      .map(normalizeAgentCustomerDocument);
+    const current = findCurrentAgentDocument(documents, doc.agentCustomerDocumentId, {
+      applicationProductDetailsId: resolvedProductDetailsId,
+    });
+    return current && Number(current.agentCustomerDocumentId) === Number(doc.agentCustomerDocumentId) ? current : null;
+  };
+
+  // Unknown counts as not current, so an unconfirmed target is never written again.
+  const isAgentDocumentStillCurrent = async (doc) => {
+    try {
+      return Boolean(await readCurrentAgentDocument(doc));
+    } catch {
+      return false;
+    }
+  };
+
+  const replaceModalAgentDocument = async (doc, file) => {
+    const agentCustomerId = await resolveAgentCustomerId();
+    if (!agentCustomerId || String(agentCustomerId) !== String(appId)) {
+      throw definiteReplaceError('The customer for this document could not be confirmed.');
+    }
+    const modifiedBy = getCurrentRMContext()?.rmId;
+    if (!modifiedBy) throw definiteReplaceError('No RM context found in session. Please sign in again.');
+
+    // The target must still be the current document for this customer and product.
+    let current;
+    try {
+      current = await readCurrentAgentDocument(doc);
+    } catch (listError) {
+      throw definiteReplaceError(listError.message);
+    }
+    if (!current) {
+      const goneError = definiteReplaceError('This document is no longer the current version. The documents have been reloaded.');
+      goneError.targetGone = true;
+      throw goneError;
+    }
+
+    await replaceAgentCustomerDocument({
+      agentCustomerDocumentId: doc.agentCustomerDocumentId,
+      agentCustomerId,
+      applicationProductDetailsId: resolvedProductDetailsId,
+      file,
+      modifiedBy,
+      customerDocumentTypeId: current.customerDocumentTypeId ?? null,
+      rootDocumentId: current.originalAgentCustomerDocumentId ?? current.agentCustomerDocumentId,
+    });
+  };
+
+  const replaceModalIdentityDocument = async (doc, file, sequence) => {
+    const config = IDENTITY_REPLACE_ROUTES[doc.canonicalCategory];
+    const person = sequence === 0 ? form.applicant : form.coApplicants[sequence - 1];
+    const kycId = doc.kycDocumentId;
+    if (!config || !person || Number(person.kycDocumentId) !== Number(kycId)) {
+      throw definiteReplaceError('The KYC record for this document could not be confirmed.');
+    }
+    let uploadFile = file;
+    if (config.key === 'profile') {
+      try {
+        uploadFile = await normalizeProfileImageFile(file);
+      } catch (imageError) {
+        throw definiteReplaceError(imageError.message || 'Please select a JPG, JPEG, or PNG profile image.');
+      }
+    }
+
+    const token = getAccessToken();
+    const headers = token ? { Authorization: `Bearer ${token}` } : {};
+    const readRow = async () => {
+      const res = await apiFetch(`${API_BASE}/ApplicationKYCDocuments/${kycId}`, { headers });
+      if (!res.ok) throw new Error(`KYC record could not be read (HTTP ${res.status}).`);
+      return res.json();
+    };
+    let before;
+    try {
+      before = await readRow();
+    } catch (readError) {
+      throw definiteReplaceError(readError.message);
+    }
+    if (!readCanonicalIdentityPath(before, config.key)) {
+      throw definiteReplaceError('This document is no longer stored on the KYC record. The documents have been reloaded.');
+    }
+
+    const formData = new FormData();
+    formData.append('file', uploadFile);
+    const response = await apiFetch(`${API_BASE}/ApplicationKYCDocuments/${kycId}/${config.route}`, {
+      method: 'PUT',
+      headers,
+      body: formData,
+    });
+    await assertKycWriteResponse(response, doc.documentTypeName || 'Document');
+    // Confirmed response: { message, path }. The stored path is then confirmed by a re-read.
+    const responseBody = await response.clone().json().catch(() => null);
+    const responsePath = normalizeDocPath(String(responseBody?.path ?? responseBody?.Path ?? ''));
+
+    let after;
+    try {
+      after = await readRow();
+    } catch (readError) {
+      const uncertain = new Error(`The file was sent, but the KYC record could not be re-read to confirm it. ${readError.message}`);
+      uncertain.replacementUncertain = true;
+      throw uncertain;
+    }
+    const newPath = readCanonicalIdentityPath(after, config.key);
+    const otherPathsChanged = Object.values(IDENTITY_REPLACE_ROUTES)
+      .filter((other) => other.key !== config.key)
+      .some((other) => readCanonicalIdentityPath(after, other.key) !== readCanonicalIdentityPath(before, other.key));
+    const pathMismatch = !responsePath
+      || normalizeDocPath(String(newPath || '')).toLowerCase() !== responsePath.toLowerCase();
+    if (!newPath || otherPathsChanged || pathMismatch) {
+      const uncertain = new Error('The server did not confirm that only this document was replaced. Review the documents before trying again.');
+      uncertain.replacementUncertain = true;
+      throw uncertain;
+    }
+    updatePerson(sequence === 0 ? 'applicant' : 'coApplicants', config.field, newPath, sequence === 0 ? null : sequence - 1);
+  };
+
+  const replaceModalFinancialDocument = async (doc, file, sequence) => {
+    const tuple = doc.applicantDocumentTuple;
+    const row = tuple?.row;
+    const documentTypeId = tuple?.documentTypeId;
+    const key = doc.canonicalCategory === 'SALARY_SLIP' ? 'salarySlip' : 'bankStatement';
+    // verificationId is optional when replacing an existing active tuple; the tuple's own value
+    // is sent only when it resolves against the active master.
+    const verificationId = resolveVerificationId(row?.verificationId ?? row?.VerificationId);
+    const currentRm = getCurrentRMContext();
+    const token = getAccessToken();
+    const headers = token ? { Authorization: `Bearer ${token}` } : {};
+
+    const formData = new FormData();
+    formData.append('file', file);
+    formData.append('applicationProductDetailsId', String(resolvedProductDetailsId));
+    formData.append('applicantSequence', String(sequence));
+    formData.append('documentTypeId', String(documentTypeId));
+    if (verificationId) formData.append('verificationId', String(verificationId));
+    if (currentRm?.rmId) formData.append('uploadedBy', String(currentRm.rmId));
+
+    // The tuple already exists, so only the in-place PUT is used.
+    const response = await apiFetch(`${API_BASE}/ApplicationKYCDocuments/applicant-document/upload`, {
+      method: 'PUT',
+      headers,
+      body: formData,
+    });
+    await assertKycWriteResponse(response, doc.documentTypeName || 'Document');
+    // Confirmed response carries documentStatus=Uploaded and isActive=true.
+    const responseBody = await response.clone().json().catch(() => null);
+    const responseRow = responseBody?.data ?? responseBody?.value ?? responseBody;
+    const responseConfirmed = (responseRow?.isActive ?? responseRow?.IsActive) === true;
+
+    let saved;
+    try {
+      saved = await rmCustomerService.getApplicantDocument(resolvedProductDetailsId, sequence, documentTypeId);
+    } catch {
+      saved = null;
+    }
+    const savedRow = saved ? (saved?.data ?? saved?.value ?? saved) : null;
+    const savedPath = savedRow?.documentPath || savedRow?.DocumentPath || null;
+    if (!responseConfirmed || !savedPath
+      || !isExactApplicantDocumentTuple(savedRow, resolvedProductDetailsId, sequence, documentTypeId)) {
+      const uncertain = new Error('The file was sent, but the saved document could not be re-read to confirm it. Review the documents before trying again.');
+      uncertain.replacementUncertain = true;
+      throw uncertain;
+    }
+    const persisted = {
+      exists: true,
+      fileName: savedRow.originalFileName || savedRow.OriginalFileName || file.name,
+      blobUrl: null,
+      mimeType: file.type || null,
+      size: Number(savedRow.fileSize || savedRow.FileSize) || file.size,
+      documentPath: normalizeDocPath(savedPath),
+      documentTypeId,
+      applicantDocumentId: savedRow.applicationKYCDocumentId ?? savedRow.ApplicationKYCDocumentId ?? null,
+      applicantSequence: sequence,
+    };
+    if (sequence === 0) {
+      setApplicantPersistedDocs((prev) => ({ ...prev, [key]: persisted }));
+    } else {
+      setCoApplicantPersistedDocs((prev) => updateApplicantSlot(prev, sequence - 1, key, persisted));
+    }
+  };
+
+  const replaceModalManualDocument = async (doc, file, sequence) => {
+    const person = sequence === 0 ? form.applicant : form.coApplicants[sequence - 1];
+    if (!person || Number(person.kycDocumentId) !== Number(doc.kycDocumentId)) {
+      throw definiteReplaceError('The KYC record for this document could not be confirmed.');
+    }
+    const slot = doc.manualDocumentIndex;
+    const token = getAccessToken();
+    const headers = token ? { Authorization: `Bearer ${token}` } : {};
+    const beforeRes = await apiFetch(`${API_BASE}/ApplicationKYCDocuments/${doc.kycDocumentId}`, { headers });
+    if (!beforeRes.ok) throw definiteReplaceError(`KYC record could not be read (HTTP ${beforeRes.status}).`);
+    const beforeRow = await beforeRes.json();
+    const beforeSlots = documentPaths(beforeRow.documentPath ?? beforeRow.DocumentPath);
+    if (!beforeSlots[slot]) {
+      throw definiteReplaceError('This manual document slot is no longer stored on the KYC record. The documents have been reloaded.');
+    }
+
+    const { responseDocPath, newDocPath } = await handleReplacePersistedManualSlot(
+      sequence === 0 ? 'applicant' : 'coApplicants',
+      sequence === 0 ? null : sequence - 1,
+      slot,
+      file,
+      doc.filePath
+    );
+    // The zero-based slot must be set and every other slot unchanged, in both the response
+    // and the re-read row.
+    const afterSlots = documentPaths(newDocPath);
+    const responseSlots = documentPaths(responseDocPath);
+    const sameOtherSlots = (slots) => slots.length === beforeSlots.length
+      && slots.every((path, index) => index === slot || path === beforeSlots[index]);
+    if (!afterSlots[slot] || !sameOtherSlots(afterSlots)
+      || responseSlots.length === 0 || responseSlots.join(',') !== afterSlots.join(',')) {
+      const uncertain = new Error('The server did not confirm that only this manual document was replaced. Review the documents before trying again.');
+      uncertain.replacementUncertain = true;
+      throw uncertain;
+    }
+  };
+
+  const confirmModalReplacement = async (doc) => {
+    if (modalReplaceInFlightRef.current) return;
+    const file = modalReplace.docId === doc.id ? modalReplace.file : null;
+    if (!(file instanceof File) || modalReplace.fileInvalid || modalReplace.busy) return;
+
+    modalReplaceInFlightRef.current = true;
+    setModalReplace((prev) => ({ ...prev, busy: true, error: '', notice: '' }));
+    const sequence = Number(doc.applicantSequence);
+    const reloadModal = () => (sequence === 0 ? loadCustomerDocuments() : loadCoApplicantDocuments(sequence - 1));
+    const invalidateAfterWrite = () => {
+      invalidateApplicationAgentDocuments(resolvedProductDetailsId);
+      invalidateApplicationDocumentHistory(resolvedProductDetailsId, sequence);
+      setAgentDocumentsNonce((value) => value + 1);
+      invalidateApplicationEditState(appId, resolvedProductDetailsId);
+    };
+
+    try {
+      // Permission is re-read from the server immediately before the write.
+      const descriptor = modalReplacementDescriptor(doc);
+      const freshState = await revalidateApplicationEditState(appId, resolvedProductDetailsId);
+      if (!descriptor || !freshState.applicable || !canReplaceDocument(descriptor, freshState)) {
+        setModalReplace((prev) => ({
+          ...prev,
+          busy: false,
+          error: freshState.documentsReason || freshState.error || 'This document can no longer be replaced for the selected application.',
+        }));
+        return;
+      }
+
+      if (doc.storageSource === 'AGENT_CUSTOMER_DOCUMENT') await replaceModalAgentDocument(doc, file);
+      else if (doc.storageSource === 'APPLICATION_KYC_IDENTITY') await replaceModalIdentityDocument(doc, file, sequence);
+      else if (doc.storageSource === 'APPLICATION_KYC_FINANCIAL') await replaceModalFinancialDocument(doc, file, sequence);
+      else await replaceModalManualDocument(doc, file, sequence);
+
+      invalidateAfterWrite();
+      modalReplaceTargetRef.current = null;
+      setModalReplace((prev) => ({
+        ...EMPTY_MODAL_REPLACE,
+        blockedDocIds: prev.blockedDocIds,
+        notice: `${doc.documentTypeName || 'Document'} was replaced.`,
+      }));
+      await reloadModal();
+    } catch (error) {
+      if (error?.applicationLocked || isApplicationLockedAxiosError(error)) {
+        // The central 409 handler has already informed the RM; keep the selected file.
+        setModalReplace((prev) => ({ ...prev, busy: false }));
+        return;
+      }
+      const isAgent = doc.storageSource === 'AGENT_CUSTOMER_DOCUMENT';
+      if (isAgent && isStaleAgentDocumentConflict(error, APPLICATION_LOCKED_CODE)) {
+        // A newer version exists: reload and require a fresh confirmation on the current card.
+        error.targetGone = true;
+        error.definite = true;
+        error.staleVersion = true;
+        error.message = 'This document was replaced by a newer version. The documents have been reloaded; ' +
+          'select Replace on the current document to continue.';
+        invalidateAfterWrite();
+      }
+      const uncertain = !error?.definite && (isAgent ? isReplacementOutcomeUncertain(error) : true);
+      const message = error?.response?.data && !error?.staleVersion
+        ? parseApiErrorBody(error.response.data, error.message).message || error.message
+        : error?.message;
+      if (!uncertain && !error?.targetGone) {
+        setModalReplace((prev) => ({ ...prev, busy: false, error: message || 'The document could not be replaced.' }));
+        return;
+      }
+      // The server may have stored the file: reload before any further attempt and never repeat it.
+      // An Agent document that is no longer current (or cannot be confirmed as current) is not targeted again.
+      if (uncertain) invalidateAfterWrite();
+      const targetGone = error?.targetGone || (uncertain && isAgent && !(await isAgentDocumentStillCurrent(doc)));
+      setModalReplace((prev) => ({
+        ...prev,
+        busy: false,
+        error: uncertain
+          ? `${message || 'The replacement could not be confirmed.'} The documents have been reloaded; review them before trying again.`
+          : message,
+        blockedDocIds: targetGone ? [...prev.blockedDocIds, doc.id] : prev.blockedDocIds,
+      }));
+      await reloadModal();
+    } finally {
+      modalReplaceInFlightRef.current = false;
     }
   };
 
@@ -3786,10 +4464,37 @@ export default function KycDocuments() {
   };
 
   const saveKycDocuments = async () => {
+    if (manualUploadUncertainRef.current) {
+      setErrorPopup({
+        title: 'Manual document upload needs reconciliation',
+        message: 'A previous manual-document upload could not be confirmed. Review the saved documents or reload the application before attempting another upload.',
+        variant: 'error',
+      });
+      return;
+    }
     if (!kycRecordsLoaded) {
       setErrorPopup({ title: 'KYC documents are not loaded',
         message: 'Please wait for existing documents to load before saving. If loading failed, refresh and try again.',
         variant: 'error' });
+      return;
+    }
+    const applicationEditAllowed = isApplicationEditAllowed(documentEditState);
+    const documentWritesAllowed = !documentEditState.applicable || (
+      documentEditState.loading === false
+      && !documentEditState.error
+      && documentEditState.enforced === true
+      && documentEditState.canReplaceDocuments === true
+      && ['ALL', 'REJECTED_ONLY'].includes(documentEditState.documentReplacementScope)
+    );
+    // Document-only correction: application data (the KYC row itself) is read-only and only
+    // explicitly authorized document files may be written.
+    const documentOnlyCorrection = documentEditState.applicable && !applicationEditAllowed;
+    if (!applicationEditAllowed && !documentWritesAllowed) {
+      setErrorPopup({
+        title: 'Document changes are not available',
+        message: documentEditState.documentsReason || getApplicationEditDeniedMessage(documentEditState),
+        variant: 'error',
+      });
       return;
     }
     let currentErrors = {};
@@ -3846,6 +4551,16 @@ export default function KycDocuments() {
         title: 'Validation Error',
         message: 'Please fill all required KYC fields and upload required documents before continuing.',
         variant: 'validation',
+      });
+      return;
+    }
+
+    // Without the Agent list, a missing document cannot be told apart from a failed load.
+    if (missingAgentIdentityDocs.length > 0 && agentSourceDocsError) {
+      setErrorPopup({
+        title: 'Agent documents could not be loaded',
+        message: `${agentSourceDocsError} Reload the documents before continuing.`,
+        variant: 'error',
       });
       return;
     }
@@ -4011,6 +4726,20 @@ export default function KycDocuments() {
         const url = isUpdate
           ? `${API_BASE}/ApplicationKYCDocuments/${person.kycDocumentId}`
           : `${API_BASE}/ApplicationKYCDocuments`;
+        const expectedSequence = person.personType === 'applicant' ? 0 : (person.index + 1);
+        const personLabelForOwnership = person.personType === 'applicant' ? 'the Main Applicant' : `Co-Applicant ${person.index + 1}`;
+        let ownerApplicationProductDetailsId = null;
+        let ownerApplicantSequence = null;
+        let latestRow = null;
+
+        if (!isUpdate && documentEditState.applicable && !applicationEditAllowed) {
+          setErrorPopup({
+            title: 'Application editing is not available',
+            message: `A new KYC record cannot be created for ${personLabelForOwnership}. ${getApplicationEditDeniedMessage(documentEditState)}`,
+            variant: 'error',
+          });
+          return;
+        }
 
         // A previous attempt may have saved identity uploads before a later file failed.
         // Read their current paths before PUT so retrying cannot clear those uploads.
@@ -4018,13 +4747,43 @@ export default function KycDocuments() {
           const latestResponse = await apiFetch(url, { headers: authHeaders });
           if (!latestResponse.ok) throw new Error('Could not load current KYC documents before saving. Please retry.');
           const latest = await latestResponse.json();
+          const latestProductId = latest.applicationProductDetailsId ?? latest.ApplicationProductDetailsId;
+          const latestSequence = latest.applicantSequence ?? latest.ApplicantSequence;
+          if (
+            Number(latestProductId) !== Number(applicationProductDetailsId)
+            || latestSequence === undefined || latestSequence === null
+            || Number(latestSequence) !== expectedSequence
+          ) {
+            setErrorPopup({
+              title: 'KYC record ownership mismatch',
+              message: `The KYC record ${person.kycDocumentId} does not belong to ${personLabelForOwnership} of the selected application. Please reload the page before saving.`,
+              variant: 'error',
+            });
+            return;
+          }
+          ownerApplicationProductDetailsId = Number(latestProductId);
+          ownerApplicantSequence = Number(latestSequence);
+          latestRow = latest;
           person.aadharDocumentPath = latest.aadharDocumentPath ?? latest.AadharDocumentPath ?? null;
           person.panCardPath = latest.panCardPath ?? latest.PanCardPath ?? null;
           person.profileImagePath = latest.profileImagePath ?? latest.ProfileImagePath ?? null;
+          if (documentOnlyCorrection) {
+            // Manual document metadata comes from the server row, not from the form.
+            person.documentPath = latest.documentPath ?? latest.DocumentPath ?? null;
+            person.numberOfDocuments = latest.numberOfDocuments ?? latest.NumberOfDocuments ?? 0;
+            person.fileSize = latest.fileSize ?? latest.FileSize ?? person.fileSize;
+          }
         }
 
         const numDocs = Number(person.numberOfDocuments) >= 0 ? Number(person.numberOfDocuments) : 0;
-        const safeDocumentPath = documentPaths(person.documentPath).join(',') || null;
+        // Existing rows carry the authoritative comma-separated path. Preserve it byte-for-byte
+        // on unrelated whole-row updates; only staged/new rows use the backend-compatible parser.
+        const authoritativeDocumentPath = isUpdate
+          ? (latestRow?.documentPath ?? latestRow?.DocumentPath ?? null)
+          : person.documentPath;
+        const safeDocumentPath = isUpdate
+          ? (authoritativeDocumentPath || null)
+          : (documentPaths(authoritativeDocumentPath).join(',') || null);
         person.documentPath = safeDocumentPath;
 
         const payload = {
@@ -4046,37 +4805,41 @@ export default function KycDocuments() {
           payload.ApplicationKYCDocumentId = Number(person.kycDocumentId);
         }
 
-        console.log(`Saving KYC [${isUpdate ? 'PUT' : 'POST'}]:`, payload);
-
-        const response = await apiFetch(url, {
-          method: isUpdate ? 'PUT' : 'POST',
-          headers: {
-            'Content-Type': 'application/json',
-            ...authHeaders,
-          },
-          body: JSON.stringify(payload),
-        });
-
-        if (!response.ok) {
-          const errData = await response.json().catch(() => ({}));
-          const parsed = parseApiErrorBody(errData, 'Unable to save KYC documents. Please check the form and try again.');
-          setErrorPopup({
-            title: 'Could not save KYC',
-            message: parsed.message,
-            details: parsed.items,
-            variant: parsed.variant,
-          });
-          return;
-        }
-
         let savedData = {};
-        if (response.status !== 204) {
-          const text = await response.text();
-          if (text) {
-            try {
-              savedData = JSON.parse(text);
-            } catch {
-              /* ignore */
+        if (!documentOnlyCorrection) {
+          console.log(`Saving KYC [${isUpdate ? 'PUT' : 'POST'}]:`, payload);
+
+          const response = await apiFetch(url, {
+            method: isUpdate ? 'PUT' : 'POST',
+            headers: {
+              'Content-Type': 'application/json',
+              ...authHeaders,
+            },
+            body: JSON.stringify(payload),
+          });
+
+          if (await isApplicationLockedResponse(response)) return;
+
+          if (!response.ok) {
+            const errData = await response.json().catch(() => ({}));
+            const parsed = parseApiErrorBody(errData, 'Unable to save KYC documents. Please check the form and try again.');
+            setErrorPopup({
+              title: 'Could not save KYC',
+              message: parsed.message,
+              details: parsed.items,
+              variant: parsed.variant,
+            });
+            return;
+          }
+
+          if (response.status !== 204) {
+            const text = await response.text();
+            if (text) {
+              try {
+                savedData = JSON.parse(text);
+              } catch {
+                /* ignore */
+              }
             }
           }
         }
@@ -4097,6 +4860,16 @@ export default function KycDocuments() {
           person.kycDocumentId = savedId;
           person.applicationKYCDocumentId = savedId;
         }
+        if (!isUpdate) {
+          ownerApplicationProductDetailsId = Number(applicationProductDetailsId);
+          ownerApplicantSequence = expectedSequence;
+        }
+        const ownedKycDescriptor = {
+          kycDocumentId: person.kycDocumentId,
+          ownerApplicationProductDetailsId,
+          ownerApplicantSequence,
+          applicantSequence: expectedSequence,
+        };
 
         // A newly created row that returns no usable id cannot be targeted for identity
         // uploads. Continuing would upload against `undefined` or an unrelated row.
@@ -4119,7 +4892,7 @@ export default function KycDocuments() {
             ? { ...prev, applicant: { ...prev.applicant, ...current } }
             : { ...prev, coApplicants: prev.coApplicants.map((co, index) => index === person.index ? { ...co, ...current } : co) });
           setKycRecordsList((prev) => {
-            const row = { ...payload, applicationKYCDocumentId: person.kycDocumentId,
+            const row = { ...(documentOnlyCorrection && latestRow ? latestRow : payload), applicationKYCDocumentId: person.kycDocumentId,
               documentPath: person.documentPath,
               numberOfDocuments: person.numberOfDocuments,
               aadharDocumentPath: person.aadharDocumentPath,
@@ -4128,6 +4901,37 @@ export default function KycDocuments() {
           });
         };
         rememberPerson(person);
+
+        const manualCount = Math.max(0, parseInt(person.numberOfDocuments, 10) || 0);
+        const stagedManualSlots = (person.identityDocumentRawFiles || [])
+          .slice(0, manualCount)
+          .map((file, slotIdx) => (typeof File !== 'undefined' && file instanceof File ? slotIdx : -1))
+          .filter((slotIdx) => slotIdx >= 0);
+        // The batch upload appends files without a slot identity, so it can never be the exact
+        // replacement of a rejected slot. Rejected slots are replaced through /manual/{slot}.
+        if (stagedManualSlots.length > 0 && documentEditState.applicable && documentEditState.documentReplacementScope === 'REJECTED_ONLY') {
+          setErrorPopup({
+            title: 'Document replacement is not authorized',
+            message: `New manual documents cannot be added for ${personLabelForOwnership} while only rejected documents may be corrected. Replace the rejected manual document in its own slot instead.`,
+            variant: 'error',
+          });
+          return;
+        }
+        const unauthorizedManualSlot = stagedManualSlots.find((slotIdx) => !canReplaceDocument({
+          ...ownedKycDescriptor,
+          manualDocumentIndex: slotIdx,
+          rejectedDocumentType: 'MANUAL',
+        }));
+        if (unauthorizedManualSlot !== undefined) {
+          setErrorPopup({
+            title: 'Document replacement is not authorized',
+            message: documentEditState.documentsReason
+              || `Manual Document ${unauthorizedManualSlot + 1} for ${personLabelForOwnership} cannot be uploaded for the selected application.`,
+            variant: 'error',
+          });
+          return;
+        }
+
         const recordUrl = API_BASE + '/ApplicationKYCDocuments/' + person.kycDocumentId;
         const readRecord = async () => {
           const result = await apiFetch(recordUrl, { headers: authHeaders });
@@ -4138,11 +4942,27 @@ export default function KycDocuments() {
           person,
           upload: async (body) => {
             const result = await apiFetch(recordUrl + '/upload', { method: 'POST', headers: authHeaders, body });
+            if (await isApplicationLockedResponse(result)) {
+              const lockedError = new Error('This application is locked and can no longer be changed.');
+              lockedError.applicationLocked = true;
+              throw lockedError;
+            }
             if (!result.ok) throw new Error('A document upload failed. Your file is still selected; please retry.');
             return result.status === 204 ? null : result.json().catch(() => null);
           },
           read: readRecord,
           onCommitted: rememberPerson,
+        }).catch((error) => {
+          if (error?.manualUploadUncertain) {
+            manualUploadUncertainRef.current = true;
+            setErrorPopup({
+              title: 'Manual document upload needs reconciliation',
+              message: error.message,
+              variant: 'error',
+            });
+            throw error;
+          }
+          throw error;
         });
 
         // Step 2a: Identity documents (Profile Image, Aadhaar, PAN) promotion/upload across all applicant sequences
@@ -4173,49 +4993,34 @@ export default function KycDocuments() {
               canonicalPath.trim() !== ''
             );
             const persistedDoc = isApplicant ? applicantPersistedDocs[key] : (coApplicantPersistedDocs[coIdx]?.[key] || null);
-            const agentDoc = isApplicant ? (agentSourceDocs[key] || agentSourceDocs[0]?.[key]) : agentSourceDocs[personSeq]?.[key];
+            // Agent documents belong to the Main Applicant only and are never copied into the
+            // application KYC automatically; they stay in AgentCustomerDocument until the RM
+            // explicitly replaces one from "Uploaded Documents".
+            const agentDoc = isApplicant ? (agentSourceDocs[key] || agentSourceDocs[0]?.[key]) : null;
+            let currentAgentDoc = null;
 
-            // Priority 1: RM explicitly selected fresh File
+            // Only a file the RM explicitly selected is written; an existing canonical file is kept.
             if (effectiveFile instanceof File) {
-              // use effectiveFile
-            }
-            // Priority 2: Canonical KYC file already exists on server -> preserve existing
-            else if (hasCanonicalPath) {
+              if (isApplicant && !hasCanonicalPath && agentDoc) currentAgentDoc = agentDoc;
+            } else {
               continue;
             }
-            // Priority 3: Matching Agent document exists for this specific applicant sequence -> promote actual Agent file
-            else if (agentDoc) {
-              const docId = agentDoc.agentCustomerDocumentId || agentDoc.id;
-              try {
-                const dlHeaders = {};
-                if (token) dlHeaders['Authorization'] = `Bearer ${token}`;
-                const dlRes = await apiFetch(`${API_BASE}/AgentCustomerDocument/download/${docId}`, { headers: dlHeaders });
-                if (!dlRes.ok) {
-                  throw new Error(`Failed to download Agent ${targetName} document (HTTP ${dlRes.status})`);
-                }
-                const rawBlob = await dlRes.blob();
-                if (!rawBlob || rawBlob.size === 0) {
-                  throw new Error(`Agent ${targetName} document file is empty`);
-                }
-                const fileName = agentDoc.fileName || `${key}_doc`;
-                const ext = fileName.split('.').pop()?.toLowerCase();
-                let mimeType = rawBlob.type || 'application/octet-stream';
-                if (ext === 'jpg' || ext === 'jpeg') mimeType = 'image/jpeg';
-                else if (ext === 'png') mimeType = 'image/png';
-                else if (ext === 'pdf') mimeType = 'application/pdf';
 
-                effectiveFile = new File([rawBlob], fileName, { type: mimeType });
-              } catch (dlErr) {
-                setErrorPopup({
-                  title: 'Agent Document Transfer Failed',
-                  message: dlErr.message || `Failed to download Agent ${targetName} document for ${personLabel} from server.`,
-                  variant: 'error',
-                });
-                return; // Stop navigation on failure!
-              }
+            if (!canReplaceDocument({
+              ...ownedKycDescriptor,
+              ...(currentAgentDoc ? {
+                agentCustomerDocumentId: currentAgentDoc.agentCustomerDocumentId ?? currentAgentDoc.AgentCustomerDocumentId ?? currentAgentDoc.id,
+                ownerAgentCustomerId: currentAgentDoc.agentCustomerId ?? currentAgentDoc.AgentCustomerId ?? currentAgentDoc.sourceAgentCustomerId,
+              } : {}),
+              rejectedDocumentType: normalizeToCanonicalCategory(key),
+            })) {
+              setErrorPopup({
+                title: 'Document replacement is not authorized',
+                message: documentEditState.documentsReason || 'This document cannot be uploaded or replaced for the selected application.',
+                variant: 'error',
+              });
+              return;
             }
-
-            if (!(effectiveFile instanceof File)) continue;
 
             if (key === 'profile') {
               try {
@@ -4245,16 +5050,9 @@ export default function KycDocuments() {
               headers: uploadHeaders,
               body: formData,
             });
-
-            // Fallback retry if method mismatch
-            if (!uploadResponse.ok && [400, 404, 405, 409].includes(uploadResponse.status)) {
-              const fallbackMethod = uploadMethod === 'POST' ? 'PUT' : 'POST';
-              uploadResponse = await apiFetch(uploadUrl, {
-                method: fallbackMethod,
-                headers: uploadHeaders,
-                body: formData,
-              });
-            }
+            // A locked application ends the save: no fallback method and no further writes.
+            // Selected files stay staged so nothing the RM chose is lost.
+            if (await isApplicationLockedResponse(uploadResponse)) return;
 
             if (!uploadResponse.ok) {
               const uploadErrText = await uploadResponse.text().catch(() => '');
@@ -4298,43 +5096,34 @@ export default function KycDocuments() {
               return;
             }
 
-            let verifiedPath = readCanonicalIdentityPath(verifiedRow, key);
-            if (!verifiedPath) {
-              // Try fallback patch if upload response body carried path
-              const uploadBody = await uploadResponse.clone().json().catch(() => ({}));
-              const fallbackPath =
-                uploadBody?.documentPath ||
-                uploadBody?.DocumentPath ||
-                uploadBody?.filePath ||
-                uploadBody?.FilePath ||
-                uploadBody?.path ||
-                uploadBody?.url ||
-                (key === 'profile' ? (uploadBody?.profileImagePath || uploadBody?.ProfileImagePath) : key === 'aadhaar' ? (uploadBody?.aadharDocumentPath || uploadBody?.AadharDocumentPath) : (uploadBody?.panCardPath || uploadBody?.PanCardPath)) ||
-                null;
-
-              if (fallbackPath) {
-                try {
-                  const patchPayload = {
-                    ...payload,
-                    ApplicationKYCDocumentId: Number(person.kycDocumentId),
-                    [key === 'profile' ? 'ProfileImagePath' : key === 'aadhaar' ? 'AadharDocumentPath' : 'PanCardPath']: fallbackPath,
-                  };
-                  const patchRes = await apiFetch(`${API_BASE}/ApplicationKYCDocuments/${person.kycDocumentId}`, {
-                    method: 'PUT',
-                    headers: { ...authHeaders, 'Content-Type': 'application/json' },
-                    body: JSON.stringify(patchPayload),
-                  });
-                  if (patchRes.ok) {
-                    const recheck = await apiFetch(`${API_BASE}/ApplicationKYCDocuments/${person.kycDocumentId}`, { headers: authHeaders });
-                    if (recheck.ok) {
-                      const recheckData = await recheck.json();
-                      verifiedPath = readCanonicalIdentityPath(recheckData, key);
-                    }
-                  }
-                } catch {
-                  // ignore
-                }
-              }
+            const verifiedProduct = verifiedRow?.applicationProductDetailsId ?? verifiedRow?.ApplicationProductDetailsId;
+            const verifiedSequence = verifiedRow?.applicantSequence ?? verifiedRow?.ApplicantSequence;
+            const verifiedId = verifiedRow?.applicationKYCDocumentId ?? verifiedRow?.ApplicationKYCDocumentId;
+            if (Number(verifiedId) !== Number(person.kycDocumentId)
+              || Number(verifiedProduct) !== Number(applicationProductDetailsId)
+              || Number(verifiedSequence) !== Number(personSeq)) {
+              setErrorPopup({
+                title: 'Document Persistence Not Confirmed',
+                message: `${personLabel} ${targetName} was uploaded, but the returned KYC record does not match this product and applicant. Save has been stopped.`,
+                variant: 'error',
+              });
+              return;
+            }
+            const verifiedPath = readCanonicalIdentityPath(verifiedRow, key);
+            const identityResponseBody = await uploadResponse.clone().json().catch(() => null);
+            const identityResponsePath = identityResponseBody?.path
+              ?? identityResponseBody?.Path
+              ?? identityResponseBody?.filePath
+              ?? identityResponseBody?.FilePath
+              ?? null;
+            if (identityResponsePath && String(identityResponsePath).replace(/\\/g, '/').trim()
+              !== String(verifiedPath || '').replace(/\\/g, '/').trim()) {
+              setErrorPopup({
+                title: 'Document Persistence Not Confirmed',
+                message: `${personLabel} ${targetName} returned a path that does not match the authoritative KYC record. Save has been stopped.`,
+                variant: 'error',
+              });
+              return;
             }
 
             if (!verifiedPath) {
@@ -4447,66 +5236,67 @@ export default function KycDocuments() {
             const docTypeId = resolveDocumentTypeId(documentTypeOptions, targetName);
             if (!docTypeId) continue;
 
-            let effectiveFile = isApplicant ? applicantDocs[key] : (coApplicantDocs[coIdx]?.[key] || null);
+            const effectiveFile = isApplicant ? applicantDocs[key] : (coApplicantDocs[coIdx]?.[key] || null);
+            // Only a file the RM explicitly selected is written. Agent documents are never
+            // copied into the application tuple automatically.
+            if (!(effectiveFile instanceof File)) continue;
 
-            // Check if application-level tuple already exists
+            // Check if application-level tuple already exists. null is the confirmed
+            // "no active document" answer; any other failure stops the save.
             let existingTuple = null;
             try {
-              const checkRes = await apiFetch(
-                `${API_BASE}/ApplicationKYCDocuments/applicant-document?applicationProductDetailsId=${applicationProductDetailsId}&applicantSequence=${personSeq}&documentTypeId=${docTypeId}`,
-                { headers: authHeaders }
-              );
-              if (checkRes.ok) {
-                existingTuple = await checkRes.json();
-              }
+              const lookup = await rmCustomerService.getApplicantDocument(applicationProductDetailsId, personSeq, docTypeId);
+              existingTuple = lookup ? (lookup?.data ?? lookup?.value ?? lookup) : null;
             } catch {
-              // ignore
+              setErrorPopup({
+                title: 'Financial Document Not Saved',
+                message: `${personLabel} ${targetName} could not be checked before upload. Please retry.`,
+                variant: 'error',
+              });
+              return;
+            }
+            if (existingTuple && !isExactApplicantDocumentTuple(existingTuple, applicationProductDetailsId, personSeq, docTypeId)) {
+              setErrorPopup({
+                title: 'Financial Document Not Saved',
+                message: `The stored ${targetName} record does not match ${personLabel} on this application.`,
+                variant: 'error',
+              });
+              return;
             }
 
-            const hasTuple =
-              isApplicantDocumentTuple(existingTuple) &&
-              Boolean(existingTuple?.documentPath || existingTuple?.DocumentPath);
+            // The backend chooses POST vs PUT by active tuple identity, not by whether
+            // the existing row already has a file path.
+            const hasTuple = Boolean(existingTuple);
 
-            // Priority 1: RM selected fresh File
-            if (effectiveFile instanceof File) {
-              // proceed to upload
+            // The write target is the (product, sequence, type) tuple, identified by the row the
+            // server returned with exactly those ownership fields.
+            const tupleId = existingTuple
+              ? (existingTuple.applicationKYCDocumentId ?? existingTuple.ApplicationKYCDocumentId)
+              : null;
+            const financialAgentDoc = isApplicant && !hasTuple
+              ? (agentSourceDocs[key] || agentSourceDocs[0]?.[key] || null)
+              : null;
+            if (!canReplaceDocument({
+              applicantSequence: personSeq,
+              documentTypeId: docTypeId,
+              rejectedDocumentType: normalizeToCanonicalCategory(key),
+              ...(tupleId ? {
+                kycDocumentId: tupleId,
+                ownerApplicationProductDetailsId: existingTuple.applicationProductDetailsId ?? existingTuple.ApplicationProductDetailsId,
+                ownerApplicantSequence: existingTuple.applicantSequence ?? existingTuple.ApplicantSequence,
+              } : {}),
+              ...(financialAgentDoc ? {
+                agentCustomerDocumentId: financialAgentDoc.agentCustomerDocumentId ?? financialAgentDoc.AgentCustomerDocumentId ?? financialAgentDoc.id,
+                ownerAgentCustomerId: financialAgentDoc.agentCustomerId ?? financialAgentDoc.AgentCustomerId ?? financialAgentDoc.sourceAgentCustomerId,
+              } : {}),
+            })) {
+              setErrorPopup({
+                title: 'Document replacement is not authorized',
+                message: documentEditState.documentsReason || 'This document cannot be uploaded or replaced for the selected application.',
+                variant: 'error',
+              });
+              return;
             }
-            // Priority 2: Already exists in application tuple
-            else if (hasTuple) {
-              continue;
-            }
-            // Priority 3: Matching Agent document exists -> promote
-            else {
-              const agentDoc = isApplicant ? (agentSourceDocs[key] || agentSourceDocs[0]?.[key]) : agentSourceDocs[personSeq]?.[key];
-              if (agentDoc) {
-                const docId = agentDoc.agentCustomerDocumentId || agentDoc.id;
-                try {
-                  const dlHeaders = {};
-                  if (token) dlHeaders['Authorization'] = `Bearer ${token}`;
-                  const dlRes = await apiFetch(`${API_BASE}/AgentCustomerDocument/download/${docId}`, { headers: dlHeaders });
-                  if (!dlRes.ok) throw new Error(`Failed to download Agent ${targetName} document (HTTP ${dlRes.status})`);
-                  const rawBlob = await dlRes.blob();
-                  if (!rawBlob || rawBlob.size === 0) throw new Error(`Agent ${targetName} document file is empty`);
-                  const fileName = agentDoc.fileName || `${key}_doc`;
-                  const ext = fileName.split('.').pop()?.toLowerCase();
-                  let mimeType = rawBlob.type || 'application/octet-stream';
-                  if (ext === 'jpg' || ext === 'jpeg') mimeType = 'image/jpeg';
-                  else if (ext === 'png') mimeType = 'image/png';
-                  else if (ext === 'pdf') mimeType = 'application/pdf';
-
-                  effectiveFile = new File([rawBlob], fileName, { type: mimeType });
-                } catch (dlErr) {
-                  setErrorPopup({
-                    title: 'Agent Document Transfer Failed',
-                    message: dlErr.message || `Failed to download Agent ${targetName} document for ${personLabel} from server.`,
-                    variant: 'error',
-                  });
-                  return;
-                }
-              }
-            }
-
-            if (!(effectiveFile instanceof File)) continue;
 
             const rawVerificationValue =
               person.verificationId ||
@@ -4536,19 +5326,12 @@ export default function KycDocuments() {
             const uploadHeaders = {};
             if (token) uploadHeaders['Authorization'] = `Bearer ${token}`;
 
-            let uploadResponse = await apiFetch(uploadUrl, {
-              method: 'POST',
+            const uploadResponse = await apiFetch(uploadUrl, {
+              method: hasTuple ? 'PUT' : 'POST',
               headers: uploadHeaders,
               body: formData,
             });
-
-            if (!uploadResponse.ok && [400, 404, 405, 409].includes(uploadResponse.status)) {
-              uploadResponse = await apiFetch(uploadUrl, {
-                method: 'PUT',
-                headers: uploadHeaders,
-                body: formData,
-              });
-            }
+            if (await isApplicationLockedResponse(uploadResponse)) return;
 
             if (!uploadResponse.ok) {
               const uploadErrText = await uploadResponse.text().catch(() => '');
@@ -4577,10 +5360,13 @@ export default function KycDocuments() {
                 `${API_BASE}/ApplicationKYCDocuments/applicant-document?applicationProductDetailsId=${applicationProductDetailsId}&applicantSequence=${personSeq}&documentTypeId=${docTypeId}`,
                 { headers: uploadHeaders }
               );
-              if (getDocRes.ok) {
-                const docRecord = await getDocRes.json();
-                const savedPath = docRecord?.documentPath || docRecord?.DocumentPath || null;
-                if (savedPath) {
+              if (!getDocRes.ok) throw new Error(`Saved ${targetName} could not be re-read (HTTP ${getDocRes.status}).`);
+              const docRecord = await getDocRes.json();
+              if (!isExactApplicantDocumentTuple(docRecord, applicationProductDetailsId, personSeq, docTypeId)) {
+                throw new Error(`Saved ${targetName} does not match this product, applicant and document type.`);
+              }
+              const savedPath = docRecord?.documentPath || docRecord?.DocumentPath || null;
+              if (savedPath) {
                   const cleanPath = savedPath.replace(/\\/g, '/').replace(/^\/+/, '');
                   const dlRes = await apiFetch(
                     `${API_BASE}/ApplicationKYCDocuments/download?path=${encodeURIComponent(cleanPath)}`,
@@ -4624,9 +5410,13 @@ export default function KycDocuments() {
                     }
                   }
                 }
-              }
             } catch (getErr) {
-              console.warn(`Failed to refresh ${personLabel} ${key} after upload:`, getErr);
+              setErrorPopup({
+                title: 'Financial Document Persistence Not Confirmed',
+                message: `${personLabel} ${targetName} was uploaded, but the authoritative document record could not be confirmed. ${getErr.message || ''}`.trim(),
+                variant: 'error',
+              });
+              return;
             }
           }
         }
@@ -4688,9 +5478,12 @@ export default function KycDocuments() {
       };
 
       saveApplication(appId, buildSectionUpdate(appData, 'kycDocuments', updatedForm));
+      invalidateApplicationDocumentHistory(resolvedProductDetailsId);
 
       navigate(ROUTES.PERSONAL_INFORMATION.replace(':applicationId', appId));
     } catch (err) {
+      if (err?.applicationLocked) return;
+      if (err?.manualUploadUncertain) return;
       console.error('Error saving KYC:', err);
       setErrorPopup({
         title: 'Connection error',
@@ -4758,7 +5551,10 @@ export default function KycDocuments() {
           title="Applicant KYC"
           person={form.applicant}
           isCoApplicant={false}
-          isReadOnly={isViewMode}
+           isReadOnly={applicationFieldsReadOnly}
+           isDocumentReadOnly={documentPermissionUnavailable}
+           applicantSequence={0}
+           canReplaceDocument={canReplaceDocument}
           applicantDocs={applicantDocs}
           applicantPersistedDocs={applicantPersistedDocs}
           agentSourceDocs={agentSourceDocs}
@@ -4789,7 +5585,10 @@ export default function KycDocuments() {
               title={`Co-Applicant ${index + 1} KYC`}
               person={person}
               isCoApplicant={true}
-              isReadOnly={isViewMode}
+               isReadOnly={applicationFieldsReadOnly}
+               isDocumentReadOnly={documentPermissionUnavailable}
+               applicantSequence={index + 1}
+               canReplaceDocument={canReplaceDocument}
               coApplicantDocs={coApplicantDocs[index]}
               coApplicantPersistedDocs={coApplicantPersistedDocs[index]}
               onCoApplicantDocChange={(docType, file) => handleCoApplicantDocChange(index, docType, file)}
@@ -4902,6 +5701,18 @@ export default function KycDocuments() {
               <span className="kyc-docs-tab-count">{updatedDocs.length}</span>
             </button>
           </div>
+        )}
+
+        <input
+          ref={modalReplaceInputRef}
+          type="file"
+          style={{ display: 'none' }}
+          onChange={handleModalReplacementFileChange}
+        />
+        {modalReplace.notice && !isLoadingDocs && (
+          <p className="kyc-docs-empty-desc" role="status" style={{ color: '#15803d', margin: '0 0 8px' }}>
+            {modalReplace.notice}
+          </p>
         )}
 
         {/* Original Documents Tab Content */}
@@ -5020,6 +5831,72 @@ export default function KycDocuments() {
                       </div>
                     </div>
                   )}
+
+                  {(() => {
+                    const isTarget = modalReplace.docId === doc.id;
+                    const replaceable = isModalDocReplaceable(doc);
+                    if (!replaceable && !(isTarget && modalReplace.error)) return null;
+                    const selectedFile = isTarget ? modalReplace.file : null;
+                    return (
+                      <div style={{ display: 'flex', flexDirection: 'column', gap: '6px', padding: '8px 10px 10px' }}>
+                        {replaceable && selectedFile && (
+                          <span className="kyc-doc-filename" title={selectedFile.name}>
+                            Replace with: {selectedFile.name}
+                          </span>
+                        )}
+                        {isTarget && modalReplace.error && (
+                          <span className="kyc-doc-error-text" style={{ color: '#b91c1c', fontSize: '11.5px' }}>
+                            {modalReplace.error}
+                          </span>
+                        )}
+                        {replaceable && (
+                          <div style={{ display: 'flex', gap: '6px', flexWrap: 'wrap' }}>
+                            {selectedFile ? (
+                              <>
+                                <Button
+                                  variant="primary"
+                                  size="sm"
+                                  disabled={modalReplace.busy || modalReplace.fileInvalid}
+                                  onClick={() => confirmModalReplacement(doc)}
+                                >
+                                  {modalReplace.busy ? 'Replacing...' : 'Confirm Replace'}
+                                </Button>
+                                <Button
+                                  variant="outline"
+                                  size="sm"
+                                  disabled={modalReplace.busy}
+                                  onClick={() => handlePickModalReplacement(doc)}
+                                >
+                                  Change File
+                                </Button>
+                                <Button
+                                  variant="outline"
+                                  size="sm"
+                                  disabled={modalReplace.busy}
+                                  onClick={handleCancelModalReplacement}
+                                >
+                                  Cancel
+                                </Button>
+                              </>
+                            ) : (
+                              <Button
+                                variant="outline"
+                                size="sm"
+                                icon={<Trash2 size={12} />}
+                                className="kyc-modal-delete-btn"
+                                disabled={modalReplace.busy}
+                                onClick={() => handlePickModalReplacement(doc)}
+                                title="Delete opens file selection to replace this document"
+                                aria-label="Delete document; choose a replacement file"
+                              >
+                                Delete
+                              </Button>
+                            )}
+                          </div>
+                        )}
+                      </div>
+                    );
+                  })()}
                 </div>
               );
             })}
@@ -5185,6 +6062,9 @@ export default function KycDocuments() {
           onClose={() => setCustomerProofFor(null)}
           context={customerProofContext}
           resolveAgentCustomerId={resolveAgentCustomerId}
+          canUploadProof={canUploadCustomerProof}
+          canReplaceProof={canReplaceCustomerProof}
+          canRemoveProof={canRemoveCustomerProof}
         />
       )}
 

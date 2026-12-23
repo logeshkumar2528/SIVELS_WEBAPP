@@ -5,7 +5,11 @@ import Button from '../../components/Button/Button';
 import { ROUTES, buildApplicationRoute } from '../../config/routeConfig';
 import { APPLICATION_WIZARD_STEPS } from '../../config/applicationWizard';
 import { FIELD_VERIFICATION_STEPS } from '../../config/fieldVerificationWizard';
-import { useApplicationDraftStore } from '../../state/ApplicationDraftContext';
+import {
+  useApplicationDraftStore,
+  useApplicationEditState,
+  isApplicationEditAllowed,
+} from '../../state/ApplicationDraftContext';
 import WizardSectionLayout from '../../components/WizardSectionLayout/WizardSectionLayout';
 import { usePermissions } from '../../../../../Core/src/auth/permissions';
 import {
@@ -77,7 +81,8 @@ export default function FieldVerification() {
 
   const appData = appId ? getApplication(appId) : null;
   const canEditApplication = can('APPLICATIONS.EDIT');
-  const isReadOnly = isViewMode || !canEditApplication;
+  const applicationEditState = useApplicationEditState(appId, appProdId);
+  const isReadOnly = isViewMode || !canEditApplication || !isApplicationEditAllowed(applicationEditState);
   const controlsReadOnly = isReadOnly || isLoadingApplication || Boolean(applicationError);
   const ArrowLeftIcon = iconMap['ArrowLeft'];
 
@@ -196,6 +201,7 @@ export default function FieldVerification() {
         applicationProductDetailsId={appProdId}
         agentCustomerId={isLoadingApplication ? '' : appData?.fieldVerificationAgentCustomerId || ''}
         readOnly={controlsReadOnly}
+        editState={applicationEditState}
         onUnsavedChange={setHasUnsavedGpsDrafts}
       />
     </WizardSectionLayout>

@@ -1,26 +1,38 @@
 import { apiFetch } from '../../../../../Core/src/api/apiFetch';
 import { API_BASE_URL } from '../../../../../Core/src/api/apiConfig';
 import { getAccessToken } from '../../../../../Core/src/auth/tokenStore';
+import {
+  applicationAgentDocumentsPath,
+  readApplicationAgentDocuments,
+} from '../../../../../Core/src/services/customerDocumentService';
 import React, { useRef, useEffect, useState, useMemo } from 'react';
-import { useParams, useNavigate, useLocation } from 'react-router-dom';
+import { useParams, useNavigate, useLocation, useSearchParams } from 'react-router-dom';
 import { CheckCircle, AlertCircle } from 'lucide-react';
 import jsPDF from 'jspdf';
 import html2canvas from 'html2canvas';
-import { useApplicationDraftStore } from '../../state/ApplicationDraftContext';
+import {
+  useApplicationDraftStore,
+  invalidateApplicationEditState,
+  useApplicationEditState,
+  isApplicationEditAllowed,
+  getApplicationEditDeniedMessage,
+  revalidateApplicationEditState,
+} from '../../state/ApplicationDraftContext';
 import { ROUTES, buildApplicationRoute } from '../../config/routeConfig';
 import { getApplicantCount } from '../applicationWizard/flowUtils';
 import Button from '../../components/Button/Button';
 import Modal from '../../components/Modal/Modal';
 import ErrorPopup from '../../components/ErrorPopup/ErrorPopup';
 import { useLoading } from '../../../../../Core/src/context/LoadingContext';
-import { usePermissions } from '../../../../../Core/src/auth/permissions';
+import { PERMISSIONS_CHANGED_EVENT, usePermissions } from '../../../../../Core/src/auth/permissions';
 import { getStoredRoleCode } from '../../../../../Core/src/auth/session';
-import { formatDateOfBirth, toIstDateInput } from '../../utils/dateHelper';
-import { buildApplicationDisplayId } from '../applicationWizard/flowUtils';
+import { formatDateOfBirth, getIstCalendarDateString } from '../../utils/dateHelper';
+import { buildApplicationDisplayId, resolveApplicantName } from '../applicationWizard/flowUtils';
 import { isApplicantDocumentTuple } from '../KycDocuments/kycDocumentState';
 import { resolveApplicationOwnership } from '../../utils/ownershipHelper';
 import { getCurrentRMContext } from '../../utils/rmContext';
 import { rmCustomerService } from '../../services/rmCustomerService';
+import { fetchRmSharedJson } from '../../services/rmSharedDataService';
 import { extractApiErrorMessage } from '../../../../../Core/src/utils/apiErrorHandler';
 import { extractWorkflowStatus } from '../../../../../Core/src/utils/applicationWorkflowStatus';
 import { RM_WORKFLOW_CODES } from '../../utils/rmWorkflowStatus';
@@ -38,6 +50,115 @@ function extractArray(raw) {
   if (Array.isArray(raw?.data)) return raw.data;
   if (Array.isArray(raw?.items)) return raw.items;
   return [];
+}
+
+function positiveReferenceId(value) {
+  const id = Number(value);
+  return Number.isInteger(id) && id > 0 ? id : null;
+}
+
+/**
+ * Loads the authoritative references for one application product. The shared
+ * fetch helper supplies authenticated, session-scoped in-flight deduplication;
+ * this normalizer keeps product/customer ownership out of the PDF model.
+ */
+async function loadPdfReferences(productId, customerId) {
+  const selectedProductId = positiveReferenceId(productId);
+  const selectedCustomerId = positiveReferenceId(customerId);
+  if (!selectedProductId) throw new Error('A valid application product is required to load Reference Details.');
+
+  const result = await fetchRmSharedJson(
+    `/ApplicationReferenceDetails/by-application-product/${encodeURIComponent(selectedProductId)}`,
+  );
+  if (!result.ok) {
+    throw new Error(result.status === 404
+      ? 'The application product for these references was not found.'
+      : 'Saved references could not be loaded.');
+  }
+  if (!Array.isArray(result.data)) {
+    throw new Error('Saved references could not be read from the server response.');
+  }
+
+  const references = result.data.map((row) => {
+    if (!row || typeof row !== 'object') {
+      throw new Error('A saved reference response was invalid.');
+    }
+    const referenceId = positiveReferenceId(
+      row.applicationReferenceDetailsId ?? row.ApplicationReferenceDetailsId,
+    );
+    const rowProductId = positiveReferenceId(
+      row.applicationProductDetailsId ?? row.ApplicationProductDetailsId,
+    );
+    const rowCustomerId = positiveReferenceId(
+      row.agentCustomerId
+        ?? row.AgentCustomerId
+        ?? row.customerId
+        ?? row.CustomerId,
+    );
+    if (!referenceId || rowProductId !== selectedProductId
+      || (rowCustomerId !== null && selectedCustomerId !== null && rowCustomerId !== selectedCustomerId)) {
+      throw new Error('A saved reference does not belong to the selected application.');
+    }
+    return {
+      applicationReferenceDetailsId: referenceId,
+      fullName: row.fullName ?? row.FullName ?? '',
+      relationship: row.relationshipId ?? row.RelationshipId ?? row.relationship ?? row.Relationship ?? '',
+      relationshipName: row.relationshipName ?? row.RelationshipName ?? '',
+      mobileNo: row.mobileNumber ?? row.MobileNumber ?? row.mobileNo ?? row.MobileNo ?? '',
+      address: row.address ?? row.Address ?? '',
+    };
+  });
+
+  const ids = new Set(references.map((reference) => reference.applicationReferenceDetailsId));
+  if (ids.size !== references.length || references.length > 2) {
+    throw new Error('The saved references for this application product could not be matched safely.');
+  }
+  return references.sort((a, b) => a.applicationReferenceDetailsId - b.applicationReferenceDetailsId);
+}
+
+async function loadPdfWorkflowHistory(customerId) {
+  const result = await fetchRmSharedJson(
+    `/ApplicationWorkflow/${encodeURIComponent(customerId)}/history`,
+  );
+  if (!result.ok) {
+    throw new Error(result.status === 404
+      ? 'Workflow history was not found for this application.'
+      : 'Workflow history could not be loaded.');
+  }
+  const payload = result.data;
+  const history = Array.isArray(payload)
+    ? payload
+    : (Array.isArray(payload?.value)
+      ? payload.value
+      : (Array.isArray(payload?.data)
+        ? payload.data
+        : (Array.isArray(payload?.items) ? payload.items : null)));
+  if (!history) {
+    throw new Error('Workflow history could not be read from the server response.');
+  }
+  return history;
+}
+
+function resolveEarliestSubmittedToRmDate(history) {
+  if (!Array.isArray(history)) return null;
+  const candidates = history
+    .filter((item) => {
+      const actionType = String(item?.actionType ?? item?.ActionType ?? '')
+        .replace(/[\s_-]+/g, '')
+        .toLowerCase();
+      return actionType === 'submittedtorm';
+    })
+    .map((item) => {
+      const rawDate = item?.createdAt ?? item?.CreatedAt;
+      const timestamp = rawDate ? new Date(rawDate).getTime() : NaN;
+      return Number.isFinite(timestamp) ? { rawDate, timestamp } : null;
+    })
+    .filter(Boolean)
+    .sort((a, b) => a.timestamp - b.timestamp);
+
+  return candidates.length > 0
+    ? getIstCalendarDateString(candidates[0].rawDate)
+    : null;
 }
 
 function normalizeFieldVerificationRecords(payload, selectedProductId) {
@@ -418,6 +539,7 @@ export default function PdfView() {
   const applicationId = params.applicationId || params.customerId;
   const navigate = useNavigate();
   const location = useLocation();
+  const [searchParams] = useSearchParams();
   const { applications, getApplication, loadApplicationFromBackend, saveApplication } = useApplicationDraftStore();
   const appData = applications[applicationId] || getApplication(applicationId) || {};
   const requestedProductDetailsId = new URLSearchParams(location.search).get('applicationProductDetailsId') ||
@@ -425,10 +547,23 @@ export default function PdfView() {
     appData?.ApplicationProductDetailsId ||
     '';
   const fieldVerificationProductId = String(requestedProductDetailsId ?? '').trim();
+  const isViewMode = searchParams.get('mode') === 'view';
+  const isRmContext = location.pathname.startsWith('/rm/');
+  const isBackOfficeView = location.pathname.startsWith('/backoffice');
+  const applicationEditState = useApplicationEditState(
+    isRmContext ? applicationId : '',
+    isRmContext ? requestedProductDetailsId : '',
+  );
+  const canMutateApplicationPdf = isRmContext
+    && !isBackOfficeView
+    && !isViewMode
+    && isApplicationEditAllowed(applicationEditState);
+  const canMutatePdfActions = isRmContext ? canMutateApplicationPdf : !isBackOfficeView;
   const applicationDisplayId = buildApplicationDisplayId(appData, applicationId);
   const pdfRef = useRef();
   const prepTokenRef = useRef(null);
   const fieldVerificationRequestRef = useRef(0);
+  const referenceRequestRef = useRef(0);
 
   // Status 6 (Returned to RM) resubmission state
   const [showResubmitModal, setShowResubmitModal] = useState(false);
@@ -438,6 +573,10 @@ export default function PdfView() {
   const [resubmitSuccess, setResubmitSuccess] = useState(false);
   const [workflowHistory, setWorkflowHistory] = useState([]);
   const [isLoadingHistory, setIsLoadingHistory] = useState(false);
+  const [workflowHistoryError, setWorkflowHistoryError] = useState('');
+  const [workflowHistoryRetry, setWorkflowHistoryRetry] = useState(0);
+  const [workflowHistoryCustomerId, setWorkflowHistoryCustomerId] = useState('');
+  const workflowHistoryRequestRef = useRef(0);
 
   const [liveCustomer, setLiveCustomer] = useState(null);
   const [liveRM, setLiveRM] = useState(null);
@@ -453,6 +592,8 @@ export default function PdfView() {
   const [liveApplicantKyc, setLiveApplicantKyc] = useState(null);
   const [coApplicantPhotos, setCoApplicantPhotos] = useState({});
   const [downloadedDocs, setDownloadedDocs] = useState([]);
+  const [documentsLoadError, setDocumentsLoadError] = useState('');
+  const [documentsRetry, setDocumentsRetry] = useState(0);
   // Customer proofs (CustomerDocumentProof) as { applicantSequence, categoryName, proofName }
   const [customerProofs, setCustomerProofs] = useState([]);
   const [customerProofsReady, setCustomerProofsReady] = useState(false);
@@ -466,6 +607,15 @@ export default function PdfView() {
     error: '',
   });
   const [fieldVerificationRetry, setFieldVerificationRetry] = useState(0);
+  const [referenceRetry, setReferenceRetry] = useState(0);
+  const [pdfSessionRevision, setPdfSessionRevision] = useState(0);
+  const pdfSessionTokenRef = useRef(getAccessToken() || '');
+  const [referenceState, setReferenceState] = useState(() => ({
+    status: positiveReferenceId(fieldVerificationProductId) ? 'loading' : 'draft',
+    productId: positiveReferenceId(fieldVerificationProductId) || '',
+    references: [],
+    error: '',
+  }));
   const [isMastersLoading, setIsMastersLoading] = useState(true);
   const [isMetadataLoading, setIsMetadataLoading] = useState(true);
   const [isDocsDownloading, setIsDocsDownloading] = useState(true);
@@ -498,6 +648,19 @@ export default function PdfView() {
 
   const blobUrlsRef = useRef([]);
   const pdfOperationLockRef = useRef(false);
+
+  useEffect(() => {
+    const handleSessionChange = () => {
+      const nextToken = getAccessToken() || '';
+      if (nextToken === pdfSessionTokenRef.current) return;
+      pdfSessionTokenRef.current = nextToken;
+      workflowHistoryRequestRef.current += 1;
+      referenceRequestRef.current += 1;
+      setPdfSessionRevision((revision) => revision + 1);
+    };
+    window.addEventListener(PERMISSIONS_CHANGED_EVENT, handleSessionChange);
+    return () => window.removeEventListener(PERMISSIONS_CHANGED_EVENT, handleSessionChange);
+  }, []);
 
   // Cleanup object URLs on unmount
   useEffect(() => {
@@ -592,6 +755,39 @@ export default function PdfView() {
       active = false;
     };
   }, [fieldVerificationProductId, fieldVerificationRetry]);
+
+  useEffect(() => {
+    const requestId = ++referenceRequestRef.current;
+    let active = true;
+    const productId = positiveReferenceId(requestedProductDetailsId);
+
+    if (!productId) {
+      setReferenceState({ status: 'draft', productId: '', references: [], error: '' });
+      return () => {
+        active = false;
+      };
+    }
+
+    setReferenceState({ status: 'loading', productId, references: [], error: '' });
+    loadPdfReferences(productId, applicationId)
+      .then((references) => {
+        if (!active || requestId !== referenceRequestRef.current) return;
+        setReferenceState({ status: 'success', productId, references, error: '' });
+      })
+      .catch((error) => {
+        if (!active || requestId !== referenceRequestRef.current) return;
+        setReferenceState({
+          status: 'error',
+          productId,
+          references: [],
+          error: error?.message || 'Saved references could not be loaded.',
+        });
+      });
+
+    return () => {
+      active = false;
+    };
+  }, [applicationId, requestedProductDetailsId, referenceRetry, pdfSessionRevision]);
 
   useEffect(() => {
     let active = true;
@@ -1366,27 +1562,20 @@ export default function PdfView() {
           const token = getAccessToken();
           if (token) headers['Authorization'] = `Bearer ${token}`;
 
-          const candidateIds = [resolvedCustomerId, applicationId, appData.agentCustomerId].filter(Boolean);
-          const uniqueCandidateIds = [...new Set(candidateIds)];
-
+          // Agent documents are loaded only for the selected application product.
           let activeDocs = [];
-
-          for (const candId of uniqueCandidateIds) {
-            try {
-              const res = await apiFetch(`${API_BASE}/AgentCustomerDocument/bycustomer/${candId}`, { headers });
-              if (res.ok) {
-                const docData = await res.json();
-                const docList = Array.isArray(docData) ? docData : (docData?.data || docData?.value || docData?.items || []);
-                const filtered = docList.filter((d) => d.isActive !== false);
-                if (filtered.length > 0) {
-                  activeDocs = filtered;
-                  break;
-                }
-              }
-            } catch {
-              // try next
+          if (active) setDocumentsLoadError('');
+          const agentDocumentsPath = applicationAgentDocumentsPath(resolvedCustomerId, requestedProductDetailsId);
+          if (agentDocumentsPath) {
+            const res = await apiFetch(`${API_BASE}${agentDocumentsPath}`, { headers });
+            if (!res.ok) {
+              throw new Error(`Application documents could not be loaded (HTTP ${res.status}).`);
             }
+            const docData = await res.json();
+            activeDocs = readApplicationAgentDocuments(docData, resolvedCustomerId, requestedProductDetailsId)
+              .filter((d) => d.isActive !== false);
           }
+          if (active && activeDocs.length === 0) setDownloadedDocs([]);
 
           if (activeDocs.length > 0) {
             // Group documents by person key + document type so Applicant and Co-Applicant don't collide
@@ -1478,7 +1667,10 @@ export default function PdfView() {
             }
           }
         } catch (docErr) {
-          console.error('Failed to load customer documents for PDF View:', docErr);
+          if (active) {
+            setDownloadedDocs([]);
+            setDocumentsLoadError(docErr?.message || 'Application documents could not be loaded.');
+          }
         } finally {
           if (active) {
             setIsDocsDownloading(false);
@@ -1500,7 +1692,7 @@ export default function PdfView() {
     return () => {
       active = false;
     };
-  }, [applicationId, requestedProductDetailsId]);
+  }, [applicationId, requestedProductDetailsId, documentsRetry]);
 
   const [isGeneratingPdf, setIsGeneratingPdf] = useState(false);
   const [errorPopup, setErrorPopup] = useState(null);
@@ -1517,6 +1709,40 @@ export default function PdfView() {
     fieldVerificationState.status === 'success' &&
     fieldVerificationState.productId === fieldVerificationProductId;
 
+  const refData = appData.references || appData.sections?.references || {};
+  const selectedReferenceProductId = positiveReferenceId(requestedProductDetailsId);
+  const draftReferenceRows = [
+    refData.reference1 || (Array.isArray(refData.references) ? refData.references[0] : null),
+    refData.reference2 || (Array.isArray(refData.references) ? refData.references[1] : null),
+  ].filter(Boolean);
+  const draftReferenceProductId = positiveReferenceId(
+    refData.applicationProductDetailsId
+      ?? refData.ApplicationProductDetailsId
+      ?? appData.applicationProductDetailsId
+      ?? appData.ApplicationProductDetailsId,
+  );
+  const hasDraftReferenceValues = draftReferenceRows.some((reference) => (
+    reference.dirty === true
+    || reference.fullName
+    || reference.mobileNo
+    || reference.address
+    || reference.relationship
+  ));
+  const canUseEditableDraftReferences = isRmContext
+    && !isViewMode
+    && hasDraftReferenceValues
+    && (!selectedReferenceProductId
+      || draftReferenceRows.some((reference) => reference.dirty === true))
+    && (!selectedReferenceProductId
+      || !draftReferenceProductId
+      || draftReferenceProductId === selectedReferenceProductId);
+  const referenceRows = canUseEditableDraftReferences
+    ? draftReferenceRows
+    : (referenceState.status === 'success' ? referenceState.references : []);
+  const isReferenceDataReady = referenceState.status === 'success'
+    || referenceState.status === 'draft'
+    || canUseEditableDraftReferences;
+
   const isBasePdfMediaReady =
     !isMastersLoading &&
     !isMetadataLoading &&
@@ -1524,13 +1750,22 @@ export default function PdfView() {
     !isCoPhotosLoading &&
     !isApplicantPhotoLoading &&
     customerProofsReady &&
-    !isProofPhotosDownloading;
-  const isPdfMediaReady = isBasePdfMediaReady && isFieldVerificationReady;
+    !isProofPhotosDownloading &&
+    !isLoadingHistory &&
+    isReferenceDataReady;
+  // A PDF generated without the application's documents would misstate what was submitted.
+  const isPdfMediaReady = isBasePdfMediaReady && isFieldVerificationReady && !documentsLoadError;
   const isPdfPreparationPending =
     !isBasePdfMediaReady ||
     fieldVerificationState.status === 'loading' ||
     (fieldVerificationState.status === 'success' && !isFieldVerificationReady);
-  const pdfPreparationLabel = fieldVerificationState.status === 'loading'
+  const pdfPreparationLabel = isLoadingHistory
+    ? 'Loading Workflow History...'
+    : referenceState.status === 'loading'
+    ? 'Loading Reference Details...'
+    : referenceState.status === 'error' && !canUseEditableDraftReferences
+      ? 'Reference Details unavailable'
+      : fieldVerificationState.status === 'loading'
     ? 'Loading Field Verification...'
     : fieldVerificationState.status === 'error'
       ? 'Field Verification unavailable'
@@ -1723,7 +1958,17 @@ export default function PdfView() {
   // The server copy is created once by RM. Back Office can download the
   // generated view but must not attempt a second upload, which is rejected
   // by the backend with 403.
-  const isBackOfficeView = location.pathname.startsWith('/backoffice');
+  const ensurePdfMutationAuthorized = async () => {
+    if (isBackOfficeView || isViewMode) {
+      throw new Error('This application PDF is in read-only mode.');
+    }
+    const latestEditState = await revalidateApplicationEditState(applicationId, requestedProductDetailsId);
+    if (!isApplicationEditAllowed(latestEditState)) {
+      invalidateApplicationEditState(applicationId, requestedProductDetailsId);
+      throw new Error(getApplicationEditDeniedMessage(latestEditState));
+    }
+    return latestEditState;
+  };
 
   // Generate continuous single long page PDF for local download only
   const handleDownloadPdf = async () => {
@@ -1757,7 +2002,8 @@ export default function PdfView() {
     Boolean(currentRoleCode) &&
     Array.isArray(permissions) &&
     currentRoleCode !== 'MAKER' &&
-    can('DOCUMENTS.EDIT');
+    can('DOCUMENTS.EDIT') &&
+    canMutatePdfActions;
 
   const handleOpenPdfReplacement = () => {
     if (!canReplaceApplicationPdf || isGeneratingPdf || !isPdfMediaReady || pdfOperationLockRef.current) return;
@@ -1773,6 +2019,7 @@ export default function PdfView() {
 
     try {
       await withLoading(async () => {
+        if (isRmContext) await ensurePdfMutationAuthorized();
         const pdf = await generatePdfInstance();
         const fileName = `Loan_Application_${applicationId}.pdf`;
         await saveApplicationPdfToServer(pdf, fileName);
@@ -1797,12 +2044,13 @@ export default function PdfView() {
 
   // Generate PDF and persist file path via ApplicationDocuments API
   const handleSavePdf = async () => {
-    if (!pdfRef.current || isGeneratingPdf || !isPdfMediaReady || isBackOfficeView) return;
+    if (!canMutatePdfActions || !pdfRef.current || isGeneratingPdf || !isPdfMediaReady) return;
     setIsGeneratingPdf(true);
     setIsPdfSaving(true);
 
     try {
       await withLoading(async () => {
+        if (isRmContext) await ensurePdfMutationAuthorized();
         const pdf = await generatePdfInstance();
         const fileName = `Loan_Application_${applicationId}.pdf`;
         await saveApplicationPdfToServer(pdf, fileName);
@@ -2404,9 +2652,7 @@ export default function PdfView() {
   };
 
   const collateralList = resolveCollateralList();
-  const refData = appData.references || appData.sections?.references || {};
   const sourcingData = appData.sourcing || appData.sections?.sourcing || {};
-  const chargesData = appData.scheduleCharges || appData.sections?.scheduleCharges || {};
   const declarationData = appData.declaration || appData.sections?.declaration || {};
 
   const ownership = useMemo(() => {
@@ -2469,11 +2715,8 @@ export default function PdfView() {
 
   const resolvedSourceType = isAgentCreated ? 'Field Agent' : 'RM';
 
-  // Resolved RM Signature & Date
+  // Resolved RM Signature
   const resolvedRMSignature = resolvedRMName || appData.rmName || '-';
-
-  const resolvedRMDate =
-    (!isObsoleteMock(declarationData.ackDate) && declarationData.ackDate) || '-';
 
   const effectiveDocs = downloadedDocs;
 
@@ -2826,28 +3069,72 @@ export default function PdfView() {
     workflowStatus.workflowStatusCode === RM_WORKFLOW_CODES.RETURNED_TO_RM ||
     (!workflowStatus.hasDetailedWorkflowStatus && Number(workflowStatus.legacyStatus) === 6);
 
-  // Load workflow history only for returned application
+  // Load the authoritative customer-level workflow history once per selected
+  // customer. The same result feeds both return remarks and Received by RM.
   useEffect(() => {
-    if (isReturnedApplication && applicationId && workflowHistory.length === 0 && !isLoadingHistory) {
-      let active = true;
-      setIsLoadingHistory(true);
-      rmCustomerService.getApplicationWorkflowHistory(applicationId)
-        .then((history) => {
-          if (active && Array.isArray(history)) {
-            setWorkflowHistory(history);
-          }
-        })
-        .catch((err) => {
-          console.error('Error fetching workflow history in PdfView:', err);
-        })
-        .finally(() => {
-          if (active) setIsLoadingHistory(false);
-        });
+    const requestId = ++workflowHistoryRequestRef.current;
+    let active = true;
+    setWorkflowHistory([]);
+    setWorkflowHistoryError('');
+    setWorkflowHistoryCustomerId('');
+
+    if (!applicationId) {
+      setIsLoadingHistory(false);
       return () => {
         active = false;
       };
     }
-  }, [isReturnedApplication, applicationId, workflowHistory.length, isLoadingHistory]);
+
+    setIsLoadingHistory(true);
+    loadPdfWorkflowHistory(applicationId)
+      .then((history) => {
+        if (!active || requestId !== workflowHistoryRequestRef.current) return;
+        setWorkflowHistory(history);
+        setWorkflowHistoryCustomerId(String(applicationId));
+      })
+      .catch((error) => {
+        if (!active || requestId !== workflowHistoryRequestRef.current) return;
+        setWorkflowHistory([]);
+        setWorkflowHistoryError(error?.message || 'Workflow history could not be loaded.');
+        setWorkflowHistoryCustomerId(String(applicationId));
+      })
+      .finally(() => {
+        if (active && requestId === workflowHistoryRequestRef.current) setIsLoadingHistory(false);
+      });
+
+    return () => {
+      active = false;
+    };
+  }, [applicationId, workflowHistoryRetry, pdfSessionRevision]);
+
+  const hasCurrentWorkflowHistory = workflowHistoryCustomerId === String(applicationId);
+  const historyReceivedDate = hasCurrentWorkflowHistory
+    ? resolveEarliestSubmittedToRmDate(workflowHistory)
+    : null;
+  const confirmedDirectRmCreatedDate = hasCurrentWorkflowHistory
+    && !isLoadingHistory
+    && !workflowHistoryError
+    && ownership.isDirectRm
+    ? getIstCalendarDateString(
+      liveCustomer?.createdAt
+        ?? liveCustomer?.CreatedAt
+        ?? liveCustomer?.createdDate
+        ?? liveCustomer?.CreatedDate,
+    )
+    : null;
+  const isPersistedApplicationPdf = isViewMode
+    || isBackOfficeView
+    || workflowStatus.hasDetailedWorkflowStatus;
+  const draftReceivedDate = !isPersistedApplicationPdf
+    && isRmContext
+    && canMutateApplicationPdf
+    && !isObsoleteMock(declarationData.ackDate)
+    ? getIstCalendarDateString(declarationData.ackDate)
+    : null;
+  const resolvedRMDate = historyReceivedDate
+    || confirmedDirectRmCreatedDate
+    || draftReceivedDate
+    || '-';
 
   const latestReturnRemark = useMemo(() => {
     if (!Array.isArray(workflowHistory) || workflowHistory.length === 0) return null;
@@ -2950,20 +3237,19 @@ export default function PdfView() {
   }, [latestReturnRemark, appData, customerDisplayName]);
 
   const handleOpenResubmitModal = () => {
+    if (!canMutatePdfActions) {
+      setErrorPopup({
+        title: 'Application editing is not available',
+        message: 'This application is locked for workflow changes.',
+        variant: 'error',
+      });
+      return;
+    }
     setResubmitRemarks('');
     setResubmitError(null);
     setResubmitSuccess(false);
     setShowResubmitModal(true);
 
-    if (applicationId && workflowHistory.length === 0 && !isLoadingHistory) {
-      setIsLoadingHistory(true);
-      rmCustomerService.getApplicationWorkflowHistory(applicationId)
-        .then((history) => {
-          if (Array.isArray(history)) setWorkflowHistory(history);
-        })
-        .catch((err) => console.error('Error fetching workflow history:', err))
-        .finally(() => setIsLoadingHistory(false));
-    }
   };
 
   const handleConfirmResubmit = async () => {
@@ -2979,6 +3265,7 @@ export default function PdfView() {
     setIsResubmitting(true);
 
     try {
+      if (isRmContext) await ensurePdfMutationAuthorized();
       const rmContext = getCurrentRMContext();
       const performedByUserId = Number(rmContext?.rmId);
       if (!Number.isFinite(performedByUserId) || performedByUserId <= 0) {
@@ -3007,6 +3294,7 @@ export default function PdfView() {
         throw new Error('Application resubmission could not be confirmed by the server. Please refresh and try again.');
       }
 
+      invalidateApplicationEditState(agentCustomerId, requestedProductDetailsId);
       saveApplication(applicationId, {
         status: confirmedStatus.workflowStatusName || 'Logged to HO',
         rawStatusCode: confirmedStatus.legacyStatus,
@@ -3053,7 +3341,17 @@ export default function PdfView() {
     navigate(ROUTES.SUBMISSION_HISTORY);
   };
 
-  const handleConfirmAndContinue = () => {
+  const handleConfirmAndContinue = async () => {
+    try {
+      if (isRmContext) await ensurePdfMutationAuthorized();
+    } catch (error) {
+      setErrorPopup({
+        title: 'Application editing is not available',
+        message: error?.message || 'This application is locked for PDF workflow changes.',
+        variant: 'error',
+      });
+      return;
+    }
     const nextRoute = location.state?.closeTo || buildApplicationRoute(
       ROUTES.SCHEDULE_CHARGES,
       applicationId,
@@ -3279,6 +3577,99 @@ export default function PdfView() {
         </div>
       )}
 
+      {documentsLoadError && (
+        <div
+          data-cm-bypass-lock
+          role="alert"
+          style={{
+            display: 'flex',
+            alignItems: 'center',
+            justifyContent: 'space-between',
+            gap: '12px',
+            marginBottom: '12px',
+            padding: '9px 12px',
+            border: '1px solid #fecaca',
+            borderRadius: '6px',
+            background: '#fef2f2',
+            color: '#991b1b',
+            fontSize: '12px',
+          }}
+        >
+          <span>{documentsLoadError}</span>
+          <Button
+            variant="secondary"
+            size="sm"
+            onClick={() => setDocumentsRetry((value) => value + 1)}
+            disabled={isGeneratingPdf}
+          >
+            Retry Documents
+          </Button>
+        </div>
+      )}
+
+      {referenceState.status === 'error'
+        && referenceState.productId === selectedReferenceProductId
+        && !canUseEditableDraftReferences && (
+        <div
+          data-cm-bypass-lock
+          role="alert"
+          style={{
+            display: 'flex',
+            alignItems: 'center',
+            justifyContent: 'space-between',
+            gap: '12px',
+            marginBottom: '12px',
+            padding: '9px 12px',
+            border: '1px solid #fecaca',
+            borderRadius: '6px',
+            background: '#fef2f2',
+            color: '#991b1b',
+            fontSize: '12px',
+          }}
+        >
+          <span>{referenceState.error}</span>
+          <Button
+            variant="secondary"
+            size="sm"
+            onClick={() => setReferenceRetry((value) => value + 1)}
+            disabled={isGeneratingPdf}
+          >
+            Retry Reference Details
+          </Button>
+        </div>
+      )}
+
+      {workflowHistoryError
+        && workflowHistoryCustomerId === String(applicationId) && (
+        <div
+          data-cm-bypass-lock
+          role="alert"
+          style={{
+            display: 'flex',
+            alignItems: 'center',
+            justifyContent: 'space-between',
+            gap: '12px',
+            marginBottom: '12px',
+            padding: '9px 12px',
+            border: '1px solid #fecaca',
+            borderRadius: '6px',
+            background: '#fef2f2',
+            color: '#991b1b',
+            fontSize: '12px',
+          }}
+        >
+          <span>{workflowHistoryError} Received by RM date is unavailable.</span>
+          <Button
+            variant="secondary"
+            size="sm"
+            onClick={() => setWorkflowHistoryRetry((value) => value + 1)}
+            disabled={isGeneratingPdf}
+          >
+            Retry Workflow History
+          </Button>
+        </div>
+      )}
+
       <div className="pdf-controls" data-cm-bypass-lock>
         <Button
           variant="secondary"
@@ -3293,7 +3684,7 @@ export default function PdfView() {
             ? pdfPreparationLabel
             : 'Download PDF'}
         </Button>
-        {!isBackOfficeView && (
+        {canMutatePdfActions && (
           <Button onClick={handleSavePdf} disabled={isGeneratingPdf || !isPdfMediaReady}>
             {isGeneratingPdf && isPdfSaving
               ? 'Saving...'
@@ -3319,7 +3710,7 @@ export default function PdfView() {
             Replace Stored PDF
           </Button>
         )}
-        {isReturnedApplication ? (
+        {isReturnedApplication && canMutatePdfActions ? (
           <Button
             variant="primary"
             onClick={handleOpenResubmitModal}
@@ -3327,7 +3718,7 @@ export default function PdfView() {
           >
             Resubmit to Back Office
           </Button>
-        ) : isReviewMode ? (
+        ) : isReviewMode && canMutatePdfActions ? (
           <Button
             variant="primary"
             onClick={handleConfirmAndContinue}
@@ -3358,6 +3749,8 @@ export default function PdfView() {
           }
           defaultDocumentType="APPLICATION_PDF"
           fileNamePrefix={`Loan_Application_${applicationId}`}
+          canMutate={isRmContext ? canMutateApplicationPdf : true}
+          beforeMutation={isRmContext ? ensurePdfMutationAuthorized : undefined}
         />
       )}
 
@@ -4148,20 +4541,27 @@ export default function PdfView() {
               </tr>
             </thead>
             <tbody>
-              {[
-                refData.reference1 || (Array.isArray(refData.references) ? refData.references[0] : null),
-                refData.reference2 || (Array.isArray(refData.references) ? refData.references[1] : null),
-              ]
-                .filter(Boolean)
-                .map((ref, i) => (
-                  <tr key={i}>
+              {referenceRows.length > 0
+                ? referenceRows.map((ref, i) => (
+                  <tr key={ref.applicationReferenceDetailsId || i}>
                     <td>Reference {i + 1}</td>
                     <td>{ref.fullName || '-'}</td>
                     <td>{resolveRelationship(ref.relationship, ref.relationshipName || ref.relationshipWithApplicant)}</td>
                     <td>{ref.mobileNo || '-'}</td>
                     <td>{ref.address || '-'}</td>
                   </tr>
-                ))}
+                ))
+                : (
+                  <tr>
+                    <td colSpan={5}>
+                      {referenceState.status === 'loading'
+                        ? 'Loading Reference Details...'
+                        : referenceState.status === 'error' && !canUseEditableDraftReferences
+                          ? `${referenceState.error} Retry before generating a new PDF.`
+                          : 'No Reference Details available.'}
+                    </td>
+                  </tr>
+                )}
             </tbody>
           </table>
 
@@ -4171,7 +4571,8 @@ export default function PdfView() {
             <tbody>
               <tr>
                 <td className="pdf-row-header" style={{ width: '25%' }}>Admin Fee Status</td>
-                <td>{chargesData.adminFeePaid ? 'Paid' : 'Pending / Not Applicable'}</td>
+                {/* Temporary presentation-only value pending payment integration. */}
+                <td>Paid</td>
               </tr>
             </tbody>
           </table>

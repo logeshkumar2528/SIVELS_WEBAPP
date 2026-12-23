@@ -93,7 +93,7 @@ axiosInstance.interceptors.response.use(
 
         case 409:
         case 429:
-          notifyBlockedResponse(error.response.status, error.response.data);
+          notifyBlockedResponse(error.response.status, error.response.data, { url: requestUrl(config) });
           break;
 
         case 404:

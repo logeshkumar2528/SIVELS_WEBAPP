@@ -1,7 +1,7 @@
 import { apiFetch } from '../../../../../Core/src/api/apiFetch';
 import { API_BASE_URL } from '../../../../../Core/src/api/apiConfig';
 import { getAccessToken } from '../../../../../Core/src/auth/tokenStore';
-import { useEffect, useMemo, useRef, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { useNavigate, useParams, useSearchParams } from 'react-router-dom';
 import { User, Users, FileText, Calendar, Phone, Mail, UserCheck } from 'lucide-react';
 import iconMap from '../../config/iconMap';
@@ -12,12 +12,12 @@ import Select from '../../components/Select/Select';
 import DatePicker from '../../components/DatePicker/DatePicker';
 import { ROUTES } from '../../config/routeConfig';
 import { APPLICATION_WIZARD_STEPS } from '../../config/applicationWizard';
-import { useApplicationDraftStore } from '../../state/ApplicationDraftContext';
+import { useApplicationDraftStore, useApplicationEditState } from '../../state/ApplicationDraftContext';
 import {
   getApplicantCount,
   buildApplicationDisplayId,
   splitFullName,
-  resolveApplicantCustomerProofDocuments,
+  resolvePrimaryApplicantUploadedDocuments,
 } from '../applicationWizard/flowUtils';
 import ErrorPopup from '../../components/ErrorPopup/ErrorPopup';
 import { formatDateTime, normalizeDateOfBirth, serializeDateOfBirth, toIstDateInput } from '../../utils/dateHelper';
@@ -632,61 +632,24 @@ export default function CustomerRegistration() {
   const [religionOptions, setReligionOptions] = useState([]);
 
   useEffect(() => {
+    let active = true;
     ensureApplication(appId);
     if (loadApplicationFromBackend) {
-      loadApplicationFromBackend(appId);
+      loadApplicationFromBackend(appId).then((hydrated) => {
+        if (!active || hasUserEditedRef.current || !hydrated?.mobile) return;
+        setForm((previous) => ({
+          ...previous,
+          applicant: {
+            ...previous.applicant,
+            mobileNo: previous.applicant?.mobileNo || hydrated.mobile,
+          },
+        }));
+      }).catch(() => {
+        // The shared hydration path owns the error state; do not issue a duplicate fallback request.
+      });
     }
+    return () => { active = false; };
   }, [appId, ensureApplication, loadApplicationFromBackend]);
-
-  useEffect(() => {
-    let active = true;
-    async function fetchCustomerDetails() {
-      if (!appId) return;
-      const currentAppData = getApplication(appId);
-      // Skip redundant API call if customer name is already present in hydrated state
-      if (currentAppData?.customerName || currentAppData?.fullName || currentAppData?.applicantName) {
-        return;
-      }
-      try {
-        const baseUrl = API_BASE_URL;
-        const res = await apiFetch(`${baseUrl}/AgentAddCustomer/${appId}`);
-        if (res.ok) {
-          const data = await res.json();
-          const record = Array.isArray(data) ? data[0] : (data?.value ? data.value[0] : data);
-          if (active && record) {
-            const custName = record.fullName || record.customerName || '';
-            saveApplication(appId, {
-              agentCustomerId: record.agentCustomerId || record.AgentCustomerId || appId,
-              customerName: custName,
-              mobile: record.mobileNumber || record.mobile,
-              branch: record.branch,
-              createdDate: record.createdAt || record.createdDate,
-              agentName: record.agentName,
-            });
-            if (!hasUserEditedRef.current) {
-              setForm((prev) => {
-                return {
-                  ...prev,
-                  applicant: {
-                    ...prev.applicant,
-                    mobileNo: record.mobileNumber || record.mobile || prev.applicant.mobileNo,
-                  }
-                };
-              });
-            }
-          }
-        }
-      } catch (err) {
-        console.error('Error fetching customer details for CustomerRegistration:', err);
-      }
-    }
-
-    fetchCustomerDetails();
-
-    return () => {
-      active = false;
-    };
-  }, [appId, getApplication, saveApplication]);
 
   useEffect(() => {
     async function fetchMaster(endpoint, idField, nameField, setState, uniqueValues = false) {
@@ -852,17 +815,19 @@ export default function CustomerRegistration() {
 
   const resolvedApplicationProductDetailsId = useMemo(() => {
     const raw = (
-      appData?.applicationProductDetailsId ??
-      appData?.ApplicationProductDetailsId ??
-      appData?.sections?.productDetails?.applicationProductDetailsId ??
-      appData?.sections?.productDetails?.ApplicationProductDetailsId ??
-      appData?.productDetails?.applicationProductDetailsId ??
-      appData?.productDetails?.ApplicationProductDetailsId ??
+      searchParams.get('applicationProductDetailsId') ||
+      appData?.applicationProductDetailsId ||
+      appData?.ApplicationProductDetailsId ||
+      appData?.sections?.productDetails?.applicationProductDetailsId ||
+      appData?.sections?.productDetails?.ApplicationProductDetailsId ||
+      appData?.productDetails?.applicationProductDetailsId ||
+      appData?.productDetails?.ApplicationProductDetailsId ||
       null
     );
     const num = Number(raw);
     return Number.isFinite(num) && num > 0 ? num : null;
-  }, [appData]);
+  }, [appData, searchParams]);
+  const applicationEditState = useApplicationEditState(appId, resolvedApplicationProductDetailsId);
 
   // Handle application switch or initial load
   useEffect(() => {
@@ -990,6 +955,18 @@ export default function CustomerRegistration() {
   const handleSaveAndContinue = async () => {
     if (isViewMode) {
       navigate(`${ROUTES.ADDRESS_DETAILS.replace(':applicationId', appId)}?mode=view`);
+      return;
+    }
+    if (applicationEditState.applicable && (
+      applicationEditState.loading
+      || applicationEditState.error
+      || applicationEditState.canEditApplication !== true
+    )) {
+      setErrorPopup({
+        title: 'Application editing is not available',
+        message: applicationEditState.applicationReason || applicationEditState.reason || applicationEditState.error || 'Edit permissions could not be confirmed for this application.',
+        variant: 'error',
+      });
       return;
     }
     const validationErrors = validateForm();
@@ -1243,42 +1220,13 @@ export default function CustomerRegistration() {
 
   const applicant = form.applicant;
   const [showDocsModal, setShowDocsModal] = useState(false);
-  const hasCanonicalApplicantAadhaar = Boolean(appData?.sections?.kycDocuments?.applicant?.aadharDocumentPath
-      || appData?.sections?.kycDocuments?.applicant?.AadharDocumentPath
-      || appData?.kycDocuments?.applicant?.aadharDocumentPath
-      || appData?.kycDocuments?.applicant?.AadharDocumentPath);
-  const [applicantAadhaarDocuments, setApplicantAadhaarDocuments] = useState(null);
-  const [applicantAadhaarAvailability, setApplicantAadhaarAvailability] = useState('loading');
-
-  useEffect(() => {
-    if (hasCanonicalApplicantAadhaar) {
-      setApplicantAadhaarDocuments(null);
-      setApplicantAadhaarAvailability('available');
-      return undefined;
-    }
-    if (!appData || !resolvedApplicationProductDetailsId) {
-      setApplicantAadhaarDocuments([]);
-      setApplicantAadhaarAvailability(appData ? 'absent' : 'loading');
-      return undefined;
-    }
-    let active = true;
-    setApplicantAadhaarAvailability('loading');
-    resolveApplicantCustomerProofDocuments({
+  const loadApplicantDocuments = useCallback(
+    () => resolvePrimaryApplicantUploadedDocuments({
       appId,
       applicationProductDetailsId: resolvedApplicationProductDetailsId,
-      categoryAliases: ['Aadhaar', 'Aadhar', 'Aadhaar Card', 'Aadhaar Document'],
-      displayName: 'Aadhaar Document',
-    }).then((documents) => {
-      if (!active) return;
-      setApplicantAadhaarDocuments(documents);
-      setApplicantAadhaarAvailability(documents.length > 0 ? 'available' : 'absent');
-    }).catch(() => {
-      if (!active) return;
-      setApplicantAadhaarDocuments([{ id: 'aadhaar-availability-error', documentTypeCode: 'AADHAAR', documentTypeName: 'Applicant — Aadhaar Document', error: 'Unable to determine Aadhaar availability. Please try again.' }]);
-      setApplicantAadhaarAvailability('error');
-    });
-    return () => { active = false; };
-  }, [appData, appId, hasCanonicalApplicantAadhaar, resolvedApplicationProductDetailsId]);
+    }),
+    [appId, resolvedApplicationProductDetailsId],
+  );
   return (
     <div className="page-container cr-page-root compact-mode">
       <ErrorPopup
@@ -1304,16 +1252,9 @@ export default function CustomerRegistration() {
           </div>
           <div style={{ display: 'flex', alignItems: 'center', gap: '8px' }}>
             <CustomerProofButton appId={appId} appData={appData} />
-            {applicantAadhaarAvailability !== 'absent' && (
-              <Button
-                variant="outline"
-                size="sm"
-                disabled={applicantAadhaarAvailability === 'loading'}
-                onClick={() => setShowDocsModal(true)}
-              >
-                Uploaded Documents
-              </Button>
-            )}
+            <Button variant="outline" size="sm" onClick={() => setShowDocsModal(true)}>
+              Uploaded Documents
+            </Button>
             <Button
               variant="secondary"
               size="sm"
@@ -1332,8 +1273,15 @@ export default function CustomerRegistration() {
 
       <div className="panel cr-form-card">
         <div className="cr-form-body">
-          <ApplicationLockBanner appId={appId} />
-          <fieldset disabled={isViewMode} style={{ border: 0, padding: 0, margin: 0, minWidth: 0, display: 'flex', flexDirection: 'column', gap: '16px' }}>
+          <ApplicationLockBanner
+            appId={appId}
+            applicationProductDetailsId={resolvedApplicationProductDetailsId}
+            editState={applicationEditState}
+          />
+          <fieldset
+            disabled={isViewMode || (applicationEditState.applicable && applicationEditState.canEditApplication !== true)}
+            style={{ border: 0, padding: 0, margin: 0, minWidth: 0, display: 'flex', flexDirection: 'column', gap: '16px' }}
+          >
           <PersonCard
             heading="Applicant Information"
             person={applicant}
@@ -1408,6 +1356,11 @@ export default function CustomerRegistration() {
               icon={ArrowRightIcon ? <ArrowRightIcon size={14} /> : null}
               iconPosition="right"
               onClick={handleSaveAndContinue}
+              disabled={Boolean(
+                !isViewMode
+                && applicationEditState.applicable
+                && (applicationEditState.loading || applicationEditState.error || applicationEditState.canEditApplication !== true)
+              )}
             >
               {isViewMode ? 'Next' : 'Save & Continue'}
             </Button>
@@ -1420,8 +1373,7 @@ export default function CustomerRegistration() {
         onHide={() => setShowDocsModal(false)}
         appData={appData}
         target="applicant"
-        documents={applicantAadhaarDocuments}
-        allowedCategories={['AADHAAR']}
+        documentLoader={loadApplicantDocuments}
       />
     </div>
   );

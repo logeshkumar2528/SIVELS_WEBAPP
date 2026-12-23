@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useMemo, useState } from 'react';
-import { Download, Eye, FileText, FolderOpen, RefreshCw, RotateCcw, X } from 'lucide-react';
+import { Download, Eye, FileText, FolderOpen, RefreshCw } from 'lucide-react';
 import {
   REJECTION_STATUS,
   applicantLabel,
@@ -9,7 +9,6 @@ import {
   getProofs,
   getRejectionsByApplication,
   hasValue,
-  rejectCustomerDocumentProof,
   sameId,
   sortByLatest,
   sortRejectionsByLatest,
@@ -56,7 +55,7 @@ function isImageFile(fileName = '') {
 
 /**
  * Step 02 "Customer Proofs": every active RM-uploaded proof (CustomerDocumentProof) per applicant,
- * grouped by proof category, with View / Download / Verify / Return to RM and resubmission verify.
+ * grouped by proof category, with View / Download actions and verification state.
  */
 export default function CustomerProofVerificationSection({
   agentCustomerId,
@@ -75,7 +74,6 @@ export default function CustomerProofVerificationSection({
   const [loadError, setLoadError] = useState('');
   const [busy, setBusy] = useState(null);
   const [messages, setMessages] = useState({});
-  const [rejectTarget, setRejectTarget] = useState(null);
 
   const load = useCallback(async () => {
     if (!hasValue(agentCustomerId)) return;
@@ -207,45 +205,6 @@ export default function CustomerProofVerificationSection({
       () => verifyRejection(rejection.backOfficeDocumentRejectionId, backOfficeId),
       { successText: 'Corrected proof verified.', reload: true }
     );
-  };
-
-  const handleReject = async (key, proof, title) => {
-    if (readOnly) return;
-    const remarks = (rejectTarget?.remarks || '').trim();
-    if (!remarks) {
-      setRejectTarget((prev) => ({ ...prev, error: 'Rejection remarks are required.' }));
-      return;
-    }
-    const missing = [
-      !hasValue(applicationProductDetailsId) && 'application ID',
-      !hasValue(rmId) && 'RM',
-      !hasValue(backOfficeId) && 'Back Office ID',
-    ].filter(Boolean);
-    if (missing.length > 0) {
-      setRejectTarget((prev) => ({ ...prev, error: `Missing ${missing.join(', ')}. Unable to return this proof.` }));
-      return;
-    }
-    setBusy({ key, action: 'reject' });
-    try {
-      await rejectCustomerDocumentProof({
-        proof,
-        agentCustomerId,
-        rmId,
-        applicationProductDetailsId,
-        backOfficeId,
-        rejectionRemarks: remarks,
-        rejectedDocumentType: 'CUSTOMER_PROOF',
-      });
-      setRejectTarget(null);
-      setMessage(key, 'success', `${title} returned to RM.`);
-      await load();
-      onChanged?.();
-    } catch (err) {
-      const message = await readApiError(err, 'Unable to return this proof.');
-      setRejectTarget((prev) => (prev?.key === key ? { ...prev, error: message } : prev));
-    } finally {
-      setBusy(null);
-    }
   };
 
   const isBusy = (key, action) => busy?.key === key && (!action || busy.action === action);
@@ -426,17 +385,6 @@ export default function CustomerProofVerificationSection({
                                     >
                                       <Download size={14} />
                                     </button>
-                                    {!readOnly && status !== STATUS.RETURNED && (
-                                      <button
-                                        type="button"
-                                        className="bo-cv-doc-action-btn bo-cv-doc-action-btn--return"
-                                        title={status === STATUS.PENDING ? 'Return proof to RM' : 'Reject Again'}
-                                        disabled={Boolean(busy) || rejectTarget?.key === key}
-                                        onClick={() => setRejectTarget({ key, proof, title, remarks: '', error: '' })}
-                                      >
-                                        <RotateCcw size={14} />
-                                      </button>
-                                    )}
                                   </div>
                                 </td>
                               </tr>
@@ -453,96 +401,6 @@ export default function CustomerProofVerificationSection({
         )}
       </div>
 
-      {/* Return Document to RM Modal */}
-      {rejectTarget && (
-        <div
-          className="bo-cv-confirm-modal-backdrop"
-          onClick={() => !isBusy(rejectTarget.key, 'reject') && setRejectTarget(null)}
-        >
-          <div
-            className="bo-cv-confirm-modal-card bo-cv-confirm-modal-dialog"
-            onClick={(e) => e.stopPropagation()}
-            role="dialog"
-            aria-modal="true"
-            aria-labelledby="bo-cpv-reject-title"
-          >
-            <div className="bo-cv-confirm-modal-header">
-              <div className="bo-cv-confirm-modal-icon-badge" style={{ background: '#fef2f2', color: '#dc2626' }}>
-                <RotateCcw size={18} />
-              </div>
-              <div className="bo-cv-confirm-modal-title-group">
-                <h3 id="bo-cpv-reject-title" className="bo-cv-confirm-modal-title">
-                  Return Document to RM
-                </h3>
-                <p className="bo-cv-confirm-modal-subtitle">
-                  Document: {rejectTarget.title}
-                </p>
-              </div>
-              <button
-                type="button"
-                className="bo-cv-confirm-modal-close"
-                onClick={() => setRejectTarget(null)}
-                disabled={isBusy(rejectTarget.key, 'reject')}
-                aria-label="Close modal"
-              >
-                <X size={16} />
-              </button>
-            </div>
-
-            <div className="bo-cv-confirm-modal-body">
-              <p className="bo-cv-confirm-modal-question">
-                Are you sure you want to return this document to the RM?
-              </p>
-
-              <div className="bo-cv-confirm-remarks-block">
-                <label className="bo-cv-confirm-remarks-label" htmlFor="proof-modal-remarks">
-                  Remarks <span style={{ color: '#dc2626' }}>*</span>
-                </label>
-                <textarea
-                  id="proof-modal-remarks"
-                  className={`bo-cv-confirm-remarks-textarea ${rejectTarget.error ? 'is-invalid' : ''}`}
-                  value={rejectTarget.remarks || ''}
-                  onChange={(e) => {
-                    const val = e.target.value;
-                    setRejectTarget((prev) => ({
-                      ...prev,
-                      remarks: val,
-                      error: val.trim() ? '' : prev.error,
-                    }));
-                  }}
-                  placeholder="Enter rejection reason / remarks for RM..."
-                  rows={3}
-                  autoFocus
-                />
-                {rejectTarget.error && (
-                  <div className="bo-cv-confirm-remarks-error">
-                    {rejectTarget.error}
-                  </div>
-                )}
-              </div>
-            </div>
-
-            <div className="bo-cv-confirm-modal-footer">
-              <button
-                type="button"
-                className="bo-cv-confirm-btn-cancel"
-                onClick={() => setRejectTarget(null)}
-                disabled={isBusy(rejectTarget.key, 'reject')}
-              >
-                Cancel
-              </button>
-              <button
-                type="button"
-                className="bo-cv-confirm-btn-reject"
-                onClick={() => handleReject(rejectTarget.key, rejectTarget.proof, rejectTarget.title)}
-                disabled={isBusy(rejectTarget.key, 'reject')}
-              >
-                {isBusy(rejectTarget.key, 'reject') ? 'Sending...' : 'Send to RM'}
-              </button>
-            </div>
-          </div>
-        </div>
-      )}
     </div>
   );
 }

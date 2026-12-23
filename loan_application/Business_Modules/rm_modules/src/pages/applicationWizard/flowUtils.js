@@ -7,7 +7,17 @@ import {
   TAB_USER_KEY,
 } from '../../../../../Core/src/auth/tokenStore';
 import { PERMISSIONS_CHANGED_EVENT } from '../../../../../Core/src/auth/permissions';
+import {
+  agentDocumentCategory,
+  applicationAgentDocumentsPath,
+  findCurrentAgentDocument,
+  getApplicationAgentCustomerDocuments,
+  getApplicationKycRows,
+  isApplicantDocumentAbsence,
+  readApplicationAgentDocuments,
+} from '../../../../../Core/src/services/customerDocumentService';
 import rmCustomerService from '../../services/rmCustomerService';
+import { isExactApplicantDocumentTuple } from '../KycDocuments/kycDocumentState';
 export const KNOWN_DB_ID_FIELDS = [
   'personalInformationId',
   'PersonalInformationId',
@@ -494,10 +504,22 @@ export function isAadhaarDoc(doc) {
 // In-memory session caches to prevent duplicate requests and infinite lookup loops.
 // These caches are never persisted to localStorage/sessionStorage.
 const tupleLookupCache = new Map(); // key = `${session}:${prodDetailsId}:${seq}:${docTypeId}`
-const rawBlobCache = new Map(); // key = `${session}:${url}` -> Promise<{ blob: Blob, isPdf: boolean, mimeType: string }>
-const agentCustDocsCache = new Map(); // key = `${session}:${custId}`
+const rawBlobCache = new Map(); // key = `${session}:${url}` -> { promise, settled, lastUsed }
+const agentCustDocsCache = new Map(); // key = `${session}:${custId}:${prodDetailsId}`
+const customerProofRecordsCache = new Map(); // key = `${session}:${customerId}:${prodDetailsId}`
+const customerProofCategoriesCache = new Map(); // key = `${session}`
+const customerProofMastersCache = new Map(); // key = `${session}`
+const customerProofBlobCache = new Map(); // key = `${session}:${customerId}:${prodDetailsId}:${proofId}:${version}`
+const primaryApplicantDocumentsCache = new Map(); // key = `${session}:${customerId}:${prodDetailsId}`
+const primaryApplicantKycRowsCache = new Map(); // key = `${session}:${prodDetailsId}` -> validated request promise
+const primaryApplicantAgentRowsCache = new Map(); // key = `${session}:${customerId}:${prodDetailsId}` -> validated request promise
+const MAX_CUSTOMER_PROOF_BLOB_CACHE = 24;
+const MAX_DOCUMENT_METADATA_CACHE = 24;
+const MAX_RAW_BLOB_CACHE = 48;
 let activeDocumentSessionKey = null;
 let documentSessionRevision = 0;
+
+export const CUSTOMER_PROOFS_CHANGED_EVENT = 'sivels:rm-customer-proofs-changed';
 
 function readSessionUser() {
   try {
@@ -529,6 +551,13 @@ function getDocumentSessionKey() {
     tupleLookupCache.clear();
     rawBlobCache.clear();
     agentCustDocsCache.clear();
+    customerProofRecordsCache.clear();
+    customerProofCategoriesCache.clear();
+    customerProofMastersCache.clear();
+    customerProofBlobCache.clear();
+    primaryApplicantDocumentsCache.clear();
+    primaryApplicantKycRowsCache.clear();
+    primaryApplicantAgentRowsCache.clear();
     activeDocumentSessionKey = nextKey;
     documentSessionRevision += 1;
   }
@@ -536,10 +565,215 @@ function getDocumentSessionKey() {
   return nextKey;
 }
 
+/** Drops cached Agent document lists for one application product after its documents change. */
+export function invalidateApplicationAgentDocuments(applicationProductDetailsId) {
+  const suffix = `:${String(applicationProductDetailsId)}`;
+  // Download URLs do not consistently carry the product identity, so clear the
+  // session-local raw blob layer rather than risk serving a replaced file.
+  rawBlobCache.clear();
+  for (const key of agentCustDocsCache.keys()) {
+    if (key.endsWith(suffix)) agentCustDocsCache.delete(key);
+  }
+  for (const key of primaryApplicantDocumentsCache.keys()) {
+    if (key.endsWith(suffix)) primaryApplicantDocumentsCache.delete(key);
+  }
+  for (const key of primaryApplicantKycRowsCache.keys()) {
+    if (key.endsWith(suffix)) primaryApplicantKycRowsCache.delete(key);
+  }
+  for (const key of primaryApplicantAgentRowsCache.keys()) {
+    if (key.endsWith(suffix)) primaryApplicantAgentRowsCache.delete(key);
+  }
+}
+
+function customerProofVersionKey(document = {}) {
+  const versionId = document.documentVersionId
+    ?? document.DocumentVersionId
+    ?? document.versionId
+    ?? document.VersionId
+    ?? document.versionNumber
+    ?? document.VersionNumber
+    ?? '';
+  const path = document.filePath ?? document.FilePath ?? document.documentPath ?? document.DocumentPath ?? '';
+  const updated = document.updatedAt ?? document.UpdatedAt ?? document.modifiedAt ?? document.ModifiedAt ?? '';
+  return [versionId, path, updated].map((value) => String(value || '')).join('|');
+}
+
+function cachedCustomerProofRequest(cache, key, factory, sessionKey, sessionRevision) {
+  const existing = cache.get(key);
+  if (existing) {
+    if (existing.__sivelsCacheState) existing.__sivelsCacheState.lastUsed = Date.now();
+    return existing;
+  }
+
+  let request;
+  const cacheState = { settled: false, lastUsed: Date.now() };
+  request = Promise.resolve()
+    .then(factory)
+    .then((value) => {
+      if (documentSessionRevision !== sessionRevision || getDocumentSessionKey() !== sessionKey) {
+        if (cache.get(key) === request) cache.delete(key);
+        return null;
+      }
+      return value;
+    })
+    .catch((error) => {
+      if (cache.get(key) === request) cache.delete(key);
+      throw error;
+    });
+  request.__sivelsCacheState = cacheState;
+  request.then(
+    () => {
+      cacheState.settled = true;
+      trimSettledPromiseCache(cache, MAX_DOCUMENT_METADATA_CACHE);
+    },
+    () => {
+      cacheState.settled = true;
+      trimSettledPromiseCache(cache, MAX_DOCUMENT_METADATA_CACHE);
+    },
+  );
+  cache.set(key, request);
+  trimSettledPromiseCache(cache, MAX_DOCUMENT_METADATA_CACHE);
+  return request;
+}
+
+function trimSettledPromiseCache(cache, maxEntries) {
+  if (cache.size <= maxEntries) return;
+  const evictable = [...cache.entries()]
+    .filter(([, request]) => request?.__sivelsCacheState?.settled)
+    .sort(([, left], [, right]) => (
+      left.__sivelsCacheState.lastUsed - right.__sivelsCacheState.lastUsed
+    ));
+  while (cache.size > maxEntries && evictable.length > 0) {
+    const [key] = evictable.shift();
+    cache.delete(key);
+  }
+}
+
+function setBoundedAgentDocumentCache(key, value) {
+  agentCustDocsCache.delete(key);
+  agentCustDocsCache.set(key, value);
+  while (agentCustDocsCache.size > MAX_DOCUMENT_METADATA_CACHE) {
+    const oldestKey = agentCustDocsCache.keys().next().value;
+    if (oldestKey === undefined) break;
+    agentCustDocsCache.delete(oldestKey);
+  }
+}
+
+/** Loads validated Customer Proof metadata without downloading file content. */
+export async function loadCustomerProofMetadata({ appId, applicationProductDetailsId, includeProofMasters = false }) {
+  const sessionKey = getDocumentSessionKey();
+  const sessionRevision = documentSessionRevision;
+  const recordKey = `${sessionKey}:${String(appId ?? '')}:${String(applicationProductDetailsId ?? '')}`;
+  const recordsPromise = cachedCustomerProofRequest(
+    customerProofRecordsCache,
+    recordKey,
+    () => rmCustomerService.getApplicationCustomerProofs({
+      agentCustomerId: appId,
+      applicationProductDetailsId,
+    }),
+    sessionKey,
+    sessionRevision,
+  );
+  const categoriesPromise = cachedCustomerProofRequest(
+    customerProofCategoriesCache,
+    sessionKey,
+    () => rmCustomerService.getProofCategories(),
+    sessionKey,
+    sessionRevision,
+  );
+  const proofMastersPromise = includeProofMasters
+    ? cachedCustomerProofRequest(
+      customerProofMastersCache,
+      sessionKey,
+      () => rmCustomerService.getProofsByCategory(),
+      sessionKey,
+      sessionRevision,
+    )
+    : Promise.resolve([]);
+
+  const [records, categories, proofMasters] = await Promise.all([
+    recordsPromise,
+    categoriesPromise.catch(() => []),
+    proofMastersPromise.catch(() => []),
+  ]);
+  if (documentSessionRevision !== sessionRevision || getDocumentSessionKey() !== sessionKey) return null;
+  return {
+    records: Array.isArray(records) ? records : [],
+    categories: Array.isArray(categories) ? categories : [],
+    proofMasters: Array.isArray(proofMasters) ? proofMasters : [],
+  };
+}
+
+/** Shares successful authenticated Customer Proof blobs while retaining per-consumer URL ownership. */
+export async function downloadCustomerProofWithMeta(document = {}) {
+  const proofId = document.id
+    ?? document.customerDocumentProofId
+    ?? document.CustomerDocumentProofId;
+  if (proofId === undefined || proofId === null || proofId === '') return null;
+
+  const sessionKey = getDocumentSessionKey();
+  const sessionRevision = documentSessionRevision;
+  const customerId = document.agentCustomerId ?? document.AgentCustomerId ?? '';
+  const productId = document.applicationProductDetailsId ?? document.ApplicationProductDetailsId ?? '';
+  const cacheKey = `${sessionKey}:${customerId}:${productId}:${proofId}:${customerProofVersionKey(document)}`;
+  const cached = customerProofBlobCache.get(cacheKey);
+  if (cached) {
+    cached.lastUsed = Date.now();
+    const result = await cached.promise;
+    return documentSessionRevision === sessionRevision && getDocumentSessionKey() === sessionKey ? result : null;
+  }
+
+  let request;
+  request = Promise.resolve()
+    .then(() => rmCustomerService.downloadApplicationCustomerProof(proofId))
+    .then((result) => {
+      if (!result?.blob || result.blob.size === 0) throw new Error('The uploaded document is empty.');
+      return result;
+    })
+    .catch((error) => {
+      if (customerProofBlobCache.get(cacheKey)?.promise === request) customerProofBlobCache.delete(cacheKey);
+      throw error;
+    });
+  customerProofBlobCache.set(cacheKey, { promise: request, lastUsed: Date.now() });
+  if (customerProofBlobCache.size > MAX_CUSTOMER_PROOF_BLOB_CACHE) {
+    const oldest = [...customerProofBlobCache.entries()]
+      .sort(([, left], [, right]) => left.lastUsed - right.lastUsed)[0]?.[0];
+    if (oldest) customerProofBlobCache.delete(oldest);
+  }
+  const result = await request;
+  return documentSessionRevision === sessionRevision && getDocumentSessionKey() === sessionKey ? result : null;
+}
+
+export function invalidateApplicationCustomerProofMetadata(customerId, applicationProductDetailsId, proofId = null) {
+  const suffix = `:${String(customerId ?? '')}:${String(applicationProductDetailsId ?? '')}`;
+  for (const key of customerProofRecordsCache.keys()) {
+    if (key.endsWith(suffix)) customerProofRecordsCache.delete(key);
+  }
+  for (const key of customerProofBlobCache.keys()) {
+    if (proofId !== null && proofId !== undefined && proofId !== '' && !key.includes(`:${String(proofId)}:`)) continue;
+    if (key.includes(suffix)) customerProofBlobCache.delete(key);
+  }
+  for (const key of primaryApplicantDocumentsCache.keys()) {
+    if (key.includes(suffix)) primaryApplicantDocumentsCache.delete(key);
+  }
+  if (typeof window !== 'undefined') {
+    window.dispatchEvent(new CustomEvent(CUSTOMER_PROOFS_CHANGED_EVENT, {
+      detail: { customerId, applicationProductDetailsId, proofId },
+    }));
+  }
+}
+
 function clearDocumentCaches() {
   tupleLookupCache.clear();
   rawBlobCache.clear();
   agentCustDocsCache.clear();
+  customerProofRecordsCache.clear();
+  customerProofCategoriesCache.clear();
+  customerProofMastersCache.clear();
+  customerProofBlobCache.clear();
+    primaryApplicantDocumentsCache.clear();
+  primaryApplicantKycRowsCache.clear();
+  primaryApplicantAgentRowsCache.clear();
   activeDocumentSessionKey = null;
   documentSessionRevision += 1;
 }
@@ -590,7 +824,14 @@ export async function fetchApplicantDocumentTuple(finalBaseUrl, prodDetailsId, s
         { headers }
       );
       if (tupleRes.status === 404) {
-        // Expected empty state when document is not uploaded
+        // The confirmed "no active document" answer is a cached empty state; any other 404
+        // is a failure and is not cached.
+        if (isApplicantDocumentAbsence(404, await tupleRes.clone().json().catch(() => null))) return null;
+        tupleLookupCache.delete(cacheKey);
+        return null;
+      }
+      if (!tupleRes.ok) {
+        tupleLookupCache.delete(cacheKey);
         return null;
       }
       if (tupleRes.ok) {
@@ -609,6 +850,29 @@ export async function fetchApplicantDocumentTuple(finalBaseUrl, prodDetailsId, s
             );
           }
         } else {
+          if (!loadPreview) {
+            return {
+              id: `application-${prodDetailsId}-${seq}-${resolvedTypeId}`,
+              applicationProductDetailsId: prodDetailsId,
+              applicantSequence: seq,
+              documentTypeId: resolvedTypeId,
+              documentTypeName: documentCategory,
+              fileName: `${documentCategory || 'document'}`,
+              downloadDocument: () => {
+                const token = getAccessToken();
+                return resolveFinancialDocument({
+                  appData,
+                  appId,
+                  applicationProductDetailsId: prodDetailsId,
+                  sequence: seq,
+                  documentTypeId: resolvedTypeId,
+                  documentCategory,
+                  baseUrl: finalBaseUrl,
+                  headers: token ? { Authorization: `Bearer ${token}` } : {},
+                });
+              },
+            };
+          }
           const blob = await tupleRes.blob();
           if (blob && blob.size > 0) {
             return { blob, mimeType: blob.type || 'image/jpeg' };
@@ -616,7 +880,8 @@ export async function fetchApplicantDocumentTuple(finalBaseUrl, prodDetailsId, s
         }
       }
     } catch {
-      // Ignore network errors
+      // A network failure is not an empty state; leave it uncached.
+      tupleLookupCache.delete(cacheKey);
     }
     return null;
   })();
@@ -808,7 +1073,9 @@ async function loadRawDocumentMeta(
 ) {
   if (!url) return null;
   const cacheKey = `${sessionKey}:${url}`;
-  if (!rawBlobCache.has(cacheKey)) {
+  let entry = rawBlobCache.get(cacheKey);
+  if (!entry) {
+    entry = { promise: null, settled: false, lastUsed: Date.now() };
     const fetchPromise = (async () => {
       try {
         const res = await apiFetch(url, { headers });
@@ -832,11 +1099,322 @@ async function loadRawDocumentMeta(
         return null;
       }
     })();
-    rawBlobCache.set(cacheKey, fetchPromise);
+    entry.promise = fetchPromise.then((result) => {
+      entry.settled = true;
+      if (!result && rawBlobCache.get(cacheKey) === entry) rawBlobCache.delete(cacheKey);
+      trimRawBlobCache();
+      return result;
+    }, (error) => {
+      entry.settled = true;
+      if (rawBlobCache.get(cacheKey) === entry) rawBlobCache.delete(cacheKey);
+      trimRawBlobCache();
+      throw error;
+    });
+    rawBlobCache.set(cacheKey, entry);
+    trimRawBlobCache();
   }
 
-  const meta = await rawBlobCache.get(cacheKey);
+  entry.lastUsed = Date.now();
+  const meta = await entry.promise;
   return documentSessionRevision === sessionRevision && getDocumentSessionKey() === sessionKey ? meta : null;
+}
+
+function trimRawBlobCache() {
+  if (rawBlobCache.size <= MAX_RAW_BLOB_CACHE) return;
+  const evictable = [...rawBlobCache.entries()]
+    .filter(([, entry]) => entry?.settled)
+    .sort(([, left], [, right]) => left.lastUsed - right.lastUsed);
+  while (rawBlobCache.size > MAX_RAW_BLOB_CACHE && evictable.length > 0) {
+    const [key] = evictable.shift();
+    rawBlobCache.delete(key);
+  }
+}
+
+function fileNameFromPath(path, fallback) {
+  const value = String(path || '').replace(/\\/g, '/').split('/').pop();
+  return value || fallback;
+}
+
+function normalizeViewerStoragePath(value) {
+  const cleanPath = String(value || '').trim().replace(/\\/g, '/').replace(/^\/+/, '');
+  if (!cleanPath || /^https?:\/\//i.test(cleanPath) || cleanPath.startsWith('UploadedFiles/')) return cleanPath;
+  return cleanPath.startsWith('KYCDocuments/') || cleanPath.startsWith('AgentCustomers/')
+    ? `UploadedFiles/${cleanPath}`
+    : cleanPath;
+}
+
+function loadUploadedDocumentPreview({ path, fileName, agentCustomerDocumentId = null }) {
+  const token = getAccessToken();
+  const headers = token ? { Authorization: `Bearer ${token}` } : {};
+  if (agentCustomerDocumentId !== null && agentCustomerDocumentId !== undefined && agentCustomerDocumentId !== '') {
+    return fetchDocumentBlobWithMeta(
+      `${API_BASE_URL}/AgentCustomerDocument/download/${encodeURIComponent(agentCustomerDocumentId)}`,
+      headers,
+      fileName,
+    );
+  }
+  const serverPath = normalizeViewerStoragePath(path);
+  if (!serverPath) return null;
+  const downloadUrl = /^https?:\/\//i.test(serverPath)
+    ? serverPath
+    : `${API_BASE_URL}/ApplicationKYCDocuments/download?path=${encodeURIComponent(serverPath)}`;
+  return fetchDocumentBlobWithMeta(downloadUrl, headers, fileName);
+}
+
+function canonicalIdentityDocuments(row, productId) {
+  if (!row) return [];
+  const definitions = [
+    ['PROFILE', 'Profile Image', row.profileImagePath ?? row.ProfileImagePath],
+    ['AADHAAR', 'Aadhaar Card', row.aadharDocumentPath ?? row.AadharDocumentPath],
+    ['PAN', 'PAN Card', row.panCardPath ?? row.PanCardPath],
+  ];
+  return definitions.flatMap(([code, name, path]) => {
+    if (!path || !String(path).trim()) return [];
+    const fileName = fileNameFromPath(path, name);
+    return [{
+      id: `kyc-${productId}-0-${code}`,
+      applicationProductDetailsId: productId,
+      applicantSequence: 0,
+      documentTypeCode: code,
+      documentTypeName: name,
+      filePath: path,
+      fileName,
+      isOriginal: true,
+      isLatest: true,
+      isCurrent: true,
+      status: 'Active',
+      downloadDocument: () => {
+        return loadUploadedDocumentPreview({ path, fileName });
+      },
+    }];
+  });
+}
+
+function currentAgentDocuments(documents, productId) {
+  if (!Array.isArray(documents)) return [];
+  const current = new Map();
+  documents
+    .filter((document) => {
+      if (!document || document.isActive === false) return false;
+      const sequence = document.applicantSequence ?? document.ApplicantSequence;
+      return sequence === undefined || sequence === null || Number(sequence) === 0;
+    })
+    .forEach((document) => {
+      const id = document.agentCustomerDocumentId ?? document.AgentCustomerDocumentId ?? document.id;
+      const resolved = findCurrentAgentDocument(documents, id, { applicationProductDetailsId: productId });
+      if (resolved?.agentCustomerDocumentId) current.set(String(resolved.agentCustomerDocumentId), resolved);
+    });
+  return [...current.values()];
+}
+
+function agentViewerDocument(document, productId) {
+  const category = agentDocumentCategory(document) || 'OTHER';
+  const path = document.filePath ?? document.FilePath ?? document.documentPath ?? document.DocumentPath ?? '';
+  if (!path) return null;
+  const fileName = document.fileName ?? document.FileName ?? fileNameFromPath(path, 'Uploaded Document');
+  const id = document.agentCustomerDocumentId ?? document.AgentCustomerDocumentId ?? document.id;
+  return {
+    id: `agent-${id}`,
+    agentCustomerDocumentId: id,
+    applicationProductDetailsId: productId,
+    applicantSequence: 0,
+    documentTypeCode: category,
+    documentTypeName: document.documentTypeName || document.DocumentTypeName || document.customerDocumentTypeName || document.CustomerDocumentTypeName || 'Uploaded Document',
+    filePath: path,
+    fileName,
+    isOriginal: !document.originalAgentCustomerDocumentId,
+    isLatest: true,
+    isCurrent: true,
+    status: 'Active',
+    downloadDocument: () => {
+      return loadUploadedDocumentPreview({ path, fileName, agentCustomerDocumentId: id });
+    },
+  };
+}
+
+/**
+ * Reconstructs the current primary-applicant document list for the read-only wizard viewer.
+ * The KYC identity row and exact financial tuples win by category; Agent rows fill only
+ * categories not held by the application KYC records. No co-applicant rows are included.
+ */
+export async function resolvePrimaryApplicantUploadedDocuments({
+  appId,
+  applicationProductDetailsId,
+}) {
+  const customerId = Number(appId);
+  const productId = Number(applicationProductDetailsId);
+  if (!Number.isInteger(customerId) || customerId <= 0 || !Number.isInteger(productId) || productId <= 0) return [];
+
+  const sessionKey = getDocumentSessionKey();
+  const sessionRevision = documentSessionRevision;
+  const cacheKey = `${sessionKey}:${customerId}:${productId}`;
+  const existing = primaryApplicantDocumentsCache.get(cacheKey);
+  if (existing) {
+    if (existing.__sivelsCacheState) existing.__sivelsCacheState.lastUsed = Date.now();
+    return existing;
+  }
+
+  let request;
+  request = Promise.resolve().then(async () => {
+    const kycRowsPromise = cachedCustomerProofRequest(
+      primaryApplicantKycRowsCache,
+      `${sessionKey}:${productId}`,
+      async () => {
+        const rows = await getApplicationKycRows(productId);
+        return (Array.isArray(rows) ? rows : []).filter((row) => (
+          row
+          && Number(row.applicationProductDetailsId ?? row.ApplicationProductDetailsId) === productId
+        ));
+      },
+      sessionKey,
+      sessionRevision,
+    );
+    const agentRowsCacheKey = `${sessionKey}:${customerId}:${productId}`;
+    const existingAgentRows = agentCustDocsCache.get(agentRowsCacheKey);
+    const agentRowsPromise = Array.isArray(existingAgentRows)
+      ? Promise.resolve(existingAgentRows)
+      : cachedCustomerProofRequest(
+        primaryApplicantAgentRowsCache,
+        agentRowsCacheKey,
+        async () => {
+          const rows = await getApplicationAgentCustomerDocuments(customerId, productId);
+          if (documentSessionRevision !== sessionRevision || getDocumentSessionKey() !== sessionKey) return null;
+          setBoundedAgentDocumentCache(agentRowsCacheKey, rows);
+          return rows;
+        },
+        sessionKey,
+        sessionRevision,
+      );
+    const proofCategoriesPromise = cachedCustomerProofRequest(
+      customerProofCategoriesCache,
+      sessionKey,
+      () => rmCustomerService.getProofCategories(),
+      sessionKey,
+      sessionRevision,
+    ).catch(() => []);
+    const [kycRows, agentRows, proofCategories] = await Promise.all([
+      kycRowsPromise,
+      agentRowsPromise,
+      proofCategoriesPromise,
+    ]);
+
+    if (documentSessionRevision !== sessionRevision || getDocumentSessionKey() !== sessionKey) return null;
+
+    const kycRowsForProduct = (Array.isArray(kycRows) ? kycRows : []).filter((row) => (
+      row && row.isActive !== false && row.IsActive !== false
+      && Number(row.applicationProductDetailsId ?? row.ApplicationProductDetailsId) === productId
+      && Number(row.applicantSequence ?? row.ApplicantSequence) === 0
+    ));
+    const identityRows = kycRowsForProduct.filter((row) => Boolean(
+      row.profileImagePath || row.ProfileImagePath
+      || row.aadharDocumentPath || row.AadharDocumentPath
+      || row.panCardPath || row.PanCardPath
+    ));
+    // Multiple active identity rows are ambiguous; never guess one and show another version.
+    const identityRow = identityRows.length === 1 ? identityRows[0] : null;
+    const documents = canonicalIdentityDocuments(identityRow, productId);
+    const identityPaths = new Set(documents.map((document) => String(document.filePath).replace(/\\/g, '/')));
+    const manualPath = identityRow ? (identityRow.documentPath ?? identityRow.DocumentPath ?? '') : '';
+    String(manualPath || '').split(',').map((path) => path.trim()).filter(Boolean).forEach((path, index) => {
+      const normalizedPath = path.replace(/\\/g, '/');
+      if (identityPaths.has(normalizedPath)) return;
+      const fileName = fileNameFromPath(normalizedPath, `Manual Document ${index + 1}`);
+      documents.push({
+        id: `kyc-${productId}-0-manual-${index}`,
+        applicationProductDetailsId: productId,
+        applicantSequence: 0,
+        documentTypeCode: 'MANUAL',
+        documentTypeName: 'Manual Document',
+        filePath: normalizedPath,
+        fileName,
+        isOriginal: true,
+        isLatest: true,
+        isCurrent: true,
+        status: 'Active',
+        downloadDocument: () => {
+          return loadUploadedDocumentPreview({ path: normalizedPath, fileName });
+        },
+      });
+    });
+    const covered = new Set(documents.map((document) => document.documentTypeCode));
+
+    const typeRows = Array.isArray(proofCategories) ? proofCategories : [];
+    const typeId = (name) => {
+      const row = typeRows.find((candidate) => String(candidate.documentTypeName || candidate.DocumentTypeName || '').toLowerCase().includes(name));
+      return row?.documentTypeId ?? row?.DocumentTypeId ?? null;
+    };
+
+    for (const [category, label, typeName] of [
+      ['SALARY_SLIP', 'Salary Slip / Income Sheet', 'salary'],
+      ['BANK_STATEMENT', 'Bank Statement', 'bank'],
+    ]) {
+      const resolvedTypeId = typeId(typeName);
+      const sourceRow = kycRowsForProduct.find((row) => (
+        Boolean(row.documentPath || row.DocumentPath || row.filePath || row.FilePath)
+        && (
+          (resolvedTypeId && Number(row.documentTypeId ?? row.DocumentTypeId) === Number(resolvedTypeId))
+          || (!resolvedTypeId && String(row.documentTypeCode ?? row.DocumentTypeCode ?? row.documentTypeName ?? row.DocumentTypeName ?? '').toLowerCase().includes(typeName))
+        )
+      ));
+      const sourcePath = sourceRow?.documentPath ?? sourceRow?.DocumentPath ?? sourceRow?.filePath ?? sourceRow?.FilePath;
+      if (sourceRow && sourcePath) {
+        const fileName = fileNameFromPath(sourcePath, label);
+        documents.push({
+          id: sourceRow.applicationKYCDocumentId ?? sourceRow.ApplicationKYCDocumentId ?? `kyc-${productId}-0-${category}`,
+          applicationProductDetailsId: productId,
+          applicantSequence: 0,
+          documentTypeId: resolvedTypeId,
+          documentTypeCode: category,
+          documentTypeName: label,
+          filePath: sourcePath,
+          fileName,
+          isOriginal: true,
+          isLatest: true,
+          isCurrent: true,
+          status: 'Active',
+          downloadDocument: () => {
+            return loadUploadedDocumentPreview({ path: sourcePath, fileName });
+          },
+        });
+        covered.add(category);
+      }
+    }
+
+    currentAgentDocuments(agentRows, productId).forEach((row) => {
+      const category = agentDocumentCategory(row) || 'OTHER';
+      if (covered.has(category)) return;
+      const document = agentViewerDocument(row, productId);
+      if (document) {
+        documents.push(document);
+      }
+    });
+
+    return documents;
+  }).then((value) => {
+    if (documentSessionRevision !== sessionRevision || getDocumentSessionKey() !== sessionKey) {
+      if (primaryApplicantDocumentsCache.get(cacheKey) === request) primaryApplicantDocumentsCache.delete(cacheKey);
+      return null;
+    }
+    return value || [];
+  }).catch((error) => {
+    if (primaryApplicantDocumentsCache.get(cacheKey) === request) primaryApplicantDocumentsCache.delete(cacheKey);
+    throw error;
+  });
+  const cacheState = { settled: false, lastUsed: Date.now() };
+  request.__sivelsCacheState = cacheState;
+  request.then(
+    () => {
+      cacheState.settled = true;
+      trimSettledPromiseCache(primaryApplicantDocumentsCache, MAX_DOCUMENT_METADATA_CACHE);
+    },
+    () => {
+      cacheState.settled = true;
+      trimSettledPromiseCache(primaryApplicantDocumentsCache, MAX_DOCUMENT_METADATA_CACHE);
+    },
+  );
+  primaryApplicantDocumentsCache.set(cacheKey, request);
+  trimSettledPromiseCache(primaryApplicantDocumentsCache, MAX_DOCUMENT_METADATA_CACHE);
+  return request;
 }
 
 /**
@@ -847,9 +1425,9 @@ async function loadRawDocumentMeta(
  * 1. Application-Level Tuple (Authoritative Replacement / Resubmitted Document):
  *    GET /ApplicationKYCDocuments/applicant-document?applicationProductDetailsId={id}&applicantSequence={seq}&documentTypeId={typeId}
  *    If tuple exists and has documentPath -> download via /ApplicationKYCDocuments/download?path={cleanPath}
- * 2. Initial Draft Fallback (ONLY if tuple is 404 / not yet created):
- *    GET /AgentCustomerDocument/bycustomer/{customerId}
- *    Match sequence and documentTypeId / document category.
+ * 2. Agent document fallback (primary applicant only, ONLY if tuple is 404 / not yet created):
+ *    GET /AgentCustomerDocument/bycustomer/{customerId}?applicationProductDetailsId={id}
+ *    Match documentTypeId / document category.
  * 3. Fallback: null (Displays "Document not available")
  */
 export async function resolveFinancialDocument({
@@ -861,6 +1439,7 @@ export async function resolveFinancialDocument({
   documentCategory = '', // 'Salary Slip' | 'Bank Statement'
   baseUrl = '',
   headers = {},
+  loadPreview = true,
 }) {
   const finalBaseUrl = (baseUrl || API_BASE_URL).replace(/\/$/, '');
   const seq = Number(sequence) || 0;
@@ -892,15 +1471,37 @@ export async function resolveFinancialDocument({
         const contentType = tupleRes.headers.get('content-type') || '';
         if (contentType.includes('application/json')) {
           const tupleDoc = await tupleRes.json();
+          // The endpoint always returns the tuple's ownership fields; a row for another
+          // product, applicant or type leaves the document state unknown.
+          if (!isExactApplicantDocumentTuple(tupleDoc, prodDetailsId, seq, resolvedTypeId)) return null;
           const docPath = tupleDoc?.documentPath || tupleDoc?.DocumentPath || tupleDoc?.filePath || tupleDoc?.FilePath;
           if (docPath) {
             const cleanPath = String(docPath).replace(/^[\\/]+/, '').replace(/\\/g, '/');
-            const docResult = await fetchDocumentBlobWithMeta(
-              `${finalBaseUrl}/ApplicationKYCDocuments/download?path=${encodeURIComponent(cleanPath)}`,
+            const downloadUrl = `${finalBaseUrl}/ApplicationKYCDocuments/download?path=${encodeURIComponent(cleanPath)}`;
+            if (!loadPreview) {
+              const fileName = String(docPath).replace(/\\/g, '/').split('/').pop() || `${documentCategory || 'document'}`;
+              return {
+                id: `application-${prodDetailsId}-${seq}-${resolvedTypeId}`,
+                applicationProductDetailsId: prodDetailsId,
+                applicantSequence: seq,
+                documentTypeId: resolvedTypeId,
+                documentPath: docPath,
+                filePath: docPath,
+                fileName,
+                documentTypeName: documentCategory,
+                downloadDocument: () => {
+                  const token = getAccessToken();
+                  return fetchDocumentBlobWithMeta(downloadUrl, token ? { Authorization: `Bearer ${token}` } : {}, fileName);
+                },
+              };
+            }
+            // A canonical document that fails to download is reported as unavailable; an
+            // older Agent document is never shown in its place.
+            return fetchDocumentBlobWithMeta(
+              downloadUrl,
               headers,
               docPath
             );
-            if (docResult) return docResult;
           }
         } else {
           const blob = await tupleRes.blob();
@@ -912,16 +1513,20 @@ export async function resolveFinancialDocument({
             return { url: URL.createObjectURL(typedBlob), isPdf, mimeType };
           }
         }
-      } else if (tupleRes.status !== 404) {
-        // If non-404 error (e.g. 500), do not silently fallback to stale agent docs
+      } else if (!isApplicantDocumentAbsence(tupleRes.status, await tupleRes.clone().json().catch(() => null))) {
+        // Only the confirmed "no active document" 404 permits the Agent fallback; any other
+        // failure (another 404, 401/403, 5xx) must not show a possibly outdated Agent document.
         return null;
       }
     } catch (err) {
+      // The tuple state is unknown, so the Agent document must not be shown in its place.
       console.warn(`Error resolving application tuple for seq ${seq}, type ${resolvedTypeId}:`, err);
+      return null;
     }
   }
 
-  // Priority 2: Initial Draft Fallback (Agent customer document) ONLY if tuple not found (404 or missing prodId)
+  // Priority 2: Agent customer document for the selected product, ONLY if the tuple was not found.
+  // Agent documents belong to the primary applicant only and are never used for co-applicants.
   const customerId =
     appId ||
     appData?.agentCustomerId ||
@@ -929,21 +1534,24 @@ export async function resolveFinancialDocument({
     appData?.customerId ||
     appData?.CustomerId ||
     null;
+  const agentDocumentsPath = seq === 0 ? applicationAgentDocumentsPath(customerId, prodDetailsId) : null;
 
-  if (customerId) {
+  if (agentDocumentsPath) {
     try {
-      const customerCacheKey = `${sessionKey}:${String(customerId)}`;
+      const customerCacheKey = `${sessionKey}:${String(customerId)}:${String(prodDetailsId)}`;
       let custDocs = agentCustDocsCache.get(customerCacheKey);
-      if (!custDocs) {
-        const agentDocRes = await apiFetch(`${finalBaseUrl}/AgentCustomerDocument/bycustomer/${encodeURIComponent(customerId)}`, { headers });
-        if (agentDocRes.ok) {
-          const data = await agentDocRes.json();
-          custDocs = Array.isArray(data) ? data : (data?.value ?? data?.data ?? []);
-          if (documentSessionRevision !== sessionRevision || getDocumentSessionKey() !== sessionKey) return null;
-          agentCustDocsCache.set(customerCacheKey, custDocs);
-        } else {
-          custDocs = [];
-        }
+      if (!Array.isArray(custDocs)) {
+        const sharedRowsPromise = primaryApplicantAgentRowsCache.get(customerCacheKey);
+        if (sharedRowsPromise) custDocs = await sharedRowsPromise;
+      }
+      if (!Array.isArray(custDocs)) {
+        const agentDocRes = await apiFetch(`${finalBaseUrl}${agentDocumentsPath}`, { headers });
+        // A failed or unreadable list is not cached and never treated as "no documents".
+        if (!agentDocRes.ok) return null;
+        const data = await agentDocRes.json();
+        custDocs = readApplicationAgentDocuments(data, customerId, prodDetailsId);
+        if (documentSessionRevision !== sessionRevision || getDocumentSessionKey() !== sessionKey) return null;
+        setBoundedAgentDocumentCache(customerCacheKey, custDocs);
       }
 
       if (documentSessionRevision !== sessionRevision || getDocumentSessionKey() !== sessionKey) return null;
@@ -964,12 +1572,12 @@ export async function resolveFinancialDocument({
             return true;
           }
 
-          // Category name match fallback
+          // Category match: Agent rows may carry only the CustomerDocumentTypeMaster
+          // identity (customerDocumentTypeId / customerDocumentTypeName) with documentTypeId null.
           if (normalizedCategory) {
-            const dName = String(d.documentTypeName || d.documentName || d.name || '').toLowerCase();
-            const dCode = String(d.documentTypeCode || d.code || '').toLowerCase();
-            if (normalizedCategory.includes('salary') && (dName.includes('salary') || dCode.includes('salary') || dName.includes('income'))) return true;
-            if (normalizedCategory.includes('bank') && (dName.includes('bank') || dCode.includes('bank') || dName.includes('statement'))) return true;
+            const category = agentDocumentCategory(d);
+            if (normalizedCategory.includes('salary') && category === 'SALARY_SLIP') return true;
+            if (normalizedCategory.includes('bank') && category === 'BANK_STATEMENT') return true;
           }
 
           return false;
@@ -979,8 +1587,27 @@ export async function resolveFinancialDocument({
           const docPath = matched.documentPath || matched.DocumentPath || matched.filePath || matched.FilePath;
           if (docPath) {
             const cleanPath = String(docPath).replace(/^[\\/]+/, '').replace(/\\/g, '/');
+            const downloadUrl = `${finalBaseUrl}/ApplicationKYCDocuments/download?path=${encodeURIComponent(cleanPath)}`;
+            if (!loadPreview) {
+              const fileName = String(docPath).replace(/\\/g, '/').split('/').pop() || `${documentCategory || 'document'}`;
+              return {
+                ...matched,
+                id: matched.id ?? matched.documentId ?? matched.DocumentId ?? `agent-${customerId}-${prodDetailsId}-${seq}-${resolvedTypeId || documentCategory}`,
+                applicationProductDetailsId: prodDetailsId,
+                applicantSequence: seq,
+                documentTypeId: resolvedTypeId || matched.documentTypeId || matched.DocumentTypeId,
+                documentPath: docPath,
+                filePath: docPath,
+                fileName,
+                documentTypeName: documentCategory,
+                downloadDocument: () => {
+                  const token = getAccessToken();
+                  return fetchDocumentBlobWithMeta(downloadUrl, token ? { Authorization: `Bearer ${token}` } : {}, fileName);
+                },
+              };
+            }
             const docResult = await fetchDocumentBlobWithMeta(
-              `${finalBaseUrl}/ApplicationKYCDocuments/download?path=${encodeURIComponent(cleanPath)}`,
+              downloadUrl,
               headers,
               docPath
             );
@@ -1005,19 +1632,27 @@ export async function resolveLatestApplicantSalarySlip(params) {
   });
 }
 
+export async function resolveLatestApplicantSalarySlipMetadata(params) {
+  return resolveFinancialDocument({
+    ...params,
+    sequence: 0,
+    documentCategory: 'Salary Slip',
+    loadPreview: false,
+  });
+}
+
 export async function resolveApplicantCustomerProofDocuments({
   appId,
   applicationProductDetailsId,
   categoryAliases = [],
   displayName = 'Customer Proof',
 }) {
-  const [records, categories] = await Promise.all([
-    rmCustomerService.getApplicationCustomerProofs({
-      agentCustomerId: appId,
-      applicationProductDetailsId,
-    }),
-    rmCustomerService.getProofCategories().catch(() => []),
-  ]);
+  const metadata = await loadCustomerProofMetadata({
+    appId,
+    applicationProductDetailsId,
+  });
+  if (!metadata) return [];
+  const { records, categories } = metadata;
   const categoryNames = {};
   (Array.isArray(categories) ? categories : []).forEach((row) => {
     const id = row?.documentTypeId ?? row?.DocumentTypeId ?? row?.id ?? row?.Id;
@@ -1065,14 +1700,30 @@ export async function resolveApplicantCustomerProofDocuments({
       seenProofIds.add(key);
       return true;
     })
-    .map(({ proofId, categoryName, fileName }) => ({
+    .map(({ row, proofId, categoryName, fileName }) => ({
       id: `customer-proof-${proofId}`,
+      customerDocumentProofId: proofId,
+      agentCustomerId: row?.agentCustomerId ?? row?.AgentCustomerId ?? appId,
+      applicationProductDetailsId: row?.applicationProductDetailsId ?? row?.ApplicationProductDetailsId ?? applicationProductDetailsId,
+      applicantSequence: 0,
+      documentVersionId: row?.documentVersionId ?? row?.DocumentVersionId ?? row?.versionId ?? row?.VersionId,
+      versionNumber: row?.versionNumber ?? row?.VersionNumber,
+      filePath: row?.filePath ?? row?.FilePath ?? row?.documentPath ?? row?.DocumentPath,
+      updatedAt: row?.updatedAt ?? row?.UpdatedAt ?? row?.modifiedAt ?? row?.ModifiedAt,
       documentTypeCode: displayName === 'Bank Statement'
         ? 'BANK_STATEMENT'
         : (displayName === 'Aadhaar Document' ? 'AADHAAR' : 'SALARY_SLIP'),
       documentTypeName: `Applicant — ${displayName}`,
       fileName: fileName || `Applicant ${displayName}`,
-      downloadDocument: () => rmCustomerService.downloadApplicationCustomerProof(proofId),
+      downloadDocument: () => downloadCustomerProofWithMeta({
+        id: proofId,
+        agentCustomerId: row?.agentCustomerId ?? row?.AgentCustomerId ?? appId,
+        applicationProductDetailsId: row?.applicationProductDetailsId ?? row?.ApplicationProductDetailsId ?? applicationProductDetailsId,
+        documentVersionId: row?.documentVersionId ?? row?.DocumentVersionId ?? row?.versionId ?? row?.VersionId,
+        versionNumber: row?.versionNumber ?? row?.VersionNumber,
+        filePath: row?.filePath ?? row?.FilePath ?? row?.documentPath ?? row?.DocumentPath,
+        updatedAt: row?.updatedAt ?? row?.UpdatedAt ?? row?.modifiedAt ?? row?.ModifiedAt,
+      }),
       proofCategoryName: categoryName,
     }));
 }
@@ -1091,6 +1742,15 @@ export async function resolveLatestApplicantBankStatement(params) {
     ...params,
     sequence: 0,
     documentCategory: 'Bank Statement',
+  });
+}
+
+export async function resolveLatestApplicantBankStatementMetadata(params) {
+  return resolveFinancialDocument({
+    ...params,
+    sequence: 0,
+    documentCategory: 'Bank Statement',
+    loadPreview: false,
   });
 }
 

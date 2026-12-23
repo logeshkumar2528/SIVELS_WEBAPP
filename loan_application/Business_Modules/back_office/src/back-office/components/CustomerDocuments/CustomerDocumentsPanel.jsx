@@ -6,11 +6,7 @@ import {
   Eye,
   FileText,
   FolderOpen,
-  History,
   RefreshCw,
-  RotateCcw,
-  ShieldCheck,
-  Undo2,
   X,
 } from 'lucide-react';
 import {
@@ -18,28 +14,25 @@ import {
   applicantLabel,
   downloadAgentCustomerDocument,
   downloadCustomerDocumentProof,
+  getApplicationKycRows,
   downloadDocumentByPath,
   getCustomerDocumentTypes,
   getProofCategories,
   getProofs,
   getRejectionsByApplication,
   hasValue,
+  findCurrentAgentDocument,
+  isAgentDocumentSupersededByKyc,
   isCustomerFlowRejection,
+  kycCoveredCategories,
   loadCombinedCustomerDocuments,
   normalizeCustomerDocumentType,
-  rejectCustomerDocumentProof,
-  rejectCustomerPageDocument,
   sameId,
-  sortByLatest,
   sortRejectionsByLatest,
-  verifyRejection,
 } from '../../../../../../Core/src/services/customerDocumentService';
 import { downloadDocument, openDocument, readApiError } from '../../../../../../Core/src/utils/documentFileActions';
+import { resolveDocumentTypeId } from '../../../../../../Core/src/utils/documentTypeHelper';
 import './CustomerDocumentsPanel.css';
-
-function normalizeStoredPath(path) {
-  return String(path || '').trim().replace(/\\/g, '/').replace(/^\/+/, '').toLowerCase();
-}
 
 const STATUS_META = {
   [REJECTION_STATUS.RETURNED]: { label: 'Returned to RM', tone: 'danger' },
@@ -58,10 +51,6 @@ function formatDateTime(value) {
   return d.toLocaleString('en-IN', {
     day: '2-digit', month: 'short', year: 'numeric', hour: '2-digit', minute: '2-digit', hour12: true,
   });
-}
-
-function fileName(path) {
-  return path ? String(path).replace(/\\/g, '/').split('/').pop() : '';
 }
 
 /**
@@ -89,11 +78,11 @@ export default function CustomerDocumentsPanel({
   const [categories, setCategories] = useState([]);
   const [proofCategories, setProofCategories] = useState([]);
   const [proofs, setProofs] = useState([]);
+  // null until the application's KYC rows are confirmed; Agent rows cannot be rejected before then.
+  const [kycRows, setKycRows] = useState(null);
 
-  const [rejectTarget, setRejectTarget] = useState(null); // { key, remarks, error }
   const [busy, setBusy] = useState(null); // { key, action }
   const [messages, setMessages] = useState({}); // { [key]: { type, text } }
-  const [expanded, setExpanded] = useState({});
   const loadRequestRef = useRef(0);
   const mastersLoadedRef = useRef(false);
 
@@ -107,7 +96,7 @@ export default function CustomerDocumentsPanel({
       ? Promise.resolve(null)
       : Promise.allSettled([getCustomerDocumentTypes(), getProofCategories(), getProofs()]);
 
-    const [documents, rejectionResult, masters] = await Promise.all([
+    const [documents, rejectionResult, masters, kycResult] = await Promise.all([
       loadCombinedCustomerDocuments({ agentCustomerId, applicationProductDetailsId }),
       hasValue(applicationProductDetailsId)
         ? getRejectionsByApplication(applicationProductDetailsId).then(
@@ -116,6 +105,12 @@ export default function CustomerDocumentsPanel({
         )
         : Promise.resolve({ rows: [] }),
       mastersPromise,
+      hasValue(applicationProductDetailsId)
+        ? getApplicationKycRows(applicationProductDetailsId).then(
+          (rows) => ({ rows }),
+          (error) => ({ rows: null, error })
+        )
+        : Promise.resolve({ rows: null }),
     ]);
     if (requestId !== loadRequestRef.current) return;
 
@@ -125,6 +120,9 @@ export default function CustomerDocumentsPanel({
     }
     if (rejectionResult.error) {
       errors.push(await readApiError(rejectionResult.error, 'Unable to load rejection history.'));
+    }
+    if (kycResult.error) {
+      errors.push(await readApiError(kycResult.error, 'Unable to load the application KYC documents.'));
     }
 
     if (masters) {
@@ -136,6 +134,7 @@ export default function CustomerDocumentsPanel({
     }
 
     setCustomerPageDocs(documents.customerPageDocs);
+    setKycRows(kycResult.rows);
     setProofDocs(documents.proofDocs);
     setRejections(rejectionResult.rows.filter((r) => r.isActive && isCustomerFlowRejection(r)));
     setLoadErrors(errors);
@@ -166,9 +165,20 @@ export default function CustomerDocumentsPanel({
     [proofs]
   );
 
+  // Main Applicant categories already stored on the application's KYC rows; null when unknown.
+  const kycCovered = useMemo(() => {
+    if (!Array.isArray(kycRows) || proofCategories.length === 0) return null;
+    return kycCoveredCategories(kycRows, {
+      applicationProductDetailsId,
+      applicantSequence: 0,
+      salarySlipTypeId: resolveDocumentTypeId(proofCategories, 'Salary Slip'),
+      bankStatementTypeId: resolveDocumentTypeId(proofCategories, 'Bank Statement'),
+    });
+  }, [kycRows, proofCategories, applicationProductDetailsId]);
+
   const sections = useMemo(() => {
-    // Customer-page documents: one group per category; the newest file is current and
-    // older uploads stay listed as previous versions.
+    // Customer-page documents: one group per category; only the authoritative current
+    // lineage row is presented.
     const customerGroups = new Map();
     customerPageDocs.forEach((doc) => {
       const isCustomerFlow = hasValue(doc.customerDocumentTypeId);
@@ -180,8 +190,23 @@ export default function CustomerDocumentsPanel({
     });
 
     const cpGroups = [...customerGroups.values()].map((group) => {
-      const docs = [...group.docs].sort(sortByLatest);
-      const current = docs.find((d) => d.isActive) || docs[0];
+      const docs = [...group.docs];
+      const activeDocs = docs.filter((d) => d.isActive === true);
+      const resolvedCurrentIds = new Set(
+        activeDocs
+          .map((candidate) => findCurrentAgentDocument(docs, candidate.agentCustomerDocumentId, {
+            applicationProductDetailsId,
+          }))
+          .filter(Boolean)
+          .map((candidate) => String(candidate.agentCustomerDocumentId))
+      );
+      // The lineage-aware resolver is authoritative for AgentCustomerDocument replacements.
+      // If the backend does not identify one unique current row, do not fall back to an older
+      // file merely because it happens to be present in the response.
+      const current = resolvedCurrentIds.size === 1
+        ? activeDocs.find((doc) => resolvedCurrentIds.has(String(doc.agentCustomerDocumentId)))
+        : (activeDocs.length === 1 ? activeDocs[0] : null);
+      if (!current) return null;
       const groupRejections = rejections
         .filter((r) => (group.isCustomerFlow && sameId(r.customerDocumentTypeId, current.customerDocumentTypeId))
           || docs.some((d) => sameId(d.agentCustomerDocumentId, r.agentCustomerDocumentId)))
@@ -190,14 +215,78 @@ export default function CustomerDocumentsPanel({
         ...group,
         sequence: 0,
         current,
-        versions: docs.filter((d) => d !== current),
+        precedenceUnknown: kycCovered === null,
+        supersededByKyc: kycCovered !== null && isAgentDocumentSupersededByKyc(current, kycCovered),
         rejections: groupRejections,
         title: group.isCustomerFlow
           ? current.customerDocumentTypeName || categoryName(current.customerDocumentTypeId) || 'Customer Document'
           : current.documentTypeName || 'Document',
         subtitle: group.isCustomerFlow ? 'Customer page document' : 'Customer page document (legacy type)',
       };
-    });
+    }).filter(Boolean).filter((group) => !group.supersededByKyc);
+
+    // The selected product's current KYC rows are the authoritative source for
+    // categories already promoted into ApplicationKYCDocuments. Keep the same
+    // category/sequence identity used by verification rows and do not show an
+    // older Agent row beside the current KYC document.
+    const kycCandidates = new Map();
+    const addKycCandidate = (sequence, category, label, row, path) => {
+      if (!path) return;
+      const key = `${sequence}:${category}`;
+      const current = kycCandidates.get(key) || [];
+      current.push({ sequence, category, label, row, path });
+      kycCandidates.set(key, current);
+    };
+    const salaryTypeId = resolveDocumentTypeId(proofCategories, 'Salary Slip');
+    const bankTypeId = resolveDocumentTypeId(proofCategories, 'Bank Statement');
+    (Array.isArray(kycRows) ? kycRows : [])
+      .filter((row) => row && row.isActive !== false && row.IsActive !== false
+        && Number(row.applicationProductDetailsId ?? row.ApplicationProductDetailsId) === Number(applicationProductDetailsId))
+      .forEach((row) => {
+        const sequence = Number(row.applicantSequence ?? row.ApplicantSequence);
+        if (!Number.isInteger(sequence) || sequence < 0) return;
+        const isIdentityRow = Boolean(
+          row.profileImagePath || row.ProfileImagePath
+          || row.aadharDocumentPath || row.AadharDocumentPath
+          || row.panCardPath || row.PanCardPath
+        );
+        addKycCandidate(sequence, 'PROFILE', 'Profile Image', row, row.profileImagePath ?? row.ProfileImagePath);
+        addKycCandidate(sequence, 'AADHAAR', 'Aadhaar Card', row, row.aadharDocumentPath ?? row.AadharDocumentPath);
+        addKycCandidate(sequence, 'PAN', 'PAN Card', row, row.panCardPath ?? row.PanCardPath);
+        const typeId = Number(row.documentTypeId ?? row.DocumentTypeId);
+        const path = row.documentPath ?? row.DocumentPath ?? row.filePath ?? row.FilePath;
+        if (salaryTypeId && typeId === Number(salaryTypeId)) addKycCandidate(sequence, 'SALARY_SLIP', 'Salary Slip / Income Sheet', row, path);
+        if (bankTypeId && typeId === Number(bankTypeId)) addKycCandidate(sequence, 'BANK_STATEMENT', 'Bank Statement', row, path);
+        if (isIdentityRow && path) {
+          String(path).split(',').map((item) => item.trim()).filter(Boolean).forEach((manualPath, index) => {
+            addKycCandidate(sequence, `MANUAL_${index}`, 'Manual Document', row, manualPath);
+          });
+        }
+      });
+    const kycGroups = [...kycCandidates.values()]
+      .filter((candidates) => candidates.length === 1)
+      .map(([candidate]) => {
+        const fileName = String(candidate.path).replace(/\\/g, '/').split('/').pop() || candidate.label;
+        const id = candidate.row.applicationKYCDocumentId ?? candidate.row.ApplicationKYCDocumentId;
+        return {
+          key: `kyc-${candidate.sequence}-${candidate.category}`,
+          kind: 'kyc',
+          isCustomerFlow: false,
+          sequence: candidate.sequence,
+          current: {
+            source: 'ApplicationKYCDocuments',
+            applicationKYCDocumentId: id,
+            filePath: candidate.path,
+            fileName,
+            createdAt: candidate.row.createdAt ?? candidate.row.CreatedAt,
+          },
+          rejections: [],
+          title: candidate.label,
+          subtitle: 'Application KYC document',
+          precedenceUnknown: false,
+          supersededByKyc: false,
+        };
+      });
 
     const proofIds = new Set(proofDocs.map((p) => String(p.customerDocumentProofId)));
     const proofRejections = rejections.filter((r) => hasValue(r.customerDocumentProofId));
@@ -207,7 +296,6 @@ export default function CustomerDocumentsPanel({
       isCustomerFlow: true,
       sequence: proof.applicantSequence,
       current: proof,
-      versions: [],
       rejections: proofRejections.filter((r) => sameId(r.customerDocumentProofId, proof.customerDocumentProofId)),
       title: proofName(proof.proofId) || 'Proof Document',
       subtitle: [proofCategoryName(proof.documentTypeId), proof.verificationTypeCode].filter(Boolean).join(' · ') || 'Proof document',
@@ -226,16 +314,26 @@ export default function CustomerDocumentsPanel({
     proofGroups.forEach((g) => g.rejections.sort(sortRejectionsByLatest));
 
     const names = new Map(applicants.map((a) => [Number(a.sequence) || 0, a.name]));
-    const sequences = new Set([0, ...names.keys(), ...proofGroups.map((g) => g.sequence), ...Object.keys(orphanBySequence).map(Number)]);
+    const sequences = new Set([
+      0,
+      ...names.keys(),
+      ...kycGroups.map((g) => g.sequence),
+      ...proofGroups.map((g) => g.sequence),
+      ...Object.keys(orphanBySequence).map(Number),
+    ]);
 
     return [...sequences].sort((a, b) => a - b).map((sequence) => ({
       sequence,
       label: applicantLabel(sequence),
       name: names.get(sequence) || '',
-      groups: [...(sequence === 0 ? cpGroups : []), ...proofGroups.filter((g) => g.sequence === sequence)],
+      groups: [
+        ...kycGroups.filter((g) => g.sequence === sequence),
+        ...(sequence === 0 ? cpGroups : []),
+        ...proofGroups.filter((g) => g.sequence === sequence),
+      ],
       orphanRejections: (orphanBySequence[sequence] || []).sort(sortRejectionsByLatest),
     }));
-  }, [customerPageDocs, proofDocs, rejections, applicants, categoryName, proofCategoryName, proofName]);
+  }, [customerPageDocs, proofDocs, rejections, applicants, categoryName, proofCategoryName, proofName, kycCovered, kycRows, proofCategories, applicationProductDetailsId]);
 
   const totals = useMemo(() => {
     const groups = sections.flatMap((s) => s.groups);
@@ -247,32 +345,12 @@ export default function CustomerDocumentsPanel({
     };
   }, [sections]);
 
-  const missingRejectContext = [
-    !hasValue(applicationProductDetailsId) && 'application ID',
-    !hasValue(rmId) && 'RM',
-    !hasValue(backOfficeId) && 'Back Office ID',
-  ].filter(Boolean);
-
   const setMessage = (key, type, text) => setMessages((prev) => ({ ...prev, [key]: text ? { type, text } : null }));
 
-  const loaderFor = (doc) => (doc.source === 'CustomerDocumentProof'
-    ? () => downloadCustomerDocumentProof(doc.customerDocumentProofId)
-    : () => downloadAgentCustomerDocument(doc.agentCustomerDocumentId));
-
-  // The path download endpoint only serves UploadedFiles/KYCDocuments, so history paths that
-  // belong to a loaded proof or customer-page document are downloaded through that record.
-  const docsByPath = useMemo(() => {
-    const map = new Map();
-    [...customerPageDocs, ...proofDocs].forEach((doc) => {
-      const path = normalizeStoredPath(doc.filePath);
-      if (path && !map.has(path)) map.set(path, doc);
-    });
-    return map;
-  }, [customerPageDocs, proofDocs]);
-
-  const pathLoader = (path) => {
-    const doc = docsByPath.get(normalizeStoredPath(path));
-    return doc ? loaderFor(doc) : () => downloadDocumentByPath(path);
+  const loaderFor = (doc) => {
+    if (doc.source === 'CustomerDocumentProof') return () => downloadCustomerDocumentProof(doc.customerDocumentProofId);
+    if (doc.source === 'ApplicationKYCDocuments') return () => downloadDocumentByPath(doc.filePath);
+    return () => downloadAgentCustomerDocument(doc.agentCustomerDocumentId);
   };
 
   const runFileAction = async (key, action, run) => {
@@ -287,117 +365,15 @@ export default function CustomerDocumentsPanel({
     }
   };
 
-  const handleReject = async (group) => {
-    if (readOnly) return;
-    const remarks = (rejectTarget?.remarks || '').trim();
-    if (!remarks) {
-      setRejectTarget((prev) => ({ ...prev, error: 'Rejection remarks are required.' }));
-      return;
-    }
-    if (missingRejectContext.length > 0) {
-      setRejectTarget((prev) => ({ ...prev, error: `Missing ${missingRejectContext.join(', ')}. Unable to create the rejection.` }));
-      return;
-    }
-
-    setBusy({ key: group.key, action: 'reject' });
-    try {
-      const context = { rmId, applicationProductDetailsId, backOfficeId, rejectionRemarks: remarks };
-      if (group.kind === 'customer') {
-        await rejectCustomerPageDocument({ ...context, document: group.current });
-      } else {
-        await rejectCustomerDocumentProof({
-          ...context,
-          proof: group.current,
-          agentCustomerId,
-          rejectedDocumentType: 'CUSTOMER_PROOF',
-        });
-      }
-      setRejectTarget(null);
-      setMessage(group.key, 'success', `${group.title} returned to RM.`);
-      await load();
-      onChanged?.();
-    } catch (err) {
-      const message = await readApiError(err, 'Unable to reject this document.');
-      setRejectTarget((prev) => (prev?.key === group.key ? { ...prev, error: message } : prev));
-    } finally {
-      setBusy(null);
-    }
-  };
-
-  const handleVerify = async (group, rejection) => {
-    if (readOnly) return;
-    if (!hasValue(backOfficeId)) {
-      setMessage(group.key, 'error', 'Back Office ID is not available. Please sign in again.');
-      return;
-    }
-    setBusy({ key: group.key, action: 'verify' });
-    setMessage(group.key, null, null);
-    try {
-      await verifyRejection(rejection.backOfficeDocumentRejectionId, backOfficeId);
-      setMessage(group.key, 'success', `${group.title} verified. The rejection cycle is closed.`);
-      await load();
-      onChanged?.();
-    } catch (err) {
-      setMessage(group.key, 'error', await readApiError(err, 'Unable to verify this document.'));
-    } finally {
-      setBusy(null);
-    }
-  };
-
   if (!open) return null;
-
-  const renderPathLink = (key, path, label) => (path ? (
-    <button
-      type="button"
-      className="bo-cdp-path"
-      title={path}
-      onClick={() => runFileAction(key, 'path', () => openDocument(pathLoader(path), fileName(path)))}
-    >
-      <span className="bo-cdp-path-label">{label}</span>
-      <span className="bo-cdp-path-value">{fileName(path)}</span>
-    </button>
-  ) : (
-    <span className="bo-cdp-path is-empty">
-      <span className="bo-cdp-path-label">{label}</span>
-      <span className="bo-cdp-path-value">—</span>
-    </span>
-  ));
-
-  const renderRejectionHistory = (key, list) => (
-    <ol className="bo-cdp-cycles">
-      {[...list].reverse().map((r, index) => {
-        const meta = statusMeta(r.status);
-        return (
-          <li key={r.backOfficeDocumentRejectionId} className="bo-cdp-cycle">
-            <div className="bo-cdp-cycle-head">
-              <span className="bo-cdp-cycle-no">Cycle {index + 1}</span>
-              <span className={`bo-cdp-badge is-${meta.tone}`}>{meta.label}</span>
-            </div>
-            <p className="bo-cdp-cycle-remarks">{r.rejectionRemarks || 'No remarks recorded.'}</p>
-            <div className="bo-cdp-cycle-times">
-              <span>Rejected: {formatDateTime(r.rejectedAt) || '—'}</span>
-              <span>Resubmitted: {formatDateTime(r.resubmittedAt) || '—'}</span>
-              <span>Verified: {formatDateTime(r.verifiedAt) || '—'}</span>
-            </div>
-            <div className="bo-cdp-cycle-paths">
-              {renderPathLink(key, r.originalDocumentPath, 'Original')}
-              {renderPathLink(key, r.currentDocumentPath, 'Current')}
-            </div>
-          </li>
-        );
-      })}
-    </ol>
-  );
 
   const renderGroup = (group) => {
     const { key, current } = group;
     const latest = group.rejections[0];
     const meta = statusMeta(latest?.status);
     const isBusy = busy?.key === key;
-    const isRejecting = rejectTarget?.key === key;
-    const canReject = group.isCustomerFlow && latest?.status !== REJECTION_STATUS.RETURNED;
-    const isResubmitted = latest?.status === REJECTION_STATUS.RESUBMITTED;
-    const historyCount = group.rejections.length + group.versions.length;
+    // An Agent document superseded by the application's KYC document is shown for reference
+    // only; rejecting it would return a file the application no longer uses.
     const message = messages[key];
 
     return (
@@ -432,101 +408,20 @@ export default function CustomerDocumentsPanel({
             >
               <Download size={13} /> Download
             </button>
-            {!readOnly && isResubmitted && (
-              <button
-                type="button"
-                className="bo-cdp-btn is-success"
-                disabled={isBusy}
-                onClick={() => handleVerify(group, latest)}
-              >
-                <ShieldCheck size={13} /> {isBusy && busy.action === 'verify' ? 'Verifying...' : 'Verify'}
-              </button>
-            )}
-            {!readOnly && canReject && (
-              <button
-                type="button"
-                className="bo-cdp-btn is-danger"
-                disabled={isBusy || isRejecting}
-                onClick={() => setRejectTarget({ key, remarks: '', error: '' })}
-              >
-                {isResubmitted ? <RotateCcw size={13} /> : <Undo2 size={13} />}
-                {isResubmitted ? 'Reject Again' : 'Reject'}
-              </button>
-            )}
-            {historyCount > 0 && (
-              <button
-                type="button"
-                className={`bo-cdp-btn ${expanded[key] ? 'is-active' : ''}`}
-                onClick={() => setExpanded((prev) => ({ ...prev, [key]: !prev[key] }))}
-              >
-                <History size={13} /> History ({historyCount})
-              </button>
-            )}
           </div>
         </div>
 
+        {group.supersededByKyc && (
+          <p className="bo-cdp-note">The application's own KYC document is used for this category. Review it in the verification steps.</p>
+        )}
+        {group.kind === 'customer' && group.precedenceUnknown && (
+          <p className="bo-cdp-note">The application KYC documents could not be confirmed. Refresh before reviewing this document.</p>
+        )}
         {!group.isCustomerFlow && (
           <p className="bo-cdp-note">Uploaded with a legacy document type. Review it in the verification steps.</p>
         )}
         {latest?.status === REJECTION_STATUS.RETURNED && (
           <p className="bo-cdp-note is-warning">Awaiting RM correction: “{latest.rejectionRemarks}”</p>
-        )}
-
-        {isRejecting && (
-          <div className="bo-cdp-reject">
-            <label className="bo-cdp-reject-label" htmlFor={`bo-cdp-remarks-${key}`}>
-              {isResubmitted ? 'Start another rejection cycle — remarks for RM' : 'Rejection remarks for RM'}
-            </label>
-            <textarea
-              id={`bo-cdp-remarks-${key}`}
-              className="bo-cdp-textarea"
-              rows={3}
-              maxLength={1000}
-              value={rejectTarget.remarks}
-              placeholder="e.g. Address proof is not clear"
-              onChange={(e) => setRejectTarget((prev) => ({ ...prev, remarks: e.target.value, error: '' }))}
-              disabled={isBusy}
-            />
-            {rejectTarget.error && <span className="bo-cdp-error">{rejectTarget.error}</span>}
-            <div className="bo-cdp-reject-actions">
-              <button type="button" className="bo-cdp-btn" onClick={() => setRejectTarget(null)} disabled={isBusy}>Cancel</button>
-              <button type="button" className="bo-cdp-btn is-danger is-solid" onClick={() => handleReject(group)} disabled={isBusy}>
-                {isBusy && busy.action === 'reject' ? 'Returning...' : 'Return to RM'}
-              </button>
-            </div>
-          </div>
-        )}
-
-        {expanded[key] && (
-          <div className="bo-cdp-history">
-            {group.versions.length > 0 && (
-              <>
-                <h5 className="bo-cdp-history-title">Previous file versions</h5>
-                <ul className="bo-cdp-versions">
-                  {group.versions.map((version) => (
-                    <li key={version.key} className="bo-cdp-version">
-                      <span className="bo-cdp-version-name" title={version.filePath}>{version.fileName || 'File'}</span>
-                      <span className="bo-cdp-version-date">{formatDateTime(version.createdAt)}</span>
-                      <button
-                        type="button"
-                        className="bo-cdp-btn is-compact"
-                        disabled={isBusy}
-                        onClick={() => runFileAction(key, 'version', () => openDocument(loaderFor(version), version.fileName))}
-                      >
-                        <Eye size={12} /> View
-                      </button>
-                    </li>
-                  ))}
-                </ul>
-              </>
-            )}
-            {group.rejections.length > 0 && (
-              <>
-                <h5 className="bo-cdp-history-title">Rejection history</h5>
-                {renderRejectionHistory(key, group.rejections)}
-              </>
-            )}
-          </div>
         )}
 
         {message && (
@@ -565,13 +460,6 @@ export default function CustomerDocumentsPanel({
               <AlertCircle size={14} /> <span>{error}</span>
             </div>
           ))}
-          {missingRejectContext.length > 0 && !isLoading && (
-            <div className="bo-cdp-message is-warning" role="status">
-              <AlertCircle size={14} />
-              <span>Missing {missingRejectContext.join(', ')}. Documents can be reviewed, but rejections cannot be created.</span>
-            </div>
-          )}
-
           {isLoading && sections.every((s) => s.groups.length === 0) ? (
             <div className="bo-cdp-empty"><RefreshCw size={20} className="bo-cdp-spin" /><span>Loading documents...</span></div>
           ) : (
@@ -586,17 +474,6 @@ export default function CustomerDocumentsPanel({
                   <div className="bo-cdp-empty is-inline"><FolderOpen size={16} /><span>No documents uploaded for this {section.sequence === 0 ? 'applicant' : 'co-applicant'}.</span></div>
                 ) : (
                   <ul className="bo-cdp-docs">{section.groups.map(renderGroup)}</ul>
-                )}
-                {section.orphanRejections.length > 0 && (
-                  <div className="bo-cdp-history is-standalone">
-                    <h5 className="bo-cdp-history-title">Earlier proof rejection history</h5>
-                    {renderRejectionHistory(`orphan-${section.sequence}`, section.orphanRejections)}
-                    {messages[`orphan-${section.sequence}`] && (
-                      <div className="bo-cdp-message is-error" role="alert">
-                        <AlertCircle size={14} /> <span>{messages[`orphan-${section.sequence}`].text}</span>
-                      </div>
-                    )}
-                  </div>
                 )}
               </section>
             ))

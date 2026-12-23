@@ -1,5 +1,6 @@
 import { useState, useEffect, useMemo } from 'react';
-import { RefreshCw, Edit, Trash2, ShieldCheck } from 'lucide-react';
+import { RefreshCw, ShieldCheck } from 'lucide-react';
+import { MasterTable } from '../../../components/masters/MasterTable/MasterTable';
 import { MasterSearch } from '../../../components/masters/MasterSearch/MasterSearch';
 import { MasterFilter } from '../../../components/masters/MasterFilter/MasterFilter';
 import { MasterPagination } from '../../../components/masters/MasterPagination/MasterPagination';
@@ -9,6 +10,12 @@ import { VerificationDeleteConfirm } from './VerificationDeleteConfirm';
 import { formatDateTime } from '../../../utils/dateHelper';
 import './Verification.css';
 
+const COLUMNS = [
+  { key: 'verificationCode', label: 'Verification Code' },
+  { key: 'verificationName', label: 'Verification Name' },
+  { key: 'createdAt', label: 'Created Date', render: (row) => formatDateTime(row.createdAt) },
+  { key: 'modifiedAt', label: 'Modified Date', render: (row) => formatDateTime(row.modifiedAt) },
+];
 
 const FILTER_OPTIONS = [
   { value: 'All', label: 'All' },
@@ -70,6 +77,11 @@ export function Verification() {
     const startIndex = (currentPage - 1) * pageSize;
     return filteredVerifications.slice(startIndex, startIndex + pageSize);
   }, [filteredVerifications, currentPage, pageSize]);
+
+  const tableData = useMemo(
+    () => paginatedData.map((verification) => ({ ...verification, id: verification.verificationId })),
+    [paginatedData],
+  );
 
   useEffect(() => {
     setCurrentPage(1);
@@ -152,49 +164,14 @@ export function Verification() {
             <p className="master-table-empty">No verification records found.</p>
           </div>
         ) : (
-          <div className="master-table-container">
-            <table className="master-table">
-              <thead>
-                <tr>
-                  <th className="master-table-th">Verification Code</th>
-                  <th className="master-table-th">Verification Name</th>
-                  <th className="master-table-th">Created Date</th>
-                  <th className="master-table-th">Modified Date</th>
-                  <th className="master-table-th master-table-actions-th">Actions</th>
-                </tr>
-              </thead>
-              <tbody>
-                {paginatedData.map((verification) => (
-                  <tr key={verification.verificationId} className="master-table-row">
-                    <td className="master-table-td">{verification.verificationCode}</td>
-                    <td className="master-table-td">{verification.verificationName}</td>
-                    <td className="master-table-td">{formatDateTime(verification.createdAt)}</td>
-                    <td className="master-table-td">{formatDateTime(verification.modifiedAt)}</td>
-                    <td className="master-table-td master-table-actions-td">
-                      <div className="master-table-actions">
-                        <button
-                          type="button"
-                          className="master-action-btn edit-btn"
-                          onClick={() => handleEdit(verification)}
-                          aria-label="Edit record"
-                        >
-                          <Edit size={16} />
-                        </button>
-                        <button
-                          type="button"
-                          className="master-action-btn delete-btn"
-                          onClick={() => handleDelete(verification)}
-                          aria-label="Delete record"
-                        >
-                          <Trash2 size={16} />
-                        </button>
-                      </div>
-                    </td>
-                  </tr>
-                ))}
-              </tbody>
-            </table>
-          </div>
+          <MasterTable
+            columns={COLUMNS}
+            data={tableData}
+            isLoading={false}
+            isError={false}
+            onEdit={handleEdit}
+            onDelete={handleDelete}
+          />
         )}
 
         {!isLoading && !isError && filteredVerifications.length > 0 && (

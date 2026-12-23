@@ -23,8 +23,13 @@ export function VerificationSectionDeleteConfirm({ isOpen, onClose, onSuccess, r
   };
 
   return (
-    <MasterModal isOpen={isOpen} onClose={onClose} title="Deactivate Verification Section">
-      <div style={{ padding: '8px 0' }}>
+    <MasterModal
+      isOpen={isOpen}
+      onClose={onClose}
+      title="Deactivate Verification Section"
+      className="verification-section-confirmation-modal"
+    >
+      <div className="verification-section-confirmation-content">
         {error && (
           <div className="form-error-msg" role="alert" style={{ marginBottom: '12px' }}>
             {error}
@@ -34,10 +39,10 @@ export function VerificationSectionDeleteConfirm({ isOpen, onClose, onSuccess, r
           Are you sure you want to deactivate{' '}
           <strong>&quot;{record?.sectionName}&quot;</strong> (ID: {record?.verificationSectionId})?
         </p>
-        <div className="master-modal-footer" style={{ marginTop: '20px' }}>
+        <div className="form-actions verification-section-confirmation-actions">
           <button
             type="button"
-            className="master-btn master-btn-secondary"
+            className="masters-btn-secondary"
             onClick={onClose}
             disabled={isDeleting}
           >
@@ -45,7 +50,7 @@ export function VerificationSectionDeleteConfirm({ isOpen, onClose, onSuccess, r
           </button>
           <button
             type="button"
-            className="master-btn master-btn-danger"
+            className="masters-btn-danger"
             onClick={handleConfirm}
             disabled={isDeleting}
           >
