@@ -1,33 +1,129 @@
 import { apiFetch } from '../../../../../Core/src/api/apiFetch';
 import { API_BASE_URL } from '../../../../../Core/src/api/apiConfig';
-import { useEffect, useState } from 'react';
+import { APPLICATION_LOCKED_CODE } from '../../../../../Core/src/auth/authEvents';
+import { usePermissions } from '../../../../../Core/src/auth/permissions';
+import { useEffect, useRef, useState } from 'react';
 import { useNavigate, useParams, useSearchParams } from 'react-router-dom';
 import { User, Users, Phone, MapPin } from 'lucide-react';
 import iconMap from '../../config/iconMap';
 import Button from '../../components/Button/Button';
 import Select from '../../components/Select/Select';
-import { ROUTES } from '../../config/routeConfig';
+import { ROUTES, buildApplicationRoute } from '../../config/routeConfig';
 import { APPLICATION_WIZARD_STEPS } from '../../config/applicationWizard';
-import { useApplicationDraftStore } from '../../state/ApplicationDraftContext';
+import {
+  useApplicationDraftStore,
+  useApplicationEditState,
+  isApplicationEditAllowed,
+  getApplicationEditDeniedMessage,
+} from '../../state/ApplicationDraftContext';
 import WizardSectionLayout from '../../components/WizardSectionLayout/WizardSectionLayout';
 import ErrorPopup from '../../components/ErrorPopup/ErrorPopup';
 import { buildSectionUpdate, getSectionState } from '../applicationWizard/flowUtils';
 import { getCurrentRMContext } from '../../utils/rmContext';
+import { fetchRmSharedJson } from '../../services/rmSharedDataService';
+import { parseApiErrorBody } from '../../utils/formatUserFacingError';
 
-function buildReferenceState(appData) {
-  const saved = getSectionState(appData, 'references', {});
-  const createReference = (source = {}) => ({
+const REFERENCE_SLOTS = ['reference1', 'reference2'];
+
+function positiveId(value) {
+  const id = Number(value);
+  return Number.isInteger(id) && id > 0 ? id : null;
+}
+
+function createReference(source = {}) {
+  return {
     applicationReferenceDetailsId: source.applicationReferenceDetailsId || null,
     fullName: source.fullName || '',
     relationship: source.relationship || '',
+    relationshipName: source.relationshipName || '',
     address: source.address || '',
     mobileNo: source.mobileNo || '',
+    dirty: source.dirty === true,
+  };
+}
+
+// Shown only until the product's saved references are confirmed; saved IDs are never taken
+// from the local draft.
+function buildReferenceState(appData) {
+  const saved = getSectionState(appData, 'references', {});
+  return {
+    reference1: { ...createReference(saved.reference1), applicationReferenceDetailsId: null },
+    reference2: { ...createReference(saved.reference2), applicationReferenceDetailsId: null },
+  };
+}
+
+/**
+ * Saved references of one application product. Resolves only for a successful, well-formed
+ * response in which every record belongs to that product; anything else rejects, so a failure
+ * is never mistaken for "no references".
+ */
+async function loadProductReferences(productId) {
+  const result = await fetchRmSharedJson(
+    `/ApplicationReferenceDetails/by-application-product/${encodeURIComponent(productId)}`
+  );
+  if (!result.ok) {
+    throw new Error(result.status === 404
+      ? 'The application product for these references was not found.'
+      : 'Saved references could not be loaded.');
+  }
+  if (!Array.isArray(result.data)) {
+    throw new Error('Saved references could not be read from the server response.');
+  }
+  const references = result.data.map((row) => {
+    const id = positiveId(row?.applicationReferenceDetailsId);
+    if (!id || positiveId(row?.applicationProductDetailsId) !== Number(productId)) {
+      throw new Error('A saved reference does not belong to this application product.');
+    }
+    return createReference({
+      applicationReferenceDetailsId: id,
+      fullName: row.fullName,
+      relationship: row.relationshipId,
+      relationshipName: row.relationshipName,
+      mobileNo: row.mobileNumber,
+      address: row.address,
+    });
+  });
+  const ids = new Set(references.map((reference) => reference.applicationReferenceDetailsId));
+  if (ids.size !== references.length || references.length > REFERENCE_SLOTS.length) {
+    throw new Error('The saved references for this application product could not be matched to Reference 1 and Reference 2.');
+  }
+  return references.sort((a, b) => a.applicationReferenceDetailsId - b.applicationReferenceDetailsId);
+}
+
+/**
+ * Server records decide which records are saved and their IDs; every saved record is shown.
+ * A local value is kept only when it is an unsaved edit made for this same product, either of
+ * the same saved record or of a slot that has not been saved yet.
+ */
+function mergeReferences(serverReferences, draft, productId) {
+  const draftOwned = positiveId(draft?.applicationProductDetailsId) === Number(productId);
+  const local = Object.fromEntries(REFERENCE_SLOTS.map((slot) => [slot, draftOwned ? draft?.[slot] : null]));
+  const isNewLocal = (slot) => local[slot]?.dirty === true && !positiveId(local[slot]?.applicationReferenceDetailsId);
+  const next = { applicationProductDetailsId: Number(productId) };
+  const remaining = [...serverReferences];
+
+  // A saved record stays in the slot that already shows it.
+  REFERENCE_SLOTS.forEach((slot) => {
+    const localId = positiveId(local[slot]?.applicationReferenceDetailsId);
+    const index = localId ? remaining.findIndex((server) => server.applicationReferenceDetailsId === localId) : -1;
+    if (index < 0) return;
+    const [server] = remaining.splice(index, 1);
+    next[slot] = local[slot].dirty === true
+      ? { ...createReference(local[slot]), applicationReferenceDetailsId: localId, dirty: true }
+      : server;
   });
 
-  return {
-    reference1: createReference(saved.reference1),
-    reference2: createReference(saved.reference2),
-  };
+  // Other saved records fill the free slots in ID order, ahead of unsaved new entries.
+  const freeSlots = REFERENCE_SLOTS.filter((slot) => !next[slot]);
+  const fillOrder = [...freeSlots.filter((slot) => !isNewLocal(slot)), ...freeSlots.filter(isNewLocal)];
+  remaining.forEach((server, index) => { next[fillOrder[index]] = server; });
+  freeSlots.forEach((slot) => {
+    if (next[slot]) return;
+    next[slot] = isNewLocal(slot)
+      ? { ...createReference(local[slot]), applicationReferenceDetailsId: null, dirty: true }
+      : createReference();
+  });
+  return next;
 }
 
 function validateReference(ref = {}) {
@@ -171,10 +267,46 @@ export default function ReferenceDetails() {
 
   const appData = getApplication(appId);
   const ArrowLeftIcon = iconMap['ArrowLeft'];
+  const rawProductId = searchParams.get('applicationProductDetailsId')
+    || appData?.applicationProductDetailsId
+    || appData?.ApplicationProductDetailsId
+    || appData?.sections?.productDetails?.applicationProductDetailsId
+    || appData?.productDetails?.applicationProductDetailsId
+    || '';
+  const productId = positiveId(rawProductId) ? String(positiveId(rawProductId)) : '';
+  const applicationEditState = useApplicationEditState(appId, productId);
+  const applicationEditAllowed = isApplicationEditAllowed(applicationEditState);
+  const { can } = usePermissions();
+  const [referenceLoad, setReferenceLoad] = useState({ productId: '', status: 'loading', references: [], error: '' });
+  const [referenceReloadNonce, setReferenceReloadNonce] = useState(0);
+  const [isSaving, setIsSaving] = useState(false);
+  const saveInFlightRef = useRef(false);
+  const referencesConfirmed = referenceLoad.status === 'loaded' && referenceLoad.productId === productId;
+
+  // References are requested only for a resolved application product, never for a customer.
+  useEffect(() => {
+    if (!productId) {
+      setReferenceLoad({ productId: '', status: 'unavailable', references: [], error: 'References can be added after the application product has been created.' });
+      return undefined;
+    }
+    let active = true;
+    setReferenceLoad({ productId, status: 'loading', references: [], error: '' });
+    loadProductReferences(productId)
+      .then((references) => {
+        if (active) setReferenceLoad({ productId, status: 'loaded', references, error: '' });
+      })
+      .catch((error) => {
+        if (active) setReferenceLoad({ productId, status: 'failed', references: [], error: error?.message || 'Saved references could not be loaded.' });
+      });
+    return () => { active = false; };
+  }, [productId, referenceReloadNonce]);
 
   useEffect(() => {
-    setForm(buildReferenceState(getApplication(appId)));
-  }, [appId, getApplication, hydratedAt]);
+    const draft = getSectionState(getApplication(appId), 'references', {});
+    setForm(referencesConfirmed
+      ? mergeReferences(referenceLoad.references, draft, productId)
+      : buildReferenceState(getApplication(appId)));
+  }, [appId, getApplication, hydratedAt, referencesConfirmed, referenceLoad, productId]);
 
   const persist = (nextForm) => {
     setForm(nextForm);
@@ -184,9 +316,11 @@ export default function ReferenceDetails() {
   const updateReference = (scope, field, value) => {
     persist({
       ...form,
+      applicationProductDetailsId: productId ? Number(productId) : null,
       [scope]: {
         ...form[scope],
         [field]: value,
+        dirty: true,
       },
     });
     setErrors((prev) => {
@@ -198,7 +332,44 @@ export default function ReferenceDetails() {
 
   const handleContinue = async () => {
     if (isViewMode) {
-      navigate(`${ROUTES.COLLATERAL.replace(':applicationId', appId)}?mode=view`);
+      navigate(buildApplicationRoute(ROUTES.COLLATERAL, appId, productId, { mode: 'view' }));
+      return;
+    }
+    if (saveInFlightRef.current) return;
+    saveInFlightRef.current = true;
+    setIsSaving(true);
+    try {
+      await saveReferences();
+    } finally {
+      saveInFlightRef.current = false;
+      setIsSaving(false);
+    }
+  };
+
+  const saveReferences = async () => {
+    const roleAllowed = can('APPLICATIONS.EDIT');
+    if (
+      !applicationEditAllowed
+      || !roleAllowed
+      || positiveId(applicationEditState.applicationProductDetailsId) !== Number(productId)
+    ) {
+      setErrorPopup({
+        title: 'Application editing is not available',
+        message: !roleAllowed && applicationEditAllowed
+          ? 'You do not have permission to edit reference details.'
+          : getApplicationEditDeniedMessage(applicationEditState),
+        variant: 'error',
+      });
+      return;
+    }
+    if (!referencesConfirmed) {
+      setErrorPopup({
+        title: 'Saved references are not confirmed',
+        message: referenceLoad.status === 'loading'
+          ? 'Saved references are still loading. Please wait and try again.'
+          : `${referenceLoad.error || 'Saved references could not be confirmed.'} Retry loading them before saving.`,
+        variant: 'error',
+      });
       return;
     }
 
@@ -224,73 +395,123 @@ export default function ReferenceDetails() {
       return;
     }
 
-    const baseUrl = API_BASE_URL;
-    const prodId = appData.applicationProductDetailsId;
+    const rmId = positiveId(getCurrentRMContext()?.rmId);
+    if (!rmId) {
+      setErrorPopup({
+        title: 'RM Identity Error',
+        message: 'Unable to identify the authenticated RM. Please sign in again.',
+        variant: 'error',
+      });
+      return;
+    }
 
-    if (!prodId) {
-      console.warn('No Application Product Details ID found, skipping Reference API save');
-    } else {
+    const knownIds = new Set(referenceLoad.references.map((reference) => reference.applicationReferenceDetailsId));
+    const savedReferences = [...referenceLoad.references];
+    let nextForm = { ...form, applicationProductDetailsId: Number(productId) };
+    // Every confirmed ID is kept, in the draft and in the loaded server state, even when a
+    // later reference fails.
+    const commit = () => {
+      persist(nextForm);
+      setReferenceLoad((current) => (current.productId === productId
+        ? { ...current, references: [...savedReferences].sort((a, b) => a.applicationReferenceDetailsId - b.applicationReferenceDetailsId) }
+        : current));
+    };
+    const reloadReferences = () => setReferenceReloadNonce((value) => value + 1);
+
+    for (const slot of REFERENCE_SLOTS) {
+      const reference = nextForm[slot];
+      if (!reference.fullName) continue;
+      const referenceId = positiveId(reference.applicationReferenceDetailsId);
+      if (referenceId && !knownIds.has(referenceId)) {
+        commit();
+        reloadReferences();
+        setErrorPopup({
+          title: 'Saved references are not confirmed',
+          message: 'A reference does not match the saved references of this application product. They are being reloaded; please review and save again.',
+          variant: 'error',
+        });
+        return;
+      }
+      if (referenceId && !reference.dirty) continue;
+
+      const isUpdate = Boolean(referenceId);
+      const payload = {
+        ...(isUpdate ? { applicationReferenceDetailsId: referenceId } : {}),
+        applicationProductDetailsId: Number(productId),
+        fullName: reference.fullName || '',
+        relationshipId: Number(reference.relationship) || 0,
+        mobileNumber: reference.mobileNo || '',
+        address: reference.address || '',
+        ...(isUpdate ? { modifiedBy: rmId } : { createdBy: rmId }),
+      };
+
+      let response;
       try {
-        const references = [
-          { key: 'reference1', data: form.reference1 },
-          { key: 'reference2', data: form.reference2 }
-        ];
-
-        for (const ref of references) {
-          if (!ref.data.fullName) continue; // Skip if no reference provided
-
-          const isUpdate = !!ref.data.applicationReferenceDetailsId;
-          const url = isUpdate
-            ? `${baseUrl}/ApplicationReferenceDetails/${ref.data.applicationReferenceDetailsId}`
-            : `${baseUrl}/ApplicationReferenceDetails`;
-
-          const payload = {
-            ApplicationProductDetailsId: Number(prodId),
-            FullName: ref.data.fullName || '',
-            RelationshipId: Number(ref.data.relationship) || 0,
-            MobileNumber: ref.data.mobileNo || '',
-            Address: ref.data.address || '',
-            CreatedBy: getCurrentRMContext().rmId
-          };
-
-          if (isUpdate) {
-            payload.ApplicationReferenceDetailsId = Number(ref.data.applicationReferenceDetailsId);
-          }
-
-          const response = await apiFetch(url, {
+        response = await apiFetch(
+          isUpdate
+            ? `${API_BASE_URL}/ApplicationReferenceDetails/${referenceId}`
+            : `${API_BASE_URL}/ApplicationReferenceDetails`,
+          {
             method: isUpdate ? 'PUT' : 'POST',
             headers: { 'Content-Type': 'application/json' },
             body: JSON.stringify(payload),
-          });
-
-          if (!response.ok) {
-            throw new Error(`Failed to save ${ref.key}: ${response.statusText}`);
           }
-
-          let savedData = null;
-          if (response.status !== 204) {
-            const text = await response.text();
-            if (text) { try { savedData = JSON.parse(text); } catch (e) { /* ignore */ } }
-          }
-          
-          const savedId = savedData?.applicationReferenceDetailsId || savedData?.ApplicationReferenceDetailsId;
-          if (savedId) {
-            form[ref.key].applicationReferenceDetailsId = savedId;
-          }
-        }
+        );
       } catch (err) {
         console.error('Error saving Reference Details:', err);
+        commit();
+        // A creation whose outcome is unknown must be checked against the server first.
+        if (!isUpdate) reloadReferences();
         setErrorPopup({
           title: 'Connection error',
-          message: 'Network error while saving reference details. Please try again.',
+          message: isUpdate
+            ? 'Network error while saving reference details. Please try again.'
+            : 'Network error while saving reference details. Saved references are being reloaded; please review them before saving again.',
           variant: 'error',
         });
-        return; // Halt continuation on error
+        return;
+      }
+
+      if (!response.ok) {
+        const errorBody = await response.json().catch(() => ({}));
+        commit();
+        // apiFetch already shows the lock notice and refreshes edit permissions.
+        if (response.status === 409 && errorBody?.code === APPLICATION_LOCKED_CODE) return;
+        const parsed = parseApiErrorBody(errorBody, `Unable to save ${slot === 'reference1' ? 'Reference 1' : 'Reference 2'}.`);
+        setErrorPopup({
+          title: 'Could not save reference details',
+          message: parsed.message,
+          details: parsed.items,
+          variant: parsed.variant,
+        });
+        return;
+      }
+
+      if (isUpdate) {
+        nextForm = { ...nextForm, [slot]: { ...reference, dirty: false } };
+        const index = savedReferences.findIndex((saved) => saved.applicationReferenceDetailsId === referenceId);
+        savedReferences[index] = createReference(nextForm[slot]);
+      } else {
+        const created = await response.json().catch(() => null);
+        const createdId = positiveId(created?.applicationReferenceDetailsId);
+        if (!createdId || positiveId(created?.applicationProductDetailsId) !== Number(productId)) {
+          commit();
+          reloadReferences();
+          setErrorPopup({
+            title: 'Reference could not be confirmed',
+            message: 'The reference was sent, but the server did not confirm its saved record. Saved references are being reloaded; please review them before saving again.',
+            variant: 'error',
+          });
+          return;
+        }
+        nextForm = { ...nextForm, [slot]: { ...reference, applicationReferenceDetailsId: createdId, dirty: false } };
+        savedReferences.push(createReference(nextForm[slot]));
+        knownIds.add(createdId);
       }
     }
 
-    saveApplication(appId, buildSectionUpdate(appData, 'references', form));
-    navigate(ROUTES.COLLATERAL.replace(':applicationId', appId));
+    commit();
+    navigate(buildApplicationRoute(ROUTES.COLLATERAL, appId, productId));
   };
 
   const handleBack = () => {
@@ -309,6 +530,7 @@ export default function ReferenceDetails() {
       />
       <WizardSectionLayout
       appId={appId}
+      applicationProductDetailsId={productId}
       appData={appData}
       steps={APPLICATION_WIZARD_STEPS}
       activeStep={7}
@@ -330,7 +552,22 @@ export default function ReferenceDetails() {
         </Button>
       }
     >
-      <fieldset disabled={isViewMode} style={{ border: 'none', padding: 0, margin: 0 }}>
+      {!referencesConfirmed && (
+        <div className="app-lock-banner" role={referenceLoad.status === 'failed' ? 'alert' : 'status'}>
+          <div>
+            <strong>
+              {referenceLoad.status === 'loading' ? 'Loading saved references…' : 'Saved references could not be confirmed.'}
+            </strong>
+            {referenceLoad.status !== 'loading' && <span>{referenceLoad.error}</span>}
+            {referenceLoad.status === 'failed' && (
+              <button type="button" onClick={() => setReferenceReloadNonce((value) => value + 1)} style={{ marginTop: '6px' }}>
+                Retry loading references
+              </button>
+            )}
+          </div>
+        </div>
+      )}
+      <fieldset disabled={isViewMode || !applicationEditAllowed || !referencesConfirmed || isSaving} style={{ border: 'none', padding: 0, margin: 0 }}>
         <div style={{ display: 'flex', flexDirection: 'column', gap: '16px' }}>
           <ReferenceCard
             title="REFERENCE 1"

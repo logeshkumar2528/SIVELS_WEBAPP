@@ -1,9 +1,10 @@
 import { resolveApiUrl } from '../api/apiConfig';
 import { handleSessionExpired } from './authEvents';
-import { storeRoleDetails } from './permissions';
+import { PERMISSIONS_CHANGED_EVENT, storeRoleDetails } from './permissions';
 import {
   getAccessToken,
   getRefreshToken,
+  getTabRole,
   isAccessTokenExpiringSoon,
   saveTokens,
 } from './tokenStore';
@@ -24,6 +25,34 @@ export function isAuthEndpoint(url) {
 }
 
 let inflight = null;
+let inflightKey = null;
+
+const ROLE_ALIASES = Object.freeze({
+  BACKOFFICE: 'BACK_OFFICE',
+  CREDITMANAGER: 'CREDIT_MANAGER',
+  CREDITHEAD: 'CREDIT_HEAD',
+  MASTERADMIN: 'MASTER_ADMIN',
+  OPERATIONSMAKER: 'MAKER',
+  OPERATIONSCHECKER: 'CHECKER',
+});
+
+function normalizeRefreshRole(value) {
+  if (value === null || value === undefined || String(value).trim() === '') return null;
+  const normalized = String(value).trim().toUpperCase().replace(/[\s-]+/g, '_');
+  return ROLE_ALIASES[normalized.replace(/_/g, '')] || normalized;
+}
+
+function readRefreshContext() {
+  return {
+    role: normalizeRefreshRole(getTabRole()),
+    accessToken: getAccessToken(),
+    refreshToken: getRefreshToken(),
+  };
+}
+
+function refreshContextKey(context) {
+  return `${context.role || ''}:${context.refreshToken || ''}`;
+}
 
 // Refresh tokens are single-use: two tabs refreshing with the same token would revoke the
 // whole session, so refreshes are serialised across tabs when the browser supports it.
@@ -35,7 +64,7 @@ function withRefreshLock(task) {
   return task();
 }
 
-async function requestNewTokens(refreshToken) {
+async function requestNewTokens(refreshToken, context) {
   const response = await fetch(resolveApiUrl('/auth/refresh'), {
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },
@@ -50,24 +79,57 @@ async function requestNewTokens(refreshToken) {
   }
 
   const data = await response.json().catch(() => null);
-  if (!saveTokens(data)) {
+  const responseRole = normalizeRefreshRole(data?.roleCode ?? data?.role);
+  const expectedRole = normalizeRefreshRole(context.role);
+  const currentRole = normalizeRefreshRole(getTabRole());
+  const currentAccessToken = getAccessToken();
+  const currentRefreshToken = getRefreshToken();
+
+  // A refresh response must belong to the same active tab session. Never save a
+  // valid-looking token pair after the tab role or refresh token has changed.
+  if (
+    currentRole !== expectedRole
+    || currentAccessToken !== context.accessToken
+    || currentRefreshToken !== refreshToken
+    || (responseRole && expectedRole && responseRole !== expectedRole)
+    || !data?.token
+    || !data?.refreshToken
+  ) {
     throw new SessionExpiredError();
   }
-  storeRoleDetails(data);
+
+  if (!saveTokens(data, expectedRole || null)) {
+    throw new SessionExpiredError();
+  }
+  const roleDetailsStored = storeRoleDetails(data);
+  // Token rotation changes the authenticated session even when the refresh
+  // response does not include a permissions array. Mounted workflow pages use
+  // this existing session event to discard in-flight state and rehydrate with
+  // the new token.
+  if (!roleDetailsStored && typeof window !== 'undefined') {
+    window.dispatchEvent(new CustomEvent(PERMISSIONS_CHANGED_EVENT));
+  }
   return data.token;
 }
 
-function runRefresh(staleAccessToken) {
+function runRefresh(staleAccessToken, context) {
   return withRefreshLock(async () => {
     const current = getAccessToken();
+    const currentContext = readRefreshContext();
+    if (
+      currentContext.role !== context.role
+      || currentContext.refreshToken !== context.refreshToken
+    ) {
+      throw new SessionExpiredError();
+    }
     if (current && current !== staleAccessToken && !isAccessTokenExpiringSoon(PROACTIVE_REFRESH_MS)) {
       return current;
     }
-    const refreshToken = getRefreshToken();
+    const refreshToken = context.refreshToken;
     if (!refreshToken) {
       throw new SessionExpiredError();
     }
-    return requestNewTokens(refreshToken);
+    return requestNewTokens(refreshToken, context);
   });
 }
 
@@ -76,10 +138,18 @@ function runRefresh(staleAccessToken) {
  * request. Rejects with SessionExpiredError when the user has to log in again.
  */
 export function refreshAccessToken(staleAccessToken = getAccessToken()) {
-  if (!inflight) {
-    inflight = runRefresh(staleAccessToken).finally(() => {
-      inflight = null;
+  const context = readRefreshContext();
+  const requestKey = refreshContextKey(context);
+  if (!inflight || inflightKey !== requestKey) {
+    const request = runRefresh(staleAccessToken, context);
+    inflightKey = requestKey;
+    const wrapped = request.finally(() => {
+      if (inflight === wrapped) {
+        inflight = null;
+        inflightKey = null;
+      }
     });
+    inflight = wrapped;
   }
   return inflight;
 }
@@ -123,4 +193,5 @@ export async function recoverFromUnauthorized(sentToken) {
 
 export function resetRefreshStateForTests() {
   inflight = null;
+  inflightKey = null;
 }

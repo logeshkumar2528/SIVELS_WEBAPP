@@ -2,16 +2,40 @@ import React, { useEffect, useRef, useState } from 'react';
 import PermissionNotice from './PermissionNotice';
 import { LOGIN_PATH, handleSessionExpired, navigation, redirectToLogin } from './authEvents';
 import { getStoredLandingPath, getStoredRoleCode, restoreSession } from './session';
-import { ACCESS_TOKEN_KEY, REFRESH_TOKEN_KEY, clearSession, hasSession } from './tokenStore';
+import {
+  ACCESS_TOKEN_KEY,
+  REFRESH_TOKEN_KEY,
+  clearSession,
+  getAccessToken,
+  getRefreshToken,
+  getTabRole,
+  hasSession,
+} from './tokenStore';
 
 let restorePromise = null;
+let restorePromiseKey = null;
 
 function restoreOnce(allowedRoles) {
-  if (!restorePromise) {
-    restorePromise = restoreSession(allowedRoles).catch((error) => {
-      restorePromise = null;
-      throw error;
+  const normalizedRoles = Array.isArray(allowedRoles)
+    ? allowedRoles.map((role) => String(role).trim().toUpperCase()).filter(Boolean).join(',')
+    : '';
+  const requestKey = [
+    getAccessToken() || '',
+    getRefreshToken() || '',
+    getTabRole() || '',
+    normalizedRoles,
+  ].join('|');
+
+  if (!restorePromise || restorePromiseKey !== requestKey) {
+    restorePromiseKey = requestKey;
+    const request = restoreSession(allowedRoles);
+    const wrapped = request.finally(() => {
+      if (restorePromise === wrapped) {
+        restorePromise = null;
+        restorePromiseKey = null;
+      }
     });
+    restorePromise = wrapped;
   }
   return restorePromise;
 }

@@ -1,1 +1,148 @@
 @import '../../../styles/masters-page.css';
+
+.verification-sections-page .masters-page-header {
+  display: flex;
+  align-items: center;
+  gap: var(--spacing-md);
+}
+
+.verification-sections-page .masters-page-header-icon {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  width: 48px;
+  height: 48px;
+  flex-shrink: 0;
+  color: var(--color-primary);
+  background-color: var(--color-primary-light);
+  border-radius: var(--border-radius-md);
+}
+
+.verification-sections-page .master-table {
+  min-width: 1380px;
+  table-layout: fixed;
+}
+
+.verification-sections-page .verification-section-id {
+  width: 64px;
+}
+
+.verification-sections-page .verification-section-code {
+  width: 190px;
+}
+
+.verification-sections-page .verification-section-name {
+  width: 260px;
+}
+
+.verification-sections-page .verification-section-step,
+.verification-sections-page .verification-section-order,
+.verification-sections-page .verification-section-mandatory {
+  width: 82px;
+}
+
+.verification-sections-page .verification-section-type {
+  width: 180px;
+}
+
+.verification-sections-page .verification-section-document-code {
+  width: 170px;
+}
+
+.verification-sections-page .verification-section-loan-types {
+  width: 260px;
+  white-space: normal;
+  overflow-wrap: anywhere;
+}
+
+.verification-sections-page .verification-section-status {
+  width: 112px;
+}
+
+.verification-sections-page .verification-section-actions {
+  width: 96px;
+  white-space: nowrap;
+}
+
+.verification-sections-page .master-table-td,
+.verification-sections-page .verification-section-code,
+.verification-sections-page .verification-section-name,
+.verification-sections-page .verification-section-type,
+.verification-sections-page .verification-section-document-code,
+.verification-sections-page .verification-section-loan-types {
+  overflow-wrap: anywhere;
+  word-break: break-word;
+  white-space: normal;
+}
+
+.verification-section-modal {
+  max-width: 720px;
+}
+
+.verification-section-modal .master-modal-body {
+  padding: var(--spacing-lg);
+}
+
+.verification-section-modal .masters-form {
+  gap: var(--spacing-md);
+}
+
+.verification-section-modal .form-input {
+  min-height: 40px;
+}
+
+.verification-section-form-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: var(--spacing-md);
+}
+
+.verification-section-loan-types-options {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--spacing-sm) var(--spacing-md);
+  padding-top: var(--spacing-xs);
+}
+
+.verification-section-loan-type-option,
+.verification-section-checkbox-option {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--spacing-xs);
+  cursor: pointer;
+}
+
+.verification-section-checkbox-row {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--spacing-lg);
+  margin: var(--spacing-xs) 0 var(--spacing-sm);
+}
+
+.verification-section-form-actions,
+.verification-section-confirmation-actions {
+  margin-top: var(--spacing-sm);
+}
+
+.verification-section-confirmation-modal {
+  max-width: 520px;
+}
+
+.verification-section-confirmation-content {
+  padding: var(--spacing-xs) 0;
+}
+
+@media (max-width: 640px) {
+  .verification-section-form-grid {
+    grid-template-columns: 1fr;
+  }
+
+  .verification-section-modal .master-modal-body {
+    padding: var(--spacing-md);
+  }
+
+  .verification-section-modal .form-actions,
+  .verification-section-confirmation-modal .form-actions {
+    flex-wrap: wrap;
+  }
+}

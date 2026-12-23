@@ -16,6 +16,8 @@ import { formatDateTime } from '../../utils/dateHelper';
 import fieldVerificationService, {
   isFieldVerificationNotFound,
 } from '../../services/fieldVerificationService';
+import { APPLICATION_LOCKED_CODE } from '../../../../../Core/src/auth/authEvents';
+import { isApplicationEditAllowed, getApplicationEditDeniedMessage } from '../../state/ApplicationDraftContext';
 import './GpsPhotoVerification.css';
 
 const MAX_IMAGES = 10;
@@ -29,6 +31,11 @@ const STAMP_FIELDS = [
   'stampDateTimeText',
   'stampNote',
 ];
+
+function isApplicationLockedError(error) {
+  return error?.data?.code === APPLICATION_LOCKED_CODE
+    || error?.response?.data?.code === APPLICATION_LOCKED_CODE;
+}
 
 const FIELD_LABELS = {
   stampCityLine: 'City Line',
@@ -250,6 +257,27 @@ function normalizeVerificationRecords(payload, applicationProductDetailsId) {
   ].some((field) => Object.prototype.hasOwnProperty.call(unwrapped, field));
   if (!hasRecordField) throw new Error('The saved Field Verification response contained an unexpected record.');
   return [normalizeVerificationRecord(unwrapped, applicationProductDetailsId)];
+}
+
+function positiveIdentity(value) {
+  const id = Number(value);
+  return value !== null && value !== '' && Number.isInteger(id) && id > 0 ? id : null;
+}
+
+function hasReturnedValue(value) {
+  return value !== null && value !== undefined && value !== '';
+}
+
+// A saved record is owned by the application when it was retrieved for that product and any
+// identity it carries itself agrees with the authorized customer and product.
+function isVerificationOwnedBy(verification, customerId, productId) {
+  if (!verification || customerId === null || productId === null) return false;
+  if (positiveIdentity(verification.selectedApplicationProductDetailsId) !== productId) return false;
+  if (hasReturnedValue(verification.returnedApplicationProductDetailsId)
+    && positiveIdentity(verification.returnedApplicationProductDetailsId) !== productId) return false;
+  if (hasReturnedValue(verification.agentCustomerId)
+    && positiveIdentity(verification.agentCustomerId) !== customerId) return false;
+  return true;
 }
 
 function assertVerificationProduct(verification, applicationProductDetailsId, message) {
@@ -644,8 +672,24 @@ export default function GpsPhotoVerification({
   applicationProductDetailsId,
   agentCustomerId,
   readOnly = false,
+  editState,
   onUnsavedChange,
 }) {
+  // Field verification images are application data, not KYC documents covered by
+  // documentReplacementScope, so every write requires confirmed canEditApplication.
+  // The write target (customer from the application record, selected product) must be the
+  // exact application the edit-state authorized.
+  const targetCustomerId = positiveIdentity(agentCustomerId);
+  const targetProductId = positiveIdentity(applicationProductDetailsId);
+  const identityConfirmed = targetCustomerId !== null
+    && targetProductId !== null
+    && targetCustomerId === positiveIdentity(editState?.agentCustomerId)
+    && targetProductId === positiveIdentity(editState?.applicationProductDetailsId);
+  const mutationAllowedRef = useRef(false);
+  mutationAllowedRef.current = !readOnly && identityConfirmed && isApplicationEditAllowed(editState);
+  const mutationDeniedMessage = identityConfirmed
+    ? getApplicationEditDeniedMessage(editState)
+    : 'The Field Verification customer or application product could not be confirmed for the authorized application. Reload the page before making changes.';
   const [photos, setPhotos] = useState([]);
   const [remarks, setRemarks] = useState('');
   const [savedVerifications, setSavedVerifications] = useState([]);
@@ -1019,6 +1063,10 @@ export default function GpsPhotoVerification({
     const file = event.target.files?.[0];
     event.target.value = '';
     if (!file || !correctionDraft || correctionBusy) return;
+    if (!mutationAllowedRef.current) {
+      setCorrectionError(mutationDeniedMessage);
+      return;
+    }
     const isImage = ['image/jpeg', 'image/png'].includes(file.type) || /\.(jpe?g|png)$/i.test(file.name);
     if (!isImage) {
       setCorrectionError('Only JPG, JPEG and PNG files are allowed.');
@@ -1032,7 +1080,7 @@ export default function GpsPhotoVerification({
     setCorrectionError('');
     setCorrectionDraft((current) => ({ ...current, photo }));
     runCorrectionExtraction(photo, captureBrowserLocation(), contextVersionRef.current);
-  }, [correctionBusy, correctionDraft, makeCorrectionPhoto, runCorrectionExtraction]);
+  }, [correctionBusy, correctionDraft, makeCorrectionPhoto, mutationDeniedMessage, runCorrectionExtraction]);
 
   const handleCorrectionChange = useCallback((field, value) => {
     setCorrectionDraft((current) => {
@@ -1072,6 +1120,11 @@ export default function GpsPhotoVerification({
       || draftSaveBlocked
       || awaitingRefresh
     ) return;
+    if (!mutationAllowedRef.current) {
+      event.target.value = '';
+      setSelectionError(mutationDeniedMessage);
+      return;
+    }
     const selectedTypeId = toNumberOrNull(selectedVerificationTypeId);
     if (selectedTypeId === null || selectedTypeId <= 0) {
       setSelectionError('Select a Field Verification Type before adding photos.');
@@ -1132,7 +1185,7 @@ export default function GpsPhotoVerification({
 
     setPhotos((current) => [...current, ...drafts]);
     drafts.forEach((photo) => runExtraction(photo, locationPromise, contextVersion));
-  }, [awaitingRefresh, correctionDraft, correctionRefreshPending, draftSaveBlocked, isAddingVerification, readOnly, runExtraction, savedVerifications.length, selectedVerificationTypeId]);
+  }, [awaitingRefresh, correctionDraft, correctionRefreshPending, draftSaveBlocked, isAddingVerification, mutationDeniedMessage, readOnly, runExtraction, savedVerifications.length, selectedVerificationTypeId]);
 
   const removePhoto = useCallback(async (localId) => {
     if (removingPhotoIds.has(localId) || isSaving || awaitingRefresh) return;
@@ -1273,6 +1326,17 @@ export default function GpsPhotoVerification({
       setCorrectionError(`A maximum of ${MAX_IMAGES} active photos is allowed for this verification.`);
       return;
     }
+    if (!mutationAllowedRef.current) {
+      setCorrectionError(mutationDeniedMessage);
+      return;
+    }
+    if (
+      !isVerificationOwnedBy(verification, targetCustomerId, targetProductId)
+      || (draft.action === 'replace' && !verification.images.some((item) => String(item.fieldVerificationImageId) === draft.fieldVerificationImageId))
+    ) {
+      setCorrectionError('This Field Verification record could not be confirmed for the selected application. Refresh the saved records.');
+      return;
+    }
     correctionActionRef.current = true;
     setCorrectionBusy(true);
     setCorrectionError('');
@@ -1295,6 +1359,7 @@ export default function GpsPhotoVerification({
         setCorrectionError(`Photo correction succeeded, but saved records could not be refreshed. ${refreshErrorValue.message || 'Retry retrieval.'}`);
       }
     } catch (error) {
+      if (isApplicationLockedError(error)) return;
       if (Number(error?.status || error?.response?.status) === 404 || Number(error?.status || error?.response?.status) === 409) {
         try {
           await refreshSavedVerifications();
@@ -1307,7 +1372,7 @@ export default function GpsPhotoVerification({
       correctionActionRef.current = false;
       if (mountedRef.current) setCorrectionBusy(false);
     }
-  }, [correctionDraft, correctionRefreshPending, readOnly, refreshSavedVerifications, savedVerifications]);
+  }, [correctionDraft, correctionRefreshPending, mutationDeniedMessage, readOnly, refreshSavedVerifications, savedVerifications, targetCustomerId, targetProductId]);
 
   const requestDeletePhoto = useCallback((verification, image) => {
     if (readOnly || correctionActionRef.current || correctionRefreshPending || verification.images.length <= 1) return;
@@ -1321,6 +1386,20 @@ export default function GpsPhotoVerification({
 
   const confirmDeletePhoto = useCallback(async () => {
     if (!deleteTarget || correctionActionRef.current || readOnly || correctionRefreshPending) return;
+    if (!mutationAllowedRef.current) {
+      setCorrectionError(mutationDeniedMessage);
+      setDeleteTarget(null);
+      return;
+    }
+    const targetVerification = savedVerifications.find((item) => String(item.fieldVerificationId) === deleteTarget.verificationId);
+    if (
+      !isVerificationOwnedBy(targetVerification, targetCustomerId, targetProductId)
+      || !targetVerification.images.some((item) => String(item.fieldVerificationImageId) === deleteTarget.imageId)
+    ) {
+      setCorrectionError('This photo could not be confirmed for the selected application. Refresh the saved records.');
+      setDeleteTarget(null);
+      return;
+    }
     correctionActionRef.current = true;
     setCorrectionBusy(true);
     setCorrectionError('');
@@ -1335,6 +1414,7 @@ export default function GpsPhotoVerification({
         setCorrectionError(`Photo removal succeeded, but saved records could not be refreshed. ${refreshErrorValue.message || 'Retry retrieval.'}`);
       }
     } catch (error) {
+      if (isApplicationLockedError(error)) return;
       if (Number(error?.status || error?.response?.status) === 404 || Number(error?.status || error?.response?.status) === 409) {
         try {
           await refreshSavedVerifications();
@@ -1347,7 +1427,7 @@ export default function GpsPhotoVerification({
       correctionActionRef.current = false;
       if (mountedRef.current) setCorrectionBusy(false);
     }
-  }, [correctionRefreshPending, deleteTarget, readOnly, refreshSavedVerifications]);
+  }, [correctionRefreshPending, deleteTarget, mutationDeniedMessage, readOnly, refreshSavedVerifications, savedVerifications, targetCustomerId, targetProductId]);
 
   const handleRetryCorrectionRefresh = useCallback(async () => {
     if (correctionBusy) return;
@@ -1403,6 +1483,11 @@ export default function GpsPhotoVerification({
       return;
     }
 
+    if (!mutationAllowedRef.current) {
+      setSaveError(mutationDeniedMessage);
+      return;
+    }
+
     const fieldVerificationTypeId = toNumberOrNull(selectedVerificationTypeId);
 
     const payload = {
@@ -1448,6 +1533,7 @@ export default function GpsPhotoVerification({
       }
     } catch (error) {
       if (!mountedRef.current) return;
+      if (isApplicationLockedError(error)) return;
       if (Number(error?.status || error?.response?.status) === 409) {
         const duplicateMessage = error?.data?.message || error?.data?.Message || error.message || 'A Field Verification record already exists for this application and verification type.';
         setDraftSaveBlocked(true);
@@ -1463,7 +1549,7 @@ export default function GpsPhotoVerification({
     } finally {
       if (mountedRef.current) setIsSaving(false);
     }
-  }, [agentCustomerId, applicationProductDetailsId, awaitingRefresh, correctionDraft, correctionRefreshPending, draftSaveBlocked, isAddingVerification, isSaving, photos, readOnly, refreshSavedVerifications, remarks, savedVerifications.length, selectedVerificationTypeId, validatePhotos]);
+  }, [agentCustomerId, applicationProductDetailsId, awaitingRefresh, correctionDraft, correctionRefreshPending, draftSaveBlocked, isAddingVerification, isSaving, mutationDeniedMessage, photos, readOnly, refreshSavedVerifications, remarks, savedVerifications.length, selectedVerificationTypeId, validatePhotos]);
 
   const handleRetrySavedRefresh = useCallback(async () => {
     setSaveError('');

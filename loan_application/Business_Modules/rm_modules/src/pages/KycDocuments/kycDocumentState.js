@@ -1,5 +1,7 @@
 export function documentPaths(value) {
-  return [...new Set(String(value || '').split(',').map((path) => path.trim()).filter(Boolean))];
+  // This mirrors the API's Split(RemoveEmptyEntries | TrimEntries) behavior.
+  // Do not deduplicate: duplicate stored paths still represent distinct slots.
+  return String(value || '').split(',').map((path) => path.trim()).filter(Boolean);
 }
 
 export function manualDocumentPath(value) {
@@ -16,6 +18,26 @@ export function isApplicantDocumentTuple(row) {
   // must never turn that row into a financial document and hide its identity files.
   return ['documentStatus', 'DocumentStatus', 'originalFileName', 'OriginalFileName',
     'contentType', 'ContentType'].some((field) => String(row[field] || '').trim());
+}
+
+/**
+ * True only for an active applicant-document row that carries exactly the requested
+ * product, applicant sequence and document type. The endpoint always returns these
+ * ownership fields, so a missing one is a mismatch rather than something to infer.
+ */
+export function isExactApplicantDocumentTuple(row, applicationProductDetailsId, applicantSequence, documentTypeId) {
+  if (!isApplicantDocumentTuple(row)) return false;
+  if ((row.isActive ?? row.IsActive) === false) return false;
+  const id = Number(row.applicationKYCDocumentId ?? row.ApplicationKYCDocumentId);
+  const product = row.applicationProductDetailsId ?? row.ApplicationProductDetailsId;
+  const sequence = row.applicantSequence ?? row.ApplicantSequence;
+  const type = row.documentTypeId ?? row.DocumentTypeId;
+  if (!Number.isInteger(id) || id <= 0) return false;
+  if (product === undefined || product === null || sequence === undefined || sequence === null
+    || type === undefined || type === null) return false;
+  return Number(product) === Number(applicationProductDetailsId)
+    && Number(sequence) === Number(applicantSequence)
+    && Number(type) === Number(documentTypeId);
 }
 
 export function syncManualDocuments(person, files = person?.identityDocumentRawFiles || []) {
@@ -227,11 +249,32 @@ export async function persistManualUploads({ person, upload, read, save, onCommi
   for (const file of rawFiles) {
     body.append('files', file, file.name);
   }
-  await upload(body);
-  const latest = await read();
+  const before = await read();
+  const response = await upload(body);
+  const responsePaths = uploadResponsePaths(response);
+  let latest;
+  try {
+    latest = await read();
+  } catch (error) {
+    error.manualUploadUncertain = true;
+    throw error;
+  }
+  const latestPath = latest.documentPath ?? latest.DocumentPath ?? null;
+  const latestPaths = documentPaths(latestPath);
+  if (responsePaths.length === 0 || latestPaths.length === 0
+    || responsePaths.join(',') !== latestPaths.join(',')) {
+    const uncertain = new Error(
+      'The manual documents were sent, but the saved KYC record could not be reconciled. ' +
+      'Review the documents before trying another upload.'
+    );
+    uncertain.manualUploadUncertain = true;
+    uncertain.beforeDocumentPath = before.documentPath ?? before.DocumentPath ?? null;
+    uncertain.afterDocumentPath = latestPath;
+    throw uncertain;
+  }
   const next = syncManualDocuments({
     ...current,
-    documentPath: latest.documentPath ?? latest.DocumentPath ?? current.documentPath,
+    documentPath: latestPath ?? current.documentPath,
     numberOfDocuments: latest.numberOfDocuments ?? latest.NumberOfDocuments ?? current.numberOfDocuments,
     fileSize: latest.fileSize ?? latest.FileSize ?? current.fileSize,
   }, []);

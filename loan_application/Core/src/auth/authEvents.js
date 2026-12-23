@@ -32,6 +32,7 @@ export function handleSessionExpired() {
 }
 
 export const APPLICATION_LOCKED_CODE = 'APPLICATION_LOCKED';
+export const APPLICATION_LOCKED_EVENT = 'sivels:application-locked';
 export const LOCKED_MESSAGE = 'This application is locked at its current stage.';
 export const RATE_LIMITED_MESSAGE = 'Too many requests. Please wait a moment and try again.';
 
@@ -58,8 +59,16 @@ export function notifyForbiddenResponse(body) {
  * 409 with code APPLICATION_LOCKED (wrong stage for this role) and 429 (rate limited).
  * Other 409s are left to the calling screen.
  */
-export function notifyBlockedResponse(status, body) {
+export function notifyBlockedResponse(status, body, metadata = {}) {
   if (status === 409 && body?.code === APPLICATION_LOCKED_CODE) {
+    window.dispatchEvent(new CustomEvent(APPLICATION_LOCKED_EVENT, {
+      detail: {
+        code: APPLICATION_LOCKED_CODE,
+        status,
+        message: body?.message || LOCKED_MESSAGE,
+        url: metadata?.url || '',
+      },
+    }));
     notify(body?.message, LOCKED_MESSAGE);
   } else if (status === 429) {
     notify(body?.message, RATE_LIMITED_MESSAGE);

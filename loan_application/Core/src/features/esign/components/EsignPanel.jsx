@@ -55,6 +55,8 @@ export default function EsignPanel({
   allowDocumentTypeSwitch = false,
   onEnsureSavedDocument,
   fileNamePrefix = 'Signed_Application',
+  canMutate = true,
+  beforeMutation,
 }) {
   const [documentType, setDocumentType] = useState(defaultDocumentType);
   const [sendSms, setSendSms] = useState(false);
@@ -73,6 +75,20 @@ export default function EsignPanel({
   const isActiveStatus = normalizedStatus === 'Initiated' || normalizedStatus === 'Signed';
   const isCompleted = normalizedStatus === 'Completed';
   const loanEsignRequestId = statusData?.loanEsignRequestId ?? statusData?.LoanEsignRequestId;
+
+  const ensureMutationAllowed = useCallback(async () => {
+    if (canMutate !== true) {
+      setErrorBanner('e-Sign changes are not authorized for this application.');
+      return false;
+    }
+    try {
+      if (typeof beforeMutation === 'function') await beforeMutation();
+      return true;
+    } catch (err) {
+      setErrorBanner(err?.message || 'e-Sign changes are not authorized for this application.');
+      return false;
+    }
+  }, [beforeMutation, canMutate]);
 
   const stopPolling = useCallback(() => {
     if (pollTimerRef.current) {
@@ -137,6 +153,7 @@ export default function EsignPanel({
       setErrorBanner('Application details are incomplete for e-Sign.');
       return;
     }
+    if (!await ensureMutationAllowed()) return;
     setBusyAction('initiate');
     setErrorBanner('');
     setInfoBanner('');
@@ -248,6 +265,7 @@ export default function EsignPanel({
 
   const handleResendSms = async () => {
     if (!loanEsignRequestId) return;
+    if (!await ensureMutationAllowed()) return;
     setBusyAction('sms');
     setErrorBanner('');
     setInfoBanner('');
@@ -263,6 +281,7 @@ export default function EsignPanel({
 
   const handleCancel = async ({ restartAfter = false } = {}) => {
     if (!agentCustomerId) return;
+    if (!await ensureMutationAllowed()) return;
     setBusyAction('cancel');
     setErrorBanner('');
     setInfoBanner('');
@@ -335,24 +354,28 @@ export default function EsignPanel({
             </select>
           )}
 
-          <label className="esign-checkbox">
-            <input
-              type="checkbox"
-              checked={sendSms}
-              onChange={(e) => setSendSms(e.target.checked)}
-              disabled={Boolean(busyAction) || isActiveStatus}
-            />
-            <span>Send SMS to Applicant</span>
-          </label>
+          {canMutate === true && (
+            <>
+              <label className="esign-checkbox">
+                <input
+                  type="checkbox"
+                  checked={sendSms}
+                  onChange={(e) => setSendSms(e.target.checked)}
+                  disabled={Boolean(busyAction) || isActiveStatus}
+                />
+                <span>Send SMS to Applicant</span>
+              </label>
 
-          <button
-            type="button"
-            className="esign-btn esign-btn--primary"
-            onClick={() => handleInitiate([])}
-            disabled={Boolean(busyAction) || isActiveStatus}
-          >
-            {busyAction === 'initiate' ? 'Initiating...' : 'Send for e-Sign'}
-          </button>
+              <button
+                type="button"
+                className="esign-btn esign-btn--primary"
+                onClick={() => handleInitiate([])}
+                disabled={Boolean(busyAction) || isActiveStatus}
+              >
+                {busyAction === 'initiate' ? 'Initiating...' : 'Send for e-Sign'}
+              </button>
+            </>
+          )}
 
           <button
             type="button"
@@ -363,7 +386,7 @@ export default function EsignPanel({
             {loadingStatus ? 'Refreshing...' : 'Refresh Status'}
           </button>
 
-          {isActiveStatus && loanEsignRequestId && (
+          {canMutate === true && isActiveStatus && loanEsignRequestId && (
             <button
               type="button"
               className="esign-btn esign-btn--secondary"
@@ -374,7 +397,7 @@ export default function EsignPanel({
             </button>
           )}
 
-          {isActiveStatus && (
+          {canMutate === true && isActiveStatus && (
             <button
               type="button"
               className="esign-btn esign-btn--danger"
@@ -399,7 +422,7 @@ export default function EsignPanel({
       {errorBanner && (
         <div className="esign-alert esign-alert--error" role="alert">
           <span>{errorBanner}</span>
-          {conflictActive && (
+          {conflictActive && canMutate === true && (
             <div className="esign-alert__actions">
               <button
                 type="button"

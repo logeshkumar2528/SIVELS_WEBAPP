@@ -3,26 +3,55 @@ import { render, screen, waitFor } from '@testing-library/react';
 import { MemoryRouter, useLocation } from 'react-router-dom';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import ApplicationLockBanner from './ApplicationLockBanner';
-import { useApplicationEditState } from '../../state/ApplicationDraftContext';
 import { clearLockForcedView, markLockForcedView, wasLockForcedView } from '../../utils/lockForcedView';
 
-vi.mock('../../state/ApplicationDraftContext', () => ({
-  useApplicationEditState: vi.fn(),
-}));
-
-const LOCKED = { canEdit: false, reason: 'Back Office has started verification.', enforced: true, loading: false };
-const EDITABLE = { canEdit: true, reason: '', enforced: true, loading: false };
-const LOADING = { canEdit: true, reason: '', enforced: false, loading: true };
+const BASE_STATE = {
+  agentCustomerId: 42,
+  applicationProductDetailsId: 7,
+  rejectedDocuments: [],
+  error: null,
+  applicable: true,
+  retry: () => {},
+};
+const LOCKED = {
+  ...BASE_STATE,
+  canEditApplication: false,
+  canReplaceDocuments: false,
+  documentReplacementScope: 'NONE',
+  applicationReason: 'Back Office has started verification.',
+  documentsReason: 'Back Office has started verification.',
+  reason: 'Back Office has started verification.',
+  enforced: true,
+  loading: false,
+};
+const EDITABLE = {
+  ...BASE_STATE,
+  canEditApplication: true,
+  canReplaceDocuments: true,
+  documentReplacementScope: 'ALL',
+  applicationReason: '',
+  documentsReason: '',
+  reason: '',
+  enforced: true,
+  loading: false,
+};
+const REJECTED_ONLY = {
+  ...LOCKED,
+  canReplaceDocuments: true,
+  documentReplacementScope: 'REJECTED_ONLY',
+  documentsReason: 'Only the rejected documents can be replaced.',
+};
+const LOADING = { ...EDITABLE, canEditApplication: false, canReplaceDocuments: false, documentReplacementScope: 'NONE', enforced: false, loading: true };
 
 function CurrentSearch() {
   const location = useLocation();
   return <output data-testid="search">{location.search}</output>;
 }
 
-function renderBanner({ url, area }) {
+function renderBanner({ url, area, editState }) {
   return render(
     <MemoryRouter initialEntries={[url]}>
-      <ApplicationLockBanner appId="42" area={area} />
+      <ApplicationLockBanner appId="42" applicationProductDetailsId="7" area={area} editState={editState} />
       <CurrentSearch />
     </MemoryRouter>
   );
@@ -40,33 +69,41 @@ describe('ApplicationLockBanner', () => {
   });
 
   it('switches a locked page to view mode and remembers that the lock did it', async () => {
-    useApplicationEditState.mockReturnValue(LOCKED);
-    renderBanner({ url: '/app/42/details' });
+    renderBanner({ url: '/app/42/details', editState: LOCKED });
 
     expect(screen.getByText('This application is read-only.')).toBeTruthy();
     await waitFor(() => expect(search()).toBe('?mode=view'));
     expect(wasLockForcedView('42')).toBe(true);
   });
 
-  it('passes the documents area to the edit-state lookup', () => {
-    useApplicationEditState.mockReturnValue(EDITABLE);
+  it('fails closed when no edit state is provided', async () => {
     renderBanner({ url: '/app/42/kyc', area: 'documents' });
 
-    expect(useApplicationEditState).toHaveBeenCalledWith('42', 'documents');
+    expect(screen.getByText('Edit permissions could not be confirmed.')).toBeTruthy();
+    await new Promise((resolve) => setTimeout(resolve, 0));
+    expect(search()).toBe('');
+    expect(wasLockForcedView('42')).toBe(false);
   });
 
   it('lifts lock-forced view mode on a documents page when documents are editable', async () => {
     markLockForcedView('42');
-    useApplicationEditState.mockReturnValue(EDITABLE);
-    renderBanner({ url: '/app/42/kyc?mode=view', area: 'documents' });
+    renderBanner({ url: '/app/42/kyc?mode=view', area: 'documents', editState: EDITABLE });
 
     await waitFor(() => expect(search()).toBe(''));
     expect(screen.queryByText('This application is read-only.')).toBeNull();
   });
 
+  it('tells the RM that only rejected documents may be corrected', async () => {
+    markLockForcedView('42');
+    renderBanner({ url: '/app/42/kyc?mode=view', area: 'documents', editState: REJECTED_ONLY });
+
+    expect(screen.getByText('Only rejected documents may be corrected.')).toBeTruthy();
+    expect(screen.getByText('Only the rejected documents can be replaced.')).toBeTruthy();
+    await waitFor(() => expect(search()).toBe(''));
+  });
+
   it('keeps view mode the RM chose', async () => {
-    useApplicationEditState.mockReturnValue(EDITABLE);
-    renderBanner({ url: '/app/42/kyc?mode=view', area: 'documents' });
+    renderBanner({ url: '/app/42/kyc?mode=view', area: 'documents', editState: EDITABLE });
 
     await new Promise((resolve) => setTimeout(resolve, 0));
     expect(search()).toBe('?mode=view');
@@ -74,8 +111,7 @@ describe('ApplicationLockBanner', () => {
 
   it('keeps view mode while the documents lookup is still loading', async () => {
     markLockForcedView('42');
-    useApplicationEditState.mockReturnValue(LOADING);
-    renderBanner({ url: '/app/42/kyc?mode=view', area: 'documents' });
+    renderBanner({ url: '/app/42/kyc?mode=view', area: 'documents', editState: LOADING });
 
     await new Promise((resolve) => setTimeout(resolve, 0));
     expect(search()).toBe('?mode=view');
@@ -83,8 +119,7 @@ describe('ApplicationLockBanner', () => {
 
   it('keeps documents pages read-only when documents are locked too', async () => {
     markLockForcedView('42');
-    useApplicationEditState.mockReturnValue(LOCKED);
-    renderBanner({ url: '/app/42/kyc?mode=view', area: 'documents' });
+    renderBanner({ url: '/app/42/kyc?mode=view', area: 'documents', editState: LOCKED });
 
     await new Promise((resolve) => setTimeout(resolve, 0));
     expect(search()).toBe('?mode=view');
@@ -93,8 +128,7 @@ describe('ApplicationLockBanner', () => {
 
   it('does not lift view mode on pages outside the documents area', async () => {
     markLockForcedView('42');
-    useApplicationEditState.mockReturnValue(EDITABLE);
-    renderBanner({ url: '/app/42/address?mode=view' });
+    renderBanner({ url: '/app/42/address?mode=view', editState: EDITABLE });
 
     await new Promise((resolve) => setTimeout(resolve, 0));
     expect(search()).toBe('?mode=view');

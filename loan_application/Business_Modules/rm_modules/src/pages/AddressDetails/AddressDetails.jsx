@@ -1,7 +1,7 @@
 import { apiFetch } from '../../../../../Core/src/api/apiFetch';
 import { API_BASE_URL } from '../../../../../Core/src/api/apiConfig';
 import { getAccessToken } from '../../../../../Core/src/auth/tokenStore';
-import { Fragment, useEffect, useMemo, useRef, useState } from 'react';
+import { Fragment, useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { useNavigate, useParams, useSearchParams } from 'react-router-dom';
 import { MapPin, Map, Hash, HelpCircle } from 'lucide-react';
 import iconMap from '../../config/iconMap';
@@ -9,7 +9,12 @@ import Button from '../../components/Button/Button';
 import Select from '../../components/Select/Select';
 import { ROUTES } from '../../config/routeConfig';
 import { APPLICATION_WIZARD_STEPS } from '../../config/applicationWizard';
-import { useApplicationDraftStore } from '../../state/ApplicationDraftContext';
+import {
+  useApplicationDraftStore,
+  useApplicationEditState,
+  isApplicationEditAllowed,
+  getApplicationEditDeniedMessage,
+} from '../../state/ApplicationDraftContext';
 import WizardSectionLayout from '../../components/WizardSectionLayout/WizardSectionLayout';
 import UploadedDocumentsViewer from '../../components/UploadedDocumentsViewer/UploadedDocumentsViewer';
 import CustomerProofButton from '../../components/CustomerProofViewer/CustomerProofButton';
@@ -22,7 +27,7 @@ import {
   createArray,
   getApplicantCount,
   getSectionState,
-  resolveApplicantCustomerProofDocuments,
+  resolvePrimaryApplicantUploadedDocuments,
 } from '../applicationWizard/flowUtils';
 
 // One person's address state: the Aadhaar address (read-only, plus the
@@ -248,42 +253,18 @@ export default function AddressDetails() {
     const value = Number(raw);
     return Number.isFinite(value) && value > 0 ? value : null;
   }, [appData]);
-  const hasCanonicalApplicantAadhaar = Boolean(appData?.sections?.kycDocuments?.applicant?.aadharDocumentPath
-    || appData?.sections?.kycDocuments?.applicant?.AadharDocumentPath
-    || appData?.kycDocuments?.applicant?.aadharDocumentPath
-    || appData?.kycDocuments?.applicant?.AadharDocumentPath);
-  const [applicantAadhaarDocuments, setApplicantAadhaarDocuments] = useState(null);
-  const [applicantAadhaarAvailability, setApplicantAadhaarAvailability] = useState('loading');
-
-  useEffect(() => {
-    if (hasCanonicalApplicantAadhaar) {
-      setApplicantAadhaarDocuments(null);
-      setApplicantAadhaarAvailability('available');
-      return undefined;
-    }
-    if (!appData || !resolvedApplicationProductDetailsId) {
-      setApplicantAadhaarDocuments([]);
-      setApplicantAadhaarAvailability(appData ? 'absent' : 'loading');
-      return undefined;
-    }
-    let active = true;
-    setApplicantAadhaarAvailability('loading');
-    resolveApplicantCustomerProofDocuments({
+  const applicationEditState = useApplicationEditState(
+    appId,
+    searchParams.get('applicationProductDetailsId') || resolvedApplicationProductDetailsId || ''
+  );
+  const applicationEditAllowed = isApplicationEditAllowed(applicationEditState);
+  const loadApplicantDocuments = useCallback(
+    () => resolvePrimaryApplicantUploadedDocuments({
       appId,
       applicationProductDetailsId: resolvedApplicationProductDetailsId,
-      categoryAliases: ['Aadhaar', 'Aadhar', 'Aadhaar Card', 'Aadhaar Document'],
-      displayName: 'Aadhaar Document',
-    }).then((documents) => {
-      if (!active) return;
-      setApplicantAadhaarDocuments(documents);
-      setApplicantAadhaarAvailability(documents.length > 0 ? 'available' : 'absent');
-    }).catch(() => {
-      if (!active) return;
-      setApplicantAadhaarDocuments([{ id: 'aadhaar-availability-error', documentTypeCode: 'AADHAAR', documentTypeName: 'Applicant — Aadhaar Document', error: 'Unable to determine Aadhaar availability. Please try again.' }]);
-      setApplicantAadhaarAvailability('error');
-    });
-    return () => { active = false; };
-  }, [appData, appId, hasCanonicalApplicantAadhaar, resolvedApplicationProductDetailsId]);
+    }),
+    [appId, resolvedApplicationProductDetailsId],
+  );
 
   const coApplicantKycIdsKey = (appData.sections?.kycDocuments?.coApplicants || appData.kycDocuments?.coApplicants || [])
     .map((c) => c?.kycDocumentId || '')
@@ -442,6 +423,14 @@ export default function AddressDetails() {
   const handleContinue = async () => {
     if (isViewMode) {
       navigate(`${ROUTES.EMPLOYMENT_INCOME.replace(':applicationId', appId)}?mode=view`);
+      return;
+    }
+    if (!applicationEditAllowed) {
+      setErrorPopup({
+        title: 'Application editing is not available',
+        message: getApplicationEditDeniedMessage(applicationEditState),
+        variant: 'error',
+      });
       return;
     }
     const validationErrors = validateForm();
@@ -852,21 +841,14 @@ export default function AddressDetails() {
       metaAction={
         <>
           <CustomerProofButton appId={appId} appData={appData} />
-          {applicantAadhaarAvailability !== 'absent' && (
-            <Button
-              variant="outline"
-              size="sm"
-              disabled={applicantAadhaarAvailability === 'loading'}
-              onClick={() => setShowDocsModal(true)}
-            >
-              Uploaded Documents
-            </Button>
-          )}
+          <Button variant="outline" size="sm" onClick={() => setShowDocsModal(true)}>
+            Uploaded Documents
+          </Button>
         </>
       }
       footerHint={`Address details are stored against the same application ID. ${activeCount > 1 ? `${activeCount} applicant records are linked.` : 'Only the applicant record is linked.'}`}
     >
-      <fieldset disabled={isViewMode} style={{ border: 0, padding: 0, margin: 0, minWidth: 0 }}>
+      <fieldset disabled={isViewMode || !applicationEditAllowed} style={{ border: 0, padding: 0, margin: 0, minWidth: 0 }}>
       {renderPersonAddressCards('applicant', form.applicant)}
 
       {activeCount > 0 && form.coApplicants.map((address, index) => (
@@ -880,8 +862,7 @@ export default function AddressDetails() {
         onHide={() => setShowDocsModal(false)}
         appData={appData}
         target="applicant"
-        documents={applicantAadhaarDocuments}
-        allowedCategories={['AADHAAR']}
+        documentLoader={loadApplicantDocuments}
       />
     </>
   );

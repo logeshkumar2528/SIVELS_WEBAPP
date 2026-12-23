@@ -17,8 +17,170 @@ import {
 } from '../pages/applicationWizard/flowUtils';
 import { normalizeDateOfBirth, toIstDateInput } from '../utils/dateHelper';
 import { resolveApplicationOwnership } from '../utils/ownershipHelper';
+import { fetchRmSharedJson } from '../services/rmSharedDataService';
+import {
+  getAccessToken,
+  getTabRole,
+  LOGOUT_EVENT_KEY,
+  TAB_USER_KEY,
+} from '../../../../Core/src/auth/tokenStore';
+import { PERMISSIONS_CHANGED_EVENT } from '../../../../Core/src/auth/permissions';
+import { APPLICATION_LOCKED_EVENT } from '../../../../Core/src/auth/authEvents';
 
 const STORAGE_KEY = 'sivels-rm-onboarding-drafts-v9';
+const EDIT_STATE_CHANGED_EVENT = 'sivels:rm-application-edit-state-changed';
+const EDIT_STATE_CACHE_TTL_MS = 15_000;
+const EDIT_STATE_SCOPES = new Set(['ALL', 'REJECTED_ONLY', 'NONE']);
+const INITIAL_PRODUCT_SCOPE = 'initial-product';
+const editStateCache = new Map();
+const editStateRequests = new Map();
+let editStateSessionKey = null;
+let editStateRevision = 0;
+
+function readDraftSessionUser() {
+  try {
+    const raw = (typeof sessionStorage !== 'undefined' ? sessionStorage.getItem(TAB_USER_KEY) : null)
+      || (typeof localStorage !== 'undefined' ? localStorage.getItem('sivels_currentUser') : null);
+    const user = raw ? JSON.parse(raw) : null;
+    return user && typeof user === 'object' ? user : {};
+  } catch {
+    return {};
+  }
+}
+
+function getDraftSessionKey() {
+  const token = getAccessToken() || '';
+  const user = readDraftSessionUser();
+  const role = String(user.roleCode || user.role || getTabRole() || '').trim().toUpperCase();
+  const identity = user.rmId ?? user.RmId ?? user.userId ?? user.id ?? user.legacyId ?? '';
+  return token && identity ? `${role}:${identity}` : '';
+}
+
+function getDraftStorageKey() {
+  const sessionKey = getDraftSessionKey();
+  return sessionKey ? `${STORAGE_KEY}:${sessionKey}` : '';
+}
+
+function readEditStateSessionKey() {
+  try {
+    const raw = (typeof sessionStorage !== 'undefined' ? sessionStorage.getItem(TAB_USER_KEY) : null)
+      || (typeof localStorage !== 'undefined' ? localStorage.getItem('sivels_currentUser') : null);
+    const user = raw ? JSON.parse(raw) : null;
+    return user && typeof user === 'object' ? user : {};
+  } catch {
+    return {};
+  }
+}
+
+function getEditStateSessionKey() {
+  const token = getAccessToken() || '';
+  const user = readEditStateSessionKey();
+  const role = String(user.roleCode || user.role || getTabRole() || '').trim().toUpperCase();
+  const identity = user.rmId ?? user.RmId ?? user.userId ?? user.id ?? user.legacyId ?? '';
+  const nextKey = token ? `${role}:${identity}` : 'anonymous';
+  if (editStateSessionKey !== nextKey) {
+    editStateCache.clear();
+    editStateRequests.clear();
+    editStateSessionKey = nextKey;
+    editStateRevision += 1;
+  }
+  return nextKey;
+}
+
+function clearEditStateCache({ invalidateInFlight = true, cacheKey = '', productId = '' } = {}) {
+  const productSuffix = productId ? `:${productId}` : '';
+  const matches = (key) => (cacheKey ? key === cacheKey : !productSuffix || key.endsWith(productSuffix));
+  if (!cacheKey && !productSuffix) editStateCache.clear();
+  else [...editStateCache.keys()].filter(matches).forEach((key) => editStateCache.delete(key));
+  if (invalidateInFlight) {
+    if (!cacheKey && !productSuffix) editStateRequests.clear();
+    else [...editStateRequests.keys()].filter(matches).forEach((key) => editStateRequests.delete(key));
+    editStateRevision += 1;
+  }
+}
+
+function notifyEditStateChange(cacheKey = '', productId = '') {
+  if (typeof window !== 'undefined') {
+    window.dispatchEvent(new CustomEvent(EDIT_STATE_CHANGED_EVENT, { detail: { cacheKey, productId } }));
+  }
+}
+
+// Identity of the application a locked mutation targeted, read only from parts of the
+// request URL that unambiguously carry it. Null when the product cannot be determined.
+function lockedMutationIdentity(url) {
+  let parsed;
+  try {
+    parsed = new URL(url, window.location.origin);
+  } catch {
+    return null;
+  }
+  const productIds = new Set();
+  parsed.searchParams.forEach((value, name) => {
+    if (name.toLowerCase() === 'applicationproductdetailsid') productIds.add(String(value).trim());
+  });
+  const productPath = parsed.pathname.match(/\/ApplicationProductDetails\/(\d+)(?:\/|$)/i);
+  if (productPath) productIds.add(productPath[1]);
+  if (productIds.size !== 1) return null;
+  const [productId] = productIds;
+  if (!/^[1-9]\d*$/.test(productId)) return null;
+  const customerMatch = parsed.pathname.match(/\/ApplicationWorkflow\/([1-9]\d*)(?:\/|$)/i);
+  return { productId, customerId: customerMatch ? customerMatch[1] : '' };
+}
+
+// Several writes rejected in the same burst (for example a multi-document save) produce one
+// refresh per affected scope instead of one per response.
+let pendingLockInvalidation = null;
+
+function scheduleLockInvalidation(identity) {
+  if (!pendingLockInvalidation) {
+    pendingLockInvalidation = { global: false, keys: new Set(), products: new Set() };
+    setTimeout(() => {
+      const pending = pendingLockInvalidation;
+      pendingLockInvalidation = null;
+      if (pending.global) {
+        notifyEditStateChange();
+        return;
+      }
+      pending.keys.forEach((key) => notifyEditStateChange(key));
+      pending.products.forEach((productId) => notifyEditStateChange('', productId));
+    }, 0);
+  }
+  if (!identity) {
+    clearEditStateCache();
+    pendingLockInvalidation.global = true;
+  } else if (identity.customerId) {
+    const cacheKey = editStateKey(identity.customerId, identity.productId);
+    clearEditStateCache({ cacheKey });
+    pendingLockInvalidation.keys.add(cacheKey);
+  } else {
+    clearEditStateCache({ productId: identity.productId });
+    pendingLockInvalidation.products.add(identity.productId);
+  }
+}
+
+if (typeof window !== 'undefined') {
+  const invalidateForSessionChange = () => {
+    clearEditStateCache();
+    notifyEditStateChange();
+  };
+  window.addEventListener(PERMISSIONS_CHANGED_EVENT, invalidateForSessionChange);
+  window.addEventListener(LOGOUT_EVENT_KEY, invalidateForSessionChange);
+  window.addEventListener(APPLICATION_LOCKED_EVENT, (event) => {
+    scheduleLockInvalidation(lockedMutationIdentity(String(event?.detail?.url || '')));
+  });
+  window.addEventListener('storage', (event) => {
+    const tokenRemoved = (event.key === 'authToken' || event.key === 'refreshToken') && event.newValue === null;
+    if (
+      event.key === null
+      || event.key === LOGOUT_EVENT_KEY
+      || event.key === TAB_USER_KEY
+      || event.key === 'sivels_currentUser'
+      || tokenRemoved
+    ) {
+      invalidateForSessionChange();
+    }
+  });
+}
 
 const ApplicationDraftContext = createContext(null);
 
@@ -28,7 +190,9 @@ function getStoredApplications() {
   }
 
   try {
-    const raw = window.localStorage.getItem(STORAGE_KEY);
+    const storageKey = getDraftStorageKey();
+    if (!storageKey) return {};
+    const raw = window.localStorage.getItem(storageKey);
     return raw ? JSON.parse(raw) : {};
   } catch {
     return {};
@@ -40,7 +204,9 @@ function saveStoredApplications(applications) {
     return;
   }
 
-  window.localStorage.setItem(STORAGE_KEY, JSON.stringify(applications));
+  const storageKey = getDraftStorageKey();
+  if (!storageKey) return;
+  window.localStorage.setItem(storageKey, JSON.stringify(applications));
 }
 
 function extractDigits(value) {
@@ -803,10 +969,10 @@ function mergeRowsById(existing, incoming, getId) {
 }
 
 /**
- * ApplicationFullDetails can return only the primary applicant, so the KYC and personal
- * information rows of every person on this application are merged in from the list
- * endpoints. KYC rows belong by applicationProductDetailsId / agentCustomerId; personal rows
- * by their KYC record, or by customer / product ids when they have no KYC link.
+ * Loads the KYC and personal information rows of every person on this application (primary
+ * and co-applicants) from the list endpoints. KYC rows belong by applicationProductDetailsId /
+ * agentCustomerId; personal rows by their KYC record, or by customer / product ids when they
+ * have no KYC link.
  */
 async function mergeApplicationPeopleRows(backendResult, baseUrl, agentCustomerId) {
   const rawProduct =
@@ -894,9 +1060,8 @@ const bankRowEmploymentId = (b) =>
 const idSet = (rows, getId) => new Set(rows.map(getId).filter(hasRecordId).map(String));
 
 /**
- * Address, employment and bank rows hang off personal information → address → employment.
- * ApplicationFullDetails omits the co-applicant rows, so every row linked to a person on this
- * application is merged in from the list endpoints.
+ * Address, employment and bank rows hang off personal information → address → employment;
+ * every row linked to a person on this application is loaded from the list endpoints.
  */
 async function mergeApplicationDetailRows(backendResult, baseUrl) {
   const personalIds = idSet(
@@ -1030,7 +1195,7 @@ export function mapBackendToApplication(backendData = {}, existingDraft = {}, re
 
   // Find the valid ApplicationProductDetails row for the current application.
   // Do NOT take unrelated rows. Do NOT use first row blindly.
-  const matchedProduct = rawProductList.find((p) => {
+  const ownedProductMatches = rawProductList.filter((p) => {
     const pAgentCustId = p.agentCustomerId ?? p.AgentCustomerId;
     const pProdId = p.applicationProductDetailsId ?? p.ApplicationProductDetailsId;
     const pRmCustId = p.rmCustomerId ?? p.RmCustomerId ?? p.RMCustomerId;
@@ -1059,9 +1224,21 @@ export function mapBackendToApplication(backendData = {}, existingDraft = {}, re
     }
     return false;
   });
+  // Without a requested product, ownership alone cannot choose between several products of
+  // the same customer; the application product is then left unresolved (fail closed).
+  const ownedProductIds = new Set(ownedProductMatches
+    .map((p) => p.applicationProductDetailsId ?? p.ApplicationProductDetailsId)
+    .filter((id) => id !== undefined && id !== null && id !== '')
+    .map(Number));
+  const productIdentityAmbiguous = normalizedRequestedProductDetailsId === null && (
+    backendData.productIdentityAmbiguous === true
+    || ownedProductIds.size > 1
+    || (ownedProductIds.size === 0 && ownedProductMatches.length > 1)
+  );
+  const matchedProduct = productIdentityAmbiguous ? null : (ownedProductMatches[0] || null);
 
   // If no explicit ID match in list, but rawProduct was a single object directly embedded in the current application's details
-  const fallbackEmbeddedProduct = (!matchedProduct && rawProductList.length === 1 &&
+  const fallbackEmbeddedProduct = (!productIdentityAmbiguous && !matchedProduct && rawProductList.length === 1 &&
     (normalizedRequestedProductDetailsId === null || Number(rawProductList[0]?.applicationProductDetailsId ?? rawProductList[0]?.ApplicationProductDetailsId) === normalizedRequestedProductDetailsId))
     ? rawProductList[0]
     : null;
@@ -1246,11 +1423,19 @@ export function mapBackendToApplication(backendData = {}, existingDraft = {}, re
   const directProductMatchesRequest =
     normalizedRequestedProductDetailsId === null ||
     (directProductDetailsId !== null && directProductDetailsId !== undefined && Number(directProductDetailsId) === normalizedRequestedProductDetailsId);
-  const applicationProductDetailsId =
+  // Authoritative confirmation that this customer has no application product yet. A stale
+  // draft product ID must not be revived once the backend has confirmed none exists.
+  const productAbsenceConfirmed = normalizedRequestedProductDetailsId === null
+    && backendData.productAbsenceConfirmed === true
+    && !productIdentityAmbiguous
+    && !effectiveProductDetails
+    && !hasRecordId(directProductDetailsId);
+  const applicationProductDetailsId = (productIdentityAmbiguous || productAbsenceConfirmed) ? null : (
     effectiveProductDetails?.applicationProductDetailsId ||
     effectiveProductDetails?.ApplicationProductDetailsId ||
     (directProductMatchesRequest ? directProductDetailsId : null) ||
-    (normalizedRequestedProductDetailsId === null ? (existingDraft.applicationProductDetailsId || null) : null);
+    (normalizedRequestedProductDetailsId === null ? (existingDraft.applicationProductDetailsId || null) : null)
+  );
   const sourcingChannel = effectiveProductDetails?.sourcingChannelId ?? effectiveProductDetails?.SourcingChannelId ?? (isRmSourced ? 1 : (existingDraft.sourcingChannel ?? ''));
   const rawLoanProduct = effectiveProductDetails?.loanProductId ?? effectiveProductDetails?.LoanProductId ?? customer.loanProductId ?? customer.LoanProductId ?? (isNaN(Number(existingDraft.loanProduct)) ? null : existingDraft.loanProduct);
   const loanProduct = (rawLoanProduct !== null && rawLoanProduct !== undefined && rawLoanProduct !== '' && !isNaN(Number(rawLoanProduct)))
@@ -2371,8 +2556,12 @@ export function mapBackendToApplication(backendData = {}, existingDraft = {}, re
   // 8. Reference Details
   const ref1 = refList[0] || {};
   const ref2 = refList[1] || {};
+  // The References step re-validates saved identities against the product-level GET; the
+  // product stamp and unsaved-edit markers are carried so that step can tell local edits apart.
   const references = {
+    applicationProductDetailsId: existingDraft.references?.applicationProductDetailsId ?? null,
     reference1: {
+      dirty: existingDraft.references?.reference1?.dirty === true,
       applicationReferenceDetailsId: ref1.applicationReferenceDetailsId || existingDraft.references?.reference1?.applicationReferenceDetailsId || null,
       fullName: ref1.fullName || existingDraft.references?.reference1?.fullName || '',
       relationship: ref1.relationshipId || existingDraft.references?.reference1?.relationship || '',
@@ -2380,6 +2569,7 @@ export function mapBackendToApplication(backendData = {}, existingDraft = {}, re
       address: ref1.address || existingDraft.references?.reference1?.address || '',
     },
     reference2: {
+      dirty: existingDraft.references?.reference2?.dirty === true,
       applicationReferenceDetailsId: ref2.applicationReferenceDetailsId || existingDraft.references?.reference2?.applicationReferenceDetailsId || null,
       fullName: ref2.fullName || existingDraft.references?.reference2?.fullName || '',
       relationship: ref2.relationshipId || existingDraft.references?.reference2?.relationship || '',
@@ -2491,6 +2681,8 @@ export function mapBackendToApplication(backendData = {}, existingDraft = {}, re
     rawStatus: rawStatus !== undefined ? rawStatus : (existingDraft.rawStatus ?? 0),
     createdDate,
     applicationProductDetailsId,
+    productIdentityAmbiguous,
+    productAbsenceConfirmed,
     sourcingChannel,
     loanProduct,
     loanVariation,
@@ -2580,8 +2772,39 @@ export function ApplicationDraftProvider({ children }) {
 
   const applicationsRef = useRef(applications);
   applicationsRef.current = applications;
+  const draftSessionRef = useRef(getDraftSessionKey());
 
   useEffect(() => {
+    const syncDraftSession = () => {
+      const nextSessionKey = getDraftSessionKey();
+      if (nextSessionKey === draftSessionRef.current) return;
+      draftSessionRef.current = nextSessionKey;
+      const stored = getStoredApplications();
+      const nextApplications = {
+        ...buildSeedApplications(),
+        ...Object.entries(stored).reduce((acc, [id, value]) => {
+          acc[id] = normalizeApplicationRecord({ id, ...value });
+          return acc;
+        }, {}),
+      };
+      applicationsRef.current = nextApplications;
+      setApplications(nextApplications);
+    };
+
+    window.addEventListener(PERMISSIONS_CHANGED_EVENT, syncDraftSession);
+    window.addEventListener(LOGOUT_EVENT_KEY, syncDraftSession);
+    window.addEventListener('storage', syncDraftSession);
+    return () => {
+      window.removeEventListener(PERMISSIONS_CHANGED_EVENT, syncDraftSession);
+      window.removeEventListener(LOGOUT_EVENT_KEY, syncDraftSession);
+      window.removeEventListener('storage', syncDraftSession);
+    };
+  }, []);
+
+  useEffect(() => {
+    // In-memory drafts belong to the session they were loaded for; never persist them
+    // under a different user's key before the session switch has reloaded them.
+    if (getDraftSessionKey() !== draftSessionRef.current) return;
     saveStoredApplications(applications);
   }, [applications]);
 
@@ -2663,32 +2886,18 @@ export function ApplicationDraftProvider({ children }) {
       try {
         let backendResult = null;
 
-        // 1. Try full details endpoint
-        try {
-          const fullRes = await apiFetch(`${baseUrl}/ApplicationFullDetails/${appIdStr}`);
-          if (fullRes.ok) {
-            const fullData = await fullRes.json();
-            if (fullData) {
-              backendResult = fullData;
-            }
-          }
-        } catch (fullErr) {
-          console.warn(`ApplicationFullDetails/${appIdStr} error:`, fullErr);
-        }
-
-        // 2. Fallback to AgentAddCustomer endpoint if full details is 404 or empty
-        if (!backendResult) {
-          const custRes = await apiFetch(`${baseUrl}/AgentAddCustomer/${appIdStr}`);
-          if (custRes.ok) {
-            const custData = await custRes.json();
-            const custRecord = Array.isArray(custData) ? custData[0] : (custData?.value ? custData.value[0] : custData);
-            if (custRecord) {
-              backendResult = { customer: custRecord };
-            }
+        // 1. Customer record. The RM wizard does not use ApplicationFullDetails.
+        const custRes = await apiFetch(`${baseUrl}/AgentAddCustomer/${appIdStr}`);
+        if (custRes.ok) {
+          const custData = await custRes.json();
+          const custRecord = Array.isArray(custData) ? custData[0] : (custData?.value ? custData.value[0] : custData);
+          const recordCustomerId = custRecord?.agentCustomerId ?? custRecord?.AgentCustomerId;
+          if (custRecord && (!hasRecordId(recordCustomerId) || String(recordCustomerId) === appIdStr)) {
+            backendResult = { customer: custRecord };
           }
         }
 
-        // 3. Supplement any missing section lists from individual endpoints
+        // 2. Authoritative product resolution from the RM's own product list.
         if (backendResult) {
           const extractArr = (raw) => {
             if (Array.isArray(raw)) return raw;
@@ -2698,283 +2907,76 @@ export function ApplicationDraftProvider({ children }) {
             return [];
           };
 
-          const hasKycs = extractArr(backendResult.kycDocuments ?? backendResult.KycDocuments ?? backendResult.applicationKYCDocuments ?? backendResult.ApplicationKYCDocuments).length > 0;
-          const hasPersonal = extractArr(backendResult.personalInformation ?? backendResult.PersonalInformation ?? backendResult.applicationPersonalInformation ?? backendResult.ApplicationPersonalInformation).length > 0;
-          const hasAddress = extractArr(backendResult.addressDetails ?? backendResult.AddressDetails ?? backendResult.applicationAddressDetails ?? backendResult.ApplicationAddressDetails).length > 0;
-          const hasEmp = extractArr(backendResult.employmentIncome ?? backendResult.EmploymentIncome ?? backendResult.applicationEmploymentIncomeDetails ?? backendResult.ApplicationEmploymentIncomeDetails).length > 0;
-          const hasBank = extractArr(backendResult.bankExistingLoans ?? backendResult.BankExistingLoans ?? backendResult.applicationBankExistingLoanDetails ?? backendResult.ApplicationBankExistingLoanDetails).length > 0;
-          const hasProd = extractArr(
-            backendResult.productDetails ??
-            backendResult.ProductDetails ??
-            backendResult.applicationProductDetails ??
-            backendResult.ApplicationProductDetails
-          ).length > 0;
-          const hasCol = extractArr(backendResult.collateral ?? backendResult.Collateral ?? backendResult.collateralDetails ?? backendResult.CollateralDetails ?? backendResult.applicationCollateralDetails ?? backendResult.ApplicationCollateralDetails).length > 0;
-
-          if (!hasProd || !hasKycs || !hasPersonal || !hasAddress || !hasEmp || !hasBank || !hasCol) {
-            const knownProdId =
-              backendResult.productDetails?.applicationProductDetailsId ??
-              backendResult.productDetails?.ApplicationProductDetailsId ??
-              backendResult.customer?.applicationProductDetailsId ??
-              backendResult.customer?.ApplicationProductDetailsId;
-            const byApplication = knownProdId ? `/by-application/${encodeURIComponent(knownProdId)}` : '';
-            const [
-              prodRes,
-              kycRes,
-              persRes,
-              addrRes,
-              empRes,
-              bankRes,
-              colRes
-            ] = await Promise.allSettled([
-              !hasProd ? apiFetch(`${baseUrl}/ApplicationProductDetails/my`).then((r) => r.ok ? r.json() : null) : Promise.resolve(null),
-              !hasKycs ? apiFetch(`${baseUrl}/ApplicationKYCDocuments${byApplication}`).then((r) => r.ok ? r.json() : null) : Promise.resolve(null),
-              !hasPersonal ? apiFetch(`${baseUrl}/ApplicationPersonalInformation${byApplication}`).then((r) => r.ok ? r.json() : null) : Promise.resolve(null),
-              !hasAddress ? apiFetch(`${baseUrl}/ApplicationAddressDetails`).then((r) => r.ok ? r.json() : null) : Promise.resolve(null),
-              !hasEmp ? apiFetch(`${baseUrl}/ApplicationEmploymentIncomeDetails`).then((r) => r.ok ? r.json() : null) : Promise.resolve(null),
-              !hasBank ? apiFetch(`${baseUrl}/ApplicationBankExistingLoanDetails`).then((r) => r.ok ? r.json() : null) : Promise.resolve(null),
-              !hasCol ? apiFetch(`${baseUrl}/ApplicationCollateralDetails`).then((r) => r.ok ? r.json() : null) : Promise.resolve(null),
-            ]);
-
-            // Match Product if missing
-            if (!hasProd && prodRes.status === 'fulfilled' && prodRes.value) {
-              const allProds = extractArr(prodRes.value);
-              const currentId = Number(appIdStr);
-              const custRec = backendResult.customer || {};
-              const expectedProdId = requestedProductDetailsId ?? custRec.applicationProductDetailsId ?? custRec.ApplicationProductDetailsId;
-              const matched = allProds.find((p) => {
-                const pAgentCustId = p.agentCustomerId ?? p.AgentCustomerId;
-                const pProdId = p.applicationProductDetailsId ?? p.ApplicationProductDetailsId;
-                if (requestedProductDetailsId && Number(pProdId) !== Number(requestedProductDetailsId)) return false;
-                if (pAgentCustId !== undefined && pAgentCustId !== null && pAgentCustId !== '') {
-                  return Number(pAgentCustId) === currentId;
-                }
-                if (pProdId !== undefined && pProdId !== null && pProdId !== '' &&
-                    expectedProdId !== undefined && expectedProdId !== null && expectedProdId !== '') {
-                  return Number(pProdId) === Number(expectedProdId);
-                }
-                const pRmCustId = p.rmCustomerId ?? p.RMCustomerId ?? p.RmCustomerId;
-                const legacyCustId = custRec.rmCustomerId ?? custRec.RMCustomerId ?? custRec.RmCustomerId;
-                if (pRmCustId !== undefined && pRmCustId !== null && pRmCustId !== '' &&
-                    legacyCustId !== undefined && legacyCustId !== null && legacyCustId !== '') {
-                  return Number(pRmCustId) === Number(legacyCustId);
-                }
-                return false;
-              });
-              if (matched) backendResult.productDetails = matched;
-            }
-
-            const effectiveProdId =
-              backendResult.productDetails?.applicationProductDetailsId ??
-              backendResult.productDetails?.ApplicationProductDetailsId ??
-              backendResult.applicationProductDetails?.applicationProductDetailsId ??
-              backendResult.applicationProductDetails?.ApplicationProductDetailsId;
-
-            // Match KYCs if missing
-            if (!hasKycs && kycRes.status === 'fulfilled' && kycRes.value) {
-              const rawKycs = extractArr(kycRes.value);
-              const currentId = Number(appIdStr);
-              const filteredKycs = rawKycs.filter((k) =>
-                (effectiveProdId && Number(k.applicationProductDetailsId ?? k.ApplicationProductDetailsId) === Number(effectiveProdId)) ||
-                (Number(k.agentCustomerId ?? k.AgentCustomerId) === currentId)
-              );
-              if (filteredKycs.length > 0) {
-                backendResult.kycDocuments = filteredKycs;
+          // A failed or malformed lookup leaves the product unresolved; it never implies absence.
+          const prodRes = await fetchRmSharedJson('/ApplicationProductDetails/my');
+          if (prodRes.ok && prodRes.data) {
+            const allProds = extractArr(prodRes.data);
+            const currentId = Number(appIdStr);
+            const custRec = backendResult.customer || {};
+            const expectedProdId = requestedProductDetailsId ?? custRec.applicationProductDetailsId ?? custRec.ApplicationProductDetailsId;
+            const matches = allProds.filter((p) => {
+              const pAgentCustId = p.agentCustomerId ?? p.AgentCustomerId;
+              const pProdId = p.applicationProductDetailsId ?? p.ApplicationProductDetailsId;
+              if (requestedProductDetailsId && Number(pProdId) !== Number(requestedProductDetailsId)) return false;
+              if (pAgentCustId !== undefined && pAgentCustId !== null && pAgentCustId !== '') {
+                return Number(pAgentCustId) === currentId;
               }
+              if (pProdId !== undefined && pProdId !== null && pProdId !== '' &&
+                  expectedProdId !== undefined && expectedProdId !== null && expectedProdId !== '') {
+                return Number(pProdId) === Number(expectedProdId);
+              }
+              const pRmCustId = p.rmCustomerId ?? p.RMCustomerId ?? p.RmCustomerId;
+              const legacyCustId = custRec.rmCustomerId ?? custRec.RMCustomerId ?? custRec.RmCustomerId;
+              if (pRmCustId !== undefined && pRmCustId !== null && pRmCustId !== '' &&
+                  legacyCustId !== undefined && legacyCustId !== null && legacyCustId !== '') {
+                return Number(pRmCustId) === Number(legacyCustId);
+              }
+              return false;
+            });
+            const matchedIds = new Set(matches
+              .map((p) => p.applicationProductDetailsId ?? p.ApplicationProductDetailsId)
+              .filter((id) => id !== undefined && id !== null && id !== '')
+              .map(Number));
+            if (!requestedProductDetailsId && (matchedIds.size > 1 || (matchedIds.size === 0 && matches.length > 1))) {
+              // Several products belong to this customer and none was requested: do not pick one.
+              backendResult.productIdentityAmbiguous = true;
+            } else if (matches.length > 0) {
+              backendResult.productDetails = matches[0];
             }
-
-            const currentKycs = extractArr(
-              backendResult.kycDocuments ??
-              backendResult.KycDocuments ??
-              backendResult.applicationKYCDocuments ??
-              backendResult.ApplicationKYCDocuments
-            );
-            const currentApplicationKycIds = new Set(
-              currentKycs
-                .map((k) => k.kycDocumentId ?? k.applicationKYCDocumentId ?? k.ApplicationKYCDocumentId)
-                .filter((id) => id !== undefined && id !== null && id !== '')
-                .map(Number)
-            );
-
-            const personalScope = {
-              kycIds: new Set([...currentApplicationKycIds].map(String)),
-              agentCustomerId: appIdStr,
-              productDetailsId: effectiveProdId,
-            };
-
-            if (!hasPersonal && persRes.status === 'fulfilled' && persRes.value) {
-              const rawPers = extractArr(persRes.value);
-              backendResult.personalInformation = rawPers.filter((p) => personalRowBelongsToApplication(p, personalScope));
-            } else if (!hasPersonal) {
-              backendResult.personalInformation = [];
-            } else if (hasPersonal) {
-              const existingPers = extractArr(
-                backendResult.personalInformation ??
-                backendResult.PersonalInformation ??
-                backendResult.applicationPersonalInformation ??
-                backendResult.ApplicationPersonalInformation
-              );
-              // Rows from ApplicationFullDetails already belong to this application; only rows
-              // that point to another application's KYC record are dropped.
-              backendResult.personalInformation = existingPers.filter((p) => {
-                const kycId = personalRowKycId(p);
-                return !hasRecordId(kycId) || currentApplicationKycIds.size === 0 || currentApplicationKycIds.has(Number(kycId));
-              });
-            }
-
-            // Build current application personal information ID set
-            const currentPersList = extractArr(
-              backendResult.personalInformation ??
-              backendResult.PersonalInformation ??
-              backendResult.applicationPersonalInformation ??
-              backendResult.ApplicationPersonalInformation
-            );
-            const currentApplicationPersonalIds = new Set(
-              currentPersList
-                .map((p) => p.personalInformationId ?? p.PersonalInformationId ?? p.id ?? p.Id)
-                .filter((id) => id !== undefined && id !== null && id !== '')
-                .map(Number)
-            );
-
-            // 1. Strict address pre-filtering by current application personalInformationIds
-            let matchedAddresses = [];
-            if (!hasAddress && addrRes.status === 'fulfilled' && addrRes.value) {
-              const rawAddrs = extractArr(addrRes.value);
-              matchedAddresses = currentApplicationPersonalIds.size > 0
-                ? rawAddrs.filter((a) => {
-                    const persId = a.personalInformationId ?? a.PersonalInformationId;
-                    return persId !== undefined && persId !== null && currentApplicationPersonalIds.has(Number(persId));
-                  })
-                : [];
-              backendResult.addressDetails = matchedAddresses;
-            } else if (!hasAddress) {
-              backendResult.addressDetails = [];
-            } else if (hasAddress) {
-              const existingAddrs = extractArr(
-                backendResult.addressDetails ??
-                backendResult.AddressDetails ??
-                backendResult.applicationAddressDetails ??
-                backendResult.ApplicationAddressDetails
-              );
-              matchedAddresses = currentApplicationPersonalIds.size > 0
-                ? existingAddrs.filter((a) => {
-                    const persId = a.personalInformationId ?? a.PersonalInformationId;
-                    return persId !== undefined && persId !== null && currentApplicationPersonalIds.has(Number(persId));
-                  })
-                : [];
-              backendResult.addressDetails = matchedAddresses;
-            }
-
-            // Build current application address ID set
-            const currentApplicationAddressIds = new Set(
-              matchedAddresses
-                .map((a) => a.applicationAddressDetailsId ?? a.ApplicationAddressDetailsId ?? a.addressDetailsId ?? a.AddressDetailsId ?? a.id ?? a.Id)
-                .filter((id) => id !== undefined && id !== null && id !== '')
-                .map(Number)
-            );
-
-            // 2. Strict employment pre-filtering by current application address IDs
-            let matchedEmployments = [];
-            if (!hasEmp && empRes.status === 'fulfilled' && empRes.value) {
-              const rawEmps = extractArr(empRes.value);
-              matchedEmployments = currentApplicationAddressIds.size > 0
-                ? rawEmps.filter((e) => {
-                    const addrId = e.applicationAddressDetailsId ?? e.ApplicationAddressDetailsId ?? e.addressDetailsId ?? e.AddressDetailsId;
-                    return addrId !== undefined && addrId !== null && currentApplicationAddressIds.has(Number(addrId));
-                  })
-                : [];
-              backendResult.employmentIncome = matchedEmployments;
-            } else if (!hasEmp) {
-              backendResult.employmentIncome = [];
-            } else if (hasEmp) {
-              const existingEmps = extractArr(
-                backendResult.employmentIncome ??
-                backendResult.EmploymentIncome ??
-                backendResult.applicationEmploymentIncomeDetails ??
-                backendResult.ApplicationEmploymentIncomeDetails
-              );
-              matchedEmployments = currentApplicationAddressIds.size > 0
-                ? existingEmps.filter((e) => {
-                    const addrId = e.applicationAddressDetailsId ?? e.ApplicationAddressDetailsId ?? e.addressDetailsId ?? e.AddressDetailsId;
-                    return addrId !== undefined && addrId !== null && currentApplicationAddressIds.has(Number(addrId));
-                  })
-                : [];
-              backendResult.employmentIncome = matchedEmployments;
-            }
-
-            // Build current application employment ID set
-            const currentApplicationEmploymentIds = new Set(
-              matchedEmployments
-                .map((e) => e.applicationEmploymentIncomeDetailsId ?? e.ApplicationEmploymentIncomeDetailsId ?? e.employmentIncomeDetailsId ?? e.EmploymentIncomeDetailsId ?? e.id ?? e.Id)
-                .filter((id) => id !== undefined && id !== null && id !== '')
-                .map(Number)
-            );
-
-            // 3. Strict bank pre-filtering by current application employment IDs
-            if (!hasBank && bankRes.status === 'fulfilled' && bankRes.value) {
-              const rawBanks = extractArr(bankRes.value);
-              const matchedBanks = currentApplicationEmploymentIds.size > 0
-                ? rawBanks.filter((b) => {
-                    const empId =
-                      b.applicationEmploymentIncomeDetailsId ??
-                      b.ApplicationEmploymentIncomeDetailsId ??
-                      b.bankLoan?.applicationEmploymentIncomeDetailsId ??
-                      b.BankLoan?.ApplicationEmploymentIncomeDetailsId ??
-                      b.employmentIncomeDetailsId ??
-                      b.EmploymentIncomeDetailsId;
-                    return empId !== undefined && empId !== null && currentApplicationEmploymentIds.has(Number(empId));
-                  })
-                : [];
-              backendResult.bankExistingLoans = matchedBanks;
-            } else if (!hasBank) {
-              backendResult.bankExistingLoans = [];
-            } else if (hasBank) {
-              const existingBanks = extractArr(
-                backendResult.bankExistingLoans ??
-                backendResult.BankExistingLoans ??
-                backendResult.applicationBankExistingLoanDetails ??
-                backendResult.ApplicationBankExistingLoanDetails
-              );
-              backendResult.bankExistingLoans = currentApplicationEmploymentIds.size > 0
-                ? existingBanks.filter((b) => {
-                    const empId =
-                      b.applicationEmploymentIncomeDetailsId ??
-                      b.ApplicationEmploymentIncomeDetailsId ??
-                      b.bankLoan?.applicationEmploymentIncomeDetailsId ??
-                      b.BankLoan?.ApplicationEmploymentIncomeDetailsId ??
-                      b.employmentIncomeDetailsId ??
-                      b.EmploymentIncomeDetailsId;
-                    return empId !== undefined && empId !== null && currentApplicationEmploymentIds.has(Number(empId));
-                  })
-                : [];
-            }
-
-            if (!hasCol && colRes.status === 'fulfilled' && colRes.value) {
-              const rawCols = extractArr(colRes.value);
-              const matchedCols = effectiveProdId
-                ? rawCols.filter((c) => Number(c.applicationProductDetailsId ?? c.ApplicationProductDetailsId) === Number(effectiveProdId))
-                : [];
-              backendResult.collateralDetails = matchedCols;
-            } else if (!hasCol) {
-              backendResult.collateralDetails = [];
-            } else if (hasCol) {
-              const existingCols = extractArr(
-                backendResult.collateral ??
-                backendResult.Collateral ??
-                backendResult.collateralDetails ??
-                backendResult.CollateralDetails ??
-                backendResult.applicationCollateralDetails ??
-                backendResult.ApplicationCollateralDetails
-              );
-              backendResult.collateralDetails = effectiveProdId
-                ? existingCols.filter((c) => Number(c.applicationProductDetailsId ?? c.ApplicationProductDetailsId) === Number(effectiveProdId))
-                : [];
+            // Absence is confirmed only from a successful, well-formed product list in which every
+            // row names its customer and none names this one.
+            const rawProductList = prodRes.data;
+            const recognizedList = Array.isArray(rawProductList)
+              || Array.isArray(rawProductList?.value)
+              || Array.isArray(rawProductList?.data)
+              || Array.isArray(rawProductList?.items);
+            const everyRowNamesCustomer = allProds.every((p) => hasRecordId(p?.agentCustomerId ?? p?.AgentCustomerId));
+            if (
+              !requestedProductDetailsId
+              && recognizedList
+              && everyRowNamesCustomer
+              && matches.length === 0
+              && !hasRecordId(expectedProdId)
+            ) {
+              backendResult.productAbsenceConfirmed = true;
             }
           }
         }
 
+        // 3. Applicant, co-applicant and section rows from the existing list endpoints, scoped to
+        // the resolved product (or the customer when no product is resolved). Collateral is
+        // product-owned, so it is requested only for a resolved product.
         if (backendResult) {
-          await mergeApplicationPeopleRows(backendResult, baseUrl, appIdStr);
+          const effectiveProdId =
+            backendResult.productDetails?.applicationProductDetailsId ??
+            backendResult.productDetails?.ApplicationProductDetailsId;
+          const [, allCollateral] = await Promise.all([
+            mergeApplicationPeopleRows(backendResult, baseUrl, appIdStr),
+            hasRecordId(effectiveProdId) ? fetchRecordList(`${baseUrl}/ApplicationCollateralDetails`) : Promise.resolve(null),
+          ]);
+          backendResult.collateralDetails = hasRecordId(effectiveProdId)
+            ? (allCollateral || []).filter((c) => Number(c.applicationProductDetailsId ?? c.ApplicationProductDetailsId) === Number(effectiveProdId))
+            : [];
           const currentDraft = applicationsRef.current[appIdStr] || getApplication(appIdStr);
           const mapped = { ...mapBackendToApplication(backendResult, currentDraft, normalizedRequestedProductId), _hydratedAt: Date.now() };
           applicationsRef.current = {
@@ -3037,54 +3039,566 @@ export function ApplicationDraftProvider({ children }) {
   );
 }
 
-const EDITABLE_STATE = Object.freeze({ canEdit: true, reason: '', enforced: false, status: null, loading: false });
+const EDIT_STATE_LOADING = Object.freeze({
+  canEdit: false,
+  canEditApplication: false,
+  canReplaceDocuments: false,
+  documentReplacementScope: 'NONE',
+  rejectedDocuments: [],
+  reason: '',
+  applicationReason: '',
+  documentsReason: '',
+  enforced: false,
+  status: null,
+  loading: true,
+  error: null,
+  applicable: true,
+});
+
+function normalizeEditIdentity(value) {
+  const id = Number(value);
+  return Number.isInteger(id) && id > 0 ? id : null;
+}
+
+function isBoolean(value) {
+  return value === true || value === false;
+}
+
+function unwrapEditStatePayload(payload) {
+  if (!payload || typeof payload !== 'object' || Array.isArray(payload)) return null;
+  if (payload.data && typeof payload.data === 'object' && !Array.isArray(payload.data)) return payload.data;
+  if (payload.value && typeof payload.value === 'object' && !Array.isArray(payload.value)) return payload.value;
+  return payload;
+}
+
+function editStateKey(applicationId, applicationProductDetailsId) {
+  return `${getEditStateSessionKey()}:${String(applicationId)}:${String(applicationProductDetailsId)}`;
+}
+
+function createDraftEditState() {
+  return {
+    ...EDIT_STATE_LOADING,
+    canEdit: true,
+    canEditApplication: true,
+    loading: false,
+    applicable: false,
+  };
+}
+
+function normalizeEditStatePayload(payload, applicationId, applicationProductDetailsId) {
+  const data = unwrapEditStatePayload(payload);
+  const responseCustomerId = normalizeEditIdentity(data?.agentCustomerId ?? data?.AgentCustomerId);
+  const responseProductId = normalizeEditIdentity(
+    data?.applicationProductDetailsId ?? data?.ApplicationProductDetailsId
+  );
+  const requestedCustomerId = normalizeEditIdentity(applicationId);
+  const requestedProductId = normalizeEditIdentity(applicationProductDetailsId);
+  const scope = String(data?.documentReplacementScope ?? '').trim().toUpperCase();
+
+  if (!data || responseCustomerId !== requestedCustomerId || responseProductId !== requestedProductId) {
+    throw new Error('The edit-state response does not match the selected application product.');
+  }
+  if (!isBoolean(data.canEditApplication) || !isBoolean(data.canReplaceDocuments) || data.enforced !== true) {
+    throw new Error('The application edit-state response is incomplete or unenforced.');
+  }
+  if (!EDIT_STATE_SCOPES.has(scope) || !Array.isArray(data.rejectedDocuments)) {
+    throw new Error('The application document replacement scope is invalid.');
+  }
+
+  const applicationReason = data.applicationReason ?? data.reason ?? '';
+  const documentsReason = data.documentsReason ?? data.reason ?? '';
+  return {
+    ...data,
+    agentCustomerId: responseCustomerId,
+    applicationProductDetailsId: responseProductId,
+    canEdit: data.canEditApplication,
+    canEditApplication: data.canEditApplication,
+    canReplaceDocuments: data.canReplaceDocuments,
+    documentReplacementScope: scope,
+    rejectedDocuments: data.rejectedDocuments,
+    reason: applicationReason,
+    applicationReason,
+    documentsReason,
+    enforced: true,
+    status: data.status ?? null,
+    loading: false,
+    error: null,
+    applicable: true,
+  };
+}
 
 /**
- * Whether the signed-in user may still edit the application at its current stage
- * (GET /ApplicationWorkflow/{id}/edit-state). Unsaved drafts and failed lookups count as editable;
- * the server still rejects locked saves with 409 APPLICATION_LOCKED.
- * Pass area 'documents' for document uploads: the server keeps them open at status 2 while
- * Back Office has documents returned to the RM, even though the rest of the application is locked.
+ * Customer-level permission used only before the customer's first application product exists.
+ * It never carries document permissions and is rejected by every product-scoped check.
  */
-export function useApplicationEditState(applicationId, area) {
-  const [state, setState] = useState(EDITABLE_STATE);
+function normalizeInitialProductEditStatePayload(payload, applicationId) {
+  const data = unwrapEditStatePayload(payload);
+  const responseCustomerId = normalizeEditIdentity(data?.agentCustomerId ?? data?.AgentCustomerId);
+  const requestedCustomerId = normalizeEditIdentity(applicationId);
+  if (!data || !requestedCustomerId || responseCustomerId !== requestedCustomerId) {
+    throw new Error('The edit-state response does not match the selected customer.');
+  }
+  if (hasDocumentValue(data.applicationProductDetailsId ?? data.ApplicationProductDetailsId)) {
+    throw new Error('An application product already exists for this customer. Open it from the applications list.');
+  }
+  if (!isBoolean(data.canEditApplication) || data.enforced !== true) {
+    throw new Error('The customer edit-state response is incomplete or unenforced.');
+  }
+  const applicationReason = data.applicationReason ?? data.reason ?? '';
+  return {
+    agentCustomerId: responseCustomerId,
+    applicationProductDetailsId: null,
+    status: data.status ?? null,
+    canEdit: data.canEditApplication,
+    canEditApplication: data.canEditApplication,
+    canReplaceDocuments: false,
+    documentReplacementScope: 'NONE',
+    rejectedDocuments: [],
+    reason: applicationReason,
+    applicationReason,
+    documentsReason: 'Documents can be uploaded only after the application product has been created.',
+    enforced: true,
+    initialProductOnly: true,
+    loading: false,
+    error: null,
+    applicable: true,
+  };
+}
+
+async function fetchApplicationEditState(applicationId, applicationProductDetailsId, force = false) {
+  const customerId = normalizeEditIdentity(applicationId);
+  const productId = normalizeEditIdentity(applicationProductDetailsId);
+  if (!customerId || !productId) throw new Error('A customer and application product are required to verify edit permissions.');
+  return requestEditState(customerId, productId, force);
+}
+
+async function fetchInitialProductEditState(applicationId, force = false) {
+  const customerId = normalizeEditIdentity(applicationId);
+  if (!customerId || String(applicationId).startsWith('APP-')) throw new Error('A valid customer is required to verify edit permissions.');
+  return requestEditState(customerId, null, force);
+}
+
+// productId === null requests the customer-level state; its cache key can never equal or
+// suffix-match a product-specific key.
+async function requestEditState(customerId, productId, force) {
+  const sessionKey = getEditStateSessionKey();
+  const cacheKey = productId
+    ? `${sessionKey}:${customerId}:${productId}`
+    : `${sessionKey}:${customerId}:${INITIAL_PRODUCT_SCOPE}`;
+  const cached = editStateCache.get(cacheKey);
+  if (!force && cached && Date.now() - cached.createdAt < EDIT_STATE_CACHE_TTL_MS) return cached.state;
+
+  let entry = editStateRequests.get(cacheKey);
+  if (!entry) {
+    const requestRevision = editStateRevision;
+    const requestPromise = (async () => {
+      const response = await apiFetch(productId
+        ? `${API_BASE_URL}/ApplicationWorkflow/${customerId}/edit-state?applicationProductDetailsId=${productId}`
+        : `${API_BASE_URL}/ApplicationWorkflow/${customerId}/edit-state`);
+      let body = null;
+      try { body = await response.json(); } catch { body = null; }
+      if (!response.ok) {
+        throw new Error(body?.message || body?.Message || body?.title || `Unable to verify application edit permissions (${response.status}).`);
+      }
+      const state = productId
+        ? normalizeEditStatePayload(body, customerId, productId)
+        : normalizeInitialProductEditStatePayload(body, customerId);
+      if (requestRevision !== editStateRevision || getEditStateSessionKey() !== sessionKey) {
+        throw new Error('The authenticated session or application product changed while verifying edit permissions.');
+      }
+      editStateCache.set(cacheKey, { state, createdAt: Date.now() });
+      return state;
+    })();
+    entry = { promise: requestPromise };
+    editStateRequests.set(cacheKey, entry);
+  }
+
+  try {
+    return await entry.promise;
+  } finally {
+    if (editStateRequests.get(cacheKey) === entry) editStateRequests.delete(cacheKey);
+  }
+}
+
+export function invalidateApplicationEditState(applicationId, applicationProductDetailsId) {
+  const customerId = normalizeEditIdentity(applicationId);
+  const productId = normalizeEditIdentity(applicationProductDetailsId);
+  if (!customerId || !productId) return;
+  const cacheKey = editStateKey(customerId, productId);
+  clearEditStateCache({ cacheKey });
+  notifyEditStateChange(cacheKey);
+}
+
+export function invalidateInitialProductEditState(applicationId) {
+  const customerId = normalizeEditIdentity(applicationId);
+  if (!customerId) return;
+  const cacheKey = editStateKey(customerId, INITIAL_PRODUCT_SCOPE);
+  clearEditStateCache({ cacheKey });
+  notifyEditStateChange(cacheKey);
+}
+
+/**
+ * True only when application-field mutations are confirmed for the edit-state
+ * returned by useApplicationEditState. Pre-product APP-* drafts are the only
+ * non-enforced state that may edit. The customer-level initial-product state
+ * never authorizes product-scoped mutations.
+ */
+export function isApplicationEditAllowed(editState) {
+  if (!editState || editState.canEditApplication !== true || editState.initialProductOnly) return false;
+  if (editState.applicable === false) return true;
+  return editState.loading === false && !editState.error && editState.enforced === true;
+}
+
+/** True only for a confirmed customer-level grant to create the first application product. */
+export function isInitialProductCreationAllowed(editState, applicationId) {
+  return Boolean(
+    editState
+    && editState.initialProductOnly === true
+    && editState.applicable === true
+    && editState.enforced === true
+    && editState.loading === false
+    && !editState.error
+    && editState.canEditApplication === true
+    && editState.applicationProductDetailsId === null
+    && editState.agentCustomerId === normalizeEditIdentity(applicationId)
+  );
+}
+
+/** Uncached customer-level check immediately before the initial product POST; fail-closed. */
+export async function revalidateInitialProductEditState(applicationId) {
+  try {
+    return await fetchInitialProductEditState(applicationId, true);
+  } catch (error) {
+    return editStateFailure(error);
+  }
+}
+
+function editStateFailure(error) {
+  const message = error?.message || 'Unable to verify application edit permissions.';
+  return {
+    ...EDIT_STATE_LOADING,
+    loading: false,
+    error: message,
+    reason: message,
+    applicationReason: message,
+    documentsReason: message,
+    applicable: true,
+  };
+}
+
+export function getApplicationEditDeniedMessage(editState) {
+  if (editState?.loading) return 'Application edit permissions are still being verified. Please wait and try again.';
+  return editState?.applicationReason
+    || editState?.reason
+    || editState?.error
+    || 'Edit permissions could not be confirmed for this application.';
+}
+
+/**
+ * Re-fetches the authoritative edit-state, bypassing the cache, immediately
+ * before a high-impact mutation. Resolves to a fail-closed state on any error.
+ */
+export async function revalidateApplicationEditState(applicationId, applicationProductDetailsId) {
+  const customerId = normalizeEditIdentity(applicationId);
+  const productId = normalizeEditIdentity(applicationProductDetailsId);
+  if (!productId && (!customerId || String(applicationId).startsWith('APP-'))) return createDraftEditState();
+  try {
+    return await fetchApplicationEditState(customerId, productId, true);
+  } catch (error) {
+    const message = error?.message || 'Unable to verify application edit permissions.';
+    return {
+      ...EDIT_STATE_LOADING,
+      loading: false,
+      error: message,
+      reason: message,
+      applicationReason: message,
+      documentsReason: message,
+      applicable: true,
+    };
+  }
+}
+
+function hasDocumentValue(value) {
+  return value !== null && value !== undefined && String(value).trim() !== '';
+}
+
+// Present-but-invalid values return NaN so callers can reject them instead of
+// treating them as absent.
+function documentId(value) {
+  if (!hasDocumentValue(value)) return null;
+  const id = Number(value);
+  return Number.isInteger(id) && id > 0 ? id : Number.NaN;
+}
+
+function documentOrdinal(value) {
+  if (!hasDocumentValue(value)) return null;
+  const ordinal = Number(value);
+  return Number.isInteger(ordinal) && ordinal >= 0 ? ordinal : Number.NaN;
+}
+
+function pick(source, ...keys) {
+  for (const key of keys) {
+    if (hasDocumentValue(source?.[key])) return source[key];
+  }
+  return undefined;
+}
+
+function documentCategory(value) {
+  const category = String(value ?? '')
+    .trim()
+    .toUpperCase()
+    .replace(/^CO_?APPLICANT(_\d+)?_/, '')
+    .replace(/^APPLICANT_/, '')
+    .replace(/_OLD$/, '')
+    .replace(/^AADHAR$/, 'AADHAAR');
+  // Back Office records manual identity documents as the ZIP / archive package.
+  return /ZIP|ARCHIVE|MANUAL/.test(category) ? 'MANUAL' : category;
+}
+
+function rejectionSequence(rejection) {
+  const explicit = documentOrdinal(pick(rejection, 'applicantSequence', 'ApplicantSequence'));
+  // Applicant ownership must come from the explicit backend sequence field; a
+  // document-type prefix is not an authoritative ownership identifier.
+  return explicit;
+}
+
+/**
+ * Validates the selected customer/product/applicant against the authoritative
+ * edit-state and the target document's authoritative owner. Returns the
+ * normalized descriptor, or null when any identity is missing, invalid or
+ * mismatched.
+ */
+function resolveDocumentDescriptor(editState, descriptor) {
+  const customerId = documentId(pick(descriptor, 'agentCustomerId', 'AgentCustomerId'));
+  const productId = documentId(pick(descriptor, 'applicationProductDetailsId', 'ApplicationProductDetailsId'));
+  const sequence = documentOrdinal(pick(descriptor, 'applicantSequence', 'ApplicantSequence'));
+  if (!customerId || !productId || sequence === null || Number.isNaN(sequence)) return null;
+  if (customerId !== documentId(editState.agentCustomerId)) return null;
+  if (productId !== documentId(editState.applicationProductDetailsId)) return null;
+
+  const resolved = {
+    customerId,
+    productId,
+    sequence,
+    agentCustomerDocumentId: documentId(pick(descriptor, 'agentCustomerDocumentId', 'AgentCustomerDocumentId')),
+    customerDocumentProofId: documentId(pick(descriptor, 'customerDocumentProofId', 'CustomerDocumentProofId')),
+    kycDocumentId: documentId(pick(descriptor, 'kycDocumentId', 'KycDocumentId', 'KYCDocumentId')),
+    documentTypeId: documentId(pick(descriptor, 'documentTypeId', 'DocumentTypeId')),
+    manualDocumentIndex: documentOrdinal(pick(descriptor, 'manualDocumentIndex', 'ManualDocumentIndex')),
+    category: documentCategory(pick(descriptor, 'rejectedDocumentType', 'RejectedDocumentType')),
+  };
+  if ([resolved.agentCustomerDocumentId, resolved.customerDocumentProofId, resolved.kycDocumentId,
+    resolved.documentTypeId, resolved.manualDocumentIndex].some(Number.isNaN)) return null;
+
+  const ownerCustomerId = documentId(pick(descriptor, 'ownerAgentCustomerId'));
+  const ownerProductId = documentId(pick(descriptor, 'ownerApplicationProductDetailsId'));
+  const ownerSequence = documentOrdinal(pick(descriptor, 'ownerApplicantSequence'));
+
+  // AgentCustomerDocument is customer-level and belongs only to the primary applicant.
+  if (resolved.agentCustomerDocumentId) {
+    if (sequence !== 0 || ownerCustomerId !== customerId) return null;
+  }
+  // ApplicationKYCDocuments rows are owned by one product and one applicant sequence.
+  if (resolved.kycDocumentId) {
+    if (ownerProductId !== productId || ownerSequence !== sequence) return null;
+  }
+  // CustomerDocumentProof rows are owned by customer, product and applicant sequence.
+  if (resolved.customerDocumentProofId) {
+    if (ownerCustomerId !== customerId || ownerProductId !== productId || ownerSequence !== sequence) return null;
+  }
+  return resolved;
+}
+
+function rejectionMatchesDocument(rejection, document) {
+  if (documentId(pick(rejection, 'applicationProductDetailsId', 'ApplicationProductDetailsId')) !== document.productId) return false;
+  const sequence = rejectionSequence(rejection);
+  if (sequence === null || Number.isNaN(sequence) || sequence !== document.sequence) return false;
+
+  const rejected = {
+    agentCustomerDocumentId: documentId(pick(rejection, 'agentCustomerDocumentId', 'AgentCustomerDocumentId')),
+    customerDocumentProofId: documentId(pick(rejection, 'customerDocumentProofId', 'CustomerDocumentProofId')),
+    kycDocumentId: documentId(pick(rejection, 'kycDocumentId', 'KycDocumentId', 'KYCDocumentId')),
+    documentTypeId: documentId(pick(rejection, 'documentTypeId', 'DocumentTypeId')),
+  };
+  if (Object.values(rejected).some(Number.isNaN)) return false;
+  // Any identity present on both sides must agree; a weaker match never overrides a conflict.
+  const conflicts = Object.keys(rejected).some((key) => (
+    rejected[key] !== null && document[key] !== null && rejected[key] !== document[key]
+  ));
+  if (conflicts) return false;
+
+  const rejectedIndex = documentOrdinal(pick(rejection, 'manualDocumentIndex', 'ManualDocumentIndex'));
+  if (Number.isNaN(rejectedIndex)) return false;
+  if (rejectedIndex !== null && rejectedIndex !== document.manualDocumentIndex) return false;
+  const category = documentCategory(pick(rejection, 'rejectedDocumentType', 'RejectedDocumentType'));
+
+  // The strongest identity carried by the rejection decides the match.
+  if (rejected.agentCustomerDocumentId) {
+    return document.agentCustomerDocumentId === rejected.agentCustomerDocumentId && document.sequence === 0;
+  }
+  if (rejected.customerDocumentProofId) {
+    return document.customerDocumentProofId === rejected.customerDocumentProofId;
+  }
+  if (rejected.kycDocumentId) {
+    if (document.kycDocumentId !== rejected.kycDocumentId || !category || category !== document.category) return false;
+    // A manual slot matches only a rejection naming that exact slot; a slot-less (package-level)
+    // rejection cannot identify which manual document may be replaced.
+    return document.manualDocumentIndex === null ? rejectedIndex === null : rejectedIndex !== null;
+  }
+  if (rejected.documentTypeId && sequence !== null) {
+    return document.documentTypeId === rejected.documentTypeId
+      && (document.manualDocumentIndex === null ? rejectedIndex === null : rejectedIndex !== null);
+  }
+  return false;
+}
+
+/**
+ * Document write eligibility for the selected application product.
+ * The descriptor must carry the selected agentCustomerId,
+ * applicationProductDetailsId and applicantSequence, plus the authoritative
+ * owner (ownerAgentCustomerId / ownerApplicationProductDetailsId /
+ * ownerApplicantSequence) of any existing target document it names.
+ */
+export function isDocumentReplacementAllowed(editState, descriptor = {}) {
+  if (!editState || editState.loading || editState.error || editState.enforced !== true || editState.canReplaceDocuments !== true) return false;
+  const scope = editState.documentReplacementScope;
+  if (scope !== 'ALL' && scope !== 'REJECTED_ONLY') return false;
+
+  const document = resolveDocumentDescriptor(editState, descriptor);
+  if (!document) return false;
+  if (scope === 'ALL') return true;
+  if (!Array.isArray(editState.rejectedDocuments)) return false;
+  return editState.rejectedDocuments.some((rejection) => rejectionMatchesDocument(rejection, document));
+}
+
+/**
+ * Product-specific, fail-closed application edit-state.
+ * The two-argument legacy form is accepted only for callers that have not yet
+ * supplied a product; it no longer grants write permission for persisted apps.
+ */
+export function useApplicationEditState(applicationId, applicationProductDetailsIdOrArea, maybeArea) {
+  const legacyArea = maybeArea === undefined
+    && typeof applicationProductDetailsIdOrArea === 'string'
+    && !/^\d+$/.test(applicationProductDetailsIdOrArea)
+    ? applicationProductDetailsIdOrArea
+    : undefined;
+  const productId = legacyArea ? '' : applicationProductDetailsIdOrArea;
+  const area = maybeArea ?? legacyArea ?? '';
+  const customerId = normalizeEditIdentity(applicationId);
+  const normalizedProductId = normalizeEditIdentity(productId);
+  const isDraftWithoutProduct = !normalizedProductId && (!customerId || String(applicationId).startsWith('APP-'));
+  const [refreshNonce, setRefreshNonce] = useState(0);
+  const stateKey = `${customerId || ''}:${normalizedProductId || ''}:${isDraftWithoutProduct ? 'draft' : 'persisted'}:${refreshNonce}`;
+  const [resolvedStateKey, setResolvedStateKey] = useState(() => (isDraftWithoutProduct ? stateKey : ''));
+  const [state, setState] = useState(() => (isDraftWithoutProduct ? createDraftEditState() : EDIT_STATE_LOADING));
 
   useEffect(() => {
-    const id = Number(applicationId);
-    if (!Number.isInteger(id) || id <= 0) {
-      setState(EDITABLE_STATE);
-      return undefined;
-    }
-
     let active = true;
-    setState({ ...EDITABLE_STATE, loading: true });
-    const query = area ? `?area=${encodeURIComponent(area)}` : '';
-    apiFetch(`${API_BASE_URL}/ApplicationWorkflow/${id}/edit-state${query}`)
-      .then((res) => (res.ok ? res.json() : null))
-      .then((data) => {
-        if (!active) return;
-        setState(
-          data
-            ? {
-                canEdit: data.canEdit !== false,
-                reason: data.reason || '',
-                enforced: Boolean(data.enforced),
-                status: data.status ?? null,
-                loading: false,
-              }
-            : EDITABLE_STATE
-        );
-      })
-      .catch(() => {
-        if (active) setState(EDITABLE_STATE);
-      });
-
-    return () => {
-      active = false;
+    const load = async () => {
+      setResolvedStateKey(stateKey);
+      if (isDraftWithoutProduct) {
+        setState(createDraftEditState());
+        return;
+      }
+      if (!customerId || !normalizedProductId) {
+        setState({ ...EDIT_STATE_LOADING, loading: false, error: 'A valid application product is required before editing is enabled.' });
+        return;
+      }
+      setState((previous) => ({ ...previous, ...EDIT_STATE_LOADING, loading: true, applicable: true }));
+      try {
+        const next = await fetchApplicationEditState(customerId, normalizedProductId, refreshNonce > 0);
+        if (active) setState(next);
+      } catch (error) {
+        if (active) {
+          setState({
+            ...EDIT_STATE_LOADING,
+            loading: false,
+            error: error?.message || 'Unable to verify application edit permissions.',
+            reason: error?.message || 'Unable to verify application edit permissions.',
+            applicationReason: error?.message || 'Unable to verify application edit permissions.',
+            documentsReason: error?.message || 'Unable to verify document replacement permissions.',
+            applicable: true,
+          });
+        }
+      }
     };
-  }, [applicationId, area]);
+    load();
+    return () => { active = false; };
+  }, [customerId, normalizedProductId, isDraftWithoutProduct, refreshNonce, area, stateKey]);
 
-  return state;
+  useEffect(() => {
+    const handleChange = (event) => {
+      const changedKey = event?.detail?.cacheKey;
+      const changedProductId = event?.detail?.productId;
+      const affected = changedKey
+        ? changedKey === editStateKey(customerId, normalizedProductId)
+        : !changedProductId || String(changedProductId) === String(normalizedProductId);
+      if (affected) setRefreshNonce((value) => value + 1);
+    };
+    if (typeof window === 'undefined') return undefined;
+    window.addEventListener(EDIT_STATE_CHANGED_EVENT, handleChange);
+    return () => window.removeEventListener(EDIT_STATE_CHANGED_EVENT, handleChange);
+  }, [customerId, normalizedProductId]);
+
+  const retry = useCallback(() => {
+    if (customerId && normalizedProductId) invalidateApplicationEditState(customerId, normalizedProductId);
+    setRefreshNonce((value) => value + 1);
+  }, [customerId, normalizedProductId]);
+
+  const visibleState = resolvedStateKey === stateKey
+    ? state
+    : { ...EDIT_STATE_LOADING, applicable: true };
+  return { ...visibleState, area, retry, refresh: retry };
+}
+
+/**
+ * Customer-level, fail-closed permission to create a persisted customer's first application
+ * product. Requested only while `enabled` (the caller has confirmed no product exists); it is
+ * never merged into product-specific state and authorizes nothing but that initial creation.
+ */
+export function useInitialProductEditState(applicationId, enabled) {
+  const customerId = normalizeEditIdentity(applicationId);
+  const active = Boolean(enabled && customerId && !String(applicationId).startsWith('APP-'));
+  const [refreshNonce, setRefreshNonce] = useState(0);
+  const stateKey = `${customerId || ''}:${active ? 'active' : 'inactive'}:${refreshNonce}`;
+  const [resolvedStateKey, setResolvedStateKey] = useState('');
+  const [state, setState] = useState(EDIT_STATE_LOADING);
+
+  useEffect(() => {
+    let current = true;
+    setResolvedStateKey(stateKey);
+    if (!active) {
+      setState({ ...EDIT_STATE_LOADING, loading: false });
+      return () => { current = false; };
+    }
+    setState(EDIT_STATE_LOADING);
+    fetchInitialProductEditState(customerId, refreshNonce > 0)
+      .then((next) => { if (current) setState(next); })
+      .catch((error) => { if (current) setState(editStateFailure(error)); });
+    return () => { current = false; };
+  }, [active, customerId, refreshNonce, stateKey]);
+
+  useEffect(() => {
+    if (!active || typeof window === 'undefined') return undefined;
+    const handleChange = (event) => {
+      const changedKey = event?.detail?.cacheKey;
+      const changedProductId = event?.detail?.productId;
+      const affected = changedKey
+        ? changedKey === editStateKey(customerId, INITIAL_PRODUCT_SCOPE)
+        : !changedProductId;
+      if (affected) setRefreshNonce((value) => value + 1);
+    };
+    window.addEventListener(EDIT_STATE_CHANGED_EVENT, handleChange);
+    return () => window.removeEventListener(EDIT_STATE_CHANGED_EVENT, handleChange);
+  }, [active, customerId]);
+
+  const retry = useCallback(() => {
+    if (customerId) invalidateInitialProductEditState(customerId);
+    setRefreshNonce((value) => value + 1);
+  }, [customerId]);
+
+  const visibleState = resolvedStateKey === stateKey ? state : EDIT_STATE_LOADING;
+  return { ...visibleState, retry, refresh: retry };
 }
 
 export function useApplicationDraftStore() {

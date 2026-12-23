@@ -16,6 +16,7 @@ import {
 import Button from '../../components/Button/Button';
 import Modal from '../../components/Modal/Modal';
 import rmCustomerService from '../../services/rmCustomerService';
+import { invalidateApplicationCustomerProofMetadata } from '../applicationWizard/flowUtils';
 import { parseApiErrorBody } from '../../utils/formatUserFacingError';
 import { validateApplicantDocumentFile } from '../../../../../Core/src/utils/documentTypeHelper';
 import './CustomerProofModal.css';
@@ -158,7 +159,14 @@ function normalizeProofRecord(row) {
  *   verificationTypeCode, verificationTypeName, applicantName, applicantRole
  * }
  */
-export default function CustomerProofModal({ onClose, context, resolveAgentCustomerId }) {
+export default function CustomerProofModal({
+  onClose,
+  context,
+  resolveAgentCustomerId,
+  canUploadProof = () => false,
+  canReplaceProof = () => false,
+  canRemoveProof = () => false,
+}) {
   const {
     applicationId,
     applicationProductDetailsId,
@@ -442,12 +450,22 @@ export default function CustomerProofModal({ onClose, context, resolveAgentCusto
     return formData;
   };
 
+  const uploadTarget = () => ({ agentCustomerId, applicationProductDetailsId, applicantSequence });
+  const proofTarget = (record) => ({
+    ...uploadTarget(),
+    customerDocumentProofId: record?.id,
+    ownerAgentCustomerId: record?.agentCustomerId,
+    ownerApplicationProductDetailsId: record?.applicationProductDetailsId,
+    ownerApplicantSequence: record?.applicantSequence,
+  });
+
   const trackProgress = (event) => {
     if (event?.total) setUploadProgress(Math.round((event.loaded / event.total) * 100));
   };
 
   const handleUpload = async () => {
     if (uploadingRef.current) return;
+    if (!canUploadProof(uploadTarget())) return setFormError('New customer proof uploads are not permitted for this application.');
     setSuccessMessage('');
     const missing = contextError();
     if (missing) return setFormError(missing);
@@ -490,6 +508,7 @@ export default function CustomerProofModal({ onClose, context, resolveAgentCusto
     setIsUploading(false);
     if (uploadedLabels.length > 0) {
       setSuccessMessage(`${uploadedLabels.join(', ')} uploaded successfully.`);
+      invalidateApplicationCustomerProofMetadata(agentCustomerId, applicationProductDetailsId);
       loadSavedProofs(agentCustomerId);
     }
     if (failed.length > 0) {
@@ -527,6 +546,9 @@ export default function CustomerProofModal({ onClose, context, resolveAgentCusto
 
   const handleReplace = async () => {
     if (!replaceTarget || uploadingRef.current) return;
+    if (!canReplaceProof(proofTarget(replaceTarget))) {
+      return setRowError({ id: replaceTarget.id, message: 'This customer proof is not eligible for replacement.' });
+    }
     const missing = contextError();
     if (missing) return setRowError({ id: replaceTarget.id, message: missing });
     if (!replaceFile) return setRowError({ id: replaceTarget.id, message: 'Please choose a replacement file.' });
@@ -545,6 +567,7 @@ export default function CustomerProofModal({ onClose, context, resolveAgentCusto
       if (!mountedRef.current) return;
       cancelReplace();
       setSuccessMessage(`${label} replaced successfully.`);
+      invalidateApplicationCustomerProofMetadata(agentCustomerId, applicationProductDetailsId, replaceTarget.id);
       loadSavedProofs(agentCustomerId);
     } catch (err) {
       const message = await errorMessage(err, 'Replace failed. The existing file has not been changed.');
@@ -613,6 +636,10 @@ export default function CustomerProofModal({ onClose, context, resolveAgentCusto
   };
 
   const handleRemove = async (record) => {
+    if (!canRemoveProof(proofTarget(record))) {
+      setRowError({ id: record?.id, message: 'Removing customer proofs is not permitted for this application.' });
+      return;
+    }
     setBusyAction({ id: record.id, type: 'remove' });
     setRowError({ id: null, message: '' });
     try {
@@ -620,6 +647,7 @@ export default function CustomerProofModal({ onClose, context, resolveAgentCusto
       if (!mountedRef.current) return;
       setConfirmRemoveId(null);
       setSuccessMessage(`${proofName(record.documentTypeId, record.proofId) || 'Proof'} removed.`);
+      invalidateApplicationCustomerProofMetadata(agentCustomerId, applicationProductDetailsId, record.id);
       loadSavedProofs(agentCustomerId);
     } catch (err) {
       const status = err?.response?.status;
@@ -641,6 +669,7 @@ export default function CustomerProofModal({ onClose, context, resolveAgentCusto
     (r) => sameValue(r.proofId, proofId) && sameValue(r.documentTypeId, categoryId)
   );
   const readyCount = selectedProofItems.filter((item) => filesByProof[item.key]).length;
+  const uploadsAllowed = canUploadProof(uploadTarget());
 
   const displayName = applicantName && applicantName !== applicantRole
     ? `${applicantName} (${applicantRole})`
@@ -715,7 +744,7 @@ export default function CustomerProofModal({ onClose, context, resolveAgentCusto
                         aria-pressed={isSelected}
                         className={`cp-chip ${isSelected ? 'is-selected' : ''}`}
                         onClick={() => toggleCategory(category.value)}
-                        disabled={isUploading}
+                        disabled={isUploading || !uploadsAllowed}
                         title={category.label}
                       >
                         {isSelected && <Check size={13} />}
@@ -766,7 +795,7 @@ export default function CustomerProofModal({ onClose, context, resolveAgentCusto
                                   aria-pressed={isSelected}
                                   className={`cp-chip ${isSelected ? 'is-selected' : ''} ${isUploaded ? 'is-uploaded' : ''}`}
                                   onClick={() => toggleProof(categoryId, proof.value)}
-                                  disabled={isUploading || isUploaded}
+                                  disabled={isUploading || isUploaded || !uploadsAllowed}
                                   title={isUploaded ? 'Already uploaded. Use Replace below to update the file.' : proof.label}
                                 >
                                   {(isSelected || isUploaded) && <Check size={13} />}
@@ -804,9 +833,9 @@ export default function CustomerProofModal({ onClose, context, resolveAgentCusto
                       className="cp-file-input"
                       id={inputId}
                       onChange={(event) => handleProofFileChange(key, event)}
-                      disabled={isUploading}
+                      disabled={isUploading || !uploadsAllowed}
                     />
-                    <label htmlFor={inputId} className={`cp-file-picker ${isUploading ? 'is-disabled' : ''}`}>
+                    <label htmlFor={inputId} className={`cp-file-picker ${isUploading || !uploadsAllowed ? 'is-disabled' : ''}`}>
                       <Paperclip size={14} />
                       <span>{file ? 'Change file' : 'Choose file'}</span>
                     </label>
@@ -849,7 +878,7 @@ export default function CustomerProofModal({ onClose, context, resolveAgentCusto
                 size="sm"
                 icon={<Upload size={14} />}
                 onClick={handleUpload}
-                disabled={isUploading || readyCount === 0 || missingContext.length > 0 || isResolvingCustomer}
+                disabled={!uploadsAllowed || isUploading || readyCount === 0 || missingContext.length > 0 || isResolvingCustomer}
               >
                 {isUploading
                   ? 'Uploading...'
@@ -914,6 +943,8 @@ export default function CustomerProofModal({ onClose, context, resolveAgentCusto
               const rowProofName = proofName(record.documentTypeId, record.proofId) || 'Proof name unavailable';
               const rowCategoryName = categoryName(record.documentTypeId) || 'Category unavailable';
               const meta = [record.verificationTypeCode, formatFileSize(record.fileSize), formatDate(record.uploadedAt)].filter(Boolean);
+              const canReplaceRow = canReplaceProof(proofTarget(record));
+              const canRemoveRow = canRemoveProof(proofTarget(record));
               return (
                 <li key={record.id} className="cp-item">
                   <div className="cp-item-main">
@@ -952,7 +983,7 @@ export default function CustomerProofModal({ onClose, context, resolveAgentCusto
                         type="button"
                         className="co-doc-btn co-doc-btn--replace"
                         onClick={() => startReplace(record)}
-                        disabled={isRowBusy || isReplacing || isReplacingRow}
+                        disabled={!canReplaceRow || isRowBusy || isReplacing || isReplacingRow}
                       >
                         <RefreshCw size={12} />
                         <span>Replace</span>
@@ -961,7 +992,7 @@ export default function CustomerProofModal({ onClose, context, resolveAgentCusto
                         type="button"
                         className="co-doc-btn cp-btn-remove"
                         onClick={() => { setConfirmRemoveId(record.id); cancelReplace(); }}
-                        disabled={isRowBusy || isReplacing}
+                        disabled={!canRemoveRow || isRowBusy || isReplacing}
                         aria-label="Remove proof"
                         title="Remove proof"
                       >
@@ -979,9 +1010,9 @@ export default function CustomerProofModal({ onClose, context, resolveAgentCusto
                         className="cp-file-input"
                         id={`cp-replace-${record.id}`}
                         onChange={handleReplaceFileChange}
-                        disabled={isReplacing}
+                        disabled={!canReplaceRow || isReplacing}
                       />
-                      <label htmlFor={`cp-replace-${record.id}`} className={`cp-file-picker ${isReplacing ? 'is-disabled' : ''}`}>
+                        <label htmlFor={`cp-replace-${record.id}`} className={`cp-file-picker ${!canReplaceRow || isReplacing ? 'is-disabled' : ''}`}>
                         <Paperclip size={14} />
                         <span>{replaceFile ? 'Change file' : 'Choose new file'}</span>
                       </label>
@@ -1002,7 +1033,7 @@ export default function CustomerProofModal({ onClose, context, resolveAgentCusto
                           size="sm"
                           icon={<Upload size={13} />}
                           onClick={handleReplace}
-                          disabled={isReplacing || !replaceFile || missingContext.length > 0}
+                          disabled={!canReplaceRow || isReplacing || !replaceFile || missingContext.length > 0}
                         >
                           {isReplacing ? `Replacing${uploadProgress ? ` ${uploadProgress}%` : '...'}` : 'Replace'}
                         </Button>
@@ -1015,7 +1046,7 @@ export default function CustomerProofModal({ onClose, context, resolveAgentCusto
                       <span>Remove this proof from the application?</span>
                       <div className="cp-panel-actions">
                         <Button variant="secondary" size="sm" onClick={() => setConfirmRemoveId(null)} disabled={isRowBusy}>Cancel</Button>
-                        <Button variant="danger" size="sm" icon={<Trash2 size={13} />} onClick={() => handleRemove(record)} disabled={isRowBusy}>
+                        <Button variant="danger" size="sm" icon={<Trash2 size={13} />} onClick={() => handleRemove(record)} disabled={!canRemoveRow || isRowBusy}>
                           {isRowBusy && busyAction.type === 'remove' ? 'Removing...' : 'Remove'}
                         </Button>
                       </div>

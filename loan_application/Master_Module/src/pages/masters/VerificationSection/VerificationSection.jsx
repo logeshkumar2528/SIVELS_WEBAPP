@@ -1,8 +1,11 @@
 import { useState, useEffect, useMemo } from 'react';
 import { Edit, Trash2, ShieldCheck } from 'lucide-react';
+import { MasterTable } from '../../../components/masters/MasterTable/MasterTable';
 import { MasterSearch } from '../../../components/masters/MasterSearch/MasterSearch';
 import { MasterFilter } from '../../../components/masters/MasterFilter/MasterFilter';
 import { MasterPagination } from '../../../components/masters/MasterPagination/MasterPagination';
+import { MasterStatusBadge } from '../../../components/masters/MasterStatusBadge/MasterStatusBadge';
+import { useMasterEditAccess } from '../../../components/masters/MasterEditAccess';
 import { getVerificationSections } from '../../../api/masters/verificationSectionApi';
 import { getLoanTypes } from '../../../api/masters/loanTypeApi';
 import { VerificationSectionForm } from './VerificationSectionForm';
@@ -31,6 +34,7 @@ export function VerificationSection() {
 
   const [isDeleteOpen, setIsDeleteOpen] = useState(false);
   const [deletingRecord, setDeletingRecord] = useState(null);
+  const canEdit = useMasterEditAccess();
 
   const fetchData = async () => {
     setIsLoading(true);
@@ -123,8 +127,93 @@ export function VerificationSection() {
     return ids.map((id) => loanTypeNameMap.get(Number(id)) || `#${id}`).join(', ');
   };
 
+  const columns = useMemo(() => {
+    const nextColumns = [
+      { key: 'verificationSectionId', label: 'ID', className: 'verification-section-id' },
+      {
+        key: 'sectionCode',
+        label: 'Section Code',
+        className: 'verification-section-code',
+        render: (row) => <span title={row.sectionCode || undefined}>{row.sectionCode || '—'}</span>,
+      },
+      {
+        key: 'sectionName',
+        label: 'Section Name',
+        className: 'verification-section-name',
+        render: (row) => <span title={row.sectionName || undefined}>{row.sectionName || '—'}</span>,
+      },
+      { key: 'stepNo', label: 'Step', className: 'verification-section-step' },
+      { key: 'displayOrder', label: 'Order', className: 'verification-section-order' },
+      { key: 'sectionType', label: 'Type', className: 'verification-section-type' },
+      {
+        key: 'documentTypeCode',
+        label: 'Doc Code',
+        className: 'verification-section-document-code',
+        render: (row) => <span title={row.documentTypeCode || undefined}>{row.documentTypeCode || '—'}</span>,
+      },
+      {
+        key: 'loanTypeIds',
+        label: 'Loan Types',
+        className: 'verification-section-loan-types',
+        render: (row) => {
+          const loanTypesText = formatLoanTypes(row.loanTypeIds);
+          return <span title={loanTypesText === '—' ? undefined : loanTypesText}>{loanTypesText}</span>;
+        },
+      },
+      {
+        key: 'isMandatory',
+        label: 'Mandatory',
+        className: 'verification-section-mandatory',
+        render: (row) => (row.isMandatory ? 'Yes' : 'No'),
+      },
+      {
+        key: 'isActive',
+        label: 'Status',
+        className: 'verification-section-status',
+        render: (row) => <MasterStatusBadge status={row.isActive !== false} />,
+      },
+    ];
+
+    if (canEdit) {
+      nextColumns.push({
+        key: 'actions',
+        label: 'Actions',
+        className: 'verification-section-actions',
+        render: (row) => (
+          <div className="master-table-actions">
+            <button
+              type="button"
+              className="master-action-btn edit-btn"
+              onClick={() => handleEdit(row)}
+              title="Edit"
+              aria-label="Edit verification section"
+            >
+              <Edit size={15} />
+            </button>
+            <button
+              type="button"
+              className="master-action-btn delete-btn"
+              onClick={() => handleDelete(row)}
+              title="Delete"
+              aria-label="Delete verification section"
+            >
+              <Trash2 size={15} />
+            </button>
+          </div>
+        ),
+      });
+    }
+
+    return nextColumns;
+  }, [canEdit, loanTypeNameMap]);
+
+  const tableData = useMemo(
+    () => paginatedData.map((row) => ({ ...row, id: row.verificationSectionId })),
+    [paginatedData],
+  );
+
   return (
-    <div className="masters-page">
+    <div className="masters-page verification-sections-page">
       <header className="masters-page-header">
         <div className="masters-page-header-icon">
           <ShieldCheck size={24} />
@@ -150,7 +239,7 @@ export function VerificationSection() {
           />
           <button
             type="button"
-            className="master-btn master-btn-primary"
+            className="masters-btn-primary"
             onClick={handleAdd}
           >
             + Add Section
@@ -158,77 +247,7 @@ export function VerificationSection() {
         </div>
       </div>
 
-      <div className="master-table-container">
-        {isLoading ? (
-          <div className="master-table-state">Loading verification sections...</div>
-        ) : isError ? (
-          <div className="master-table-state">
-            <p className="master-table-error">Failed to load verification section data.</p>
-          </div>
-        ) : paginatedData.length === 0 ? (
-          <div className="master-table-state">
-            <p className="master-table-empty">No verification sections found.</p>
-          </div>
-        ) : (
-          <table className="master-table">
-            <thead>
-              <tr>
-                <th>ID</th>
-                <th>Section Code</th>
-                <th>Section Name</th>
-                <th>Step</th>
-                <th>Order</th>
-                <th>Type</th>
-                <th>Doc Code</th>
-                <th>Loan Types</th>
-                <th>Mandatory</th>
-                <th>Status</th>
-                <th>Actions</th>
-              </tr>
-            </thead>
-            <tbody>
-              {paginatedData.map((row) => (
-                <tr key={row.verificationSectionId} className="master-table-row">
-                  <td className="master-table-td">{row.verificationSectionId}</td>
-                  <td className="master-table-td">{row.sectionCode}</td>
-                  <td className="master-table-td">{row.sectionName}</td>
-                  <td className="master-table-td">{row.stepNo}</td>
-                  <td className="master-table-td">{row.displayOrder}</td>
-                  <td className="master-table-td">{row.sectionType}</td>
-                  <td className="master-table-td">{row.documentTypeCode || '—'}</td>
-                  <td className="master-table-td">{formatLoanTypes(row.loanTypeIds)}</td>
-                  <td className="master-table-td">{row.isMandatory ? 'Yes' : 'No'}</td>
-                  <td className="master-table-td">
-                    <span className={`master-status-badge ${row.isActive !== false ? 'active' : 'inactive'}`}>
-                      {row.isActive !== false ? 'Active' : 'Inactive'}
-                    </span>
-                  </td>
-                  <td className="master-table-td">
-                    <div className="master-table-actions">
-                      <button
-                        type="button"
-                        className="master-action-btn master-action-edit"
-                        onClick={() => handleEdit(row)}
-                        title="Edit"
-                      >
-                        <Edit size={15} />
-                      </button>
-                      <button
-                        type="button"
-                        className="master-action-btn master-action-delete"
-                        onClick={() => handleDelete(row)}
-                        title="Delete"
-                      >
-                        <Trash2 size={15} />
-                      </button>
-                    </div>
-                  </td>
-                </tr>
-              ))}
-            </tbody>
-          </table>
-        )}
-      </div>
+      <MasterTable columns={columns} data={tableData} isLoading={isLoading} isError={isError} />
 
       {!isLoading && !isError && filteredSections.length > 0 && (
         <MasterPagination

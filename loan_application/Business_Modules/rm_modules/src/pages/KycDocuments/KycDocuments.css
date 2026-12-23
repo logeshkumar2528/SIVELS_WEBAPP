@@ -67,6 +67,185 @@
   box-sizing: border-box;
 }
 
+/* Shared RM Uploaded Documents viewer */
+.modal-container.uploaded-documents-modal {
+  width: min(900px, calc(100vw - 32px));
+  max-width: 900px;
+}
+
+.uploaded-documents-modal .modal-body {
+  padding: 16px;
+  overflow: hidden;
+}
+
+.uploaded-documents-viewer {
+  min-width: 0;
+  max-height: calc(90vh - 96px);
+  overflow-y: auto;
+  overflow-x: hidden;
+  padding: 2px;
+}
+
+.uploaded-documents-summary {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  margin-bottom: 14px;
+  padding: 10px 12px;
+  background: #f8fafc;
+  border: 1px solid #e2e8f0;
+  border-radius: 8px;
+}
+
+.uploaded-documents-owner {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+}
+
+.uploaded-documents-owner strong {
+  min-width: 0;
+  overflow: hidden;
+  color: #0f172a;
+  font-size: 14px;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.uploaded-documents-owner-role {
+  flex: 0 0 auto;
+  padding: 2px 7px;
+  color: #0f7a4c;
+  background: #eaf5ee;
+  border: 1px solid #bbf7d0;
+  border-radius: 999px;
+  font-size: 10px;
+  font-weight: 700;
+  letter-spacing: 0.03em;
+  text-transform: uppercase;
+}
+
+.uploaded-documents-count {
+  flex: 0 0 auto;
+  color: #64748b;
+  font-size: 12px;
+  font-weight: 600;
+}
+
+.uploaded-documents-viewer .kyc-docs-grid {
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  align-items: stretch;
+  gap: 14px;
+}
+
+.uploaded-documents-viewer .kyc-doc-card {
+  min-width: 0;
+  min-height: 270px;
+  box-sizing: border-box;
+}
+
+.uploaded-documents-viewer .kyc-doc-header {
+  min-width: 0;
+  min-height: 34px;
+}
+
+.uploaded-documents-viewer .kyc-doc-category-title {
+  display: block;
+  overflow: hidden;
+  color: #0f172a;
+  font-size: 13px;
+  font-weight: 700;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.uploaded-documents-actions {
+  display: flex;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 6px;
+  min-height: 30px;
+  margin-top: auto;
+  padding-top: 8px;
+}
+
+.uploaded-documents-icon-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 30px;
+  height: 30px;
+  padding: 0;
+  color: #0f7a4c;
+  background: #ffffff;
+  border: 1px solid #cbd5e1;
+  border-radius: 6px;
+  cursor: pointer;
+}
+
+.uploaded-documents-icon-btn:hover:not(:disabled) {
+  color: #075e3a;
+  background: #eaf5ee;
+  border-color: #86c9a8;
+}
+
+.uploaded-documents-icon-btn:disabled {
+  cursor: not-allowed;
+  opacity: 0.55;
+}
+
+.uploaded-documents-viewer .kyc-doc-thumb-wrapper,
+.uploaded-documents-viewer .kyc-doc-pdf-card,
+.uploaded-documents-viewer .kyc-doc-legacy-card {
+  min-height: 160px;
+  height: 160px;
+  box-sizing: border-box;
+}
+
+.uploaded-documents-viewer .kyc-doc-legacy-card {
+  color: #64748b;
+  background: #f8fafc;
+  border: 1px dashed #cbd5e1;
+}
+
+.uploaded-documents-viewer .kyc-doc-legacy-text {
+  color: #64748b;
+}
+
+.uploaded-documents-viewer .kyc-doc-pdf-card {
+  color: #475569;
+  background: #f8fafc;
+  border-color: #cbd5e1;
+}
+
+@media (max-width: 820px) {
+  .uploaded-documents-viewer .kyc-docs-grid {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+}
+
+@media (max-width: 560px) {
+  .uploaded-documents-modal {
+    width: calc(100vw - 20px);
+  }
+
+  .uploaded-documents-modal .modal-body {
+    padding: 12px;
+  }
+
+  .uploaded-documents-summary {
+    align-items: flex-start;
+    flex-direction: column;
+    gap: 6px;
+  }
+
+  .uploaded-documents-viewer .kyc-docs-grid {
+    grid-template-columns: 1fr;
+  }
+}
+
 /* Document Item Card */
 .kyc-doc-card {
   display: flex;
@@ -851,6 +1030,21 @@
 .co-doc-btn--replace:hover {
   background-color: #e2e8f0;
   color: #0f172a;
+}
+
+/* In the read-only applicant document viewer, Delete opens the existing
+   replacement file picker; it does not delete the stored document. */
+.kyc-modal-delete-btn {
+  color: #b91c1c !important;
+  border-color: #fca5a5 !important;
+  background: #ffffff !important;
+}
+
+.kyc-modal-delete-btn:hover:not(:disabled),
+.kyc-modal-delete-btn:focus-visible {
+  color: #991b1b !important;
+  border-color: #ef4444 !important;
+  background: #fef2f2 !important;
 }
 
 .co-doc-btn--remove {

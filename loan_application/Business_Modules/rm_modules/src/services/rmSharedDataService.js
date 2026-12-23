@@ -1,6 +1,6 @@
 import { apiFetch } from '../../../../Core/src/api/apiFetch';
 import { API_BASE_URL } from '../../../../Core/src/api/apiConfig';
-import { getAccessToken } from '../../../../Core/src/auth/tokenStore';
+import { getAccessToken, getTabRole } from '../../../../Core/src/auth/tokenStore';
 import { getStoredUser } from '../../../../Core/src/auth/session';
 import { PERMISSIONS_CHANGED_EVENT } from '../../../../Core/src/auth/permissions';
 import { resolveApiArray } from '../utils/rmContext';
@@ -20,8 +20,10 @@ function validId(value) {
   return Number.isFinite(numeric) && numeric > 0 ? numeric : null;
 }
 
-// `id` is accepted only for records returned by the authoritative RMMaster
-// directory. It is not used to infer an RM from generic authentication data.
+// The directory response is the authoritative source for the resolved RM ID.
+// Authentication-side legacy fields are only used as identity evidence after
+// the active tab has been role-validated; they are never returned as the final
+// RM ID without a matching RMMaster record.
 function getRmMasterId(record) {
   if (!record || typeof record !== 'object') return null;
   return [
@@ -39,12 +41,27 @@ function getExplicitRmId(user) {
     ?? user?.RMId
     ?? user?.RmId
     ?? user?.rmid
-    ?? (typeof localStorage !== 'undefined' ? localStorage.getItem('rmId') : null),
+    ?? user?.rmID
+    ?? user?.id
+    ?? user?.Id,
   );
 }
 
+function isRmTabRole(value) {
+  const normalized = String(value || '').trim().toUpperCase().replace(/[\s-]+/g, '_');
+  return normalized === 'RM'
+    || normalized === 'RELATIONSHIP_MANAGER'
+    || normalized === 'RELATIONSHIPMANAGER';
+}
+
+function getActiveRmUser() {
+  const tabRole = getTabRole();
+  if (tabRole && !isRmTabRole(tabRole)) return null;
+  return getStoredUser(['RM']) || null;
+}
+
 function getRmIdentitySessionKey() {
-  const user = getStoredUser(['RM']) || {};
+  const user = getActiveRmUser() || {};
   return [
     getAccessToken() || '',
     getExplicitRmId(user) || '',
@@ -160,7 +177,7 @@ export function resolveCurrentRmProfileWithStatus() {
       };
     }
 
-    const user = getStoredUser(['RM']) || {};
+    const user = getActiveRmUser() || {};
     const rows = resolveApiArray(result.data);
     const currentRmId = getExplicitRmId(user);
     const currentMobile = String(

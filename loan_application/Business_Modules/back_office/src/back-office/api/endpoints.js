@@ -65,8 +65,8 @@ export const BACK_OFFICE_ENDPOINTS = {
     `/ApplicationProductDetails/bycustomer/${encodeURIComponent(agentCustomerId)}`,
 
   // Customer Uploaded Documents
-  CUSTOMER_DOCUMENTS: (agentCustomerId) =>
-    `/AgentCustomerDocument/bycustomer/${encodeURIComponent(agentCustomerId)}`,
+  CUSTOMER_DOCUMENTS: (agentCustomerId, applicationProductDetailsId) =>
+    `/AgentCustomerDocument/bycustomer/${encodeURIComponent(agentCustomerId)}?applicationProductDetailsId=${encodeURIComponent(applicationProductDetailsId)}`,
 
   DOCUMENT_DOWNLOAD: (documentId) =>
     `/AgentCustomerDocument/download/${encodeURIComponent(documentId)}`,
@@ -250,6 +250,8 @@ export const BACK_OFFICE_ENDPOINTS = {
   // Application Workflow APIs (Step 13: Final Application Actions)
   APPLICATION_WORKFLOW_START_BACKOFFICE_VERIFICATION: (agentCustomerId) =>
     `/ApplicationWorkflow/${encodeURIComponent(agentCustomerId)}/start-backoffice-verification`,
+  APPLICATION_WORKFLOW_EDIT_STATE: (agentCustomerId) =>
+    `/ApplicationWorkflow/${encodeURIComponent(agentCustomerId)}/edit-state`,
   APPLICATION_WORKFLOW_RETURN_TO_RM: (agentCustomerId) =>
     `/ApplicationWorkflow/${encodeURIComponent(agentCustomerId)}/return-to-rm`,
   APPLICATION_WORKFLOW_SEND_TO_CREDIT: (agentCustomerId) =>

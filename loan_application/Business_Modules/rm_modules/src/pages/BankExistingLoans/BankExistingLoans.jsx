@@ -1,7 +1,6 @@
 import { apiFetch } from '../../../../../Core/src/api/apiFetch';
 import { API_BASE_URL } from '../../../../../Core/src/api/apiConfig';
-import { getAccessToken } from '../../../../../Core/src/auth/tokenStore';
-import { useEffect, useMemo, useRef, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { useNavigate, useParams, useSearchParams } from 'react-router-dom';
 import { Building2, MapPin, CreditCard, Files, RefreshCw, Trash2, Plus } from 'lucide-react';
 import iconMap from '../../config/iconMap';
@@ -9,7 +8,12 @@ import Button from '../../components/Button/Button';
 import Select from '../../components/Select/Select';
 import { ROUTES } from '../../config/routeConfig';
 import { APPLICATION_WIZARD_STEPS } from '../../config/applicationWizard';
-import { useApplicationDraftStore } from '../../state/ApplicationDraftContext';
+import {
+  useApplicationDraftStore,
+  useApplicationEditState,
+  isApplicationEditAllowed,
+  getApplicationEditDeniedMessage,
+} from '../../state/ApplicationDraftContext';
 import WizardSectionLayout from '../../components/WizardSectionLayout/WizardSectionLayout';
 import Modal from '../../components/Modal/Modal';
 import CustomerProofButton from '../../components/CustomerProofViewer/CustomerProofButton';
@@ -19,11 +23,9 @@ import {
   buildSectionUpdate,
   getApplicantCount,
   getSectionState,
-  resolveApplicantCustomerProofDocuments,
-  resolveLatestApplicantBankStatement,
+  resolvePrimaryApplicantUploadedDocuments,
 } from '../applicationWizard/flowUtils';
 import { formatIndianAmount, parseAmountToNumber } from '../../../../../Core/src/utils/amountHelper';
-import { resolveDocumentTypeId } from '../../../../../Core/src/utils/documentTypeHelper';
 import { getCurrentRMContext } from '../../utils/rmContext';
 
 function hasMeaningfulBankData(bank) {
@@ -730,14 +732,8 @@ export default function BankExistingLoans() {
   const [isLoadingMasters, setIsLoadingMasters] = useState(false);
   const [bankOptions, setBankOptions] = useState([]);
   const [branchOptions, setBranchOptions] = useState([]);
-  const [documentTypeOptions, setDocumentTypeOptions] = useState([]);
 
   const [showDocsModal, setShowDocsModal] = useState(false);
-  const [fullViewDoc, setFullViewDoc] = useState(null);
-  const [bankStatementPreviews, setBankStatementPreviews] = useState({});
-  const [bankStatementDocuments, setBankStatementDocuments] = useState([]);
-  const [bankStatementAvailability, setBankStatementAvailability] = useState('loading');
-  const blobUrlsRef = useRef([]);
 
   useEffect(() => {
     async function fetchMaster(endpoint, idField, nameField, setStateFunc) {
@@ -758,7 +754,6 @@ export default function BankExistingLoans() {
       await Promise.allSettled([
         fetchMaster('masters/bank/active', 'bankId', 'bankName', setBankOptions),
         fetchMaster('BankBranch', 'bankBranchId', 'branchName', setBranchOptions),
-        fetchMaster('DocumentTypeMaster', 'documentTypeId', 'documentTypeName', setDocumentTypeOptions),
       ]);
       setIsLoadingMasters(false);
     }
@@ -969,6 +964,30 @@ export default function BankExistingLoans() {
   const appData = useMemo(() => getApplication(appId), [getApplication, appId]);
   const activeCount = useMemo(() => getApplicantCount(appData), [appData]);
   const ArrowLeftIcon = iconMap['ArrowLeft'];
+  const applicationEditState = useApplicationEditState(
+    appId,
+    searchParams.get('applicationProductDetailsId')
+      || appData?.applicationProductDetailsId
+      || appData?.ApplicationProductDetailsId
+      || appData?.sections?.productDetails?.applicationProductDetailsId
+      || appData?.productDetails?.applicationProductDetailsId
+      || ''
+  );
+  const applicationEditAllowed = isApplicationEditAllowed(applicationEditState);
+  const isBankReadOnly = isViewMode || !applicationEditAllowed;
+  // Modal confirmations read the latest edit-state, not the one captured when the modal opened.
+  const applicationEditStateRef = useRef(applicationEditState);
+  applicationEditStateRef.current = applicationEditState;
+  const ensureApplicationEditAllowed = () => {
+    const latest = applicationEditStateRef.current;
+    if (isApplicationEditAllowed(latest)) return true;
+    setErrorPopup({
+      title: 'Application editing is not available',
+      message: getApplicationEditDeniedMessage(latest),
+      variant: 'error',
+    });
+    return false;
+  };
 
   const resolvedApplicationProductDetailsId = useMemo(() => {
     const raw =
@@ -980,90 +999,12 @@ export default function BankExistingLoans() {
     const num = Number(raw);
     return Number.isFinite(num) && num > 0 ? num : null;
   }, [appData]);
-
-  const bankStatementTypeId = useMemo(
-    () => resolveDocumentTypeId(documentTypeOptions, 'Bank Statement'),
-    [documentTypeOptions]
-  );
-
-  useEffect(() => {
-    let isMounted = true;
-    const token = getAccessToken();
-    const headers = {};
-    if (token) headers['Authorization'] = `Bearer ${token}`;
-
-    const baseUrl = API_BASE_URL;
-
-    setBankStatementAvailability('loading');
-    setBankStatementDocuments([]);
-    (async () => {
-      try {
-        const canonical = await resolveLatestApplicantBankStatement({
-          appData,
-          appId,
-          applicationProductDetailsId: resolvedApplicationProductDetailsId,
-          documentTypeId: bankStatementTypeId,
-          baseUrl,
-          headers,
-        });
-        if (!isMounted) return;
-        if (canonical?.url) {
-          blobUrlsRef.current.push(canonical.url);
-          setBankStatementPreviews((prev) => ({ ...prev, applicant: canonical }));
-          setBankStatementDocuments([{
-            id: 'canonical-applicant-bank-statement',
-            documentTypeCode: 'BANK_STATEMENT',
-            documentTypeName: 'Applicant — Bank Statement',
-            fileName: `Applicant Bank Statement${canonical.isPdf ? '.pdf' : '.jpg'}`,
-            previewUrl: canonical.url,
-            fileType: canonical.isPdf ? 'pdf' : 'image',
-            mimeType: canonical.mimeType || '',
-          }]);
-          setBankStatementAvailability('available');
-          return;
-        }
-
-        const proofDocuments = await resolveApplicantCustomerProofDocuments({
-          appId,
-          applicationProductDetailsId: resolvedApplicationProductDetailsId,
-          categoryAliases: ['Bank Statement'],
-          displayName: 'Bank Statement',
-        });
-        if (!isMounted) return;
-        setBankStatementDocuments(proofDocuments);
-        setBankStatementAvailability(proofDocuments.length > 0 ? 'available' : 'absent');
-      } catch {
-        if (isMounted) {
-          setBankStatementDocuments([{
-            id: 'bank-statement-availability-error',
-            documentTypeCode: 'BANK_STATEMENT',
-            documentTypeName: 'Applicant — Bank Statement',
-            error: 'Unable to determine Bank Statement availability. Please try again.',
-          }]);
-          setBankStatementAvailability('error');
-        }
-      }
-    })();
-
-    return () => {
-      isMounted = false;
-      blobUrlsRef.current.forEach((url) => {
-        try {
-          URL.revokeObjectURL(url);
-        } catch {}
-      });
-      blobUrlsRef.current = [];
-    };
-  }, [appId, resolvedApplicationProductDetailsId, bankStatementTypeId]);
-
-  const bankStatementDocumentPeople = useMemo(() => [{
-    label: 'Applicant',
-    previewUrl: bankStatementPreviews.applicant?.url || null,
-    isPdf: bankStatementPreviews.applicant?.isPdf || false,
-  }], [bankStatementPreviews]);
-  const bankStatementViewerDocuments = useMemo(
-    () => bankStatementDocuments,
-    [bankStatementDocuments]
+  const loadApplicantDocuments = useCallback(
+    () => resolvePrimaryApplicantUploadedDocuments({
+      appId,
+      applicationProductDetailsId: resolvedApplicationProductDetailsId,
+    }),
+    [appId, resolvedApplicationProductDetailsId],
   );
 
   const persist = (nextForm) => {
@@ -1088,6 +1029,7 @@ export default function BankExistingLoans() {
   };
 
   const handleAddBank = (personType, coAppIndex = null) => {
+    if (isViewMode || !ensureApplicationEditAllowed()) return;
     const currentEmpId = personType === 'applicant'
       ? (appData.sections?.employmentIncome?.applicant?.employmentIncomeDetailsId || appData.employmentIncome?.applicant?.employmentIncomeDetailsId || null)
       : (appData.sections?.employmentIncome?.coApplicants?.[coAppIndex]?.employmentIncomeDetailsId || appData.employmentIncome?.coApplicants?.[coAppIndex]?.employmentIncomeDetailsId || null);
@@ -1145,6 +1087,7 @@ export default function BankExistingLoans() {
 
   const handleRemoveBank = (personType, coAppIndex = null, bankIndex) => {
     if (bankIndex === 0) return;
+    if (isViewMode || !ensureApplicationEditAllowed()) return;
 
     let bankToRemove = null;
     if (personType === 'applicant') {
@@ -1429,6 +1372,7 @@ export default function BankExistingLoans() {
 
   const saveLoanDetails = async () => {
     if (!viewingLoansFor) return;
+    if (isViewMode || !ensureApplicationEditAllowed()) return;
     const target = viewingLoansFor;
     const key = getTargetKey(target);
     const bank = getBankByTarget(target);
@@ -1645,6 +1589,7 @@ export default function BankExistingLoans() {
 
   const saveCardDetails = async () => {
     if (!viewingCardsFor) return;
+    if (isViewMode || !ensureApplicationEditAllowed()) return;
     const target = viewingCardsFor;
     const key = getTargetKey(target);
     const bank = getBankByTarget(target);
@@ -1716,6 +1661,7 @@ export default function BankExistingLoans() {
       navigate(`${ROUTES.REFERENCES.replace(':applicationId', appId)}?mode=view`);
       return;
     }
+    if (!ensureApplicationEditAllowed()) return;
 
     const validationErrors = validateForm();
     setErrors(validationErrors);
@@ -2055,16 +2001,9 @@ export default function BankExistingLoans() {
         metaAction={
           <>
             <CustomerProofButton appId={appId} appData={appData} />
-            {bankStatementAvailability !== 'absent' && (
-              <Button
-                variant="outline"
-                size="sm"
-                disabled={bankStatementAvailability === 'loading'}
-                onClick={() => setShowDocsModal(true)}
-              >
-                Uploaded Documents
-              </Button>
-            )}
+            <Button variant="outline" size="sm" onClick={() => setShowDocsModal(true)}>
+              Uploaded Documents
+            </Button>
           </>
         }
         footerHint={`Bank information is stored for the same application ID. ${activeCount > 0 ? `${activeCount + 1} applicant records are linked.` : 'Only the applicant record is linked.'}`}
@@ -2082,7 +2021,7 @@ export default function BankExistingLoans() {
           bankOptions={bankOptions}
           branchOptions={branchOptions}
           isLoadingMasters={isLoadingMasters}
-          isReadOnly={isViewMode}
+          isReadOnly={isBankReadOnly}
         />
 
         {form.coApplicants.map((coApp, index) => (
@@ -2101,7 +2040,7 @@ export default function BankExistingLoans() {
               bankOptions={bankOptions}
               branchOptions={branchOptions}
               isLoadingMasters={isLoadingMasters}
-              isReadOnly={isViewMode}
+              isReadOnly={isBankReadOnly}
             />
           </div>
         ))}
@@ -2171,7 +2110,7 @@ export default function BankExistingLoans() {
                               placeholder="e.g. HDFC Regalia" 
                               value={card.cardName || ''} 
                               onChange={(e) => updateCardDetail(i, 'cardName', e.target.value)} 
-                              disabled={isViewMode}
+                              disabled={isBankReadOnly}
                             />
                           </div>
                           <div className="aw-field" style={{ marginBottom: 0 }}>
@@ -2184,7 +2123,7 @@ export default function BankExistingLoans() {
                               placeholder="1234 / Full Card Number" 
                               value={card.cardNumber || ''} 
                               onChange={(e) => updateCardDetail(i, 'cardNumber', e.target.value)} 
-                              disabled={isViewMode}
+                              disabled={isBankReadOnly}
                             />
                           </div>
                         </div>
@@ -2196,7 +2135,7 @@ export default function BankExistingLoans() {
             })()
           )}
           <div style={{ display: 'flex', justifyContent: 'flex-end', gap: '12px', marginTop: '20px', paddingTop: '16px', borderTop: '1px solid #edf2f7' }}>
-            {isViewMode ? (
+            {isBankReadOnly ? (
               <Button variant="secondary" onClick={() => setViewingCardsFor(null)}>
                 Close
               </Button>
@@ -2289,7 +2228,7 @@ export default function BankExistingLoans() {
                               placeholder="e.g. HDFC Bank, SBI, Bajaj" 
                               value={loan.bankName || ''} 
                               onChange={(e) => updateLoanDetail(i, 'bankName', e.target.value)} 
-                              disabled={isViewMode}
+                              disabled={isBankReadOnly}
                             />
                           </div>
 
@@ -2303,7 +2242,7 @@ export default function BankExistingLoans() {
                               placeholder="e.g. Home Loan, Personal Loan" 
                               value={loan.loanType || ''} 
                               onChange={(e) => updateLoanDetail(i, 'loanType', e.target.value)} 
-                              disabled={isViewMode}
+                              disabled={isBankReadOnly}
                             />
                           </div>
 
@@ -2318,7 +2257,7 @@ export default function BankExistingLoans() {
                               placeholder="₹ Total Amount" 
                               value={formatIndianAmount(loan.totalLoanAmount || '')} 
                               onChange={(e) => updateLoanDetail(i, 'totalLoanAmount', e.target.value)} 
-                              disabled={isViewMode}
+                              disabled={isBankReadOnly}
                             />
                           </div>
 
@@ -2333,7 +2272,7 @@ export default function BankExistingLoans() {
                               placeholder="₹ Outstanding" 
                               value={formatIndianAmount(loan.totalOutstanding || '')} 
                               onChange={(e) => updateLoanDetail(i, 'totalOutstanding', e.target.value)} 
-                              disabled={isViewMode}
+                              disabled={isBankReadOnly}
                             />
                           </div>
                         </div>
@@ -2351,7 +2290,7 @@ export default function BankExistingLoans() {
                               placeholder="₹ EMI" 
                               value={formatIndianAmount(loan.emiAmount || '')} 
                               onChange={(e) => updateLoanDetail(i, 'emiAmount', e.target.value)} 
-                              disabled={isViewMode}
+                              disabled={isBankReadOnly}
                             />
                           </div>
 
@@ -2367,7 +2306,7 @@ export default function BankExistingLoans() {
                               placeholder="e.g. 240" 
                               value={loan.totalTenureMonths || ''} 
                               onChange={(e) => updateLoanDetail(i, 'totalTenureMonths', e.target.value)} 
-                              disabled={isViewMode}
+                              disabled={isBankReadOnly}
                             />
                           </div>
 
@@ -2383,7 +2322,7 @@ export default function BankExistingLoans() {
                               placeholder="e.g. 180" 
                               value={loan.balanceTenureMonths || ''} 
                               onChange={(e) => updateLoanDetail(i, 'balanceTenureMonths', e.target.value)} 
-                              disabled={isViewMode}
+                              disabled={isBankReadOnly}
                             />
                           </div>
                         </div>
@@ -2395,7 +2334,7 @@ export default function BankExistingLoans() {
             })()
           )}
           <div style={{ display: 'flex', justifyContent: 'flex-end', gap: '12px', marginTop: '20px', paddingTop: '16px', borderTop: '1px solid #edf2f7' }}>
-            {isViewMode ? (
+            {isBankReadOnly ? (
               <Button variant="secondary" onClick={() => setViewingLoansFor(null)}>
                 Close
               </Button>
@@ -2413,111 +2352,13 @@ export default function BankExistingLoans() {
         </Modal>
       </WizardSectionLayout>
 
-      <Modal 
-        show={false} 
-        onHide={() => setShowDocsModal(false)} 
-        title="Uploaded Documents"
-        size="lg"
-      >
-        <div style={{ display: 'flex', flexDirection: 'column', gap: '16px', padding: '0 8px' }}>
-          {bankStatementDocumentPeople.map((person) => (
-            <div key={person.label} style={{ background: '#f8fafc', border: '1px solid #e2e8f0', borderRadius: '8px', padding: '12px 16px' }}>
-              <h4 style={{ margin: '0 0 10px', fontSize: '14px', fontWeight: 600, color: '#1e293b' }}>{person.label}</h4>
-              {person.previewUrl ? (
-                person.isPdf ? (
-                  <div
-                    style={{
-                      width: '100%',
-                      height: '350px',
-                      backgroundColor: '#ffffff',
-                      borderRadius: '6px',
-                      overflow: 'hidden',
-                      border: '1px solid #e2e8f0',
-                    }}
-                  >
-                    <iframe
-                      src={person.previewUrl}
-                      title={`${person.label} Bank Statement`}
-                      style={{ width: '100%', height: '100%', border: 'none' }}
-                    />
-                  </div>
-                ) : (
-                  <div
-                    style={{
-                      width: '100%',
-                      height: '240px',
-                      backgroundColor: '#ffffff',
-                      borderRadius: '6px',
-                      overflow: 'hidden',
-                      border: '1px solid #e2e8f0',
-                      cursor: 'pointer',
-                      display: 'flex',
-                      alignItems: 'center',
-                      justifyContent: 'center'
-                    }}
-                    onClick={() => setFullViewDoc({ url: person.previewUrl, isPdf: false })}
-                    title="Click to view full size"
-                  >
-                    <img
-                      src={person.previewUrl}
-                      alt={`${person.label} Bank Statement`}
-                      style={{ maxWidth: '100%', maxHeight: '100%', objectFit: 'contain', transition: 'transform 0.2s' }}
-                      onMouseOver={e => e.currentTarget.style.transform = 'scale(1.02)'}
-                      onMouseOut={e => e.currentTarget.style.transform = 'scale(1)'}
-                    />
-                  </div>
-                )
-              ) : (
-                <div
-                  style={{
-                    width: '100%',
-                    height: '100px',
-                    backgroundColor: '#ffffff',
-                    borderRadius: '6px',
-                    border: '1px dashed #cbd5e1',
-                    display: 'flex',
-                    alignItems: 'center',
-                    justifyContent: 'center',
-                    color: '#64748b',
-                    fontSize: '13px'
-                  }}
-                >
-                  Bank Statement not available
-                </div>
-              )}
-            </div>
-          ))}
-        </div>
-      </Modal>
-
       <UploadedDocumentsViewer
         show={showDocsModal}
         onHide={() => setShowDocsModal(false)}
         appData={appData}
-        documents={bankStatementViewerDocuments}
-        allowedCategories={['BANK_STATEMENT']}
+        documentLoader={loadApplicantDocuments}
       />
 
-      <Modal
-        show={Boolean(fullViewDoc)}
-        onHide={() => setFullViewDoc(null)}
-        title="Full View"
-        size="lg"
-      >
-        <div style={{ width: '100%', height: '70vh', display: 'flex', justifyContent: 'center', alignItems: 'center', backgroundColor: '#f8fafc', borderRadius: '8px' }}>
-          {fullViewDoc && (
-            fullViewDoc.isPdf ? (
-              <iframe
-                src={fullViewDoc.url}
-                title="Full View PDF"
-                style={{ width: '100%', height: '100%', border: 'none' }}
-              />
-            ) : (
-              <img src={fullViewDoc.url} alt="Full View" style={{ maxWidth: '100%', maxHeight: '100%', objectFit: 'contain' }} />
-            )
-          )}
-        </div>
-      </Modal>
     </>
   );
 }

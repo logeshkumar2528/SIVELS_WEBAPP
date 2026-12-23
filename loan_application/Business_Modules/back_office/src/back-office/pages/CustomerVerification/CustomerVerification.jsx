@@ -31,7 +31,15 @@ import { getAccessToken } from '../../../../../../Core/src/auth/tokenStore';
 import { needsAuthedFetch } from '../../../../../../Core/src/auth/useAuthedObjectUrl';
 import AuthImage from '../../../../../../Core/src/auth/AuthImage';
 import { usePermissions } from '../../../../../../Core/src/auth/permissions';
-import { getStoredRoleCode } from '../../../../../../Core/src/auth/session';
+import { normalizeRoleCode } from '../../../../../../Core/src/auth/session';
+import { PERMISSIONS_CHANGED_EVENT } from '../../../../../../Core/src/auth/permissions';
+import {
+  applicationAgentDocumentsPath,
+  readApplicationAgentDocuments,
+  agentDocumentCategory,
+  findCurrentAgentDocument,
+  isApplicantDocumentAbsence,
+} from '../../../../../../Core/src/services/customerDocumentService';
 import React, { useState, useMemo, useEffect, useRef, useCallback } from 'react';
 import { useParams, useNavigate, useSearchParams, useLocation } from 'react-router-dom';
 import iconMap from '../../config/iconMap';
@@ -67,6 +75,52 @@ import { resolveApplicationOwnership } from '../../../../../../Core/src/utils/ow
 import './CustomerVerification.css';
 
 const API_BASE = API_BASE_URL;
+const KYC_DOWNLOAD_FAILED_MESSAGE =
+  'The application KYC document could not be downloaded. Retry before verifying this document.';
+
+function currentAgentDocumentForStep(documents, stepNum, applicationProductDetailsId) {
+  const categoryByStep = {
+    2: 'PROFILE',
+    3: 'AADHAAR',
+    4: 'PAN',
+    5: 'SALARY_SLIP',
+    6: 'BANK_STATEMENT',
+  };
+  const category = categoryByStep[Number(stepNum)];
+  const matching = (documents || []).filter((doc) => doc?.isActive !== false
+    && Number(doc?.applicantSequence ?? 0) === 0
+    && agentDocumentCategory(doc) === category);
+  const currentIds = new Set(
+    matching
+      .map((candidate) => findCurrentAgentDocument(matching, candidate.agentCustomerDocumentId, {
+        applicationProductDetailsId,
+      }))
+      .filter(Boolean)
+      .map((candidate) => String(candidate.agentCustomerDocumentId))
+  );
+  if (currentIds.size === 1) {
+    return matching.find((candidate) => currentIds.has(String(candidate.agentCustomerDocumentId))) || null;
+  }
+  return matching.length === 1 ? matching[0] : null;
+}
+
+const BACK_OFFICE_EDITABLE_WORKFLOW_STATES = Object.freeze([
+  'BO_VERIFICATION_PENDING',
+  'BO_VERIFICATION_IN_PROGRESS',
+  'RETURNED_TO_BO_CORRECTION_PENDING',
+]);
+
+function isAuthoritativeBackOfficeEditState(
+  state,
+  expectedWorkflowStatusCode = null,
+  requireApplicationEdit = false,
+) {
+  if (!state || state.loading || state.error || state.enforced !== true) return false;
+  if (state.status !== 2 || state.canEdit !== true) return false;
+  if (requireApplicationEdit && state.canEditApplication !== true) return false;
+  if (!BACK_OFFICE_EDITABLE_WORKFLOW_STATES.includes(state.workflowStatusCode)) return false;
+  return !expectedWorkflowStatusCode || state.workflowStatusCode === expectedWorkflowStatusCode;
+}
 
 const ArrowLeftIcon = iconMap['ArrowLeft'];
 const ArrowRightIcon = iconMap['ArrowRight'];
@@ -80,6 +134,7 @@ const LandmarkIcon = iconMap['Landmark'];
 const UserIcon = iconMap['User'];
 const PlusIcon = iconMap['Plus'] || iconMap['FilePlus'];
 const XIcon = iconMap['X'];
+const HistoryIcon = iconMap['History'];
 
 function getFieldVerificationValue(record, ...keys) {
   for (const key of keys) {
@@ -209,7 +264,6 @@ const CalculatorIcon = iconMap['Calculator'] || iconMap['BadgeIndianRupee'];
 const ZapIcon = iconMap['Zap'];
 const Trash2Icon = iconMap['Trash2'] || iconMap['X'];
 const ExternalLinkIcon = iconMap['ExternalLink'];
-const MessageSquareIcon = iconMap['MessageSquare'] || iconMap['FileText'];
 
 // Step 03 Unified Verification Sections configuration
 const UNIFIED_VERIFICATION_SECTIONS = [
@@ -478,15 +532,53 @@ const SANCTION_LETTER_STEP_ID = 25;
 const DOCUMENT_STEP_IDS = [FINAL_ACTION_STEP_ID, CAM_STEP_ID, KFS_STEP_ID, SANCTION_LETTER_STEP_ID];
 
 const WORKFLOW_ACTION_LABELS = {
-  ReturnedToRM: '↩ Returned to RM (2 → 6)',
-  ResubmittedToBackOffice: '⚡ Resubmitted to BO (6 → 2)',
-  SentToCreditManager: '✓ Sent to Credit Manager (2 → 3)',
-  ResubmittedToCreditManager: '⚡ Resubmitted to Credit Manager (2 → 3)',
-  ReturnedToBackOffice: '↩ Returned to Back Office by Credit Manager (3 → 2)',
-  ApprovalEscalated: '⇪ Approval escalated above the approver\u2019s limit (stays at 3)',
-  CreditApproved: '✓ Credit Approved (3 → 4)',
-  CreditRejected: '✕ Credit Rejected (3 → 5)',
+  SubmittedToRm: 'Submitted to RM',
+  StartedRmVerification: 'RM Verification Started',
+  SubmittedToBackOffice: 'Submitted to Back Office',
+  ReturnedToRm: 'Returned to RM',
+  ResubmittedToBackOffice: 'Resubmitted to Back Office',
+  SentToCreditManager: 'Sent to Credit Manager',
+  SubmittedToCreditManager: 'Submitted to Credit Manager',
+  ResubmittedToCreditManager: 'Resubmitted to Credit Manager',
+  ReturnedToBackOffice: 'Returned to Back Office',
+  ApprovalEscalated: 'Approval Escalated',
+  CreditApproved: 'Credit Approved',
+  CreditRejected: 'Credit Rejected',
 };
+
+const WORKFLOW_EVENT_KEYS = Object.freeze({
+  return: new Set(['returnedtorm', 'returnedtobackoffice']),
+  credit: new Set(['senttocreditmanager', 'submittedtocreditmanager', 'resubmittedtocreditmanager', 'returnedtobackoffice', 'approvalescalated', 'creditapproved', 'creditrejected']),
+  resubmit: new Set(['resubmittedtobackoffice', 'resubmittedtocreditmanager']),
+});
+
+function normalizeWorkflowActionKey(value) {
+  return String(value || '').trim().replace(/[\s_-]+/g, '').toLowerCase();
+}
+
+function getWorkflowActionLabel(value) {
+  const raw = String(value || '').trim();
+  const normalized = normalizeWorkflowActionKey(raw);
+  const match = Object.entries(WORKFLOW_ACTION_LABELS)
+    .find(([key]) => normalizeWorkflowActionKey(key) === normalized);
+  if (match) return match[1];
+  if (!raw) return 'Workflow Action';
+  return raw
+    .replace(/([a-z])([A-Z])/g, '$1 $2')
+    .replace(/[\s_-]+/g, ' ')
+    .replace(/\b\w/g, (letter) => letter.toUpperCase());
+}
+
+function getWorkflowEventTone(actionType, nextStatus) {
+  const normalized = normalizeWorkflowActionKey(actionType);
+  if (WORKFLOW_EVENT_KEYS.return.has(normalized)) return 'return';
+  if (WORKFLOW_EVENT_KEYS.resubmit.has(normalized)) return 'resubmit';
+  if (WORKFLOW_EVENT_KEYS.credit.has(normalized)) return 'credit';
+  if (Number(nextStatus) === 6) return 'return';
+  if (Number(nextStatus) === 3) return 'credit';
+  if (Number(nextStatus) === 2) return 'resubmit';
+  return 'neutral';
+}
 
 /** Sections the Credit Manager reviews (approve / reject / edit) before the final decision. */
 export const CREDIT_REVIEW_SECTIONS = VERIFICATION_WORKFLOW_STEPS
@@ -798,22 +890,26 @@ const sortRejectionsByLatest = (a, b) => {
 const findLatestRejectionForManualSlot = ({
   rejections = [],
   appProdId = null,
-  applicantSequence = 0,
+  applicantSequence = null,
   kycDocumentId = null,
-  manualDocumentIndex = 0,
+  manualDocumentIndex = null,
 }) => {
   if (!Array.isArray(rejections) || rejections.length === 0) return null;
-  const targetSeq = Number(applicantSequence || 0);
+  if (applicantSequence === null || applicantSequence === undefined || applicantSequence === '') return null;
+  const targetSeq = Number(applicantSequence);
+  if (!Number.isInteger(targetSeq) || targetSeq < 0) return null;
+  if (manualDocumentIndex === null || manualDocumentIndex === undefined || manualDocumentIndex === '') return null;
   const targetIdx = Number(manualDocumentIndex);
+  if (!Number.isInteger(targetIdx) || targetIdx < 0) return null;
 
   const matching = rejections.filter((r) => {
     if (!r || r.isActive === false || r.IsActive === false) return false;
 
     // 1. ApplicantSequence match
-    const rSeq =
-      r.applicantSequence !== undefined && r.applicantSequence !== null
-        ? Number(r.applicantSequence)
-        : (r.ApplicantSequence !== undefined && r.ApplicantSequence !== null ? Number(r.ApplicantSequence) : 0);
+    const rawRSeq = r.applicantSequence ?? r.ApplicantSequence;
+    if (rawRSeq === undefined || rawRSeq === null || rawRSeq === '') return false;
+    const rSeq = Number(rawRSeq);
+    if (!Number.isInteger(rSeq) || rSeq < 0) return false;
     if (rSeq !== targetSeq) return false;
 
     // 2. ApplicationProductDetailsId match (if present on rejection and target)
@@ -1493,7 +1589,7 @@ export default function CustomerVerification({
   const { customerId } = useParams();
   const navigate = useNavigate();
   const location = useLocation();
-  const { can: canPermission, permissions: currentPermissions } = usePermissions();
+  const { can: canPermission, permissions: currentPermissions, user: authenticatedUser } = usePermissions();
   const [searchParams, setSearchParams] = useSearchParams();
   const isReadOnlyView = searchParams.get('mode') === 'view';
   const selectedApplicationProductDetailsId = searchParams.get('applicationProductDetailsId') || null;
@@ -1514,6 +1610,38 @@ export default function CustomerVerification({
     customerId,
     selectedApplicationProductDetailsId,
   );
+  const requestedEditProductId = Number(selectedApplicationProductDetailsId);
+  const mappedEditProductId = Number(verificationData?.applicationProductDetailsId);
+  const editStateProductId = Number.isInteger(requestedEditProductId) && requestedEditProductId > 0
+    ? requestedEditProductId
+    : (Number.isInteger(mappedEditProductId) && mappedEditProductId > 0 ? mappedEditProductId : null);
+  const [backOfficeEditState, setBackOfficeEditState] = useState({
+    loading: true,
+    error: null,
+    status: null,
+    workflowStatusCode: null,
+    canEdit: false,
+    canEditApplication: false,
+    canReplaceDocuments: false,
+    enforced: false,
+  });
+  const [backOfficeEditStateRetry, setBackOfficeEditStateRetry] = useState(0);
+  const [authSessionRevision, setAuthSessionRevision] = useState(0);
+  const backOfficeEditStateIdentityRef = useRef({
+    token: '',
+    roleCode: '',
+    customerId: null,
+    productId: null,
+  });
+
+  // RequireAuth restores / refreshes the current tab session asynchronously. The
+  // permission value can remain null (or otherwise unchanged) across that event,
+  // so use the existing session event as an explicit edit-state hydration trigger.
+  useEffect(() => {
+    const handleSessionChange = () => setAuthSessionRevision((revision) => revision + 1);
+    window.addEventListener(PERMISSIONS_CHANGED_EVENT, handleSessionChange);
+    return () => window.removeEventListener(PERMISSIONS_CHANGED_EVENT, handleSessionChange);
+  }, []);
 
   // ── Step 03 Loan Type Dynamic Classification ──
   const [loanClassification, setLoanClassification] = useState({
@@ -1893,8 +2021,11 @@ export default function CustomerVerification({
   const [docTypesList, setDocTypesList] = useState([]);
   const [docTypeMasterMap, setDocTypeMasterMap] = useState({});
   const [allCustomerDocs, setAllCustomerDocs] = useState([]);
+  // Set when the Agent document list could not be confirmed; [] then means "unknown", not "none".
+  const [customerDocsError, setCustomerDocsError] = useState(null);
   const [isCustomerDocsLoading, setIsCustomerDocsLoading] = useState(true);
   const [isSupplementaryKycLoading, setIsSupplementaryKycLoading] = useState(true);
+  const customerDocsRequestRef = useRef(0);
   const previewFetchGenRef = useRef(0);
   const financialFetchGenRef = useRef(0);
 
@@ -1960,6 +2091,7 @@ export default function CustomerVerification({
 
   // Fetch full customer documents list from server to capture complete version history
   const fetchAllCustomerDocs = useCallback(async () => {
+    const requestId = ++customerDocsRequestRef.current;
     const rawCustomer = verificationData?.raw?.customer || verificationData?.customer || {};
     const rawCust = Array.isArray(rawCustomer) ? rawCustomer[0] : rawCustomer;
     const targetCustomerId =
@@ -1967,28 +2099,51 @@ export default function CustomerVerification({
       rawCust?.agentCustomerId ||
       rawCust?.AgentCustomerId ||
       customerId;
+    const productId = verificationData?.applicationProductDetailsId;
+    const documentsPath = applicationAgentDocumentsPath(targetCustomerId, productId);
 
-    if (!targetCustomerId) {
-      setIsCustomerDocsLoading(false);
+    // Agent documents are product-specific; without a resolved product nothing is loaded.
+    if (!documentsPath) {
+      if (requestId === customerDocsRequestRef.current) {
+        setAllCustomerDocs([]);
+        setCustomerDocsError(null);
+        setIsCustomerDocsLoading(false);
+      }
       return;
     }
     setIsCustomerDocsLoading(true);
+    setCustomerDocsError(null);
+    setAllCustomerDocs([]);
+    // A refreshed authoritative list can point at a replacement document. Do not let a
+    // previously cached blob or preview survive the refresh and display an older file.
+    blobUrlsRef.current.forEach((url) => {
+      try { URL.revokeObjectURL(url); } catch { /* ignore */ }
+    });
+    blobUrlsRef.current = [];
+    previewCacheRef.current.clear();
+    setDocPreviews({});
+    setCoDocPreviews({});
     try {
       const token = getAccessToken();
       const headers = {};
       if (token) headers['Authorization'] = `Bearer ${token}`;
-      const res = await apiFetch(`${API_BASE}/AgentCustomerDocument/bycustomer/${targetCustomerId}`, { headers });
-      if (res.ok) {
-        const data = await res.json();
-        const list = Array.isArray(data) ? data : (data?.value || data?.data || data?.items || []);
-        setAllCustomerDocs(list.filter((d) => d.isActive !== false));
+      const res = await apiFetch(`${API_BASE}${documentsPath}`, { headers });
+      if (!res.ok) {
+        throw new Error(`Application documents could not be loaded (HTTP ${res.status}).`);
       }
+      const data = await res.json();
+      if (requestId !== customerDocsRequestRef.current) return;
+      setAllCustomerDocs(
+        readApplicationAgentDocuments(data, targetCustomerId, productId).filter((d) => d.isActive !== false)
+      );
     } catch (e) {
-      console.warn('Could not fetch all customer documents:', e);
+      if (requestId !== customerDocsRequestRef.current) return;
+      setAllCustomerDocs([]);
+      setCustomerDocsError(e?.message || 'Application documents could not be loaded.');
     } finally {
-      setIsCustomerDocsLoading(false);
+      if (requestId === customerDocsRequestRef.current) setIsCustomerDocsLoading(false);
     }
-  }, [customerId, verificationData?.customerId]);
+  }, [customerId, verificationData?.customerId, verificationData?.applicationProductDetailsId]);
 
   useEffect(() => {
     fetchAllCustomerDocs();
@@ -2011,6 +2166,8 @@ export default function CustomerVerification({
 
     let isMounted = true;
     setIsSupplementaryKycLoading(true);
+    setKycRecordsList([]);
+    setPersonalInfoList([]);
     async function fetchSupplementaryData() {
       const token = getAccessToken();
       const headers = {};
@@ -2099,7 +2256,9 @@ export default function CustomerVerification({
       verificationData?.kycDocuments?.raw ||
       [];
     const list = Array.isArray(rawKyc) ? rawKyc : (rawKyc ? [rawKyc] : []);
-    if (list.length >= kycRecordsList.length && list.length > 0) return list;
+    // The product-scoped supplementary response is the live source of truth. The
+    // ApplicationFullDetails snapshot can contain the same row from before an RM
+    // replacement and must not win merely because it has an equal or larger length.
     return kycRecordsList.length > 0 ? kycRecordsList : list;
   }, [verificationData, kycRecordsList]);
 
@@ -2306,9 +2465,10 @@ export default function CustomerVerification({
   }, [verificationData, resolvedPersonalList, resolvedKycList]);
 
   // Generic KYC binary file loader helper
-  const fetchKycDocBlob = useCallback(async (kycId, route, defaultName) => {
+  const fetchKycDocBlob = useCallback(async (kycId, route, defaultName, documentPath = '') => {
     if (!kycId) return { loading: false, url: null, error: null };
-    const cacheKey = `kycBlob_${kycId}_${route}`;
+    const versionKey = String(documentPath || '').trim().replace(/\\/g, '/').toLowerCase();
+    const cacheKey = `kycBlob_${kycId}_${route}_${versionKey}`;
     if (previewCacheRef.current.has(cacheKey)) {
       return previewCacheRef.current.get(cacheKey);
     }
@@ -2337,7 +2497,11 @@ export default function CustomerVerification({
       const isPdf = blob.type === 'application/pdf' || (fileName && fileName.toLowerCase().endsWith('.pdf'));
       if (!fileName) {
         const ext = isPdf ? 'pdf' : (blob.type === 'image/png' ? 'png' : 'jpg');
-        fileName = `${defaultName}.${ext}`;
+        const pathName = String(documentPath || '').replace(/\\/g, '/').split('/').pop() || '';
+        const preferredName = pathName || defaultName || 'document';
+        fileName = /\.[a-z0-9]{2,5}$/i.test(preferredName)
+          ? preferredName
+          : `${preferredName}.${ext}`;
       }
 
       const objectUrl = window.URL.createObjectURL(blob);
@@ -2629,7 +2793,6 @@ export default function CustomerVerification({
   const [isSavingNewDoc, setIsSavingNewDoc] = useState(false);
   const [newUploadError, setNewUploadError] = useState(null);
   const [newUploadSuccess, setNewUploadSuccess] = useState('');
-  const [viewingRemarksDoc, setViewingRemarksDoc] = useState(null);
   const newDocFileInputRef = useRef(null);
 
   // 7. Manual CIBIL PAN Upload State for Step 11
@@ -2736,7 +2899,11 @@ export default function CustomerVerification({
   const [finalAssessmentSaveStatus, setFinalAssessmentSaveStatus] = useState(null);
   const [finalAssessmentErrorMessage, setFinalAssessmentErrorMessage] = useState(null);
   // ── Centralized Application Status & Role Permissions ──────────────────────
-  const currentRoleCode = (getStoredRoleCode() || '').toUpperCase();
+  const currentRoleCode = normalizeRoleCode(
+    authenticatedUser?.roleCode,
+    authenticatedUser?.role,
+  ) || '';
+  const currentAccessToken = getAccessToken() || '';
   const rawAppStatus = Number(verificationData?.overallStatus);
   const appStatus = rawAppStatus;
   const workflowStatusCode = verificationData?.workflowStatusCode || verificationData?.workflowStatus?.workflowStatusCode || null;
@@ -2745,6 +2912,101 @@ export default function CustomerVerification({
   const isBackOffice =
     !isCreditManagerView &&
     currentRoleCode === 'BACK_OFFICE';
+
+  useEffect(() => {
+    let active = true;
+    const requestCustomerId = Number(customerId);
+    const requestProductId = Number(editStateProductId);
+    const previousIdentity = backOfficeEditStateIdentityRef.current;
+    const sameApplicationContext = previousIdentity.customerId === requestCustomerId
+      && previousIdentity.productId === requestProductId;
+    const sessionChanged = Boolean(previousIdentity.token)
+      && previousIdentity.token !== currentAccessToken;
+    const roleChanged = Boolean(previousIdentity.roleCode)
+      && Boolean(currentRoleCode)
+      && previousIdentity.roleCode !== currentRoleCode;
+    const isTransientRoleHydrationGap = !isBackOffice
+      && Boolean(currentAccessToken)
+      && !currentRoleCode
+      && previousIdentity.roleCode === 'BACK_OFFICE'
+      && sameApplicationContext
+      && previousIdentity.token === currentAccessToken;
+
+    if (
+      !customerId
+      || !editStateProductId
+      || !currentAccessToken
+      || sessionChanged
+      || roleChanged
+      || (!isBackOffice && !isTransientRoleHydrationGap)
+    ) {
+      setBackOfficeEditState({
+        loading: false,
+        error: null,
+        status: null,
+        workflowStatusCode: null,
+        canEdit: false,
+        canEditApplication: false,
+        canReplaceDocuments: false,
+        enforced: false,
+      });
+      backOfficeEditStateIdentityRef.current = {
+        token: currentAccessToken,
+        roleCode: currentRoleCode,
+        customerId: requestCustomerId || null,
+        productId: requestProductId || null,
+      };
+      return () => {
+        active = false;
+      };
+    }
+
+    backOfficeEditStateIdentityRef.current = {
+      token: currentAccessToken,
+      roleCode: currentRoleCode || previousIdentity.roleCode,
+      customerId: requestCustomerId,
+      productId: requestProductId,
+    };
+    const requestToken = currentAccessToken;
+    setBackOfficeEditState((previous) => ({ ...previous, loading: true, error: null }));
+    backOfficeService
+      .getApplicationEditState(customerId, editStateProductId, { force: true })
+      .then((state) => {
+        if (
+          active
+          && getAccessToken() === requestToken
+          && Number(customerId) === requestCustomerId
+          && Number(editStateProductId) === requestProductId
+        ) {
+          setBackOfficeEditState(state);
+        }
+      })
+      .catch((editStateError) => {
+        if (active && getAccessToken() === requestToken) {
+          setBackOfficeEditState((previous) => ({
+            ...previous,
+            loading: false,
+            error: editStateError?.message || 'Unable to verify Back Office edit permissions.',
+            enforced: false,
+            canEdit: false,
+            canEditApplication: false,
+            canReplaceDocuments: false,
+          }));
+        }
+      });
+
+    return () => {
+      active = false;
+    };
+  }, [
+    isBackOffice,
+    currentRoleCode,
+    currentAccessToken,
+    customerId,
+    editStateProductId,
+    authSessionRevision,
+    backOfficeEditStateRetry,
+  ]);
   const isCreditHead = currentRoleCode === 'CREDIT_HEAD';
   const isCreditManager =
     isCreditManagerView &&
@@ -2753,7 +3015,18 @@ export default function CustomerVerification({
     appStatus === 4 ||
     appStatus === 5 ||
     appStatus === 6;
-  const isBackOfficeEditable = !isReadOnlyView && isBackOffice && appStatus === 2;
+  const isBackOfficeEditStateConfirmed = isAuthoritativeBackOfficeEditState(
+    backOfficeEditState,
+    workflowStatusCode,
+  );
+  const isBackOfficeEditable = !isReadOnlyView
+    && isBackOffice
+    && isBackOfficeEditStateConfirmed
+    && backOfficeEditState.canEditApplication === true
+    && canPermission('VERIFICATION.EDIT');
+  const canActOnBackOfficeWorkflow = !isReadOnlyView
+    && isBackOffice
+    && isBackOfficeEditStateConfirmed;
   const activeFinalAssessmentContextRef = useRef('');
   const [lipCurrentRecord, setLipCurrentRecord] = useState(null);
   const [bankingEligibilityRecord, setBankingEligibilityRecord] = useState(null);
@@ -3218,6 +3491,9 @@ export default function CustomerVerification({
         .replace(/\\/g, '/')
         .replace(/^\/+/, '');
 
+    // The application's own KYC Salary Slip wins over Agent documents.
+    if (applicantFinancialDocs.salarySlip?.kycPath) return applicantFinancialDocs.salarySlip.kycPath;
+
     // Priority 1: Check if an active Verified rejection for applicant Salary Slip exists with currentDocumentPath
     const verifiedSalaryRej = (applicationRejections || [])
       .filter((r) => {
@@ -3245,42 +3521,26 @@ export default function CustomerVerification({
       return verifiedSalaryRej.currentDocumentPath;
     }
 
-    // Priority 2: Latest active Salary Slip from allCustomerDocs (CreatedAt DESC, ID DESC)
+    // Priority 2: authoritative current Salary Slip from the application document lineage.
     if (Array.isArray(allCustomerDocs) && allCustomerDocs.length > 0) {
-      const matchingSalaryDocs = allCustomerDocs
-        .filter((doc) => {
-          if (doc.isActive === false) return false;
-          if (salarySlipDocTypeId && Number(doc.documentTypeId || doc.DocumentTypeId) === Number(salarySlipDocTypeId)) return true;
-          const title = String(doc.documentTitle || doc.fileName || doc.documentType || doc.documentTypeName || '').toLowerCase();
-          return title.includes('salary') || title.includes('payslip') || title.includes('pay_slip');
-        })
-        .sort((a, b) => {
-          const timeA = new Date(a.createdAt || 0).getTime();
-          const timeB = new Date(b.createdAt || 0).getTime();
-          if (timeA !== timeB) return timeB - timeA;
-          return (b.agentCustomerDocumentId || 0) - (a.agentCustomerDocumentId || 0);
-        });
-
-      const slipDoc = matchingSalaryDocs[0];
+      const slipDoc = currentAgentDocumentForStep(allCustomerDocs, 5, verificationData?.applicationProductDetailsId);
       if (slipDoc?.filePath || slipDoc?.documentPath || slipDoc?.path) {
         return slipDoc.filePath || slipDoc.documentPath || slipDoc.path;
       }
     }
     return null;
-  }, [allCustomerDocs, applicationRejections, salarySlipDocTypeId]);
+  }, [allCustomerDocs, applicationRejections, salarySlipDocTypeId, applicantFinancialDocs.salarySlip?.kycPath, verificationData?.applicationProductDetailsId]);
 
   const resolvedBankStatementPath = useMemo(() => {
+    if (applicantFinancialDocs.bankStatement?.kycPath) return applicantFinancialDocs.bankStatement.kycPath;
     if (Array.isArray(allCustomerDocs) && allCustomerDocs.length > 0) {
-      const bankDoc = allCustomerDocs.find((doc) => {
-        const title = String(doc.documentTitle || doc.fileName || doc.documentType || '').toLowerCase();
-        return title.includes('bank') || title.includes('statement') || title.includes('passbook');
-      });
+      const bankDoc = currentAgentDocumentForStep(allCustomerDocs, 6, verificationData?.applicationProductDetailsId);
       if (bankDoc?.filePath || bankDoc?.documentPath || bankDoc?.path) {
         return bankDoc.filePath || bankDoc.documentPath || bankDoc.path;
       }
     }
     return null;
-  }, [allCustomerDocs]);
+  }, [allCustomerDocs, applicantFinancialDocs.bankStatement?.kycPath, verificationData?.applicationProductDetailsId]);
 
   // Phase 2B: Salary Income Assessment State for Step 14
   const [salaryRows, setSalaryRows] = useState([]);
@@ -6237,7 +6497,6 @@ export default function CustomerVerification({
     remarks: '',
     error: null,
     isSubmitting: false,
-    applicantSequence: null,
   });
   const [sendToCreditModal, setSendToCreditModal] = useState({
     open: false,
@@ -6248,6 +6507,7 @@ export default function CustomerVerification({
   const [workflowHistory, setWorkflowHistory] = useState([]);
   const [isFetchingWorkflowHistory, setIsFetchingWorkflowHistory] = useState(false);
   const [workflowHistoryError, setWorkflowHistoryError] = useState(null);
+  const [workflowHistoryModalOpen, setWorkflowHistoryModalOpen] = useState(false);
   const [workflowActorDirectory, setWorkflowActorDirectory] = useState({});
   const [isStartingBackOfficeVerification, setIsStartingBackOfficeVerification] = useState(false);
 
@@ -6349,6 +6609,7 @@ export default function CustomerVerification({
     isEvaluating: false,
     evaluated: false,
     stepVerifsCount: 0,
+    stepVerifsAvailable: false,
   });
 
   // PD assessment values for the current application.
@@ -6849,7 +7110,8 @@ export default function CustomerVerification({
     }
   }, []);
 
-  // Deterministically selects the latest active applicant document from an array of documents
+  // Resolves the authoritative current applicant document from the backend's active lineage rows.
+  // Do not fall back to a timestamp- or filename-selected historical row.
   const selectLatestApplicantDoc = useCallback((docs, stepNum, masterMap) => {
     if (!Array.isArray(docs) || docs.length === 0) return null;
     const matching = docs.filter((doc) => {
@@ -6863,24 +7125,19 @@ export default function CustomerVerification({
 
     if (matching.length === 0) return null;
 
-    matching.sort((a, b) => {
-      const modTimeA = new Date(a.modifiedAt || a.updatedAt || a.ModifiedAt || a.UpdatedAt || 0).getTime();
-      const modTimeB = new Date(b.modifiedAt || b.updatedAt || b.ModifiedAt || b.UpdatedAt || 0).getTime();
-      if (modTimeA > 0 && modTimeB > 0 && modTimeA !== modTimeB) {
-        return modTimeB - modTimeA;
-      }
-      const createTimeA = new Date(a.createdAt || a.uploadedOn || a.CreatedAt || a.UploadedOn || 0).getTime();
-      const createTimeB = new Date(b.createdAt || b.uploadedOn || b.CreatedAt || b.UploadedOn || 0).getTime();
-      if (createTimeA !== createTimeB) {
-        return createTimeB - createTimeA;
-      }
-      const idA = Number(a.agentCustomerDocumentId || a.applicationKYCDocumentId || a.id || 0);
-      const idB = Number(b.agentCustomerDocumentId || b.applicationKYCDocumentId || b.id || 0);
-      return idB - idA;
-    });
-
-    return matching[0];
-  }, [isMatchingApplicantDoc]);
+    const currentIds = new Set(
+      matching
+        .map((candidate) => findCurrentAgentDocument(matching, candidate.agentCustomerDocumentId, {
+          applicationProductDetailsId: verificationData?.applicationProductDetailsId,
+        }))
+        .filter(Boolean)
+        .map((candidate) => String(candidate.agentCustomerDocumentId))
+    );
+    if (currentIds.size === 1) {
+      return matching.find((candidate) => currentIds.has(String(candidate.agentCustomerDocumentId))) || null;
+    }
+    return matching.length === 1 ? matching[0] : null;
+  }, [isMatchingApplicantDoc, verificationData?.applicationProductDetailsId]);
 
   // Safely resolves Old and New document versions for Applicant
   const resolveOldAndNewDocs = useCallback(
@@ -7136,6 +7393,32 @@ export default function CustomerVerification({
     verificationData?.raw?.customer?.AgentCustomerId ||
     0
   );
+
+  const revalidateBackOfficeEditState = useCallback(async () => {
+    if (!resolvedTargetCustomerId || resolvedTargetCustomerId <= 0 || !resolvedAppProdId || resolvedAppProdId <= 0) {
+      throw new Error('The selected customer and application product could not be identified. Refresh and try again.');
+    }
+    try {
+      const state = await backOfficeService.getApplicationEditState(
+        resolvedTargetCustomerId,
+        resolvedAppProdId,
+        { force: true },
+      );
+      setBackOfficeEditState(state);
+      return state;
+    } catch (editStateError) {
+      setBackOfficeEditState((previous) => ({
+        ...previous,
+        loading: false,
+        error: editStateError?.message || 'Unable to verify Back Office edit permissions.',
+        enforced: false,
+        canEdit: false,
+        canEditApplication: false,
+        canReplaceDocuments: false,
+      }));
+      throw editStateError;
+    }
+  }, [resolvedTargetCustomerId, resolvedAppProdId]);
 
   // ----------------------------------------------------
   // Standalone Step 05 (Internal Step 19) "Health Check"
@@ -8138,23 +8421,36 @@ export default function CustomerVerification({
         isEvaluating: false,
         evaluated: true,
         stepVerifsCount: docsCount,
+        stepVerifsAvailable: stepVerifsRes.status === 'fulfilled',
       });
     } catch (err) {
       console.warn('[CustomerVerification] Failed to evaluate readiness:', err);
-      setStep13Readiness((prev) => ({ ...prev, isEvaluating: false, evaluated: true }));
+      setStep13Readiness((prev) => ({
+        ...prev,
+        isEvaluating: false,
+        evaluated: true,
+        stepVerifsAvailable: false,
+      }));
     }
   }, [resolvedTargetCustomerId, resolvedAppProdId]);
 
-  // Trigger history and readiness fetch when Step 13 (activeStep === 18) opens
+  // Readiness is evaluated when Step 13 opens. Workflow history is loaded on demand
+  // by the History popup so entering the step does not fetch an unused audit panel.
   useEffect(() => {
     if (activeStep === 18) {
-      fetchWorkflowHistory();
       evaluateStep13Readiness();
     }
-  }, [activeStep, fetchWorkflowHistory, evaluateStep13Readiness]);
+  }, [activeStep, evaluateStep13Readiness]);
 
   const handleStartBackOfficeVerification = async () => {
     if (isStartingBackOfficeVerification || !resolvedTargetCustomerId || !isBackOffice) return;
+    if (!isBackOfficeEditable) {
+      setWorkflowActionFeedback({
+        type: 'error',
+        message: backOfficeEditState.error || 'Back Office verification editing is not authorized for this application.',
+      });
+      return;
+    }
     if (workflowStatusCode === 'BO_VERIFICATION_IN_PROGRESS') return;
     if (!['BO_VERIFICATION_PENDING', 'RETURNED_TO_BO_CORRECTION_PENDING'].includes(workflowStatusCode)) {
       setWorkflowActionFeedback({
@@ -8208,34 +8504,23 @@ export default function CustomerVerification({
   };
 
   const handleOpenReturnToRmModal = () => {
-    if (isBackOffice && !isBackOfficeEditable) return;
+    if (isBackOffice && (!canActOnBackOfficeWorkflow || !canPermission('VERIFICATION.APPROVE'))) return;
     setReturnToRmModal({
       open: true,
       remarks: '',
       error: null,
       isSubmitting: false,
-      applicantSequence: coApplicants.length === 0 ? 0 : '',
     });
   };
 
   const handleCloseReturnToRmModal = () => {
     if (!returnToRmModal.isSubmitting) {
-      setReturnToRmModal({ open: false, remarks: '', error: null, isSubmitting: false, applicantSequence: null });
+      setReturnToRmModal({ open: false, remarks: '', error: null, isSubmitting: false });
     }
   };
 
   const handleConfirmReturnToRm = async () => {
-    if (isBackOffice && !isBackOfficeEditable) return;
-    if (coApplicants.length > 0) {
-      const rawSeq = returnToRmModal.applicantSequence;
-      if (rawSeq === null || rawSeq === undefined || rawSeq === '' || isNaN(Number(rawSeq))) {
-        setReturnToRmModal((prev) => ({
-          ...prev,
-          error: 'Please select the applicant to whom the correction applies.',
-        }));
-        return;
-      }
-    }
+    if (isBackOffice && (!canActOnBackOfficeWorkflow || !canPermission('VERIFICATION.APPROVE'))) return;
 
     const trimmed = (returnToRmModal.remarks || '').trim();
     if (!trimmed) {
@@ -8254,15 +8539,33 @@ export default function CustomerVerification({
       setReturnToRmModal((prev) => ({ ...prev, error: 'Unable to identify the authenticated Back Office operator. Please login again.' }));
       return;
     }
+    if (!Number.isInteger(resolvedAppProdId) || resolvedAppProdId <= 0) {
+      setReturnToRmModal((prev) => ({ ...prev, error: 'The application product could not be identified. Refresh the application and try again.' }));
+      return;
+    }
+    if (
+      selectedApplicationProductDetailsId &&
+      Number(selectedApplicationProductDetailsId) !== resolvedAppProdId
+    ) {
+      setReturnToRmModal((prev) => ({ ...prev, error: 'The selected application product does not match the loaded application. Refresh and try again.' }));
+      return;
+    }
 
     setReturnToRmModal((prev) => ({ ...prev, isSubmitting: true, error: null }));
     try {
-      const resolvedApplicantSequence = coApplicants.length === 0 ? 0 : Number(returnToRmModal.applicantSequence);
+      const currentEditState = await revalidateBackOfficeEditState();
+      if (!isAuthoritativeBackOfficeEditState(currentEditState, workflowStatusCode)
+        || !canPermission('VERIFICATION.APPROVE')) {
+        throw new Error(
+          currentEditState?.error
+          || 'Return to RM is not authorized for the current Back Office workflow state.',
+        );
+      }
       const payload = {
         performedByUserId: backOfficeId,
         performedByRole: 'BackOffice',
         remarks: trimmed,
-        applicantSequence: resolvedApplicantSequence,
+        applicationProductDetailsId: resolvedAppProdId,
       };
       const transitionResponse = await backOfficeService.returnApplicationToRM(custId, payload);
       const transitionStatus = extractWorkflowStatus(transitionResponse);
@@ -8278,7 +8581,14 @@ export default function CustomerVerification({
         throw new Error('The server returned an unexpected workflow status for this application.');
       }
 
-      setReturnToRmModal({ open: false, remarks: '', error: null, isSubmitting: false, applicantSequence: null });
+      backOfficeService.invalidateApplicationEditState(custId, resolvedAppProdId);
+      try {
+        await revalidateBackOfficeEditState();
+      } catch (editStateRefreshError) {
+        console.warn('[CustomerVerification] Return-to-RM edit-state refresh failed:', editStateRefreshError);
+      }
+
+      setReturnToRmModal({ open: false, remarks: '', error: null, isSubmitting: false });
       setWorkflowActionFeedback({
         type: 'success',
         message: confirmedStatus.workflowStatusName || 'Application returned to the Relationship Manager for correction.',
@@ -8293,7 +8603,7 @@ export default function CustomerVerification({
   };
 
   const handleOpenSendToCreditModal = () => {
-    if (isBackOffice && !isBackOfficeEditable) return;
+    if (isBackOffice && (!canActOnBackOfficeWorkflow || !canPermission('VERIFICATION.APPROVE'))) return;
     setSendToCreditModal({
       open: true,
       remarks: '',
@@ -8309,7 +8619,7 @@ export default function CustomerVerification({
   };
 
   const handleConfirmSendToCredit = async () => {
-    if (isBackOffice && !isBackOfficeEditable) return;
+    if (isBackOffice && (!canActOnBackOfficeWorkflow || !canPermission('VERIFICATION.APPROVE'))) return;
     const trimmed = (sendToCreditModal.remarks || '').trim();
     if (!trimmed) {
       setSendToCreditModal((prev) => ({ ...prev, error: 'Underwriter recommendation remarks are mandatory.' }));
@@ -8348,6 +8658,24 @@ export default function CustomerVerification({
     const isResubmission = hasResolvedCreditReturns;
     setSendToCreditModal((prev) => ({ ...prev, isSubmitting: true, error: null }));
     try {
+      const currentEditState = await revalidateBackOfficeEditState();
+      if (!isAuthoritativeBackOfficeEditState(currentEditState, workflowStatusCode)
+        || !canPermission('VERIFICATION.APPROVE')) {
+        throw new Error(
+          currentEditState?.error
+          || 'Sending to Credit Manager is not authorized for the current Back Office workflow state.',
+        );
+      }
+      // Readiness is revalidated immediately before the workflow mutation. The
+      // visible assessment above is only an explanation, never authorization.
+      const freshReadiness = await backOfficeService.getApplicationReadiness(custId);
+      const freshReadinessSummary = summarizeReadiness(freshReadiness);
+      if (!freshReadinessSummary.isReady) {
+        const gaps = describeFailedChecks(freshReadinessSummary.failedChecks);
+        throw new Error(
+          `Cannot forward to Credit Manager: Mandatory underwriting verification requirements are not yet complete.${gaps.length ? ` ${gaps.join(' ')}` : ''}`,
+        );
+      }
       const payload = {
         performedByUserId: backOfficeId,
         performedByRole: 'BackOffice',
@@ -8365,6 +8693,13 @@ export default function CustomerVerification({
       const confirmedStatus = transitionStatus.hasDetailedWorkflowStatus ? transitionStatus : refreshedStatus;
       if (confirmedStatus.workflowStatusCode !== 'CM_APPROVAL_PENDING') {
         throw new Error('The server returned an unexpected workflow status for this application.');
+      }
+
+      backOfficeService.invalidateApplicationEditState(custId, resolvedAppProdId);
+      try {
+        await revalidateBackOfficeEditState();
+      } catch (editStateRefreshError) {
+        console.warn('[CustomerVerification] Send-to-credit edit-state refresh failed:', editStateRefreshError);
       }
 
       setSendToCreditModal({ open: false, remarks: '', error: null, isSubmitting: false });
@@ -8959,118 +9294,67 @@ export default function CustomerVerification({
     const bTypeId = bankStatementDocTypeId;
     const currentGen = ++financialFetchGenRef.current;
 
-    // 1. Applicant Salary Slip (Parallel Task)
-    let fetchSalaryPromise = Promise.resolve();
+    const normalizeDocPath = (val) =>
+      String(val || '')
+        .trim()
+        .replace(/\\/g, '/')
+        .replace(/^\/+/, '');
 
+    // Applicant-level KYC document for one tuple. Only the endpoint's confirmed "no active
+    // document" 404 means absence; any other failure leaves the document state unknown and is
+    // rethrown. A returned row must carry exactly the requested product, sequence and type.
+    const readKycTuple = async (seq, typeId) => {
+      if (!appProdId || !typeId) {
+        throw new Error('The application or document type could not be identified to load this document.');
+      }
+      let data;
+      try {
+        const res = await backOfficeService.getApplicantDocument(appProdId, seq, typeId);
+        data = res?.data || res?.value || res;
+      } catch (err) {
+        if (isApplicantDocumentAbsence(err?.response?.status, err?.response?.data)) return null;
+        throw err;
+      }
+      const owner = (camel, pascal) => data?.[camel] ?? data?.[pascal];
+      if (Number(owner('applicationProductDetailsId', 'ApplicationProductDetailsId')) !== Number(appProdId)
+        || owner('applicantSequence', 'ApplicantSequence') == null
+        || Number(owner('applicantSequence', 'ApplicantSequence')) !== Number(seq)
+        || Number(owner('documentTypeId', 'DocumentTypeId')) !== Number(typeId)) {
+        throw new Error('The KYC document service returned a document that does not match this applicant and document type.');
+      }
+      if (owner('isActive', 'IsActive') === false) return null;
+      const path = data?.documentPath || data?.DocumentPath || data?.filePath || data?.FilePath || null;
+      return path ? { data, path } : null;
+    };
+
+    // Main Applicant Salary Slip / Bank Statement: the application's KYC tuple wins; the Agent
+    // document is used only when the tuple is confirmed absent and the Agent list was loaded.
+    const loadApplicantFinancial = async (stateKey, typeId, code, label) => {
       setApplicantFinancialDocs((prev) => ({
         ...prev,
-        salarySlip: { ...(prev.salarySlip || {}), loading: true, error: null },
+        [stateKey]: { ...(prev[stateKey] || {}), loading: true, error: null },
       }));
-      fetchSalaryPromise = (async () => {
-        try {
-          const rej = getActiveRejectionForApplicantDoc(sTypeId, 'SALARY_SLIP');
-          let preview = null;
-          let comparison = null;
-          let docData = null;
-
-        if (rej && rej.status === 'Resubmitted') {
-          const { oldDoc, newDoc } = resolveOldAndNewDocs(allCustomerDocs, rej, 'SALARY_SLIP', docTypeMasterMap);
-          const oldPromise = rej.originalDocumentPath
-            ? fetchKycDocByPath(rej.originalDocumentPath, 'Applicant_Salary_Slip_Old')
-            : (oldDoc ? downloadAndPrepareDoc(oldDoc) : Promise.resolve(null));
-          const newPromise = rej.currentDocumentPath
-            ? fetchKycDocByPath(rej.currentDocumentPath, 'Applicant_Salary_Slip')
-            : (newDoc ? downloadAndPrepareDoc(newDoc) : Promise.resolve(null));
-          const [oldRes, newRes] = await Promise.all([oldPromise, newPromise]);
-          comparison = {
-            oldDoc: oldRes,
-            newDoc: newRes,
-            hasOldVersion: Boolean(oldRes?.url),
-            hasNewVersion: Boolean(newRes?.url),
-            note: !oldRes?.url ? 'Previous version is not available from the current document API.' : null,
-            rejection: rej,
-          };
-          preview = newRes || oldRes;
-          docData = newDoc || oldDoc;
-        } else {
-          const normalizeDocPath = (val) =>
-            String(val || '')
-              .trim()
-              .replace(/\\/g, '/')
-              .replace(/^\/+/, '');
-
-          let slipDoc = null;
-
-          if (rej && rej.status === 'Verified' && rej.currentDocumentPath) {
-            const targetNorm = normalizeDocPath(rej.currentDocumentPath).toLowerCase();
-            slipDoc = (allCustomerDocs || []).find((doc) => {
-              const candidate = normalizeDocPath(
-                doc.filePath || doc.documentPath || doc.path
-              ).toLowerCase();
-              return candidate === targetNorm;
-            });
-          }
-
-          if (!slipDoc) {
-            slipDoc = selectLatestApplicantDoc(allCustomerDocs, 'SALARY_SLIP', docTypeMasterMap);
-          }
-
-          if (slipDoc) {
-            docData = slipDoc;
-            preview = await downloadAndPrepareDoc(slipDoc);
-          } else if (rej && rej.status === 'Verified' && rej.currentDocumentPath) {
-            preview = await fetchKycDocByPath(rej.currentDocumentPath, 'Applicant_Salary_Slip');
-            docData = {
-              filePath: rej.currentDocumentPath,
-              fileName: preview?.fileName || 'Applicant_Salary_Slip',
-            };
-          }
-        }
-
-        if (currentGen === financialFetchGenRef.current) {
-          setApplicantFinancialDocs((prev) => ({
-            ...prev,
-            salarySlip: {
-              loading: false,
-              data: docData,
-              preview,
-              comparison,
-              rejection: rej,
-              error: null,
-            },
-          }));
-        }
-      } catch (err) {
-        console.warn('Could not load applicant salary slip:', err);
-        if (currentGen === financialFetchGenRef.current) {
-          setApplicantFinancialDocs((prev) => ({
-            ...prev,
-            salarySlip: { loading: false, data: null, preview: null, comparison: null, rejection: null, error: null },
-          }));
-        }
-      }
-    })();
-
-    // 2. Applicant Bank Statement (Parallel Task)
-    setApplicantFinancialDocs((prev) => ({
-      ...prev,
-      bankStatement: { ...(prev.bankStatement || {}), loading: true, error: null },
-    }));
-    const fetchBankPromise = (async () => {
+      let state;
       try {
-        const rej = getActiveRejectionForApplicantDoc(bTypeId, 'BANK_STATEMENT');
+        const rej = getActiveRejectionForApplicantDoc(typeId, code);
+        const tuple = await readKycTuple(0, typeId);
         let preview = null;
         let comparison = null;
         let docData = null;
+        let error = null;
 
         if (rej && rej.status === 'Resubmitted') {
-          const { oldDoc, newDoc } = resolveOldAndNewDocs(allCustomerDocs, rej, 'BANK_STATEMENT', docTypeMasterMap);
+          const { oldDoc, newDoc } = tuple
+            ? { oldDoc: null, newDoc: null }
+            : resolveOldAndNewDocs(allCustomerDocs, rej, code, docTypeMasterMap);
           const oldPromise = rej.originalDocumentPath
-            ? fetchKycDocByPath(rej.originalDocumentPath, 'Applicant_Bank_Statement_Old')
+            ? fetchKycDocByPath(rej.originalDocumentPath, `${label}_Old`)
             : (oldDoc ? downloadAndPrepareDoc(oldDoc) : Promise.resolve(null));
           const newPromise = rej.currentDocumentPath
-            ? fetchKycDocByPath(rej.currentDocumentPath, 'Applicant_Bank_Statement')
-            : (newDoc ? downloadAndPrepareDoc(newDoc) : Promise.resolve(null));
+            ? fetchKycDocByPath(rej.currentDocumentPath, label)
+            : (tuple
+                ? fetchKycDocByPath(tuple.path, label)
+                : (newDoc ? downloadAndPrepareDoc(newDoc) : Promise.resolve(null)));
           const [oldRes, newRes] = await Promise.all([oldPromise, newPromise]);
           comparison = {
             oldDoc: oldRes,
@@ -9081,65 +9365,54 @@ export default function CustomerVerification({
             rejection: rej,
           };
           preview = newRes || oldRes;
-          docData = newDoc || oldDoc;
+          docData = tuple?.data || newDoc || oldDoc;
+          if (!newRes?.url && (rej.currentDocumentPath || tuple)) error = KYC_DOWNLOAD_FAILED_MESSAGE;
+        } else if (tuple) {
+          docData = tuple.data;
+          preview = await fetchKycDocByPath(tuple.path, label);
+          if (!preview?.url) error = KYC_DOWNLOAD_FAILED_MESSAGE;
         } else {
-          const normalizeDocPath = (val) =>
-            String(val || '')
-              .trim()
-              .replace(/\\/g, '/')
-              .replace(/^\/+/, '');
-
-          let bankDoc = null;
-
+          let agentDoc = null;
           if (rej && rej.status === 'Verified' && rej.currentDocumentPath) {
             const targetNorm = normalizeDocPath(rej.currentDocumentPath).toLowerCase();
-            bankDoc = (allCustomerDocs || []).find((doc) => {
-              const candidate = normalizeDocPath(
-                doc.filePath || doc.documentPath || doc.path
-              ).toLowerCase();
-              return candidate === targetNorm;
-            });
+            agentDoc = (allCustomerDocs || []).find((doc) => (
+              normalizeDocPath(doc.filePath || doc.documentPath || doc.path).toLowerCase() === targetNorm
+            ));
           }
+          if (!agentDoc) agentDoc = selectLatestApplicantDoc(allCustomerDocs, code, docTypeMasterMap);
 
-          if (!bankDoc) {
-            bankDoc = selectLatestApplicantDoc(allCustomerDocs, 'BANK_STATEMENT', docTypeMasterMap);
-          }
-
-          if (bankDoc) {
-            docData = bankDoc;
-            preview = await downloadAndPrepareDoc(bankDoc);
+          if (agentDoc) {
+            docData = agentDoc;
+            preview = await downloadAndPrepareDoc(agentDoc);
           } else if (rej && rej.status === 'Verified' && rej.currentDocumentPath) {
-            preview = await fetchKycDocByPath(rej.currentDocumentPath, 'Applicant_Bank_Statement');
+            preview = await fetchKycDocByPath(rej.currentDocumentPath, label);
             docData = {
               filePath: rej.currentDocumentPath,
-              fileName: preview?.fileName || 'Applicant_Bank_Statement',
+              fileName: preview?.fileName || label,
             };
+          } else if (customerDocsError) {
+            error = customerDocsError;
           }
         }
-
-        if (currentGen === financialFetchGenRef.current) {
-          setApplicantFinancialDocs((prev) => ({
-            ...prev,
-            bankStatement: {
-              loading: false,
-              data: docData,
-              preview,
-              comparison,
-              rejection: rej,
-              error: null,
-            },
-          }));
-        }
+        state = { loading: false, data: docData, preview, comparison, rejection: rej, error, kycPath: tuple?.path || null };
       } catch (err) {
-        console.warn('Could not load applicant bank statement:', err);
-        if (currentGen === financialFetchGenRef.current) {
-          setApplicantFinancialDocs((prev) => ({
-            ...prev,
-            bankStatement: { loading: false, data: null, preview: null, comparison: null, rejection: null, error: null },
-          }));
-        }
+        state = {
+          loading: false,
+          data: null,
+          preview: null,
+          comparison: null,
+          rejection: null,
+          error: err?.message || 'The document could not be loaded.',
+        };
       }
-    })();
+      if (currentGen === financialFetchGenRef.current) {
+        setApplicantFinancialDocs((prev) => ({ ...prev, [stateKey]: state }));
+      }
+    };
+
+    // 1–2. Applicant Salary Slip and Bank Statement (parallel tasks)
+    const fetchSalaryPromise = loadApplicantFinancial('salarySlip', sTypeId, 'SALARY_SLIP', 'Applicant_Salary_Slip');
+    const fetchBankPromise = loadApplicantFinancial('bankStatement', bTypeId, 'BANK_STATEMENT', 'Applicant_Bank_Statement');
 
     // 3. Co-Applicants Salary Slips & Bank Statements (All Co-Applicants Concurrently)
     const coPromises = (appProdId && coApplicants && coApplicants.length > 0)
@@ -9153,9 +9426,9 @@ export default function CustomerVerification({
           const salaryCoPromise = (async () => {
             if (!sTypeId) return;
             try {
-              const docRes = await backOfficeService.getApplicantDocument(appProdId, seq, sTypeId);
-              const docData = docRes?.data || docRes?.value || docRes;
-              const docPath = docData?.documentPath || docData?.DocumentPath || docData?.filePath || docData?.FilePath;
+              const tuple = await readKycTuple(seq, sTypeId);
+              const docData = tuple?.data || null;
+              const docPath = tuple?.path || null;
               const rej = getActiveRejectionForCoApplicantDoc(seq, sTypeId, 'SALARY_SLIP');
               let preview = null;
               let comparison = null;
@@ -9181,18 +9454,26 @@ export default function CustomerVerification({
                 preview = await fetchKycDocByPath(docPath, `CoApplicant_${co.number}_Salary_Slip`);
               }
 
-              coSalarySlip = { loading: false, data: docData, preview, comparison, rejection: rej, error: null };
+              const downloadError = docPath && !preview?.url ? KYC_DOWNLOAD_FAILED_MESSAGE : null;
+              coSalarySlip = { loading: false, data: docData, preview, comparison, rejection: rej, error: downloadError };
             } catch (err) {
-              coSalarySlip = { loading: false, data: null, preview: null, comparison: null, rejection: null, error: null };
+              coSalarySlip = {
+                loading: false,
+                data: null,
+                preview: null,
+                comparison: null,
+                rejection: null,
+                error: err?.message || 'The co-applicant salary slip could not be loaded.',
+              };
             }
           })();
 
           const bankCoPromise = (async () => {
             if (!bTypeId) return;
             try {
-              const docRes = await backOfficeService.getApplicantDocument(appProdId, seq, bTypeId);
-              const docData = docRes?.data || docRes?.value || docRes;
-              const docPath = docData?.documentPath || docData?.DocumentPath || docData?.filePath || docData?.FilePath;
+              const tuple = await readKycTuple(seq, bTypeId);
+              const docData = tuple?.data || null;
+              const docPath = tuple?.path || null;
               const rej = getActiveRejectionForCoApplicantDoc(seq, bTypeId, 'BANK_STATEMENT');
               let preview = null;
               let comparison = null;
@@ -9218,9 +9499,17 @@ export default function CustomerVerification({
                 preview = await fetchKycDocByPath(docPath, `CoApplicant_${co.number}_Bank_Statement`);
               }
 
-              coBankStatement = { loading: false, data: docData, preview, comparison, rejection: rej, error: null };
+              const downloadError = docPath && !preview?.url ? KYC_DOWNLOAD_FAILED_MESSAGE : null;
+              coBankStatement = { loading: false, data: docData, preview, comparison, rejection: rej, error: downloadError };
             } catch (err) {
-              coBankStatement = { loading: false, data: null, preview: null, comparison: null, rejection: null, error: null };
+              coBankStatement = {
+                loading: false,
+                data: null,
+                preview: null,
+                comparison: null,
+                rejection: null,
+                error: err?.message || 'The co-applicant bank statement could not be loaded.',
+              };
             }
           })();
 
@@ -9245,6 +9534,7 @@ export default function CustomerVerification({
     bankStatementDocTypeId,
     coApplicants,
     allCustomerDocs,
+    customerDocsError,
     isCustomerDocsLoading,
     isSupplementaryKycLoading,
     docTypeMasterMap,
@@ -9399,7 +9689,7 @@ export default function CustomerVerification({
         const newPromise = appRej.currentDocumentPath
           ? fetchKycDocByPath(appRej.currentDocumentPath, 'Applicant_Profile.jpg')
           : (applicantKycId && canonicalProfile
-              ? fetchKycDocBlob(applicantKycId, 'profile-image', 'Applicant_Profile')
+              ? fetchKycDocBlob(applicantKycId, 'profile-image', 'Applicant_Profile', canonicalProfile)
               : Promise.resolve(null));
 
         const [oldRes, newRes] = await Promise.all([oldPromise, newPromise]);
@@ -9422,10 +9712,10 @@ export default function CustomerVerification({
                 : null,
               rejection: appRej,
             },
-            url: newRes?.url || oldRes?.url || null,
+            url: newRes?.url || null,
             doc: null,
-            fileName: newRes?.fileName || oldRes?.fileName || 'Applicant_Profile.jpg',
-            size: newRes?.size || oldRes?.size || null,
+            fileName: newRes?.fileName || 'Applicant_Profile.jpg',
+            size: newRes?.size || null,
             isImage: true,
             isPdf: false,
             rejection: appRej,
@@ -9435,15 +9725,16 @@ export default function CustomerVerification({
         let res = null;
         if (canonicalProfile) {
           if (applicantKycId) {
-            res = await fetchKycDocBlob(applicantKycId, 'profile-image', 'Applicant_Profile');
+            res = await fetchKycDocBlob(applicantKycId, 'profile-image', 'Applicant_Profile', canonicalProfile);
           }
           if (!res?.url) {
             res = await fetchKycDocByPath(canonicalProfile, 'Applicant_Profile.jpg');
           }
         }
 
-        // Safe fallback to AgentCustomerDocument if canonical KYC is missing or unretrievable
-        if (!res?.url) {
+        // The Agent document is used only when the application has no KYC profile image; a
+        // stored KYC image that cannot be downloaded is reported, never replaced by another file.
+        if (!res?.url && !canonicalProfile) {
           const fallbackDoc = selectLatestApplicantDoc(allCustomerDocs, 2, docTypeMasterMap);
           if (fallbackDoc) {
             const fallbackRes = await downloadAndPrepareDoc(fallbackDoc);
@@ -9476,7 +9767,13 @@ export default function CustomerVerification({
         } else {
           setDocPreviews((prev) => ({
             ...prev,
-            profile: { loading: false, error: null, doc: null, url: null, rejection: appRej },
+            profile: {
+              loading: false,
+              error: canonicalProfile ? KYC_DOWNLOAD_FAILED_MESSAGE : null,
+              doc: null,
+              url: null,
+              rejection: appRej,
+            },
           }));
         }
       }
@@ -9515,7 +9812,7 @@ export default function CustomerVerification({
           const newPromise = coRej.currentDocumentPath
             ? fetchKycDocByPath(coRej.currentDocumentPath, `CoApplicant_${co.number}_Profile.jpg`)
             : (coKycId && canonicalCoProfile
-                ? fetchKycDocBlob(coKycId, 'profile-image', `CoApplicant_${co.number}_Profile`)
+                ? fetchKycDocBlob(coKycId, 'profile-image', `CoApplicant_${co.number}_Profile`, canonicalCoProfile)
                 : Promise.resolve(null));
 
           const [oldRes, newRes] = await Promise.all([oldPromise, newPromise]);
@@ -9540,9 +9837,9 @@ export default function CustomerVerification({
                     : null,
                   rejection: coRej,
                 },
-                url: newRes?.url || oldRes?.url || null,
-                fileName: newRes?.fileName || oldRes?.fileName || `CoApplicant_${co.number}_Profile.jpg`,
-                size: newRes?.size || oldRes?.size || null,
+                url: newRes?.url || null,
+                fileName: newRes?.fileName || `CoApplicant_${co.number}_Profile.jpg`,
+                size: newRes?.size || null,
                 isImage: true,
                 isPdf: false,
                 rejection: coRej,
@@ -9551,7 +9848,7 @@ export default function CustomerVerification({
           }));
         } else if (canonicalCoProfile) {
           const res = coKycId
-            ? await fetchKycDocBlob(coKycId, 'profile-image', `CoApplicant_${co.number}_Profile`)
+            ? await fetchKycDocBlob(coKycId, 'profile-image', `CoApplicant_${co.number}_Profile`, canonicalCoProfile)
             : await fetchKycDocByPath(canonicalCoProfile, `CoApplicant_${co.number}_Profile.jpg`);
           if (currentGen !== previewFetchGenRef.current) return;
           setCoDocPreviews((prev) => ({
@@ -9585,7 +9882,7 @@ export default function CustomerVerification({
           ? fetchKycDocByPath(appRej.originalDocumentPath, 'Applicant_Aadhaar_Old')
           : Promise.resolve(null);
         const newPromise = (applicantKycId && canonicalAadhaar)
-          ? fetchKycDocBlob(applicantKycId, 'aadhar', 'Applicant_Aadhaar')
+          ? fetchKycDocBlob(applicantKycId, 'aadhar', 'Applicant_Aadhaar', canonicalAadhaar)
           : (appRej.currentDocumentPath
               ? fetchKycDocByPath(appRej.currentDocumentPath, 'Applicant_Aadhaar')
               : Promise.resolve(null));
@@ -9610,12 +9907,12 @@ export default function CustomerVerification({
                 : null,
               rejection: appRej,
             },
-            url: newRes?.url || oldRes?.url || null,
+            url: newRes?.url || null,
             doc: null,
-            fileName: newRes?.fileName || oldRes?.fileName || 'Applicant_Aadhaar.pdf',
-            size: newRes?.size || oldRes?.size || null,
-            isPdf: Boolean(newRes?.isPdf ?? oldRes?.isPdf),
-            isImage: Boolean(newRes?.isImage ?? oldRes?.isImage),
+            fileName: newRes?.fileName || 'Applicant_Aadhaar.pdf',
+            size: newRes?.size || null,
+            isPdf: Boolean(newRes?.isPdf),
+            isImage: Boolean(newRes?.isImage),
             rejection: appRej,
           },
         }));
@@ -9623,15 +9920,15 @@ export default function CustomerVerification({
         let res = null;
         if (canonicalAadhaar) {
           if (applicantKycId) {
-            res = await fetchKycDocBlob(applicantKycId, 'aadhar', 'Applicant_Aadhaar');
+            res = await fetchKycDocBlob(applicantKycId, 'aadhar', 'Applicant_Aadhaar', canonicalAadhaar);
           }
           if (!res?.url) {
             res = await fetchKycDocByPath(canonicalAadhaar, 'Applicant_Aadhaar.pdf');
           }
         }
 
-        // Safe fallback to AgentCustomerDocument if canonical KYC is missing or unretrievable
-        if (!res?.url) {
+        // Agent fallback only when the application has no KYC Aadhaar.
+        if (!res?.url && !canonicalAadhaar) {
           const fallbackDoc = selectLatestApplicantDoc(allCustomerDocs, 3, docTypeMasterMap);
           if (fallbackDoc) {
             const fallbackRes = await downloadAndPrepareDoc(fallbackDoc);
@@ -9664,7 +9961,13 @@ export default function CustomerVerification({
         } else {
           setDocPreviews((prev) => ({
             ...prev,
-            aadhaar: { loading: false, error: null, doc: null, url: null, rejection: appRej },
+            aadhaar: {
+              loading: false,
+              error: canonicalAadhaar ? KYC_DOWNLOAD_FAILED_MESSAGE : null,
+              doc: null,
+              url: null,
+              rejection: appRej,
+            },
           }));
         }
       }
@@ -9701,7 +10004,7 @@ export default function CustomerVerification({
             ? fetchKycDocByPath(coRej.originalDocumentPath, `CoApplicant_${co.number}_Aadhaar_Old`)
             : Promise.resolve(null);
           const newPromise = (coKycId && canonicalCoAadhaar)
-            ? fetchKycDocBlob(coKycId, 'aadhar', `CoApplicant_${co.number}_Aadhaar`)
+            ? fetchKycDocBlob(coKycId, 'aadhar', `CoApplicant_${co.number}_Aadhaar`, canonicalCoAadhaar)
             : (coRej.currentDocumentPath
                 ? fetchKycDocByPath(coRej.currentDocumentPath, `CoApplicant_${co.number}_Aadhaar`)
                 : Promise.resolve(null));
@@ -9728,18 +10031,18 @@ export default function CustomerVerification({
                     : null,
                   rejection: coRej,
                 },
-                url: newRes?.url || oldRes?.url || null,
-                fileName: newRes?.fileName || oldRes?.fileName || `CoApplicant_${co.number}_Aadhaar`,
-                size: newRes?.size || oldRes?.size || null,
-                isPdf: Boolean(newRes?.isPdf ?? oldRes?.isPdf),
-                isImage: Boolean(newRes?.isImage ?? oldRes?.isImage),
+                url: newRes?.url || null,
+                fileName: newRes?.fileName || `CoApplicant_${co.number}_Aadhaar`,
+                size: newRes?.size || null,
+                isPdf: Boolean(newRes?.isPdf),
+                isImage: Boolean(newRes?.isImage),
                 rejection: coRej,
               },
             },
           }));
         } else if (canonicalCoAadhaar) {
           const res = coKycId
-            ? await fetchKycDocBlob(coKycId, 'aadhar', `CoApplicant_${co.number}_Aadhaar`)
+            ? await fetchKycDocBlob(coKycId, 'aadhar', `CoApplicant_${co.number}_Aadhaar`, canonicalCoAadhaar)
             : await fetchKycDocByPath(canonicalCoAadhaar, `CoApplicant_${co.number}_Aadhaar.pdf`);
           if (currentGen !== previewFetchGenRef.current) return;
           setCoDocPreviews((prev) => ({
@@ -9773,7 +10076,7 @@ export default function CustomerVerification({
           ? fetchKycDocByPath(appRej.originalDocumentPath, 'Applicant_PAN_Old')
           : Promise.resolve(null);
         const newPromise = (applicantKycId && canonicalPan)
-          ? fetchKycDocBlob(applicantKycId, 'pan', 'Applicant_PAN')
+          ? fetchKycDocBlob(applicantKycId, 'pan', 'Applicant_PAN', canonicalPan)
           : (appRej.currentDocumentPath
               ? fetchKycDocByPath(appRej.currentDocumentPath, 'Applicant_PAN')
               : Promise.resolve(null));
@@ -9798,12 +10101,12 @@ export default function CustomerVerification({
                 : null,
               rejection: appRej,
             },
-            url: newRes?.url || oldRes?.url || null,
+            url: newRes?.url || null,
             doc: null,
-            fileName: newRes?.fileName || oldRes?.fileName || 'Applicant_PAN.pdf',
-            size: newRes?.size || oldRes?.size || null,
-            isPdf: Boolean(newRes?.isPdf ?? oldRes?.isPdf),
-            isImage: Boolean(newRes?.isImage ?? oldRes?.isImage),
+            fileName: newRes?.fileName || 'Applicant_PAN.pdf',
+            size: newRes?.size || null,
+            isPdf: Boolean(newRes?.isPdf),
+            isImage: Boolean(newRes?.isImage),
             rejection: appRej,
           },
         }));
@@ -9811,15 +10114,15 @@ export default function CustomerVerification({
         let res = null;
         if (canonicalPan) {
           if (applicantKycId) {
-            res = await fetchKycDocBlob(applicantKycId, 'pan', 'Applicant_PAN');
+            res = await fetchKycDocBlob(applicantKycId, 'pan', 'Applicant_PAN', canonicalPan);
           }
           if (!res?.url) {
             res = await fetchKycDocByPath(canonicalPan, 'Applicant_PAN.pdf');
           }
         }
 
-        // Safe fallback to AgentCustomerDocument if canonical KYC is missing or unretrievable
-        if (!res?.url) {
+        // Agent fallback only when the application has no KYC PAN.
+        if (!res?.url && !canonicalPan) {
           const fallbackDoc = selectLatestApplicantDoc(allCustomerDocs, 4, docTypeMasterMap);
           if (fallbackDoc) {
             const fallbackRes = await downloadAndPrepareDoc(fallbackDoc);
@@ -9852,7 +10155,13 @@ export default function CustomerVerification({
         } else {
           setDocPreviews((prev) => ({
             ...prev,
-            pan: { loading: false, error: null, doc: null, url: null, rejection: appRej },
+            pan: {
+              loading: false,
+              error: canonicalPan ? KYC_DOWNLOAD_FAILED_MESSAGE : null,
+              doc: null,
+              url: null,
+              rejection: appRej,
+            },
           }));
         }
       }
@@ -9889,7 +10198,7 @@ export default function CustomerVerification({
             ? fetchKycDocByPath(coRej.originalDocumentPath, `CoApplicant_${co.number}_PAN_Old`)
             : Promise.resolve(null);
           const newPromise = (coKycId && canonicalCoPan)
-            ? fetchKycDocBlob(coKycId, 'pan', `CoApplicant_${co.number}_PAN`)
+            ? fetchKycDocBlob(coKycId, 'pan', `CoApplicant_${co.number}_PAN`, canonicalCoPan)
             : (coRej.currentDocumentPath
                 ? fetchKycDocByPath(coRej.currentDocumentPath, `CoApplicant_${co.number}_PAN`)
                 : Promise.resolve(null));
@@ -9916,18 +10225,18 @@ export default function CustomerVerification({
                     : null,
                   rejection: coRej,
                 },
-                url: newRes?.url || oldRes?.url || null,
-                fileName: newRes?.fileName || oldRes?.fileName || `CoApplicant_${co.number}_PAN`,
-                size: newRes?.size || oldRes?.size || null,
-                isPdf: Boolean(newRes?.isPdf ?? oldRes?.isPdf),
-                isImage: Boolean(newRes?.isImage ?? oldRes?.isImage),
+                url: newRes?.url || null,
+                fileName: newRes?.fileName || `CoApplicant_${co.number}_PAN`,
+                size: newRes?.size || null,
+                isPdf: Boolean(newRes?.isPdf),
+                isImage: Boolean(newRes?.isImage),
                 rejection: coRej,
               },
             },
           }));
         } else if (canonicalCoPan) {
           const res = coKycId
-            ? await fetchKycDocBlob(coKycId, 'pan', `CoApplicant_${co.number}_PAN`)
+            ? await fetchKycDocBlob(coKycId, 'pan', `CoApplicant_${co.number}_PAN`, canonicalCoPan)
             : await fetchKycDocByPath(canonicalCoPan, `CoApplicant_${co.number}_PAN.pdf`);
           if (currentGen !== previewFetchGenRef.current) return;
           setCoDocPreviews((prev) => ({
@@ -9986,11 +10295,11 @@ export default function CustomerVerification({
                 : null,
               rejection: appZipRej,
             },
-            url: newRes?.url || oldRes?.url || null,
-            fileName: newRes?.fileName || oldRes?.fileName || `Applicant_Manual_Doc_${slotIdx + 1}`,
-            size: newRes?.size || oldRes?.size || null,
-            isPdf: Boolean(newRes?.isPdf ?? oldRes?.isPdf),
-            isImage: Boolean(newRes?.isImage ?? oldRes?.isImage),
+            url: newRes?.url || null,
+            fileName: newRes?.fileName || `Applicant_Manual_Doc_${slotIdx + 1}`,
+            size: newRes?.size || null,
+            isPdf: Boolean(newRes?.isPdf),
+            isImage: Boolean(newRes?.isImage),
             rejection: appZipRej,
           },
         }));
@@ -10056,11 +10365,11 @@ export default function CustomerVerification({
                     : null,
                   rejection: coZipRej,
                 },
-                url: newRes?.url || oldRes?.url || null,
-                fileName: newRes?.fileName || oldRes?.fileName || `CoApplicant_${co.number}_Manual_Doc_${slotIdx + 1}`,
-                size: newRes?.size || oldRes?.size || null,
-                isPdf: Boolean(newRes?.isPdf ?? oldRes?.isPdf),
-                isImage: Boolean(newRes?.isImage ?? oldRes?.isImage),
+                url: newRes?.url || null,
+                fileName: newRes?.fileName || `CoApplicant_${co.number}_Manual_Doc_${slotIdx + 1}`,
+                size: newRes?.size || null,
+                isPdf: Boolean(newRes?.isPdf),
+                isImage: Boolean(newRes?.isImage),
                 rejection: coZipRej,
               },
             },
@@ -10191,6 +10500,21 @@ export default function CustomerVerification({
     const docType = isCoApplicant ? `CO_APPLICANT_${baseType}` : `APPLICANT_${baseType}`;
     const effectiveRejectedType = customRejectedType || docType;
     const isApplicantSalarySlip = effectiveRejectedType === 'APPLICANT_SALARY_SLIP';
+    const isManualRejectedType = /ZIP|ARCHIVE|MANUAL/.test(String(effectiveRejectedType || '').toUpperCase());
+    if (isManualRejectedType && (manualDocumentIndex === null || manualDocumentIndex === undefined || manualDocumentIndex === '')) {
+      setStepFeedback((prev) => ({
+        ...prev,
+        [stepNum]: { type: 'error', message: 'The manual document slot is required before returning this document to RM.' },
+      }));
+      return;
+    }
+    if (isManualRejectedType && (!Number.isInteger(Number(manualDocumentIndex)) || Number(manualDocumentIndex) < 0)) {
+      setStepFeedback((prev) => ({
+        ...prev,
+        [stepNum]: { type: 'error', message: 'The manual document slot is invalid; the document was not returned to RM.' },
+      }));
+      return;
+    }
     const kycId = isApplicantSalarySlip
       ? null
       : isCoApplicant
@@ -10241,6 +10565,24 @@ export default function CustomerVerification({
         },
       }));
       return;
+    }
+
+    if (isManualRejectedType) {
+      const targetSeq = customAppSeq !== null && customAppSeq !== undefined
+        ? Number(customAppSeq)
+        : (isCoApplicant ? 1 : 0);
+      const targetKyc = targetSeq === 0
+        ? applicantKycRecord
+        : (coApplicants.find((c) => c.sequence === targetSeq || c.number === targetSeq || (c.index + 1) === targetSeq)?.kyc || resolvedKycList[targetSeq]);
+      const manualPaths = String(targetKyc?.documentPath ?? targetKyc?.DocumentPath ?? '')
+        .split(',').map((path) => path.trim()).filter(Boolean);
+      if (!targetKyc || Number(manualDocumentIndex) >= manualPaths.length) {
+        setStepFeedback((prev) => ({
+          ...prev,
+          [stepNum]: { type: 'error', message: 'The selected manual document slot is not present on the authoritative KYC record.' },
+        }));
+        return;
+      }
     }
 
     setIsSubmittingRejection(true);
@@ -10528,13 +10870,60 @@ export default function CustomerVerification({
   const scrollToReturnPanelRef = useRef(false);
   const canSendToCreditManager = step13Readiness.isReady && openCreditReturnCount === 0;
   const permissionsLoading = currentPermissions === null;
-  const finalActionDataLoading = loading || !verificationData || !workflowStatusCode || !currentRoleCode;
+  const finalActionDataLoading = loading
+    || !verificationData
+    || !workflowStatusCode
+    || !currentRoleCode
+    || (isBackOffice && backOfficeEditState.loading);
+  const readinessIsLoading = step13Readiness.isEvaluating || !step13Readiness.evaluated;
+  const readinessIsAvailable = !readinessIsLoading
+    && Array.isArray(step13Readiness.checks)
+    && step13Readiness.checks.length > 0;
+  const readinessChecksByCode = useMemo(
+    () => new Map((step13Readiness.checks || []).map((check) => [String(check?.code || '').toUpperCase(), check])),
+    [step13Readiness.checks]
+  );
+  const getRequirementStatus = (code) => {
+    if (readinessIsLoading) return { key: 'loading', label: 'Loading' };
+    if (!readinessIsAvailable) return { key: 'unavailable', label: 'Unavailable' };
+    const check = readinessChecksByCode.get(code);
+    if (!check) return { key: 'unavailable', label: 'Unavailable' };
+    return check.passed
+      ? { key: 'completed', label: 'Completed' }
+      : { key: 'pending', label: 'Pending' };
+  };
+  const requiredChecksPendingCount = readinessIsAvailable
+    ? step13Readiness.failedChecks.filter((check) => String(check?.code || '').toUpperCase() !== 'CREDIT_RETURN_ITEMS').length
+    : null;
+  const kycVerifiedCount = !readinessIsLoading && step13Readiness.stepVerifsAvailable
+    ? step13Readiness.stepVerifsCount
+    : null;
+  const creditReturnLoading = creditReturn ? creditReturn.loading : ownCreditReturn.loading;
+  const openReturnsCount = readinessIsLoading || creditReturnLoading ? null : openCreditReturnCount;
+  const step13RequirementCards = [
+    { code: 'LEGAL_OPINION', label: 'Legal Report' },
+    { code: 'TECHNICAL_VALUATION', label: 'Technical Report' },
+    { code: 'CIBIL_REPORT', label: 'CIBIL Check' },
+    { code: 'ELIGIBILITY', label: 'Eligibility Assessment' },
+    { code: 'DOCUMENT_REJECTIONS', label: 'Document Rejections' },
+    { code: 'CREDIT_RETURN_ITEMS', label: 'Credit Manager Returns' },
+  ].map((requirement) => ({
+    ...requirement,
+    status: getRequirementStatus(requirement.code),
+  }));
   const canApproveVerification = !permissionsLoading && canPermission('VERIFICATION.APPROVE');
-  const canRenderBackOfficeWorkflowActions = isBackOfficeEditable && [
-    'BO_VERIFICATION_PENDING',
-    'BO_VERIFICATION_IN_PROGRESS',
-    'RETURNED_TO_BO_CORRECTION_PENDING',
-  ].includes(workflowStatusCode);
+  const canRenderBackOfficeWorkflowActions = canActOnBackOfficeWorkflow
+    && BACK_OFFICE_EDITABLE_WORKFLOW_STATES.includes(workflowStatusCode);
+  const backOfficeEditStateUnavailableMessage = backOfficeEditState.error
+    || (backOfficeEditState.status !== null && backOfficeEditState.status !== 2
+      ? `Back Office actions are unavailable: authoritative customer status is ${backOfficeEditState.status}, not 2.`
+      : (backOfficeEditState.workflowStatusCode && workflowStatusCode
+        && backOfficeEditState.workflowStatusCode !== workflowStatusCode
+        ? `Back Office edit-state mismatch: application reports ${workflowStatusCode}, edit-state reports ${backOfficeEditState.workflowStatusCode}.`
+      : (backOfficeEditState.workflowStatusCode
+        && !BACK_OFFICE_EDITABLE_WORKFLOW_STATES.includes(backOfficeEditState.workflowStatusCode)
+        ? `Back Office actions are unavailable for workflow status ${backOfficeEditState.workflowStatusCode}.`
+        : 'Back Office editability could not be confirmed for this application product.')));
 
   const openCreditReturnSection = useCallback(
     (stepId) => {
@@ -11225,7 +11614,6 @@ export default function CustomerVerification({
       setNewUploadRemarks('');
       setNewUploadError(null);
       setNewUploadSuccess('');
-      setViewingRemarksDoc(null);
       if (newDocFileInputRef.current) {
         newDocFileInputRef.current.value = '';
       }
@@ -11545,8 +11933,6 @@ export default function CustomerVerification({
   const applicantManualDocs = useMemo(() => {
     if (!verificationData) return [];
     const list = [];
-    const seenPaths = new Set();
-
     if (applicantKycRecord) {
       const docPathStr =
         applicantKycRecord.documentPath ||
@@ -11559,9 +11945,6 @@ export default function CustomerVerification({
         const paths = String(docPathStr).split(',').map((s) => s.trim()).filter(Boolean);
         paths.forEach((path, idx) => {
           const cleanPath = path.replace(/\\/g, '/');
-          if (seenPaths.has(cleanPath)) return;
-          seenPaths.add(cleanPath);
-
           const fileName = cleanPath.split('/').pop() || `Applicant_Doc_${idx + 1}`;
           const ext = fileName.split('.').pop()?.toLowerCase() || '';
           const isZip = ['zip', 'rar', '7z', 'tar', 'gz'].includes(ext);
@@ -11610,19 +11993,24 @@ export default function CustomerVerification({
       }
     }
 
-    // Check AgentCustomerDocument extra docs for any zip archives
+    // Agent ZIP archives are listed for review only: they are not ApplicationKYCDocuments manual
+    // slots, so they carry no manualDocumentIndex and cannot be rejected as one.
+    const seenPaths = new Set();
     const extraDocs = verificationData?.kycDocuments?.documents || [];
     extraDocs.forEach((doc) => {
-      if (!doc) return;
+      if (!doc || doc.source !== 'AgentCustomerDocument' || !doc.agentCustomerDocumentId) return;
       const fn = doc.fileName || doc.name || '';
-      const isZip = /\.zip$/i.test(fn) || /(zip|archive)/i.test(doc.documentTypeName || doc.name || '');
+      const isZip = agentDocumentCategory(doc.raw || doc) === 'ARCHIVE'
+        || /\.zip$/i.test(fn)
+        || /(zip|archive)/i.test(doc.documentTypeName || doc.name || '');
       if (isZip && fn && !seenPaths.has(fn)) {
         seenPaths.add(fn);
-        const docId = doc.agentCustomerDocumentId || doc.id;
+        const docId = doc.agentCustomerDocumentId;
         list.push({
-          id: docId || `agent_doc_${fn}`,
+          id: `agent_doc_${docId}`,
           agentCustomerDocumentId: docId,
-          manualDocumentIndex: 0,
+          manualDocumentIndex: null,
+          isAgentArchive: true,
           applicantSequence: 0,
           fileName: fn || 'Customer_Documents_Bundle.zip',
           path: doc.filePath || fn,
@@ -11647,7 +12035,6 @@ export default function CustomerVerification({
     const map = {};
     coApplicants.forEach((co) => {
       const list = [];
-      const seenPaths = new Set();
       const kyc = co.kycRecord;
       const coSeq = co.sequence !== undefined ? Number(co.sequence) : (co.number !== undefined ? Number(co.number) : (co.index + 1));
       if (kyc) {
@@ -11662,9 +12049,6 @@ export default function CustomerVerification({
           const paths = String(docPathStr).split(',').map((s) => s.trim()).filter(Boolean);
           paths.forEach((path, idx) => {
             const cleanPath = path.replace(/\\/g, '/');
-            if (seenPaths.has(cleanPath)) return;
-            seenPaths.add(cleanPath);
-
             const fileName = cleanPath.split('/').pop() || `CoApplicant_${co.number}_Doc_${idx + 1}`;
             const ext = fileName.split('.').pop()?.toLowerCase() || '';
             const isZip = ['zip', 'rar', '7z', 'tar', 'gz'].includes(ext);
@@ -11807,6 +12191,7 @@ export default function CustomerVerification({
       isNotRequired: profileApplicability.isNotRequired,
       rejection: profileRej,
       comparison: docPreviews.profile?.comparison || null,
+      retrievalError: docPreviews.profile?.error || (!canonicalProfilePath ? customerDocsError : null),
       kycId: applicantKycId,
       isCoApplicant: false,
       applicantSequence: 0,
@@ -11854,6 +12239,7 @@ export default function CustomerVerification({
       isNotRequired: aadhaarApplicability.isNotRequired,
       rejection: aadhaarRej,
       comparison: docPreviews.aadhaar?.comparison || null,
+      retrievalError: docPreviews.aadhaar?.error || (!canonicalAadhaarPath ? customerDocsError : null),
       kycId: applicantKycId,
       isCoApplicant: false,
       applicantSequence: 0,
@@ -11901,6 +12287,7 @@ export default function CustomerVerification({
       isNotRequired: panApplicability.isNotRequired,
       rejection: panRej,
       comparison: docPreviews.pan?.comparison || null,
+      retrievalError: docPreviews.pan?.error || (!canonicalPanPath ? customerDocsError : null),
       kycId: applicantKycId,
       isCoApplicant: false,
       applicantSequence: 0,
@@ -11949,6 +12336,7 @@ export default function CustomerVerification({
       isNotRequired: salaryApplicability.isNotRequired,
       rejection: salaryRej,
       comparison: applicantFinancialDocs.salarySlip?.comparison || null,
+      retrievalError: applicantFinancialDocs.salarySlip?.error || null,
       kycId: null,
       isCoApplicant: false,
       applicantSequence: 0,
@@ -11997,6 +12385,7 @@ export default function CustomerVerification({
       isNotRequired: bankApplicability.isNotRequired,
       rejection: bankRej,
       comparison: applicantFinancialDocs.bankStatement?.comparison || null,
+      retrievalError: applicantFinancialDocs.bankStatement?.error || null,
       kycId: null,
       isCoApplicant: false,
       applicantSequence: 0,
@@ -12039,6 +12428,7 @@ export default function CustomerVerification({
       isNotRequired: false,
       rejection: zipRej,
       comparison: docPreviews.zip?.comparison || null,
+      retrievalError: customerDocsError || verificationData?.kycDocuments?.documentsError || null,
       kycId: applicantKycId,
       isCoApplicant: false,
       applicantSequence: 0,
@@ -12050,6 +12440,8 @@ export default function CustomerVerification({
     return makeUploadedRowsVerifiable(rows);
   }, [
     getActiveRejectionForApplicant,
+    customerDocsError,
+    verificationData?.kycDocuments?.documentsError,
     docPreviews,
     stepVerifications,
     hasUnresolvedRejectionForStep,
@@ -12298,6 +12690,7 @@ export default function CustomerVerification({
       isNotRequired: salApplicability.isNotRequired,
       rejection: salRej,
       comparison: coFin.salarySlip?.comparison || null,
+      retrievalError: coFin.salarySlip?.error || null,
       kycId: null,
       isCoApplicant: true,
       applicantSequence: coSeq,
@@ -12347,6 +12740,7 @@ export default function CustomerVerification({
       isNotRequired: bankApplicability.isNotRequired,
       rejection: bankRej,
       comparison: coFin.bankStatement?.comparison || null,
+      retrievalError: coFin.bankStatement?.error || null,
       kycId: null,
       isCoApplicant: true,
       applicantSequence: coSeq,
@@ -12474,7 +12868,7 @@ export default function CustomerVerification({
       fileName: row.fileName,
       fileSize: row.fileSize,
       uploadDate: row.uploadDate,
-      comparison: row.comparison,
+       comparison: isCreditManagerView ? row.comparison : null,
       rejectionId: row.rejection?.backOfficeDocumentRejectionId || row.rejection?.id || row.rejection?.agentCustomerRejectionId,
       rejection: row.rejection,
       stepLabel: `${row.isCoApplicant ? `Co-Applicant ${row.coNumber || selectedCoApplicantIndex + 1}` : 'Applicant'} ${row.docType}`,
@@ -12489,7 +12883,7 @@ export default function CustomerVerification({
       isVerified: row.isVerified,
       status: row.status,
     });
-  }, [handleOpenPreviewModal, selectedCoApplicantIndex, selectedCoApplicant, applicantName]);
+  }, [handleOpenPreviewModal, selectedCoApplicantIndex, selectedCoApplicant, applicantName, isCreditManagerView]);
 
   const handleRowDownload = useCallback((row) => {
     if (!row.hasFile) return;
@@ -12500,26 +12894,11 @@ export default function CustomerVerification({
     }
   }, [handleDownloadFile, handleDownloadManualDoc]);
 
-  const handleRowReturn = useCallback((row) => {
-    if (!row || !row.hasFile) return;
-    const isIdentity = ['PROFILE_IMAGE', 'AADHAAR', 'PAN'].includes(row.stepCode);
-    if (isIdentity && !row.hasFile) return;
-    const label = `${row.isCoApplicant ? `Co-Applicant ${row.coNumber || selectedCoApplicantIndex + 1}` : 'Applicant'} ${row.docType}`;
-    handleOpenRejectConfirm(
-      row.stepNum,
-      label,
-      row.kycId,
-      row.isCoApplicant,
-      row.applicantSequence,
-      row.documentTypeId,
-      row.rejectedDocumentType
-    );
-  }, [selectedCoApplicantIndex, handleOpenRejectConfirm]);
-
   const handleToggleRowVerification = useCallback(async (row) => {
     if (isBackOffice && !isBackOfficeEditable) return;
     if (!row || !row.hasFile || row.isNotRequired || row.status === 'Not Required') return;
     if (row.status === 'Returned to RM' || row.status === 'Returned') return;
+    if (row.retrievalError) return;
 
     const seq =
       row.applicantSequence !== undefined && row.applicantSequence !== null && !isNaN(Number(row.applicantSequence))
@@ -13618,6 +13997,23 @@ export default function CustomerVerification({
                     </div>
                   </div>
 
+                  {customerDocsError && !isCustomerDocsLoading && (
+                    <div className="bo-cv-assess-error-box" role="alert">
+                      <div className="bo-cv-assess-error-msg">
+                        {AlertTriangleIcon && <AlertTriangleIcon size={16} />}
+                        <span>{customerDocsError} Affected documents cannot be verified until they load.</span>
+                      </div>
+                      <button
+                        type="button"
+                        className="bo-btn bo-btn--outline bo-btn--sm"
+                        onClick={() => fetchAllCustomerDocs()}
+                      >
+                        {RefreshCwIcon && <RefreshCwIcon size={12} />}
+                        <span>Retry</span>
+                      </button>
+                    </div>
+                  )}
+
                   <div className="bo-cv-doc-table-wrapper">
                     <table className="bo-cv-doc-table">
                       <thead>
@@ -13633,13 +14029,14 @@ export default function CustomerVerification({
                       </thead>
                       <tbody>
                         {applicantDocRows
-                          .filter((row) => row.hasFile)
+                          .filter((row) => row.hasFile || row.retrievalError)
                           .map((row, idx) => {
                           const IconComp = row.icon;
                           const isThisRowSaving = savingVerificationKey === `${row.applicantSequence || 0}_${row.stepCode}`;
                           const isCheckboxDisabled =
                             !isSectionEditable ||
                             !row.hasFile ||
+                            Boolean(row.retrievalError) ||
                             row.isNotRequired ||
                             row.status === 'Not Required' ||
                             row.status === 'Returned to RM' ||
@@ -13696,7 +14093,7 @@ export default function CustomerVerification({
                                       <>
                                         {row.fileSize && <span>{formatFileSize(row.fileSize)}</span>}
                                         {row.fileSize && row.uploadDate && <span>•</span>}
-                                        {row.uploadDate && <span>{formatUploadDate(row.uploadDate)}</span>}
+                                        {row.uploadDate && <span>{formatUploadDate(row.uploadDate)}</span>}{row.retrievalError && <span className="bo-cv-doc-meta-empty" role="alert">{row.retrievalError}</span>}
                                         {!row.fileSize && !row.uploadDate && (
                                           <span className="bo-cv-doc-meta-empty">{row.isNotRequired ? 'Not required' : row.hasFile ? 'Uploaded' : 'Not available'}</span>
                                         )}
@@ -13761,23 +14158,6 @@ export default function CustomerVerification({
                                     onClick={() => handleRowDownload(row)}
                                   >
                                     {DownloadIcon ? <DownloadIcon size={14} /> : <span>⬇</span>}
-                                  </button>
-                                  <button
-                                    type="button"
-                                    className="bo-cv-doc-action-btn bo-cv-doc-action-btn--return"
-                                    title={
-                                      row.isNotRequired
-                                        ? 'Document not required'
-                                        : !row.hasFile
-                                        ? (['PROFILE_IMAGE', 'AADHAAR', 'PAN'].includes(row.stepCode)
-                                            ? 'Identity document file is not available for return.'
-                                            : 'Document not available')
-                                        : 'Return document to RM'
-                                    }
-                                    disabled={!isSectionEditable || !row.hasFile || row.isNotRequired}
-                                    onClick={() => handleRowReturn(row)}
-                                  >
-                                    {RotateCcwIcon ? <RotateCcwIcon size={14} /> : <span>↩</span>}
                                   </button>
                                 </div>
                               </td>
@@ -13860,13 +14240,14 @@ export default function CustomerVerification({
                         </thead>
                         <tbody>
                           {coApplicantDocRows
-                            .filter((row) => row.hasFile)
+                            .filter((row) => row.hasFile || row.retrievalError)
                             .map((row, idx) => {
                             const IconComp = row.icon;
                             const isThisRowSaving = savingVerificationKey === `${row.applicantSequence}_${row.stepCode}`;
                             const isCheckboxDisabled =
                               !isSectionEditable ||
                               !row.hasFile ||
+                              Boolean(row.retrievalError) ||
                               row.isNotRequired ||
                               row.status === 'Not Required' ||
                               row.status === 'Returned to RM' ||
@@ -13923,7 +14304,7 @@ export default function CustomerVerification({
                                         <>
                                           {row.fileSize && <span>{formatFileSize(row.fileSize)}</span>}
                                           {row.fileSize && row.uploadDate && <span>•</span>}
-                                          {row.uploadDate && <span>{formatUploadDate(row.uploadDate)}</span>}
+                                          {row.uploadDate && <span>{formatUploadDate(row.uploadDate)}</span>}{row.retrievalError && <span className="bo-cv-doc-meta-empty" role="alert">{row.retrievalError}</span>}
                                           {!row.fileSize && !row.uploadDate && (
                                             <span className="bo-cv-doc-meta-empty">{row.isNotRequired ? 'Not required' : row.hasFile ? 'Uploaded' : 'Not available'}</span>
                                           )}
@@ -13988,23 +14369,6 @@ export default function CustomerVerification({
                                       onClick={() => handleRowDownload(row)}
                                     >
                                       {DownloadIcon ? <DownloadIcon size={14} /> : <span>⬇</span>}
-                                    </button>
-                                    <button
-                                      type="button"
-                                      className="bo-cv-doc-action-btn bo-cv-doc-action-btn--return"
-                                      title={
-                                        row.isNotRequired
-                                          ? 'Document not required'
-                                          : !row.hasFile
-                                          ? (['PROFILE_IMAGE', 'AADHAAR', 'PAN'].includes(row.stepCode)
-                                              ? 'Identity document file is not available for return.'
-                                              : 'Document not available')
-                                          : 'Return document to RM'
-                                      }
-                                      disabled={!isSectionEditable || !row.hasFile || row.isNotRequired}
-                                      onClick={() => handleRowReturn(row)}
-                                    >
-                                      {RotateCcwIcon ? <RotateCcwIcon size={14} /> : <span>↩</span>}
                                     </button>
                                   </div>
                                 </td>
@@ -14366,21 +14730,7 @@ export default function CustomerVerification({
                                             {EyeIcon && <EyeIcon size={14} />}
                                           </button>
 
-                                          {/* 2. Remarks (Read-Only Modal) */}
-                                          <button
-                                            type="button"
-                                            className="bo-btn bo-btn--outline bo-btn--sm bo-btn--icon bo-cv-action-btn"
-                                            onClick={() => setViewingRemarksDoc({
-                                              documentTitle: displayFileName,
-                                              remarks: doc.remarks || 'No remarks recorded for this document.',
-                                            })}
-                                            title="View Remarks"
-                                            aria-label="View Remarks"
-                                          >
-                                            {MessageSquareIcon && <MessageSquareIcon size={14} />}
-                                          </button>
-
-                                          {/* 3. Download */}
+                                          {/* 2. Download */}
                                           <button
                                             type="button"
                                             className="bo-btn bo-btn--outline bo-btn--sm bo-btn--icon bo-cv-action-btn"
@@ -14391,39 +14741,6 @@ export default function CustomerVerification({
                                             {DownloadIcon && <DownloadIcon size={14} />}
                                           </button>
 
-                                          {/* 4. Replace */}
-                                          {isSectionEditable && (
-                                            <label
-                                              htmlFor={`bo-cv-table-replace-${doc.backOfficeApplicationDocumentId || idx}`}
-                                              className="bo-btn bo-btn--outline bo-btn--sm bo-btn--icon bo-btn--replace bo-cv-action-btn"
-                                              title="Replace Document"
-                                              aria-label="Replace Document"
-                                            >
-                                              <input
-                                                type="file"
-                                                id={`bo-cv-table-replace-${doc.backOfficeApplicationDocumentId || idx}`}
-                                                className="bo-cv-file-input"
-                                                accept=".pdf,.doc,.docx,.jpg,.jpeg,.png,.webp"
-                                                onChange={(e) => handleTableReplaceDocument(e, doc)}
-                                                style={{ display: 'none' }}
-                                                disabled={isSavingNewDoc || !isSectionEditable}
-                                              />
-                                              {RefreshCwIcon && <RefreshCwIcon size={14} />}
-                                            </label>
-                                          )}
-
-                                          {/* 5. Delete */}
-                                          {isSectionEditable && (
-                                            <button
-                                              type="button"
-                                              className="bo-btn bo-btn--outline-danger bo-btn--sm bo-btn--icon bo-cv-action-btn"
-                                              onClick={() => handleDeleteBackOfficeDocument(doc.documentType, docState, rowSetter)}
-                                              title="Delete Document"
-                                              aria-label="Delete Document"
-                                            >
-                                              {Trash2Icon && <Trash2Icon size={14} />}
-                                            </button>
-                                          )}
                                         </div>
                                       </td>
                                     </tr>
@@ -14435,55 +14752,6 @@ export default function CustomerVerification({
                         </div>
                       </div>
 
-                      {/* Read-Only Remarks Viewer Modal */}
-                      {viewingRemarksDoc && (
-                        <div
-                          className="bo-cv-remarks-modal-overlay"
-                          onClick={() => setViewingRemarksDoc(null)}
-                        >
-                          <div
-                            className="bo-cv-remarks-modal-box"
-                            onClick={(e) => e.stopPropagation()}
-                          >
-                            <div className="bo-cv-remarks-modal-header">
-                              <div className="bo-cv-remarks-modal-title-wrap">
-                                <span className="bo-cv-remarks-modal-icon">
-                                  {MessageSquareIcon && <MessageSquareIcon size={18} />}
-                                </span>
-                                <div>
-                                  <h4 className="bo-cv-remarks-modal-title">Document Remarks</h4>
-                                  <span className="bo-cv-remarks-modal-docname" title={viewingRemarksDoc.documentTitle}>
-                                    {viewingRemarksDoc.documentTitle}
-                                  </span>
-                                </div>
-                              </div>
-                              <button
-                                type="button"
-                                className="bo-btn bo-btn--icon bo-cv-remarks-modal-close"
-                                onClick={() => setViewingRemarksDoc(null)}
-                                aria-label="Close remarks modal"
-                              >
-                                {XIcon && <XIcon size={18} />}
-                              </button>
-                            </div>
-                            <div className="bo-cv-remarks-modal-body">
-                              <label className="bo-cv-remarks-modal-label">Saved Remarks:</label>
-                              <div className="bo-cv-remarks-modal-content">
-                                {viewingRemarksDoc.remarks}
-                              </div>
-                            </div>
-                            <div className="bo-cv-remarks-modal-footer">
-                              <button
-                                type="button"
-                                className="bo-btn bo-btn--outline bo-btn--sm"
-                                onClick={() => setViewingRemarksDoc(null)}
-                              >
-                                Close
-                              </button>
-                            </div>
-                          </div>
-                        </div>
-                      )}
                     </div>
                   );
                 })()}
@@ -20266,10 +20534,34 @@ export default function CustomerVerification({
                 <div className="bo-cv-step-header-left">
                   <div className="bo-cv-step-badge-num">13</div>
                   <div>
-                    <h2 className="bo-cv-step-panel-title">Final Application Action &amp; Disposition</h2>
+                    <h2 className="bo-cv-step-panel-title">Final Action</h2>
                   </div>
                 </div>
-                <span className="bo-cv-step-tag-pill">Step 13 of 13</span>
+                <div className="bo-cv-step-header-right bo-cv-final-header-actions">
+                  {isBackOfficeEditable && ['BO_VERIFICATION_PENDING', 'RETURNED_TO_BO_CORRECTION_PENDING'].includes(workflowStatusCode) && (
+                    <button
+                      type="button"
+                      className="bo-cv-start-verification-trigger"
+                      onClick={handleStartBackOfficeVerification}
+                      disabled={isStartingBackOfficeVerification}
+                    >
+                      {isStartingBackOfficeVerification ? 'Starting...' : 'Start Verification'}
+                    </button>
+                  )}
+                  <button
+                    type="button"
+                    className="bo-cv-history-trigger"
+                    onClick={() => {
+                      setWorkflowHistoryModalOpen(true);
+                      if (!workflowHistory.length && !isFetchingWorkflowHistory) fetchWorkflowHistory();
+                    }}
+                    aria-label="Open application workflow history"
+                  >
+                    {HistoryIcon && <HistoryIcon size={14} />}
+                    <span>History</span>
+                  </button>
+                  <span className="bo-cv-step-tag-pill">Step 13 of 13</span>
+                </div>
               </div>
 
               {/* Action Feedback Banner */}
@@ -20303,265 +20595,90 @@ export default function CustomerVerification({
               {!isCreditManagerView && (
                 <div className="bo-cv-readiness-summary-card">
                   <div className="bo-cv-readiness-head">
-                    <div>
-                      <h3 className="bo-cv-readiness-title">
-                        Underwriting &amp; Verification Readiness Assessment
-                      </h3>
+                    <h3 className="bo-cv-readiness-title">Underwriting Readiness</h3>
+                    <button
+                      type="button"
+                      className="bo-cv-readiness-btn-refresh"
+                      onClick={evaluateStep13Readiness}
+                      disabled={step13Readiness.isEvaluating}
+                    >
+                      {RefreshCwIcon && <RefreshCwIcon size={12} className={step13Readiness.isEvaluating ? 'bo-spin' : ''} />}
+                      <span>{step13Readiness.isEvaluating ? 'Re-evaluating...' : 'Refresh Status'}</span>
+                    </button>
+                  </div>
+
+                  <div className="bo-cv-readiness-summary-grid" aria-label="Underwriting readiness summary">
+                    <div className="bo-cv-readiness-summary-card-item">
+                      <span>Required Checks</span>
+                      <strong>{readinessIsLoading ? 'Loading' : (requiredChecksPendingCount ?? 'Unavailable')}</strong>
+                      <small>Pending</small>
                     </div>
-                    <div style={{ display: 'flex', alignItems: 'center', gap: '8px' }}>
-                      <button
-                        type="button"
-                        className="bo-cv-readiness-btn-refresh"
-                        onClick={evaluateStep13Readiness}
-                        disabled={step13Readiness.isEvaluating}
-                      >
-                        {RefreshCwIcon && <RefreshCwIcon size={12} className={step13Readiness.isEvaluating ? 'bo-spin' : ''} />}
-                        <span>{step13Readiness.isEvaluating ? 'Re-evaluating...' : 'Refresh Status'}</span>
-                      </button>
-                      <span
-                        className={`bo-cv-readiness-status-badge ${
-                          step13Readiness.isReady
-                            ? 'bo-cv-readiness-status-badge--ready'
-                            : 'bo-cv-readiness-status-badge--progress'
-                        }`}
-                      >
-                        {step13Readiness.isReady ? (
-                          <>✓ Underwriting Complete &amp; Credit Ready</>
-                        ) : (
-                          <>⏳ Underwriting In Progress</>
-                        )}
-                      </span>
+                    <div className="bo-cv-readiness-summary-card-item">
+                      <span>KYC Documents</span>
+                      <strong>{readinessIsLoading ? 'Loading' : (kycVerifiedCount ?? 'Unavailable')}</strong>
+                      <small>Verified</small>
+                    </div>
+                    <div className="bo-cv-readiness-summary-card-item">
+                      <span>Open Returns</span>
+                      <strong>{openReturnsCount ?? 'Loading'}</strong>
+                      <small>Unresolved</small>
                     </div>
                   </div>
 
-                  {/* Readiness Criteria Grid (3 col desktop, 2 col tablet, 1 col mobile) */}
-                  <div className="bo-cv-readiness-grid">
-                    <div className="bo-cv-readiness-item">
-                      <div className="bo-cv-readiness-label">KYC Document Matrix</div>
-                      <div className="bo-cv-readiness-data-row">
-                        <strong className="bo-cv-readiness-val">
-                          {step13Readiness.stepVerifsCount} Verified
-                        </strong>
-                        <span className="bo-cv-readiness-status" style={{ color: '#64748b' }}>
-                          Info only
+                  <div className="bo-cv-readiness-requirements" aria-label="Verification requirements">
+                    {step13RequirementCards.map((requirement) => (
+                      <div key={requirement.code} className="bo-cv-readiness-requirement-card">
+                        <span className="bo-cv-readiness-requirement-name">{requirement.label}</span>
+                        <span className={`bo-cv-readiness-requirement-status bo-cv-readiness-requirement-status--${requirement.status.key}`}>
+                          {requirement.status.label}
                         </span>
                       </div>
-                    </div>
-
-                    {Array.isArray(step13Readiness.checks) && step13Readiness.checks.length > 0 ? (
-                      step13Readiness.checks
-                        .filter((c) => String(c?.code || '').toUpperCase() !== 'STATUS')
-                        .map((check) => {
-                          const code = String(check?.code || '').toUpperCase();
-                          const isPassed = Boolean(check?.passed);
-                          const isRejection = code === 'DOCUMENT_REJECTIONS' || code === 'CREDIT_RETURN_ITEMS';
-                          const statusColor = isPassed ? '#16a34a' : (isRejection ? '#dc2626' : '#ea580c');
-                          const valueText = check?.detail
-                            ? check.detail
-                            : isRejection
-                            ? `${Number(check?.count) || 0} Unresolved`
-                            : (isPassed ? 'Completed' : 'Pending');
-                          return (
-                            <div key={check.code || check.label} className="bo-cv-readiness-item">
-                              <div className="bo-cv-readiness-label">{check.label || check.code}</div>
-                              <div className="bo-cv-readiness-data-row">
-                                <strong className="bo-cv-readiness-val">{valueText}</strong>
-                                <span className="bo-cv-readiness-status" style={{ color: statusColor }}>
-                                  {isPassed ? '✓ Ready' : (isRejection ? 'Must Resolve' : 'Pending')}
-                                </span>
-                              </div>
-                            </div>
-                          );
-                        })
-                    ) : (
-                      <>
-                        <div className="bo-cv-readiness-item">
-                          <div className="bo-cv-readiness-label">CIBIL / Credit Bureau</div>
-                          <div className="bo-cv-readiness-data-row">
-                            <strong className="bo-cv-readiness-val">
-                              {step13Readiness.hasCibil ? 'Available' : 'Missing'}
-                            </strong>
-                            <span
-                              className="bo-cv-readiness-status"
-                              style={{ color: step13Readiness.hasCibil ? '#16a34a' : '#ea580c' }}
-                            >
-                              {step13Readiness.hasCibil ? '✓ Ready' : 'Pending'}
-                            </span>
-                          </div>
-                        </div>
-
-                        <div className="bo-cv-readiness-item">
-                          <div className="bo-cv-readiness-label">Eligibility Assessment</div>
-                          <div className="bo-cv-readiness-data-row">
-                            <strong className="bo-cv-readiness-val">
-                              {step13Readiness.hasEligibility ? 'Calculated' : 'Pending'}
-                            </strong>
-                            <span
-                              className="bo-cv-readiness-status"
-                              style={{ color: step13Readiness.hasEligibility ? '#16a34a' : '#ea580c' }}
-                            >
-                              {step13Readiness.hasEligibility ? '✓ Complete' : 'Pending'}
-                            </span>
-                          </div>
-                        </div>
-
-                        <div className="bo-cv-readiness-item">
-                          <div className="bo-cv-readiness-label">Document Rejections</div>
-                          <div className="bo-cv-readiness-data-row">
-                            <strong className="bo-cv-readiness-val">
-                              {step13Readiness.unresolvedRejectionsCount} Unresolved
-                            </strong>
-                            <span
-                              className="bo-cv-readiness-status"
-                              style={{ color: step13Readiness.unresolvedRejectionsCount === 0 ? '#16a34a' : '#dc2626' }}
-                            >
-                              {step13Readiness.unresolvedRejectionsCount === 0 ? '✓ None Active' : 'Must Resolve'}
-                            </span>
-                          </div>
-                        </div>
-                      </>
-                    )}
+                    ))}
                   </div>
                 </div>
               )}
 
-              {isBackOfficeEditable && ['BO_VERIFICATION_PENDING', 'RETURNED_TO_BO_CORRECTION_PENDING'].includes(workflowStatusCode) && (
-                <div className="bo-cv-action-feedback-banner bo-cv-action-feedback-banner--info" style={{ marginBottom: '20px' }}>
-                  <span>
-                    {workflowStatusName || 'Back Office verification is pending.'}
-                    {workflowReason ? ` Reason: ${workflowReason}` : ''}
-                  </span>
-                  <button
-                    type="button"
-                    className="bo-cv-btn-action bo-cv-btn-action--send-active"
-                    onClick={handleStartBackOfficeVerification}
-                    disabled={isStartingBackOfficeVerification}
-                  >
-                    {isStartingBackOfficeVerification ? 'Starting Verification...' : 'Start Back Office Verification'}
-                  </button>
-                </div>
-              )}
-
-              {isBackOffice && workflowStatusCode === 'BO_VERIFICATION_IN_PROGRESS' && (
-                <div className="bo-cv-action-feedback-banner bo-cv-action-feedback-banner--info" style={{ marginBottom: '20px' }}>
-                  <span>{workflowStatusName || 'Back Office Verification In Progress'}</span>
-                </div>
-              )}
-
-              {/* Dual Action Cards (Credit Manager view renders its own decision panel instead) */}
+              {/* Footer actions (Credit Manager view renders its own decision panel instead) */}
               {!isReadOnlyView && (isCreditManagerView ? (
                 <div style={{ marginBottom: '20px' }}>{finalActionsSlot}</div>
               ) : permissionsLoading || finalActionDataLoading ? (
                 <p className="bo-cv-action-card-desc" style={{ marginBottom: '20px' }}>
                   Checking application workflow permissions...
                 </p>
-              ) : !canRenderBackOfficeWorkflowActions ? null
+              ) : !canRenderBackOfficeWorkflowActions ? (
+                <div style={{ marginBottom: '20px' }}>
+                  <p className="bo-cv-action-card-desc">
+                    {backOfficeEditStateUnavailableMessage}
+                  </p>
+                  {backOfficeEditState.error && (
+                    <button
+                      type="button"
+                      className="bo-cv-btn-action bo-cv-btn-action--send-active"
+                      onClick={() => setBackOfficeEditStateRetry((value) => value + 1)}
+                      disabled={backOfficeEditState.loading}
+                    >
+                      Retry workflow permissions
+                    </button>
+                  )}
+                </div>
+              )
               : !canApproveVerification ? (
                 <p className="bo-cv-action-card-desc" style={{ marginBottom: '20px' }}>
                   Your role can review this application but can&apos;t return it to the RM or send it to the Credit Manager.
                 </p>
               ) : (
-              <div className="bo-cv-actions-grid">
-                {/* Card 1: Return to RM */}
-                <div className="bo-cv-action-card bo-cv-action-card--return">
-                  <div>
-                    <div className="bo-cv-action-card-header">
-                      <div
-                        className="bo-cv-action-card-icon"
-                        style={{ backgroundColor: '#fef3c7', color: '#d97706' }}
-                      >
-                        {RotateCcwIcon ? <RotateCcwIcon size={16} /> : <span>↩</span>}
-                      </div>
-                      <h4 className="bo-cv-action-card-title" style={{ color: '#92400e' }}>
-                        Return Application to RM
-                      </h4>
-                    </div>
-                    <p className="bo-cv-action-card-desc">
-                      Return for corrections. Remarks required.
-                    </p>
-                  </div>
-
+              <div className="bo-cv-step13-actions-footer">
                   <button
                     type="button"
                     className="bo-cv-btn-action bo-cv-btn-action--return"
                     onClick={handleOpenReturnToRmModal}
                   >
                     {RotateCcwIcon ? <RotateCcwIcon size={15} /> : <span>↩</span>}
-                    <span>Return to Relationship Manager</span>
+                    <span>Return to RM</span>
                   </button>
-                </div>
-
-                {/* Card 2: Send to Credit Manager */}
-                <div
-                  className={`bo-cv-action-card ${
-                    step13Readiness.isReady ? 'bo-cv-action-card--send-ready' : 'bo-cv-action-card--send'
-                  }`}
-                >
-                  <div>
-                    <div className="bo-cv-action-card-header">
-                      <div
-                        className="bo-cv-action-card-icon"
-                        style={{
-                          backgroundColor: step13Readiness.isReady ? '#dcfce7' : '#f1f5f9',
-                          color: step13Readiness.isReady ? '#16a34a' : '#64748b',
-                        }}
-                      >
-                        {SendIcon ? <SendIcon size={16} /> : <span>➤</span>}
-                      </div>
-                      <h4
-                        className="bo-cv-action-card-title"
-                        style={{ color: step13Readiness.isReady ? '#14532d' : '#334155' }}
-                      >
-                        {hasResolvedCreditReturns || openCreditReturnCount > 0
-                          ? 'Resubmit to Credit Manager'
-                          : 'Send to Credit Manager'}
-                      </h4>
-                    </div>
-                    <p className="bo-cv-action-card-desc">
-                      Forward for credit assessment.
-                    </p>
-                    {!step13Readiness.isReady && (
-                      <div className="bo-cv-action-warning">
-                        {AlertTriangleIcon ? <AlertTriangleIcon size={13} /> : <span>⚠</span>}
-                        <span>Cannot submit: Complete required underwriting steps before forwarding.</span>
-                      </div>
-                    )}
-                    {!step13Readiness.isReady && step13Readiness.failedChecks.length > 0 && (
-                      <ul className="bo-cv-readiness-gaps">
-                        {describeFailedChecks(step13Readiness.failedChecks).map((gap) => (
-                          <li key={gap}>{gap}</li>
-                        ))}
-                      </ul>
-                    )}
-                    {openCreditReturnCount > 0 && (
-                      <div className="crp-strip" style={{ marginBottom: '12px' }}>
-                        <div className="crp-strip-head" style={{ marginBottom: creditReturnAttention.length ? '8px' : 0 }}>
-                          <span className="crp-indicator" aria-hidden="true" />
-                          <strong>
-                            {openCreditReturnCount} item{openCreditReturnCount === 1 ? '' : 's'} returned by the Credit Manager must be resolved before resubmitting.
-                          </strong>
-                        </div>
-                        <div className="crp-strip-sections">
-                          {creditReturnAttention.map((section) => (
-                            <button
-                              key={section.stepId}
-                              type="button"
-                              className="crp-strip-btn"
-                              onClick={() => openCreditReturnSection(section.stepId)}
-                            >
-                              <span className="crp-strip-num">{section.visibleNum}</span>
-                              <span>{section.sectionName}</span>
-                              <span className="crp-strip-count">{section.count}</span>
-                            </button>
-                          ))}
-                        </div>
-                      </div>
-                    )}
-                  </div>
-
                   <button
                     type="button"
-                    className={`bo-cv-btn-action ${
+                    className={`bo-cv-btn-action bo-cv-btn-action--send ${
                       canSendToCreditManager
                         ? 'bo-cv-btn-action--send-active'
                         : 'bo-cv-btn-action--disabled'
@@ -20572,16 +20689,24 @@ export default function CustomerVerification({
                     {CheckCircleIcon ? <CheckCircleIcon size={15} /> : <span>✓</span>}
                     <span>{hasResolvedCreditReturns ? 'Resubmit to Credit Manager' : 'Send to Credit Manager'}</span>
                   </button>
-                </div>
               </div>
               ))}
 
-              {/* Workflow History Section */}
-              <div className="bo-cv-history-card">
+              {/* Workflow history is available from the compact History popup in the header. */}
+              {workflowHistoryModalOpen && (
+              <div
+                className="bo-cv-history-backdrop"
+                role="dialog"
+                aria-modal="true"
+                aria-labelledby="bo-cv-workflow-history-title"
+                onClick={(event) => {
+                  if (event.target === event.currentTarget) setWorkflowHistoryModalOpen(false);
+                }}
+              >
+              <div className="bo-cv-history-card bo-cv-history-modal" onClick={(event) => event.stopPropagation()}>
                 <div className="bo-cv-history-head">
-                  <h3 className="bo-cv-history-title">
-                    Application Workflow History &amp; Audit Trail
-                  </h3>
+                  <h3 id="bo-cv-workflow-history-title" className="bo-cv-history-title">Application Workflow History</h3>
+                  <div className="bo-cv-history-head-actions">
                   <button
                     type="button"
                     className="bo-cv-readiness-btn-refresh"
@@ -20591,6 +20716,15 @@ export default function CustomerVerification({
                     {RefreshCwIcon && <RefreshCwIcon size={12} className={isFetchingWorkflowHistory ? 'bo-spin' : ''} />}
                     <span>{isFetchingWorkflowHistory ? 'Refreshing...' : 'Refresh History'}</span>
                   </button>
+                    <button
+                      type="button"
+                      className="bo-cv-history-close"
+                      onClick={() => setWorkflowHistoryModalOpen(false)}
+                      aria-label="Close application workflow history"
+                    >
+                      {XIcon ? <XIcon size={16} /> : <span>×</span>}
+                    </button>
+                  </div>
                 </div>
 
                 {workflowHistoryError && (
@@ -20604,102 +20738,114 @@ export default function CustomerVerification({
                     Loading workflow transition logs...
                   </div>
                 ) : (() => {
-                  const visibleWorkflowHistory = workflowHistory.filter((item) => {
-                    const roleVal = String(item.performedByRole || item.PerformedByRole || '').trim().toLowerCase();
-                    return roleVal !== 'agent';
-                  });
-                  return visibleWorkflowHistory.length === 0 ? (
-                  <div style={{ textAlign: 'center', padding: '24px 16px', border: '1px dashed #cbd5e1', borderRadius: '7px', color: '#64748b' }}>
-                    <div style={{ fontSize: '1.2rem', marginBottom: '4px' }}>📋</div>
-                    <strong style={{ fontSize: '0.86rem', color: '#334155' }}>No Previous Workflow Transitions</strong>
-                    <p style={{ margin: '3px 0 0', fontSize: '0.78rem' }}>
-                      This application has not undergone any returns or handoffs yet. Actions taken above will appear here in chronological order.
-                    </p>
-                  </div>
-                ) : (
-                  <div className="bo-cv-audit-list">
-                    {visibleWorkflowHistory.map((item, idx) => {
-                      const actionType = String(item.actionType || item.ActionType || '').toLowerCase();
-                      const isReturn = actionType.includes('return') || item.nextStatus === 6;
-                      const isCredit = actionType.includes('credit') || item.nextStatus === 3;
-                      const isResubmit = actionType.includes('resubmit') || item.nextStatus === 2;
-                      const role = item.performedByRole || item.PerformedByRole || 'BackOffice';
-                      const actorId = item.performedByUserId || item.PerformedByUserId || item.performedByName || 'Operator';
-                      const normRole = String(role).trim().toLowerCase();
-                      const actorRoleKey = (normRole === 'rm' || normRole.includes('relationship'))
-                        ? 'rm'
-                        : normRole.includes('credit')
-                        ? 'credit'
-                        : (normRole.includes('backoffice') || normRole.includes('back_office') || normRole.includes('back office') || normRole.includes('operations'))
-                        ? 'backoffice'
-                        : '';
-                      const actorRecord = actorRoleKey ? (workflowActorDirectory[`${actorRoleKey}:${actorId}`] || {}) : {};
-                      const actorName = item.performedByName || item.PerformedByName ||
-                        actorRecord.fullName || actorRecord.FullName ||
-                        actorRecord.name || actorRecord.Name ||
-                        actorRecord.displayName || actorRecord.DisplayName ||
-                        actorRecord.backOfficeName || actorRecord.BackOfficeName ||
-                        actorRecord.creditManagerName || actorRecord.CreditManagerName ||
-                        actorRecord.rmName || actorRecord.RMName;
-                      const actorCode = item.performedByCode || item.PerformedByCode ||
-                        actorRecord.rmCode || actorRecord.RmCode ||
-                        actorRecord.backOfficeCode || actorRecord.BackOfficeCode ||
-                        actorRecord.creditManagerCode || actorRecord.CreditManagerCode ||
-                        actorRecord.code || actorRecord.Code ||
-                        actorRecord.employeeCode || actorRecord.EmployeeCode;
-                      const actorLabel = actorName && actorCode
-                        ? `${actorName} (${actorCode})`
-                        : actorName || actorCode || `ID: ${actorId}`;
-                      const remarks = item.remarks || item.Remarks || '—';
-                      const createdDate = item.createdDate || item.CreatedDate || item.createdAt || item.CreatedAt;
-
-                      const rowModifier = isReturn
-                        ? 'bo-cv-audit-row--return'
-                        : isCredit
-                        ? 'bo-cv-audit-row--credit'
-                        : isResubmit
-                        ? 'bo-cv-audit-row--resubmit'
-                        : '';
-
-                      const badgeModifier = isReturn
-                        ? 'bo-cv-audit-badge--return'
-                        : isCredit
-                        ? 'bo-cv-audit-badge--credit'
-                        : isResubmit
-                        ? 'bo-cv-audit-badge--resubmit'
-                        : '';
-
-                      return (
-                        <div
-                          key={item.workflowTransitionId || item.id || idx}
-                          className={`bo-cv-audit-row ${rowModifier}`}
-                        >
-                          <div className="bo-cv-audit-row-header">
-                            <div className="bo-cv-audit-row-meta">
-                              <span className={`bo-cv-audit-badge ${badgeModifier}`}>
-                                {WORKFLOW_ACTION_LABELS[item.actionType || item.ActionType] ||
-                                  (isReturn ? '↩ Returned to RM (2 → 6)' : isCredit ? '✓ Sent to Credit Manager (2 → 3)' : isResubmit ? '⚡ Resubmitted to BO (6 → 2)' : (item.actionType || 'Workflow Action'))}
-                              </span>
-                              <span className="bo-cv-audit-actor">
-                                by <strong>{role}</strong>: {actorLabel}
-                              </span>
-                            </div>
-                            <span className="bo-cv-audit-time">
-                              {createdDate ? new Date(createdDate).toLocaleString() : '—'}
-                            </span>
-                          </div>
-                          <div className="bo-cv-audit-remarks">
-                            <span className="bo-cv-audit-remarks-lbl">Remarks:</span>
-                            {remarks}
-                          </div>
-                        </div>
+                  const visibleWorkflowHistory = workflowHistory
+                    .map((item, index) => ({ item, index }))
+                    .filter(({ item }) => {
+                      const roleVal = String(item.performedByRole || item.PerformedByRole || '').trim().toLowerCase();
+                      return roleVal !== 'agent';
+                    })
+                    .sort((a, b) => {
+                      const getTimestamp = (entry) => Date.parse(
+                        entry?.createdDate
+                        || entry?.CreatedDate
+                        || entry?.createdAt
+                        || entry?.CreatedAt
+                        || ''
                       );
-                    })}
-                  </div>
-                );
+                      const aTime = getTimestamp(a.item);
+                      const bTime = getTimestamp(b.item);
+                      if (Number.isFinite(aTime) && Number.isFinite(bTime) && aTime !== bTime) return aTime - bTime;
+                      if (Number.isFinite(aTime) !== Number.isFinite(bTime)) return Number.isFinite(aTime) ? -1 : 1;
+
+                      const getEventId = (entry) => Number(
+                        entry?.workflowTransitionId
+                        ?? entry?.applicationWorkflowHistoryId
+                        ?? entry?.historyId
+                        ?? entry?.id
+                        ?? NaN
+                      );
+                      const aId = getEventId(a.item);
+                      const bId = getEventId(b.item);
+                      if (Number.isFinite(aId) && Number.isFinite(bId) && aId !== bId) return aId - bId;
+                      return a.index - b.index;
+                    });
+
+                  return visibleWorkflowHistory.length === 0 ? (
+                    <div className="bo-cv-history-empty">
+                      <div className="bo-cv-history-empty-icon">📋</div>
+                      <strong>No Previous Workflow Transitions</strong>
+                      <p>This application has not undergone any returns or handoffs yet.</p>
+                    </div>
+                  ) : (
+                    <div className="bo-cv-history-timeline">
+                      {visibleWorkflowHistory.map(({ item, index }) => {
+                        const actionType = item.actionType || item.ActionType || '';
+                        const tone = getWorkflowEventTone(actionType, item.nextStatus ?? item.NextStatus);
+                        const role = item.performedByRole || item.PerformedByRole || 'Officer';
+                        const actorId = item.performedByUserId || item.PerformedByUserId;
+                        const normRole = String(role).trim().toLowerCase();
+                        const actorRoleKey = (normRole === 'rm' || normRole.includes('relationship'))
+                          ? 'rm'
+                          : normRole.includes('credit')
+                          ? 'credit'
+                          : (normRole.includes('backoffice') || normRole.includes('back_office') || normRole.includes('back office') || normRole.includes('operations'))
+                          ? 'backoffice'
+                          : '';
+                        const actorRecord = actorRoleKey && actorId
+                          ? (workflowActorDirectory[`${actorRoleKey}:${actorId}`] || {})
+                          : {};
+                        const actorName = item.performedByName || item.PerformedByName ||
+                          actorRecord.fullName || actorRecord.FullName ||
+                          actorRecord.name || actorRecord.Name ||
+                          actorRecord.displayName || actorRecord.DisplayName ||
+                          actorRecord.backOfficeName || actorRecord.BackOfficeName ||
+                          actorRecord.creditManagerName || actorRecord.CreditManagerName ||
+                          actorRecord.rmName || actorRecord.RMName;
+                        const actorCode = item.performedByCode || item.PerformedByCode ||
+                          actorRecord.rmCode || actorRecord.RmCode ||
+                          actorRecord.backOfficeCode || actorRecord.BackOfficeCode ||
+                          actorRecord.creditManagerCode || actorRecord.CreditManagerCode ||
+                          actorRecord.code || actorRecord.Code ||
+                          actorRecord.employeeCode || actorRecord.EmployeeCode;
+                        const actorLabel = actorName && actorCode
+                          ? `${actorName} (${actorCode})`
+                          : actorName || actorCode || 'Officer unavailable';
+                        const remarks = item.remarks ?? item.Remarks ?? '';
+                        const createdDate = item.createdDate || item.CreatedDate || item.createdAt || item.CreatedAt;
+
+                        return (
+                          <div key={item.workflowTransitionId || item.id || `history-${index}`} className={`bo-cv-history-event bo-cv-history-event--${tone}`}>
+                            <span className="bo-cv-history-event-marker" aria-hidden="true" />
+                            <article className="bo-cv-history-event-card">
+                              <div className="bo-cv-history-event-header">
+                                <div>
+                                  <h4 className="bo-cv-history-event-title">{getWorkflowActionLabel(actionType)}</h4>
+                                  <div className="bo-cv-history-event-officer">
+                                    <strong>{actorLabel}</strong>
+                                    <span>{role}</span>
+                                  </div>
+                                </div>
+                                <time className="bo-cv-history-event-time">
+                                  {createdDate ? new Date(createdDate).toLocaleString() : '—'}
+                                </time>
+                              </div>
+                              {remarks !== '' && (
+                                <div className="bo-cv-history-event-remarks">
+                                  <span className="bo-cv-history-event-remarks-label">Remarks</span>
+                                  <div>{remarks}</div>
+                                </div>
+                              )}
+                            </article>
+                          </div>
+                        );
+                      })}
+                    </div>
+                  );
                 })()}
               </div>
             </div>
+          )}
+          </div>
           )}
         </main>
       </div>
@@ -21148,18 +21294,10 @@ export default function CustomerVerification({
           }}
         >
           <div className="bo-cv-confirm-modal-card">
-            <div className="bo-cv-confirm-modal-header">
-              <div className="bo-cv-confirm-modal-icon-badge" style={{ background: '#fef3c7', color: '#d97706', borderColor: '#fde68a' }}>
-                {RotateCcwIcon ? <RotateCcwIcon size={20} /> : <span>↩</span>}
-              </div>
-              <div className="bo-cv-confirm-modal-title-group">
-                <h3 id="bo-cv-return-rm-modal-title" className="bo-cv-confirm-modal-title">
-                  Return Application to RM
-                </h3>
-                <p className="bo-cv-confirm-modal-subtitle">
-                  Customer #{resolvedTargetCustomerId} — Status will transition from Logged to HO (2) to Returned to RM (6)
-                </p>
-              </div>
+            <div className="bo-cv-confirm-modal-header bo-cv-return-rm-header">
+              <h3 id="bo-cv-return-rm-modal-title" className="bo-cv-confirm-modal-title">
+                Return Application to RM
+              </h3>
               <button
                 type="button"
                 className="bo-cv-confirm-modal-close"
@@ -21173,49 +21311,16 @@ export default function CustomerVerification({
 
             <div className="bo-cv-confirm-modal-body">
               <p className="bo-cv-confirm-modal-question">
-                Are you sure you want to return this application to the Relationship Manager for correction?
+                Are you sure you want to return this application to RM?
               </p>
-
-              {coApplicants.length > 0 && (
-                <div className="bo-cv-confirm-remarks-block" style={{ marginBottom: '16px' }}>
-                  <label className="bo-cv-confirm-remarks-label" htmlFor="return-rm-modal-target">
-                    Correction For <span style={{ color: '#dc2626' }}>*</span>
-                  </label>
-                  <select
-                    id="return-rm-modal-target"
-                    className={`bo-cv-confirm-remarks-textarea ${returnToRmModal.error && (returnToRmModal.applicantSequence === '' || returnToRmModal.applicantSequence === null) ? 'is-invalid' : ''}`}
-                    style={{ height: '38px', padding: '6px 12px', fontSize: '0.875rem' }}
-                    value={returnToRmModal.applicantSequence ?? ''}
-                    onChange={(e) => {
-                      const val = e.target.value;
-                      setReturnToRmModal((prev) => ({
-                        ...prev,
-                        applicantSequence: val === '' ? '' : Number(val),
-                        error: null,
-                      }));
-                    }}
-                    disabled={returnToRmModal.isSubmitting}
-                  >
-                    <option value="">Select Applicant</option>
-                    <option value={0}>
-                      Primary Applicant — {verificationData?.customerName || 'Primary Applicant'}
-                    </option>
-                    {coApplicants.map((co) => (
-                      <option key={co.sequence} value={co.sequence}>
-                        Co-Applicant {co.sequence} — {co.name || `Co-Applicant ${co.sequence}`}
-                      </option>
-                    ))}
-                  </select>
-                </div>
-              )}
 
               <div className="bo-cv-confirm-remarks-block">
                 <label className="bo-cv-confirm-remarks-label" htmlFor="return-rm-modal-remarks">
-                  Return Instructions / Remarks <span style={{ color: '#dc2626' }}>*</span>
+                  Remarks <span style={{ color: '#dc2626' }}>*</span>
                 </label>
                 <textarea
                   id="return-rm-modal-remarks"
-                  className={`bo-cv-confirm-remarks-textarea ${returnToRmModal.error && !(coApplicants.length > 0 && (returnToRmModal.applicantSequence === '' || returnToRmModal.applicantSequence === null)) ? 'is-invalid' : ''}`}
+                  className={`bo-cv-confirm-remarks-textarea ${returnToRmModal.error ? 'is-invalid' : ''}`}
                   value={returnToRmModal.remarks}
                   onChange={(e) => {
                     const val = e.target.value;
@@ -21225,9 +21330,9 @@ export default function CustomerVerification({
                       error: val.trim() ? null : prev.error,
                     }));
                   }}
-                  placeholder="Enter detailed correction instructions for the RM (e.g. correct income in Step 4, re-upload clear Aadhaar document)..."
+                  placeholder="Enter remarks..."
                   rows={4}
-                  autoFocus={coApplicants.length === 0}
+                  autoFocus
                   disabled={returnToRmModal.isSubmitting}
                 />
                 {returnToRmModal.error && (
@@ -21250,11 +21355,10 @@ export default function CustomerVerification({
               <button
                 type="button"
                 className="bo-cv-confirm-btn-reject"
-                style={{ backgroundColor: '#d97706', borderColor: '#b45309' }}
                 onClick={handleConfirmReturnToRm}
                 disabled={returnToRmModal.isSubmitting}
               >
-                {returnToRmModal.isSubmitting ? 'Returning to RM...' : 'Confirm Return to RM'}
+                {returnToRmModal.isSubmitting ? 'Returning to RM...' : 'Return to RM'}
               </button>
             </div>
           </div>
@@ -21275,18 +21379,10 @@ export default function CustomerVerification({
           }}
         >
           <div className="bo-cv-confirm-modal-card">
-            <div className="bo-cv-confirm-modal-header">
-              <div className="bo-cv-confirm-modal-icon-badge" style={{ background: '#dcfce7', color: '#15803d', borderColor: '#86efac' }}>
-                {SendIcon ? <SendIcon size={20} /> : <span>➤</span>}
-              </div>
-              <div className="bo-cv-confirm-modal-title-group">
-                <h3 id="bo-cv-send-credit-modal-title" className="bo-cv-confirm-modal-title">
-                  Send Application to Credit Manager
-                </h3>
-                <p className="bo-cv-confirm-modal-subtitle">
-                  Customer #{resolvedTargetCustomerId} — Status will transition from Logged to HO (2) to Sent to Credit Manager (3)
-                </p>
-              </div>
+            <div className="bo-cv-confirm-modal-header bo-cv-send-credit-header">
+              <h3 id="bo-cv-send-credit-modal-title" className="bo-cv-confirm-modal-title">
+                Send to Credit Manager
+              </h3>
               <button
                 type="button"
                 className="bo-cv-confirm-modal-close"
@@ -21300,12 +21396,12 @@ export default function CustomerVerification({
 
             <div className="bo-cv-confirm-modal-body">
               <p className="bo-cv-confirm-modal-question">
-                Confirm submission of this application to Credit Manager for final appraisal and sanction?
+                Are you sure you want to send this application to the Credit Manager?
               </p>
 
               <div className="bo-cv-confirm-remarks-block">
                 <label className="bo-cv-confirm-remarks-label" htmlFor="send-credit-modal-remarks">
-                  Underwriter Recommendation Notes <span style={{ color: '#dc2626' }}>*</span>
+                  Remarks <span style={{ color: '#dc2626' }}>*</span>
                 </label>
                 <textarea
                   id="send-credit-modal-remarks"
@@ -21319,7 +21415,7 @@ export default function CustomerVerification({
                       error: val.trim() ? null : prev.error,
                     }));
                   }}
-                  placeholder="Enter underwriter recommendation summary, approved loan terms, or risk notes for Credit Committee..."
+                  placeholder="Enter remarks..."
                   rows={4}
                   autoFocus
                   disabled={sendToCreditModal.isSubmitting}
@@ -21343,12 +21439,11 @@ export default function CustomerVerification({
               </button>
               <button
                 type="button"
-                className="bo-cv-btn-save-remarks"
-                style={{ backgroundColor: '#059669', borderColor: '#047857' }}
+                className="bo-cv-confirm-btn-send"
                 onClick={handleConfirmSendToCredit}
                 disabled={sendToCreditModal.isSubmitting}
               >
-                {sendToCreditModal.isSubmitting ? 'Submitting to Credit...' : 'Confirm Send to Credit Manager'}
+                {sendToCreditModal.isSubmitting ? 'Sending to Credit Manager...' : 'Send to Credit Manager'}
               </button>
             </div>
           </div>
@@ -21584,7 +21679,7 @@ export default function CustomerVerification({
                           doc.manualDocumentIndex !== undefined && doc.manualDocumentIndex !== null
                             ? Number(doc.manualDocumentIndex)
                             : idx;
-                        const slotLabel = `Manual Document ${slotIdx + 1}`;
+                        const slotLabel = doc.isAgentArchive ? 'Agent Archive' : `Manual Document ${slotIdx + 1}`;
                         const docRej = doc.rejection;
                         const isReturned = docRej?.status === 'ReturnedToRM' || docRej?.status?.toLowerCase() === 'returned';
                         const isResubmitted = docRej?.status === 'Resubmitted' || docRej?.status?.toLowerCase() === 'resubmitted';
@@ -21617,7 +21712,7 @@ export default function CustomerVerification({
                               </div>
                             </div>
                             <div style={{ display: 'flex', alignItems: 'center', gap: '6px' }}>
-                              {isResubmitted && (
+                              {isCreditManagerView && isResubmitted && (
                                 <button
                                   type="button"
                                   className="bo-btn bo-btn--outline"
@@ -21662,7 +21757,7 @@ export default function CustomerVerification({
                               >
                                 {DownloadIcon ? <DownloadIcon size={13} /> : '⬇'} Download
                               </button>
-                              {!isReturned && !isResubmitted && (
+                              {isCreditManagerView && !isReturned && !isResubmitted && !doc.isAgentArchive && (
                                 <button
                                   type="button"
                                   className="bo-btn bo-btn--outline"

@@ -3,6 +3,9 @@
  * Keeps approved / submission-history / dashboard filtering consistent.
  */
 
+import { getStoredUser } from '../../../../Core/src/auth/session';
+import { getTabRole } from '../../../../Core/src/auth/tokenStore';
+
 export function resolveApiArray(data) {
   if (Array.isArray(data)) return data;
   if (Array.isArray(data?.value)) return data.value;
@@ -11,45 +14,87 @@ export function resolveApiArray(data) {
   return [];
 }
 
+function positiveId(value) {
+  if (value === null || value === undefined || String(value).trim() === '') return null;
+  const numeric = Number(value);
+  return Number.isInteger(numeric) && numeric > 0 ? numeric : null;
+}
+
+function isRmUser(user) {
+  const roleCode = String(user?.roleCode || '').trim().toUpperCase();
+  const roleName = String(user?.role || user?.roleName || '').trim().toLowerCase();
+  return roleCode === 'RM' || roleName.includes('rm') || roleName.includes('relationship');
+}
+
+function isRmRoleValue(value) {
+  const normalized = String(value || '').trim().toUpperCase().replace(/[\s-]+/g, '_');
+  return normalized === 'RM' || normalized === 'RELATIONSHIP_MANAGER' || normalized === 'RELATIONSHIPMANAGER';
+}
+
+function emptyRmContext() {
+  return { rmId: null, branch: '', fullName: '' };
+}
+
 export function getCurrentRMContext() {
   try {
-    const currentUser = JSON.parse(localStorage.getItem('sivels_currentUser') || 'null');
-    const rmData = JSON.parse(localStorage.getItem('rmData') || 'null');
-    const isRmUser =
-      String(currentUser?.role || '').toLowerCase().includes('rm') ||
-      String(currentUser?.role || '').toLowerCase().includes('relationship');
+    const activeTabRole = getTabRole();
+    if (activeTabRole && !isRmRoleValue(activeTabRole)) return emptyRmContext();
 
-    const resolvedRmId =
-      currentUser?.rmId ||
-      currentUser?.RMId ||
-      currentUser?.rmid ||
-      rmData?.rmId ||
-      rmData?.RMId ||
-      rmData?.id ||
-      (isRmUser ? (currentUser?.id || currentUser?.userId || currentUser?.Id || currentUser?.UserId) : null) ||
-      null;
+    // getStoredUser(['RM']) prioritizes the authenticated tab session and only
+    // falls back to an RM-scoped session. It deliberately rejects another role's
+    // global current-user value.
+    const currentUser = getStoredUser(['RM']);
+    if (!currentUser || !isRmUser(currentUser)) return emptyRmContext();
+
+    const resolvedRmId = positiveId(
+      currentUser.rmId
+      ?? currentUser.RMId
+      ?? currentUser.RmId
+      ?? currentUser.rmid
+      ?? currentUser.rmID
+      // These legacy fields are accepted only from the already role-validated
+      // authenticated RM record returned by getStoredUser(['RM']).
+      ?? currentUser.id
+      ?? currentUser.Id,
+    );
 
     return {
-      rmId: resolvedRmId ? Number(resolvedRmId) : null,
+      rmId: resolvedRmId,
       branch:
         currentUser?.branch ||
         currentUser?.Branch ||
-        rmData?.branch ||
-        rmData?.Branch ||
         '',
       fullName:
         currentUser?.fullName ||
         currentUser?.FullName ||
-        rmData?.fullName ||
-        rmData?.FullName ||
         '',
     };
   } catch {
-    return {
-      rmId: null,
-      branch: '',
-      fullName: '',
-    };
+    return emptyRmContext();
+  }
+}
+
+/**
+ * Stable identity signature for guarding asynchronous RM list loads. Tokens are
+ * intentionally excluded so ordinary token rotation does not discard valid data.
+ */
+export function getCurrentRMSessionSignature() {
+  try {
+    const activeTabRole = getTabRole();
+    if (activeTabRole && !isRmRoleValue(activeTabRole)) return '';
+
+    const user = getStoredUser(['RM']);
+    if (!user || !isRmUser(user)) return '';
+
+    const context = getCurrentRMContext();
+    const role = String(user.roleCode || user.role || user.roleName || '').trim().toUpperCase();
+    const userId = user.userId ?? user.UserId ?? user.id ?? user.Id ?? '';
+    const mobile = user.mobileNumber ?? user.MobileNumber ?? user.phone ?? user.Phone ?? '';
+    return [role, context.rmId || '', userId, mobile]
+      .map((value) => String(value ?? '').trim())
+      .join(':');
+  } catch {
+    return '';
   }
 }
 

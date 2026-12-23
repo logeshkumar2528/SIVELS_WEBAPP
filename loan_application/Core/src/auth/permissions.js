@@ -114,6 +114,7 @@ export function usePermissions() {
   }, []);
 
   return {
+    user,
     permissions: getPermissions(user),
     roleName: user?.roleName || null,
     can: (code) => hasPermission(code, user),

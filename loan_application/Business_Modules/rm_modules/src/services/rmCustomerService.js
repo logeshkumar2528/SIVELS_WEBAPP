@@ -1,5 +1,6 @@
 import axiosInstance from '../../../../Core/src/api/axiosInstance';
 import { fetchRmSharedJson } from './rmSharedDataService';
+import { isApplicantDocumentAbsence } from '../../../../Core/src/services/customerDocumentService';
 
 /**
  * Normalizes RM customer responses at the service boundary.
@@ -180,6 +181,8 @@ export const rmCustomerService = {
    * @param {number} applicantSequence
    * @param {number} documentTypeId
    */
+  // Returns null only for the endpoint's confirmed "no active document" 404; any other
+  // 404, authorization or network failure is thrown so it is not mistaken for absence.
   getApplicantDocument: async (applicationProductDetailsId, applicantSequence, documentTypeId) => {
     try {
       const response = await axiosInstance.get(
@@ -189,11 +192,14 @@ export const rmCustomerService = {
         }
       );
       if (response.status === 404) {
-        return null;
+        if (isApplicantDocumentAbsence(404, response.data)) return null;
+        const error = new Error(`Applicant document lookup failed (HTTP 404).`);
+        error.response = response;
+        throw error;
       }
       return response.data;
     } catch (err) {
-      if (err?.response?.status === 404 || err?.status === 404) {
+      if (isApplicantDocumentAbsence(err?.response?.status, err?.response?.data)) {
         return null;
       }
       throw err;

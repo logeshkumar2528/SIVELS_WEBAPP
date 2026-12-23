@@ -5,7 +5,7 @@ import iconMap from '../../config/iconMap';
 import { useLocation, matchPath, useSearchParams } from 'react-router-dom';
 import { useMemo, useEffect, useState } from 'react';
 import { buildApplicationDisplayId, resolveApplicantName } from '../../pages/applicationWizard/flowUtils';
-import { useApplicationDraftStore } from '../../state/ApplicationDraftContext';
+import { useApplicationDraftStore, useApplicationEditState } from '../../state/ApplicationDraftContext';
 import { formatDateTime } from '../../utils/dateHelper';
 import ApplicationTopSummary from '../ApplicationTopSummary/ApplicationTopSummary';
 import ApplicationLockBanner from '../ApplicationLockBanner/ApplicationLockBanner';
@@ -54,10 +54,50 @@ export default function WizardSectionLayout({
   const [searchParams] = useSearchParams();
   const isViewMode = searchParams.get('mode') === 'view';
   const { saveApplication, loadApplicationFromBackend } = useApplicationDraftStore();
-
+  const resolvedApplicationProductDetailsId = applicationProductDetailsId
+    || searchParams.get('applicationProductDetailsId')
+    || appData?.applicationProductDetailsId
+    || appData?.ApplicationProductDetailsId
+    || appData?.sections?.productDetails?.applicationProductDetailsId
+    || appData?.productDetails?.applicationProductDetailsId
+    || '';
+  const serverEditState = useApplicationEditState(appId, resolvedApplicationProductDetailsId, lockArea);
   const applicantName = useMemo(() => resolveApplicantName(appData), [appData]);
-  const applicationDisplayId = useMemo(() => buildApplicationDisplayId(appData, appId), [appData, appId]);
   const [isHydrating, setIsHydrating] = useState(() => (!appData?._isHydrated || applicantName === 'Applicant') && Boolean(appId));
+  // While hydration may still supply the product, a missing product is pending rather than
+  // missing; both stay fail-closed. An ambiguous product gets its own explanation.
+  const productIdentityMessage = appData?.productIdentityAmbiguous === true
+    ? 'This customer has more than one application product, so the product for this application cannot be determined. Open the application from the applications list after its product has been identified.'
+    : '';
+  const editState = (!serverEditState.applicable || resolvedApplicationProductDetailsId)
+    ? serverEditState
+    : (isHydrating
+      ? { ...serverEditState, loading: true, error: null }
+      : (productIdentityMessage
+        ? { ...serverEditState, error: productIdentityMessage, reason: productIdentityMessage, applicationReason: productIdentityMessage }
+        : serverEditState));
+  const documentReplacementIsAllowed = lockArea === 'documents'
+    && editState.applicable
+    && editState.loading === false
+    && !editState.error
+    && editState.canReplaceDocuments === true
+    && ['ALL', 'REJECTED_ONLY'].includes(String(editState.documentReplacementScope || '').toUpperCase());
+  const mutationPermissionPending = !isViewMode
+    && editState.applicable
+    && (
+      editState.loading
+      || Boolean(editState.error)
+      || (lockArea === 'documents'
+        ? !documentReplacementIsAllowed
+        : editState.canEditApplication !== true)
+    );
+  const guardedContinue = async (...args) => {
+    if (!onContinue) return;
+    if (!isViewMode && mutationPermissionPending) return;
+    return onContinue(...args);
+  };
+
+  const applicationDisplayId = useMemo(() => buildApplicationDisplayId(appData, appId), [appData, appId]);
 
   // Safe backend hydration for refresh/direct navigation if applicant data is missing or not hydrated
   useEffect(() => {
@@ -128,7 +168,12 @@ export default function WizardSectionLayout({
 
         <div className="panel aw-form-card">
           <div className="aw-form-body">
-            <ApplicationLockBanner appId={appId} area={lockArea} />
+            <ApplicationLockBanner
+              appId={appId}
+              applicationProductDetailsId={resolvedApplicationProductDetailsId}
+              area={lockArea}
+              editState={editState}
+            />
             {children}
           </div>
 
@@ -155,7 +200,8 @@ export default function WizardSectionLayout({
                 size="sm"
                 icon={continueIcon && ArrowRightIcon ? <ArrowRightIcon size={14} /> : null}
                 iconPosition="right"
-                onClick={onContinue}
+                 onClick={guardedContinue}
+                 disabled={mutationPermissionPending}
               >
                 {(isViewMode && continueLabel === 'Save & Continue') ? 'Next' : continueLabel}
               </Button>

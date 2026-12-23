@@ -1,4 +1,5 @@
 import axiosInstance from '../api/axiosInstance';
+import { invalidateApplicationDocumentHistory } from './applicationDocumentHistoryService';
 
 /*
  * Customer document flow (new):
@@ -91,6 +92,8 @@ export function normalizeAgentCustomerDocument(row) {
     key: `acd-${pick(row, 'agentCustomerDocumentId', 'AgentCustomerDocumentId')}`,
     agentCustomerDocumentId: pick(row, 'agentCustomerDocumentId', 'AgentCustomerDocumentId'),
     agentCustomerId: pick(row, 'agentCustomerId', 'AgentCustomerId'),
+    applicationProductDetailsId: pick(row, 'applicationProductDetailsId', 'ApplicationProductDetailsId') ?? null,
+    originalAgentCustomerDocumentId: pick(row, 'originalAgentCustomerDocumentId', 'OriginalAgentCustomerDocumentId') ?? null,
     customerDocumentTypeId: pick(row, 'customerDocumentTypeId', 'CustomerDocumentTypeId'),
     customerDocumentTypeName: pick(row, 'customerDocumentTypeName', 'CustomerDocumentTypeName') || '',
     documentTypeId: pick(row, 'documentTypeId', 'DocumentTypeId'),
@@ -280,6 +283,262 @@ export const getAgentCustomerDocumentsByCustomer = async (agentCustomerId) => {
   }
 };
 
+function positiveId(value) {
+  if (!hasValue(value)) return null;
+  const id = Number(value);
+  return Number.isInteger(id) && id > 0 ? id : null;
+}
+
+/**
+ * Application-specific Agent document list: the product's replacements plus the customer's
+ * shared, unreplaced documents (applicationProductDetailsId = null). Returns null when either
+ * identity is missing, so callers never fall back to the customer-level list.
+ */
+export function applicationAgentDocumentsPath(agentCustomerId, applicationProductDetailsId) {
+  const customerId = positiveId(agentCustomerId);
+  const productId = positiveId(applicationProductDetailsId);
+  if (!customerId || !productId) return null;
+  return `/AgentCustomerDocument/bycustomer/${customerId}?applicationProductDetailsId=${productId}`;
+}
+
+export class AgentDocumentResponseError extends Error {
+  constructor(message) {
+    super(message);
+    this.name = 'AgentDocumentResponseError';
+    this.malformedResponse = true;
+  }
+}
+
+function ownField(row, ...keys) {
+  return keys.some((key) => Object.prototype.hasOwnProperty.call(row, key));
+}
+
+// Value of the first key the row actually carries. An explicit null is returned as null;
+// `??` cannot be used here because it would skip the null and read the absent alias.
+function ownValue(row, ...keys) {
+  const key = keys.find((candidate) => Object.prototype.hasOwnProperty.call(row, candidate));
+  return key === undefined ? undefined : row[key];
+}
+
+/**
+ * Reads the product-specific Agent document list. Every row must name the customer and carry an
+ * applicationProductDetailsId field: an explicit null marks a shared, unreplaced document, while a
+ * missing field, another customer or another product makes the whole response unusable. Throws
+ * AgentDocumentResponseError instead of returning a partial or empty list.
+ */
+export function readApplicationAgentDocuments(body, agentCustomerId, applicationProductDetailsId) {
+  const customerId = positiveId(agentCustomerId);
+  const productId = positiveId(applicationProductDetailsId);
+  if (!customerId || !productId) {
+    throw new AgentDocumentResponseError('A valid customer and application product are required to read application documents.');
+  }
+  let rows = null;
+  if (Array.isArray(body)) rows = body;
+  else if (body && typeof body === 'object') {
+    rows = [body.data, body.value, body.items, body.result].find(Array.isArray) || null;
+  }
+  if (!rows) {
+    throw new AgentDocumentResponseError('The document service returned an unreadable document list.');
+  }
+  const malformed = rows.filter((row) => {
+    if (!row || typeof row !== 'object') return true;
+    if (!positiveId(pick(row, 'agentCustomerDocumentId', 'AgentCustomerDocumentId'))) return true;
+    if (positiveId(pick(row, 'agentCustomerId', 'AgentCustomerId')) !== customerId) return true;
+    if (!ownField(row, 'applicationProductDetailsId', 'ApplicationProductDetailsId')) return true;
+    const product = ownValue(row, 'applicationProductDetailsId', 'ApplicationProductDetailsId');
+    return product !== null && positiveId(product) !== productId;
+  });
+  if (malformed.length > 0) {
+    throw new AgentDocumentResponseError(
+      `The document service returned ${malformed.length} document record(s) that cannot be matched to this application. ` +
+      'Documents were not loaded to avoid showing another application\'s files.'
+    );
+  }
+  return rows;
+}
+
+export const getApplicationAgentCustomerDocuments = async (agentCustomerId, applicationProductDetailsId) => {
+  const path = applicationAgentDocumentsPath(agentCustomerId, applicationProductDetailsId);
+  if (!path) throw new Error('A valid customer and application product are required to load application documents.');
+  const response = await axiosInstance.get(path);
+  return readApplicationAgentDocuments(response.data, agentCustomerId, applicationProductDetailsId)
+    .map(normalizeAgentCustomerDocument);
+};
+
+const CATEGORY_PATTERNS = [
+  ['PROFILE', /profile|photo/],
+  ['AADHAAR', /aadha?a?r/],
+  ['PAN', /\bpan\b|pan[\s_-]*card/],
+  ['SALARY_SLIP', /salary|pay[\s_-]*slip|income/],
+  ['BANK_STATEMENT', /bank/],
+];
+
+/** Document category of an Agent row from its type name/code; ARCHIVE for type-less ZIP files. */
+export function agentDocumentCategory(doc) {
+  const text = [
+    pick(doc, 'customerDocumentTypeName', 'CustomerDocumentTypeName'),
+    pick(doc, 'customerDocumentTypeCode', 'CustomerDocumentTypeCode'),
+    pick(doc, 'documentTypeName', 'DocumentTypeName'),
+    pick(doc, 'documentTypeCode', 'DocumentTypeCode'),
+  ].filter(hasValue).join(' ').toLowerCase();
+  const match = CATEGORY_PATTERNS.find(([, pattern]) => pattern.test(text));
+  if (match) return match[0];
+  return /\.(zip|rar|7z)$/i.test(String(pick(doc, 'fileName', 'FileName', 'filePath', 'FilePath') || ''))
+    ? 'ARCHIVE'
+    : null;
+}
+
+/**
+ * Categories already stored on the application's ApplicationKYCDocuments rows for one applicant.
+ * Identity paths come from the applicant's KYC row; Salary Slip / Bank Statement come from the
+ * applicant-document rows whose DocumentTypeId matches the master IDs supplied by the caller.
+ */
+export function kycCoveredCategories(kycRows, {
+  applicationProductDetailsId,
+  applicantSequence = 0,
+  salarySlipTypeId = null,
+  bankStatementTypeId = null,
+} = {}) {
+  const covered = new Set();
+  const productId = positiveId(applicationProductDetailsId);
+  if (!productId || !Array.isArray(kycRows)) return covered;
+  kycRows.forEach((row) => {
+    if (!row || pick(row, 'isActive', 'IsActive') === false) return;
+    if (positiveId(pick(row, 'applicationProductDetailsId', 'ApplicationProductDetailsId')) !== productId) return;
+    const sequence = pick(row, 'applicantSequence', 'ApplicantSequence');
+    if (!hasValue(sequence) || Number(sequence) !== Number(applicantSequence)) return;
+    if (pick(row, 'profileImagePath', 'ProfileImagePath')) covered.add('PROFILE');
+    if (pick(row, 'aadharDocumentPath', 'AadharDocumentPath')) covered.add('AADHAAR');
+    if (pick(row, 'panCardPath', 'PanCardPath')) covered.add('PAN');
+    const typeId = positiveId(pick(row, 'documentTypeId', 'DocumentTypeId'));
+    if (!typeId || !pick(row, 'documentPath', 'DocumentPath')) return;
+    if (typeId === positiveId(salarySlipTypeId)) covered.add('SALARY_SLIP');
+    else if (typeId === positiveId(bankStatementTypeId)) covered.add('BANK_STATEMENT');
+  });
+  return covered;
+}
+
+/** True when an Agent row is superseded by the application's own KYC document of the same category. */
+export function isAgentDocumentSupersededByKyc(doc, coveredCategories) {
+  const category = agentDocumentCategory(doc);
+  return Boolean(category && coveredCategories?.has?.(category));
+}
+
+/**
+ * Replaces an Agent document for one application product:
+ *   PUT /AgentCustomerDocument/{agentCustomerDocumentId}/upload (file, modifiedBy, applicationProductDetailsId)
+ * The server keeps the original for other applications. The returned document must belong to the
+ * same customer and product; later replacements must target its ID.
+ */
+function uncertainReplacement(message, cause) {
+  const error = new Error(message);
+  error.replacementUncertain = true;
+  if (cause) error.cause = cause;
+  return error;
+}
+
+/**
+ * A failed PUT is uncertain when the server may have stored the file anyway (no response,
+ * timeout, 5xx) or answered without a verifiable confirmation. Callers must reload the
+ * authoritative document list before another attempt and never repeat the PUT automatically.
+ */
+export function isReplacementOutcomeUncertain(error) {
+  if (error?.replacementUncertain) return true;
+  const status = error?.response?.status;
+  return !status || status >= 500;
+}
+
+export const replaceAgentCustomerDocument = async (
+  {
+    agentCustomerDocumentId,
+    agentCustomerId,
+    applicationProductDetailsId,
+    file,
+    modifiedBy,
+    customerDocumentTypeId = null,
+    rootDocumentId = null,
+  },
+  { onUploadProgress } = {}
+) => {
+  const documentId = positiveId(agentCustomerDocumentId);
+  const customerId = positiveId(agentCustomerId);
+  const productId = positiveId(applicationProductDetailsId);
+  const editorId = positiveId(modifiedBy);
+  const expectedRoot = positiveId(rootDocumentId);
+  if (!documentId || !customerId || !productId || !expectedRoot) {
+    throw new Error('The document, its lineage, customer and application product must be identified before replacing a document.');
+  }
+  if (!editorId) throw new Error('No RM context found in session. Please sign in again.');
+  if (!file) throw new Error('Please select a replacement document file.');
+
+  const formData = new FormData();
+  formData.append('file', file);
+  formData.append('modifiedBy', String(editorId));
+  formData.append('applicationProductDetailsId', String(productId));
+  const response = await axiosInstance.put(`/AgentCustomerDocument/${documentId}/upload`, formData, {
+    onUploadProgress,
+    timeout: 120000,
+  });
+
+  // Confirmed response: document { agentCustomerDocumentId, agentCustomerId,
+  // applicationProductDetailsId, originalAgentCustomerDocumentId, fileName, filePath, isActive,
+  // createdAt }, replacedDocumentId, originalRetainedForOtherApplications, history.
+  // The document type fields are optional in this response and are checked after the reload.
+  const body = response.data?.data || response.data || {};
+  const rawDocument = pick(body, 'document', 'Document');
+  const document = rawDocument ? normalizeAgentCustomerDocument(rawDocument) : null;
+  const newId = positiveId(document?.agentCustomerDocumentId);
+  const replacedDocumentId = positiveId(pick(body, 'replacedDocumentId', 'ReplacedDocumentId'));
+  const expectedType = positiveId(customerDocumentTypeId);
+  const returnedType = positiveId(document?.customerDocumentTypeId);
+  if (!document
+    || !newId
+    || newId === documentId
+    || pick(rawDocument, 'isActive', 'IsActive') !== true
+    || positiveId(document.agentCustomerId) !== customerId
+    || positiveId(document.applicationProductDetailsId) !== productId
+    || positiveId(document.originalAgentCustomerDocumentId) !== expectedRoot
+    || replacedDocumentId !== documentId
+    || (expectedType && returnedType && expectedType !== returnedType)) {
+    throw uncertainReplacement(
+      'The server response did not confirm this replacement for the selected document and application. ' +
+      'The documents have been reloaded; review them before trying again.'
+    );
+  }
+
+  // The authoritative product list must now show the new row as the unique current version.
+  let confirmed = null;
+  try {
+    const documents = await getApplicationAgentCustomerDocuments(customerId, productId);
+    const current = findCurrentAgentDocument(documents, newId, {
+      rootDocumentId: expectedRoot,
+      applicationProductDetailsId: productId,
+    });
+    if (current && positiveId(current.agentCustomerDocumentId) === newId) confirmed = current;
+  } catch (reloadError) {
+    throw uncertainReplacement(
+      'The replacement was sent, but the document list could not be reloaded to confirm it. ' +
+      'Review the documents before trying again.',
+      reloadError
+    );
+  }
+  const listedType = positiveId(confirmed?.customerDocumentTypeId);
+  if (!confirmed || (expectedType && listedType && expectedType !== listedType)) {
+    throw uncertainReplacement(
+      'The replacement was sent, but the reloaded document list did not confirm it as the current document. ' +
+      'Review the documents before trying again.'
+    );
+  }
+  invalidateApplicationDocumentHistory(productId);
+  return {
+    document: confirmed,
+    replacedDocumentId,
+    originalRetainedForOtherApplications:
+      pick(body, 'originalRetainedForOtherApplications', 'OriginalRetainedForOtherApplications') === true,
+    history: pick(body, 'history', 'History') ?? null,
+  };
+};
+
 export const downloadAgentCustomerDocument = async (id) => {
   const response = await axiosInstance.get(`/AgentCustomerDocument/download/${encodeURIComponent(id)}`, {
     responseType: 'blob',
@@ -395,7 +654,9 @@ export const uploadCorrectedCustomerDocumentProof = async (previousProof, file, 
   });
   try {
     const response = await post();
-    return normalizeCustomerDocumentProof(response.data?.data || response.data);
+    const saved = normalizeCustomerDocumentProof(response.data?.data || response.data);
+    invalidateApplicationDocumentHistory(previousProof.applicationProductDetailsId, previousProof.applicantSequence);
+    return saved;
   } catch (err) {
     if (err?.response?.status !== 409) throw err;
     const duplicates = (await getCustomerDocumentProofs({
@@ -411,17 +672,84 @@ export const uploadCorrectedCustomerDocumentProof = async (previousProof, file, 
       await axiosInstance.delete(`/customerdocumentproof/${encodeURIComponent(duplicate.customerDocumentProofId)}`);
     }
     const response = await post();
-    return normalizeCustomerDocumentProof(response.data?.data || response.data);
+    const saved = normalizeCustomerDocumentProof(response.data?.data || response.data);
+    invalidateApplicationDocumentHistory(previousProof.applicationProductDetailsId, previousProof.applicantSequence);
+    return saved;
   }
 };
 
 /**
- * Uploads the RM's corrected file for a new-flow rejection as a new document:
- *   - customer-page rejection -> POST /AgentCustomerDocument/upload (same CustomerDocumentTypeId)
- *   - proof rejection         -> new CustomerDocumentProof record
- * The rejected file is never overwritten, so OriginalDocumentPath and history stay valid.
+ * The selected product's current document in a lineage. Every replacement records the ROOT
+ * document in originalAgentCustomerDocumentId (never the immediate predecessor), so:
+ *   - a product-specific active row whose root is the lineage root is the current version, and
+ *     it must be unique;
+ *   - otherwise the shared root itself (applicationProductDetailsId = null) is current, but only
+ *     when the target is that root.
+ * `rootDocumentId` is the target's root when the target is no longer listed (for example an
+ * inactive earlier replacement). Timestamps are never used. Rows must be normalized.
  */
-export const uploadCorrectionForRejection = async (rejectionRow, file, { agentCustomerId, createdBy } = {}) => {
+export function findCurrentAgentDocument(documents, targetDocumentId, {
+  rootDocumentId = null,
+  applicationProductDetailsId = null,
+} = {}) {
+  const id = positiveId(targetDocumentId);
+  if (!id || !Array.isArray(documents)) return null;
+  const productId = positiveId(applicationProductDetailsId);
+  const active = documents.filter((d) => d && d.isActive !== false);
+  const direct = active.find((d) => positiveId(d.agentCustomerDocumentId) === id) || null;
+  const root = positiveId(rootDocumentId) || positiveId(direct?.originalAgentCustomerDocumentId) || id;
+
+  const replacements = active.filter((d) => positiveId(d.originalAgentCustomerDocumentId) === root
+    && hasValue(d.applicationProductDetailsId)
+    && (!productId || positiveId(d.applicationProductDetailsId) === productId));
+  if (replacements.length > 1) return null;
+  if (replacements.length === 1) return replacements[0];
+
+  if (id !== root) return null;
+  const shared = active.filter((d) => positiveId(d.agentCustomerDocumentId) === root
+    && !hasValue(d.applicationProductDetailsId));
+  return shared.length === 1 ? shared[0] : null;
+}
+
+/**
+ * Reloads the selected product's authoritative list and resolves the current document for a
+ * target. When the target is not listed, its root is read from GET /AgentCustomerDocument/{id};
+ * that record must belong to the same customer. Returns { documents, current, rootDocumentId }.
+ */
+export const resolveCurrentAgentDocument = async ({
+  agentCustomerId,
+  applicationProductDetailsId,
+  targetDocumentId,
+}) => {
+  const customerId = positiveId(agentCustomerId);
+  const targetId = positiveId(targetDocumentId);
+  if (!customerId || !targetId) throw new Error('The document and customer must be identified.');
+  const documents = await getApplicationAgentCustomerDocuments(customerId, applicationProductDetailsId);
+  const listed = documents.find((d) => d.isActive !== false && positiveId(d.agentCustomerDocumentId) === targetId);
+  let rootDocumentId = listed ? (positiveId(listed.originalAgentCustomerDocumentId) || targetId) : null;
+  if (!listed) {
+    const target = await getAgentCustomerDocumentById(targetId);
+    if (positiveId(target?.agentCustomerId) !== customerId) {
+      throw new Error('The rejected document does not belong to this customer.');
+    }
+    rootDocumentId = positiveId(target.originalAgentCustomerDocumentId) || targetId;
+  }
+  const current = findCurrentAgentDocument(documents, targetId, { rootDocumentId, applicationProductDetailsId });
+  return { documents, current, rootDocumentId };
+};
+
+/** 409 from the replacement PUT that is not APPLICATION_LOCKED: the target is no longer current. */
+export function isStaleAgentDocumentConflict(error, lockedCode) {
+  return error?.response?.status === 409 && error?.response?.data?.code !== lockedCode;
+}
+
+/**
+ * Uploads the RM's corrected file for a proof rejection as a new CustomerDocumentProof record.
+ * The rejected file is never overwritten, so OriginalDocumentPath and history stay valid.
+ * Customer-page (AgentCustomerDocument) rejections are replaced per application through
+ * replaceAgentCustomerDocument, never by uploading a new customer-level document.
+ */
+export const uploadCorrectionForRejection = async (rejectionRow, file, { agentCustomerId } = {}) => {
   const rejection = rejectionRow?.raw ? rejectionRow : normalizeRejection(rejectionRow);
   const customerId = rejection.agentCustomerId ?? agentCustomerId;
 
@@ -451,17 +779,7 @@ export const uploadCorrectionForRejection = async (rejectionRow, file, { agentCu
     }, file);
   }
 
-  let customerDocumentTypeId = rejection.customerDocumentTypeId;
-  let targetCustomerId = customerId;
-  if ((!hasValue(customerDocumentTypeId) || !hasValue(targetCustomerId)) && hasValue(rejection.agentCustomerDocumentId)) {
-    const original = await getAgentCustomerDocumentById(rejection.agentCustomerDocumentId);
-    customerDocumentTypeId = customerDocumentTypeId ?? original.customerDocumentTypeId;
-    targetCustomerId = targetCustomerId ?? original.agentCustomerId;
-  }
-  if (!hasValue(customerDocumentTypeId)) throw new Error('Customer document category is missing on this rejection.');
-  if (!hasValue(targetCustomerId)) throw new Error('Customer ID is missing on this rejection.');
-
-  return uploadAgentCustomerDocument({ file, agentCustomerId: targetCustomerId, customerDocumentTypeId, createdBy });
+  throw new Error('Customer documents must be replaced for the specific application. Please reopen the returned application and try again.');
 };
 
 /** Proof categories (DocumentTypeMaster) used to label CustomerDocumentProof rows. */
@@ -471,6 +789,31 @@ export const getProofCategories = async () => {
     documentTypeId: pick(row, 'documentTypeId', 'DocumentTypeId'),
     documentTypeName: pick(row, 'documentTypeName', 'DocumentTypeName', 'documentTypeCode', 'DocumentTypeCode') || '',
   }));
+};
+
+/**
+ * GET /ApplicationKYCDocuments/applicant-document answers a missing tuple with
+ * 404 { message: "No active document was found for the supplied application, applicant sequence,
+ * and document type." }. Only that response means absence; any other 404 (for example a missing
+ * route) is a retrieval failure.
+ */
+export function isApplicantDocumentAbsence(status, body) {
+  if (Number(status) !== 404 || !body || typeof body !== 'object') return false;
+  const message = String(pick(body, 'message', 'Message') || '').toLowerCase();
+  return message.includes('no active document was found');
+}
+
+/** ApplicationKYCDocuments rows of one application product (identity rows and applicant-document tuples). */
+export const getApplicationKycRows = async (applicationProductDetailsId) => {
+  const productId = positiveId(applicationProductDetailsId);
+  if (!productId) throw new Error('A valid application product is required to load KYC documents.');
+  const response = await axiosInstance.get(`/ApplicationKYCDocuments/by-application/${productId}`);
+  const body = response.data;
+  const rows = Array.isArray(body)
+    ? body
+    : [body?.data, body?.value, body?.items, body?.result].find(Array.isArray);
+  if (!rows) throw new Error('The KYC document service returned an unreadable list.');
+  return rows;
 };
 
 /** Proof names (ProofMaster) used to label CustomerDocumentProof rows. */
@@ -587,14 +930,14 @@ export const verifyRejection = async (id, backOfficeId) => {
 ========================================== */
 
 /**
- * Loads every applicant and co-applicant document from both sources:
- *   GET /AgentCustomerDocument/bycustomer/{agentCustomerId}
+ * Loads every applicant and co-applicant document for one application product from both sources:
+ *   GET /AgentCustomerDocument/bycustomer/{agentCustomerId}?applicationProductDetailsId={id}
  *   GET /customerdocumentproof
  * Records stay in their original tables; they are only merged for display.
  */
 export const loadCombinedCustomerDocuments = async ({ agentCustomerId, applicationProductDetailsId }) => {
   const [customerPage, proofs] = await Promise.allSettled([
-    getAgentCustomerDocumentsByCustomer(agentCustomerId),
+    getApplicationAgentCustomerDocuments(agentCustomerId, applicationProductDetailsId),
     getCustomerDocumentProofs({ agentCustomerId }),
   ]);
 
@@ -602,8 +945,7 @@ export const loadCombinedCustomerDocuments = async ({ agentCustomerId, applicati
   if (customerPage.status === 'rejected') errors.push({ source: DOCUMENT_SOURCE.CUSTOMER_PAGE, error: customerPage.reason });
   if (proofs.status === 'rejected') errors.push({ source: DOCUMENT_SOURCE.PROOF, error: proofs.reason });
 
-  const customerPageDocs = (customerPage.value || [])
-    .filter((d) => sameId(d.agentCustomerId, agentCustomerId) || !hasValue(d.agentCustomerId));
+  const customerPageDocs = customerPage.value || [];
   const proofDocs = (proofs.value || [])
     .filter((p) => p.isActive)
     .filter((p) => !hasValue(p.agentCustomerId) || sameId(p.agentCustomerId, agentCustomerId))

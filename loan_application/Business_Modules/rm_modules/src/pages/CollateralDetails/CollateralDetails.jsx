@@ -9,7 +9,12 @@ import Button from '../../components/Button/Button';
 import Select from '../../components/Select/Select';
 import { ROUTES, buildApplicationRoute } from '../../config/routeConfig';
 import { APPLICATION_WIZARD_STEPS } from '../../config/applicationWizard';
-import { useApplicationDraftStore } from '../../state/ApplicationDraftContext';
+import {
+  useApplicationDraftStore,
+  useApplicationEditState,
+  isApplicationEditAllowed,
+  getApplicationEditDeniedMessage,
+} from '../../state/ApplicationDraftContext';
 import WizardSectionLayout from '../../components/WizardSectionLayout/WizardSectionLayout';
 import ErrorPopup from '../../components/ErrorPopup/ErrorPopup';
 import { buildSectionUpdate, getSectionState } from '../applicationWizard/flowUtils';
@@ -470,6 +475,16 @@ export default function CollateralDetails() {
   const appData = useMemo(() => getApplication(appId), [getApplication, appId]);
   const ArrowLeftIcon = iconMap['ArrowLeft'];
   const InfoIcon = iconMap['Info'];
+  const applicationEditState = useApplicationEditState(
+    appId,
+    searchParams.get('applicationProductDetailsId')
+      || appData?.applicationProductDetailsId
+      || appData?.ApplicationProductDetailsId
+      || appData?.sections?.productDetails?.applicationProductDetailsId
+      || appData?.productDetails?.applicationProductDetailsId
+      || ''
+  );
+  const applicationEditAllowed = isApplicationEditAllowed(applicationEditState);
 
   // Dynamically resolve selected loan product ID from Step 1 application data
   const selectedProductId = appData?.loanProduct ?? appData?.loanProductId ?? appData?.LoanProductId ?? '';
@@ -545,6 +560,14 @@ export default function CollateralDetails() {
         selectedProductId,
         { mode: 'view', flow: 'wizard' },
       ));
+      return;
+    }
+    if (!applicationEditAllowed) {
+      setErrorPopup({
+        title: 'Application editing is not available',
+        message: getApplicationEditDeniedMessage(applicationEditState),
+        variant: 'error',
+      });
       return;
     }
 
@@ -805,7 +828,7 @@ export default function CollateralDetails() {
               Collateral details are required for this loan product{matchedCollateral?.productName ? ` (${matchedCollateral.productName})` : ''}.
             </span>
           </div>
-          <fieldset disabled={isViewMode} style={{ border: 'none', padding: 0, margin: 0 }}>
+          <fieldset disabled={isViewMode || !applicationEditAllowed} style={{ border: 'none', padding: 0, margin: 0 }}>
             <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '24px', alignItems: 'start' }}>
               <CollateralForm 
                 title="Property 1 Details" 

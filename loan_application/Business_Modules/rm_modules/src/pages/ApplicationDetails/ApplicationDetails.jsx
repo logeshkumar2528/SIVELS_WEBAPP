@@ -24,9 +24,19 @@ import Button from '../../components/Button/Button';
 import Select from '../../components/Select/Select';
 import StatusBadge from '../../components/StatusBadge/StatusBadge';
 import ErrorPopup from '../../components/ErrorPopup/ErrorPopup';
-import { ROUTES } from '../../config/routeConfig';
+import { ROUTES, buildApplicationRoute } from '../../config/routeConfig';
 import { APPLICATION_WIZARD_STEPS, getWizardActiveStepByPath } from '../../config/applicationWizard';
-import { useApplicationDraftStore } from '../../state/ApplicationDraftContext';
+import {
+  invalidateInitialProductEditState,
+  isInitialProductCreationAllowed,
+  revalidateApplicationEditState,
+  revalidateInitialProductEditState,
+  useApplicationDraftStore,
+  useApplicationEditState,
+  useInitialProductEditState,
+} from '../../state/ApplicationDraftContext';
+import { usePermissions } from '../../../../../Core/src/auth/permissions';
+import { APPLICATION_LOCKED_CODE } from '../../../../../Core/src/auth/authEvents';
 import { formatDateTimeSeconds as formatDateTime } from '../../utils/dateHelper';
 import { buildValidationPopup, parseApiErrorBody } from '../../utils/formatUserFacingError';
 import { buildApplicationDisplayId, resolveApplicantName } from '../applicationWizard/flowUtils';
@@ -157,6 +167,62 @@ export default function ApplicationDetails() {
   } = useApplicationDraftStore();
 
   const appData = getApplication(appId);
+  const requestedProductDetailsId = searchParams.get('applicationProductDetailsId') || '';
+  const resolvedProductDetailsId = requestedProductDetailsId
+    || appData?.applicationProductDetailsId
+    || appData?.ApplicationProductDetailsId
+    || '';
+  const { can } = usePermissions();
+  const [productHydrationSettled, setProductHydrationSettled] = useState(false);
+  const [hydrationNonce, setHydrationNonce] = useState(0);
+  const [confirmedNoProduct, setConfirmedNoProduct] = useState(false);
+  const [isSaving, setIsSaving] = useState(false);
+  const saveInFlightRef = useRef(false);
+  const initialProductCreatedRef = useRef(false);
+  const isPersistedCustomer = /^\d+$/.test(String(appId)) && Number(appId) > 0;
+  // A persisted customer may use the customer-level permission only after this page's own
+  // hydration has confirmed that no application product exists and the identity is unambiguous.
+  const preProductMode = Boolean(
+    isPersistedCustomer
+    && !resolvedProductDetailsId
+    && productHydrationSettled
+    && confirmedNoProduct
+    && appData?.productIdentityAmbiguous !== true
+  );
+  const serverEditState = useApplicationEditState(appId, resolvedProductDetailsId);
+  const initialProductEditState = useInitialProductEditState(appId, preProductMode);
+  const withReason = (state, message, overrides = {}) => ({ ...state, reason: message, applicationReason: message, ...overrides });
+  let applicationEditState;
+  if (!serverEditState.applicable || resolvedProductDetailsId) {
+    applicationEditState = serverEditState;
+  } else if (!productHydrationSettled) {
+    applicationEditState = withReason(serverEditState, 'Application details are still loading. Please wait.', { loading: true, error: null });
+  } else if (appData?.productIdentityAmbiguous === true) {
+    const message = 'This customer has more than one application product, so the product for this application cannot be determined. Open the application from the applications list after its product has been identified.';
+    applicationEditState = withReason(serverEditState, message, { loading: false, error: message });
+  } else if (preProductMode) {
+    if (initialProductEditState.loading) {
+      applicationEditState = withReason(initialProductEditState, 'Edit permissions are still being verified. Please wait.');
+    } else if (initialProductEditState.error) {
+      applicationEditState = initialProductEditState;
+    } else if (!can('APPLICATIONS.EDIT')) {
+      applicationEditState = withReason(initialProductEditState, 'You do not have permission to create application details.', { canEdit: false, canEditApplication: false });
+    } else if (initialProductEditState.canEditApplication !== true) {
+      applicationEditState = withReason(
+        initialProductEditState,
+        initialProductEditState.applicationReason || 'Application editing has not been enabled for this customer. Start RM verification from the applications list before entering application details.'
+      );
+    } else {
+      applicationEditState = initialProductEditState;
+    }
+  } else {
+    const message = 'The application product for this customer could not be confirmed, so editing stays disabled. Retry to reload the application.';
+    applicationEditState = withReason(serverEditState, message, {
+      loading: false,
+      error: message,
+      retry: () => setHydrationNonce((value) => value + 1),
+    });
+  }
 
   const [errors, setErrors] = useState({});
   const [isLoadingApplication, setIsLoadingApplication] = useState(false);
@@ -207,10 +273,23 @@ export default function ApplicationDetails() {
     async function loadApplicationFromApi() {
       const baseUrl = API_BASE_URL;
       setIsLoadingApplication(true);
+      setProductHydrationSettled(false);
+      setConfirmedNoProduct(false);
+      const hydrationStartedAt = Date.now();
 
       try {
-        const fullApp = await loadApplicationFromBackend(appId, true);
+        const fullApp = await loadApplicationFromBackend(appId, true, requestedProductDetailsId || null);
         const record = fullApp || {};
+        // A cached draft returned after a failed hydration never confirms that no product exists.
+        if (active) {
+          setConfirmedNoProduct(Boolean(
+            !requestedProductDetailsId
+            && fullApp?._hydratedAt >= hydrationStartedAt
+            && fullApp.productAbsenceConfirmed === true
+            && !fullApp.applicationProductDetailsId
+            && !initialProductCreatedRef.current
+          ));
+        }
 
         if (active && record) {
           setDisplayRecord(record);
@@ -367,6 +446,7 @@ export default function ApplicationDetails() {
       } finally {
         if (active) {
           setIsLoadingApplication(false);
+          setProductHydrationSettled(true);
         }
       }
     }
@@ -376,7 +456,7 @@ export default function ApplicationDetails() {
     return () => {
       active = false;
     };
-  }, [appId]);
+  }, [appId, requestedProductDetailsId, hydrationNonce]);
 
   // Customers created by a field agent must always use the Field Agent
   // sourcing channel. Resolve the ID from the master table instead of
@@ -885,8 +965,32 @@ export default function ApplicationDetails() {
 
   const handleProceed = async () => {
     if (isViewMode) {
-      navigate(`${ROUTES.KYC_DOCUMENTS.replace(':applicationId', appId)}?mode=view`, {
+      navigate(buildApplicationRoute(ROUTES.KYC_DOCUMENTS, appId, resolvedProductDetailsId, { mode: 'view' }), {
         state: location.state,
+      });
+      return;
+    }
+    if (saveInFlightRef.current) return;
+    saveInFlightRef.current = true;
+    setIsSaving(true);
+    try {
+      await saveApplicationDetails();
+    } finally {
+      saveInFlightRef.current = false;
+      setIsSaving(false);
+    }
+  };
+
+  const saveApplicationDetails = async () => {
+    if (applicationEditState.applicable && (
+      applicationEditState.loading
+      || applicationEditState.error
+      || applicationEditState.canEditApplication !== true
+    )) {
+      setErrorPopup({
+        title: 'Application editing is not available',
+        message: applicationEditState.applicationReason || applicationEditState.reason || applicationEditState.error || 'Edit permissions could not be confirmed for this application.',
+        variant: 'error',
       });
       return;
     }
@@ -903,11 +1007,37 @@ export default function ApplicationDetails() {
       return;
     }
 
+    // An update targets exactly the product whose edit-state was verified; creation is allowed
+    // only through the confirmed customer-level pre-product permission.
+    const targetProductId = String(resolvedProductDetailsId || '').trim();
+    const isUpdate = Boolean(targetProductId);
+    const isInitialProductCreation = !isUpdate && applicationEditState.applicable !== false;
+    if (isUpdate && applicationEditState.applicable && (
+      applicationEditState.initialProductOnly
+      || Number(applicationEditState.applicationProductDetailsId) !== Number(targetProductId)
+    )) {
+      setErrorPopup({
+        title: 'Application editing is not available',
+        message: 'Edit permissions could not be confirmed for this application product.',
+        variant: 'error',
+      });
+      return;
+    }
+    if (isInitialProductCreation && (!preProductMode || initialProductCreatedRef.current)) {
+      setErrorPopup({
+        title: 'Application editing is not available',
+        message: initialProductCreatedRef.current
+          ? 'The application product has already been created. Reopen the application from the applications list to continue.'
+          : 'The application product for this customer could not be confirmed, so it cannot be created here.',
+        variant: 'error',
+      });
+      return;
+    }
+
     try {
       const baseUrl = API_BASE_URL;
-      const isUpdate = !!appData.applicationProductDetailsId;
       const url = isUpdate 
-        ? `${baseUrl}/ApplicationProductDetails/${appData.applicationProductDetailsId}` 
+        ? `${baseUrl}/ApplicationProductDetails/${targetProductId}` 
         : `${baseUrl}/ApplicationProductDetails`;
       
       const customerRecord = displayRecord?.raw?.customer || displayRecord?.customer || displayRecord || {};
@@ -1117,7 +1247,7 @@ export default function ApplicationDetails() {
         };
 
         if (isUpdate) {
-          payload.ApplicationProductDetailsId = appData.applicationProductDetailsId;
+          payload.ApplicationProductDetailsId = Number(targetProductId);
         }
       } else if (isAgentOwned || (!isRmOwned && ownership.isAgentCreated)) {
         // AGENT-OWNED APPLICATION CONTRACT:
@@ -1188,7 +1318,7 @@ export default function ApplicationDetails() {
         };
 
         if (isUpdate) {
-          payload.ApplicationProductDetailsId = appData.applicationProductDetailsId;
+          payload.ApplicationProductDetailsId = Number(targetProductId);
         }
       } else {
         setErrorPopup({
@@ -1197,6 +1327,20 @@ export default function ApplicationDetails() {
           variant: 'error',
         });
         return;
+      }
+
+      if (isInitialProductCreation) {
+        const freshState = await revalidateInitialProductEditState(appId);
+        if (!isInitialProductCreationAllowed(freshState, appId) || !can('APPLICATIONS.EDIT')) {
+          setErrorPopup({
+            title: 'Application editing is not available',
+            message: !can('APPLICATIONS.EDIT')
+              ? 'You do not have permission to create application details.'
+              : (freshState.error || freshState.applicationReason || 'Application editing has not been enabled for this customer.'),
+            variant: 'error',
+          });
+          return;
+        }
       }
 
       console.log('Sending payload to backend:', payload);
@@ -1209,6 +1353,9 @@ export default function ApplicationDetails() {
 
       if (!response.ok) {
         const errorData = await response.json().catch(() => ({}));
+        // apiFetch already shows the lock notice and invalidates edit permissions; the
+        // entered values stay in the draft and the write is not retried.
+        if (response.status === 409 && errorData?.code === APPLICATION_LOCKED_CODE) return;
         console.error('Failed to save to database:', errorData);
         const parsed = parseApiErrorBody(errorData, 'Unable to save application details. Please check the form and try again.');
         if (errorData?.errors && typeof errorData.errors === 'object') {
@@ -1240,14 +1387,54 @@ export default function ApplicationDetails() {
         }
       }
 
+      if (isInitialProductCreation) {
+        // The customer-level permission ends with this creation; from here on only the new
+        // product's own edit-state may authorize writes, and no second POST is issued.
+        initialProductCreatedRef.current = true;
+        setConfirmedNoProduct(false);
+        invalidateInitialProductEditState(appId);
+        const rawCreatedId = String(savedData.applicationProductDetailsId ?? savedData.ApplicationProductDetailsId ?? '').trim();
+        const createdProductId = /^\d+$/.test(rawCreatedId) && Number(rawCreatedId) > 0 ? String(Number(rawCreatedId)) : '';
+        if (!createdProductId) {
+          setErrorPopup({
+            title: 'Application product could not be confirmed',
+            message: 'The application details were sent, but the server did not return a valid application product. Reopen the application from the applications list before continuing.',
+            variant: 'error',
+          });
+          return;
+        }
+        saveApplication(appId, { applicationProductDetailsId: Number(createdProductId), productAbsenceConfirmed: false });
+        const productEditState = await revalidateApplicationEditState(appId, createdProductId);
+        if (productEditState.loading || productEditState.error) {
+          navigate(buildApplicationRoute(ROUTES.APPLICATION_DETAILS, appId, createdProductId), {
+            replace: true,
+            state: location.state,
+          });
+          setErrorPopup({
+            title: 'Application product created',
+            message: 'The application product was created, but its edit permissions could not be confirmed. Use "Retry permission check" before continuing.',
+            variant: 'warning',
+          });
+          return;
+        }
+        navigate(buildApplicationRoute(ROUTES.KYC_DOCUMENTS, appId, createdProductId), {
+          state: location.state,
+        });
+        return;
+      }
+
+      const savedProductDetailsId = savedData.applicationProductDetailsId || savedData.ApplicationProductDetailsId || targetProductId || appData.applicationProductDetailsId;
       saveApplication(appId, { 
-        applicationProductDetailsId: savedData.applicationProductDetailsId || savedData.ApplicationProductDetailsId || appData.applicationProductDetailsId
+        applicationProductDetailsId: savedProductDetailsId
       });
-      navigate(ROUTES.KYC_DOCUMENTS.replace(':applicationId', appId), {
+      navigate(buildApplicationRoute(ROUTES.KYC_DOCUMENTS, appId, savedProductDetailsId || ''), {
         state: location.state,
       });
     } catch (error) {
       console.error('Error saving application:', error);
+      // The outcome of an interrupted creation is unknown; product absence must be confirmed
+      // again by reloading before another creation can be attempted.
+      if (isInitialProductCreation) setConfirmedNoProduct(false);
       setErrorPopup({
         title: 'Connection error',
         message: 'Network error while saving application. Please try again.',
@@ -1350,8 +1537,19 @@ export default function ApplicationDetails() {
         <section className="ad-workspace-compact" aria-label="Loan application workspace">
           <div className="panel ad-main-panel compact-panel">
             <div className="compact-panel-content">
-              <ApplicationLockBanner appId={appId} />
-              <fieldset disabled={isViewMode} style={{ border: 0, padding: 0, margin: 0, minWidth: 0, display: 'flex', flexDirection: 'column', gap: '10px' }}>
+              <ApplicationLockBanner
+                appId={appId}
+                applicationProductDetailsId={
+                  appData?.applicationProductDetailsId
+                  || appData?.ApplicationProductDetailsId
+                  || appData?.sections?.productDetails?.applicationProductDetailsId
+                }
+                editState={applicationEditState}
+              />
+              <fieldset
+                disabled={isViewMode || (applicationEditState.applicable && applicationEditState.canEditApplication !== true)}
+                style={{ border: 0, padding: 0, margin: 0, minWidth: 0, display: 'flex', flexDirection: 'column', gap: '10px' }}
+              >
               <div className="compact-section-title">Application Information</div>
               <div className="compact-form-row sourcing-details-row">
                 <div className="compact-field sourcing-field">
@@ -1670,6 +1868,11 @@ export default function ApplicationDetails() {
                   icon={<ArrowRight size={14} />}
                   iconPosition="right"
                   onClick={handleProceed}
+                  disabled={Boolean(
+                    !isViewMode
+                    && (isSaving || (applicationEditState.applicable
+                    && (applicationEditState.loading || applicationEditState.error || applicationEditState.canEditApplication !== true)))
+                  )}
                 >
                   {isViewMode ? 'Next' : 'Save & Continue'}
                 </Button>

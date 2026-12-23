@@ -47,7 +47,7 @@ export async function apiFetch(input, init = {}) {
     notifyForbiddenResponse(body);
   } else if (response.status === 409 || response.status === 429) {
     const body = await response.clone().json().catch(() => null);
-    notifyBlockedResponse(response.status, body);
+    notifyBlockedResponse(response.status, body, { url });
   }
 
   return response;
