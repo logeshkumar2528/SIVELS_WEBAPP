@@ -3918,7 +3918,7 @@ export default function PdfView() {
                   ))}
               </tr>
               <tr>
-                <td>Gross Annual Income</td>
+                <td>Net Annual Income</td>
                 <td>{formatCurrencyOrDash(empData.applicant?.grossAnnualIncome)}</td>
                 {hasCoApplicants &&
                   coApplicants.map((_, i) => (

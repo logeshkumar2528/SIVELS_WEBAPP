@@ -276,7 +276,7 @@ function EmploymentCard({
           </div>
 
           <div className="aw-field">
-            <label className="form-label">Net Monthly Income (Rs.)</label>
+            <label className="form-label">Net Monthly Income (Rs.) <span className="rm-required-star">*</span></label>
             <div className="aw-input-wrapper">
               <IndianRupee className="aw-input-icon" size={14} />
               <input
@@ -291,7 +291,7 @@ function EmploymentCard({
           </div>
 
           <div className="aw-field">
-            <label className="form-label">Gross Annual Income (Rs.)</label>
+            <label className="form-label">Net Annual Income (Rs.)</label>
             <div className="aw-input-wrapper">
               <IndianRupee className="aw-input-icon" size={14} />
               <input
