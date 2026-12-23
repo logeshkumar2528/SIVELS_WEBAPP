@@ -1015,7 +1015,7 @@ export default function RtrCommonSheet({
                   <th className="bo-rtr-th bo-rtr-th--status"># / Status</th>
                   <th className="bo-rtr-th bo-rtr-th--borrower">Borrower Name</th>
                   <th className="bo-rtr-th bo-rtr-th--bank">Bank / FI Name</th>
-                  <th className="bo-rtr-th bo-rtr-th--account">EMI Account</th>
+                  <th className="bo-rtr-th bo-rtr-th--account">Account from where EMI served</th>
                   <th className="bo-rtr-th bo-rtr-th--product">Product</th>
                   <th className="bo-rtr-th bo-rtr-th--status-sel">
                     Status (Live / Closed) <span className="bo-rtr-req">*</span>

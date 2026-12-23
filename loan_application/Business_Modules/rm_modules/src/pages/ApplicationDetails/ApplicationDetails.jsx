@@ -134,8 +134,8 @@ function validateApplication(record = {}, requiresVariation = false, isRmSourced
     errors.roi = 'ROI (%) is required';
   }
 
-  if (record.coApplicantsCount === '' || record.coApplicantsCount === null || record.coApplicantsCount === undefined || Number(record.coApplicantsCount) < 0) {
-    errors.coApplicantsCount = 'Number of co-applicants is required';
+  if (record.coApplicantsCount !== '' && record.coApplicantsCount !== null && record.coApplicantsCount !== undefined && Number(record.coApplicantsCount) < 0) {
+    errors.coApplicantsCount = 'Number of co-applicants cannot be negative';
   }
 
   if (record.distanceFromBranchKm === '' || record.distanceFromBranchKm === null || record.distanceFromBranchKm === undefined || Number(record.distanceFromBranchKm) < 0) {
@@ -1772,7 +1772,7 @@ export default function ApplicationDetails() {
                 </div>
 
                 <div className="compact-field">
-                  <label className="compact-label">No. of Co-Applicants <span className="rm-required-star">*</span></label>
+                  <label className="compact-label">No. of Co-Applicants</label>
                   <div className="compact-input-wrapper">
                     <span className="compact-input-icon">
                       <Users size={16} />
