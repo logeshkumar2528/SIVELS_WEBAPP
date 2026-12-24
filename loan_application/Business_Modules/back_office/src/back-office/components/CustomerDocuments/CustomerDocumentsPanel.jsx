@@ -29,6 +29,10 @@ import {
   sameId,
   sortRejectionsByLatest,
 } from '../../../../../../Core/src/services/customerDocumentService';
+import {
+  getActiveApplicationGuarantor,
+  getGuarantorDocuments,
+} from '../../../../../../Core/src/services/guarantorService';
 import { downloadDocument, openDocument, readApiError } from '../../../../../../Core/src/utils/documentFileActions';
 import { resolveDocumentTypeId } from '../../../../../../Core/src/utils/documentTypeHelper';
 import './CustomerDocumentsPanel.css';
@@ -67,6 +71,7 @@ export default function CustomerDocumentsPanel({
   const [categories, setCategories] = useState([]);
   const [proofCategories, setProofCategories] = useState([]);
   const [proofs, setProofs] = useState([]);
+  const [guarantorState, setGuarantorState] = useState({ status: 'idle', guarantor: null, documents: [], error: null });
   // null until the application's KYC rows are confirmed; Agent rows cannot be rejected before then.
   const [kycRows, setKycRows] = useState(null);
 
@@ -80,12 +85,13 @@ export default function CustomerDocumentsPanel({
     const requestId = ++loadRequestRef.current;
     setIsLoading(true);
     setLoadErrors([]);
+    setGuarantorState({ status: 'loading', guarantor: null, documents: [], error: null });
 
     const mastersPromise = mastersLoadedRef.current
       ? Promise.resolve(null)
       : Promise.allSettled([getCustomerDocumentTypes(), getProofCategories(), getProofs()]);
 
-    const [documents, rejectionResult, masters, kycResult] = await Promise.all([
+    const [documents, rejectionResult, masters, kycResult, guarantorResult] = await Promise.all([
       loadCombinedCustomerDocuments({ agentCustomerId, applicationProductDetailsId }),
       hasValue(applicationProductDetailsId)
         ? getRejectionsByApplication(applicationProductDetailsId).then(
@@ -100,6 +106,19 @@ export default function CustomerDocumentsPanel({
           (error) => ({ rows: null, error })
         )
         : Promise.resolve({ rows: null }),
+      hasValue(applicationProductDetailsId)
+        ? getActiveApplicationGuarantor({ agentCustomerId, applicationProductDetailsId }).then(async (result) => {
+          if (result.state === 'absent') return result;
+          return {
+            ...result,
+            documents: await getGuarantorDocuments({
+              guarantorId: result.guarantor.guarantorId,
+              agentCustomerId,
+              applicationProductDetailsId,
+            }),
+          };
+        }).then((result) => ({ result }), (error) => ({ error }))
+        : Promise.resolve({ result: { state: 'absent', guarantor: null, documents: [] } }),
     ]);
     if (requestId !== loadRequestRef.current) return;
 
@@ -112,6 +131,15 @@ export default function CustomerDocumentsPanel({
     }
     if (kycResult.error) {
       errors.push(await readApiError(kycResult.error, 'Unable to load the application KYC documents.'));
+    }
+    if (guarantorResult.error) {
+      const guarantorError = await readApiError(guarantorResult.error, 'Unable to load Guarantor details.');
+      errors.push(guarantorError);
+      setGuarantorState({ status: 'error', guarantor: null, documents: [], error: guarantorError });
+    } else if (guarantorResult.result?.state === 'absent') {
+      setGuarantorState({ status: 'absent', guarantor: null, documents: [], error: null });
+    } else {
+      setGuarantorState({ status: 'available', guarantor: guarantorResult.result?.guarantor || null, documents: guarantorResult.result?.documents || [], error: null });
     }
 
     if (masters) {
@@ -311,7 +339,7 @@ export default function CustomerDocumentsPanel({
       ...Object.keys(orphanBySequence).map(Number),
     ]);
 
-    return [...sequences].sort((a, b) => a - b).map((sequence) => ({
+    const baseSections = [...sequences].sort((a, b) => a - b).map((sequence) => ({
       sequence,
       label: applicantLabel(sequence),
       name: names.get(sequence) || '',
@@ -322,7 +350,30 @@ export default function CustomerDocumentsPanel({
       ],
       orphanRejections: (orphanBySequence[sequence] || []).sort(sortRejectionsByLatest),
     }));
-  }, [customerPageDocs, proofDocs, rejections, applicants, categoryName, proofCategoryName, proofName, kycCovered, kycRows, proofCategories, applicationProductDetailsId]);
+
+    if (guarantorState.status === 'available' && guarantorState.guarantor) {
+      baseSections.push({
+        sequence: 'guarantor',
+        label: 'Guarantor',
+        name: guarantorState.guarantor.fullName || guarantorState.guarantor.FullName || 'Guarantor',
+        groups: guarantorState.documents.map((document) => ({
+          key: `guarantor-${document.customerDocumentProofId}`,
+          kind: 'guarantor',
+          isCustomerFlow: false,
+          sequence: 'guarantor',
+          current: document,
+          rejections: [],
+          title: document.documentTypeName
+            || proofCategoryName(document.documentTypeId)
+            || proofName(document.proofId)
+            || 'Guarantor Document',
+          subtitle: proofName(document.proofId) || 'Guarantor document',
+        })),
+        orphanRejections: [],
+      });
+    }
+    return baseSections;
+  }, [customerPageDocs, proofDocs, rejections, applicants, categoryName, proofCategoryName, proofName, kycCovered, kycRows, proofCategories, applicationProductDetailsId, guarantorState]);
 
   const totals = useMemo(() => {
     const groups = sections.flatMap((s) => s.groups);
@@ -334,7 +385,7 @@ export default function CustomerDocumentsPanel({
   const setMessage = (key, type, text) => setMessages((prev) => ({ ...prev, [key]: text ? { type, text } : null }));
 
   const loaderFor = (doc) => {
-    if (doc.source === 'CustomerDocumentProof') return () => downloadCustomerDocumentProof(doc.customerDocumentProofId);
+    if (doc.source === 'CustomerDocumentProof' || doc.source === 'GuarantorCustomerDocumentProof') return () => downloadCustomerDocumentProof(doc.customerDocumentProofId);
     if (doc.source === 'ApplicationKYCDocuments') return () => downloadDocumentByPath(doc.filePath);
     return () => downloadAgentCustomerDocument(doc.agentCustomerDocumentId);
   };
@@ -412,7 +463,7 @@ export default function CustomerDocumentsPanel({
       <div className="bo-cdp-dialog" role="dialog" aria-modal="true" aria-labelledby="bo-cdp-title">
         <header className="bo-cdp-header">
           <div>
-            <h2 id="bo-cdp-title" className="bo-cdp-title">Applicant &amp; Co-Applicant Documents</h2>
+            <h2 id="bo-cdp-title" className="bo-cdp-title">Applicant, Co-Applicant &amp; Guarantor Documents</h2>
             <p className="bo-cdp-subtitle">
               {totals.documents} documents
             </p>
@@ -443,7 +494,7 @@ export default function CustomerDocumentsPanel({
                   {section.name && <span className="bo-cdp-section-name">{section.name}</span>}
                 </h3>
                 {section.groups.length === 0 ? (
-                  <div className="bo-cdp-empty is-inline"><FolderOpen size={16} /><span>No documents uploaded for this {section.sequence === 0 ? 'applicant' : 'co-applicant'}.</span></div>
+                   <div className="bo-cdp-empty is-inline"><FolderOpen size={16} /><span>No documents uploaded for this {section.sequence === 0 ? 'applicant' : section.sequence === 'guarantor' ? 'guarantor' : 'co-applicant'}.</span></div>
                 ) : (
                   <ul className="bo-cdp-docs">{section.groups.map(renderGroup)}</ul>
                 )}

@@ -43,7 +43,7 @@ import {
 import React, { useState, useMemo, useEffect, useRef, useCallback } from 'react';
 import { useParams, useNavigate, useSearchParams, useLocation } from 'react-router-dom';
 import iconMap from '../../config/iconMap';
-import { ROUTES } from '../../config/routeConfig';
+import { ROUTES, buildRoute } from '../../config/routeConfig';
 import { useVerificationWorkspace } from '../../hooks/useVerificationWorkspace';
 import backOfficeService from '../../api/backOfficeService';
 import { getBackOfficeAuth } from '../../auth/authStorage';
@@ -56,6 +56,10 @@ import RecommendationSheet from '../../components/RecommendationSheet/Recommenda
 import LipProgramWorkspace from '../../components/LipProgramWorkspace/LipProgramWorkspace';
 import CustomerDocumentsPanel from '../../components/CustomerDocuments/CustomerDocumentsPanel';
 import CustomerProofVerificationSection from '../../components/CustomerDocuments/CustomerProofVerificationSection';
+import {
+  getActiveApplicationGuarantor,
+  getGuarantorDocuments,
+} from '../../../../../../Core/src/services/guarantorService';
 import approvalDocumentService from '../../../../../../Core/src/features/approval-documents/services/approvalDocumentService';
 import { CreditReturnAttentionStrip, CreditReturnSectionPanel } from '../../components/CreditReturnPanel/CreditReturnPanel';
 import { useCreditReturnItems } from '../../hooks/useCreditReturnItems';
@@ -3620,6 +3624,16 @@ export default function CustomerVerification({
       0
     );
   }, [verificationData, customerId]);
+
+  const handleViewGuarantor = useCallback(() => {
+    const productId = Number(calculationAppProdId || applicableAppProdId || 0);
+    if (!productId) return;
+    const returnTo = `${location.pathname}${location.search}`;
+    const route = isCreditManagerView
+      ? `${location.pathname}/guarantor?applicationProductDetailsId=${encodeURIComponent(productId)}&step=2`
+      : buildRoute.guarantorDetails(customerId, productId);
+    navigate(route, { state: { returnTo } });
+  }, [applicableAppProdId, calculationAppProdId, customerId, isCreditManagerView, location.pathname, location.search, navigate]);
 
   const resolvedSalarySlipPath = useMemo(() => {
     const normalizeDocPath = (val) =>
@@ -7552,6 +7566,62 @@ export default function CustomerVerification({
     0
   );
 
+  const [guarantorReadiness, setGuarantorReadiness] = useState({
+    status: 'idle',
+    guarantor: null,
+    documents: [],
+    error: null,
+  });
+  const [guarantorReadinessRevision, setGuarantorReadinessRevision] = useState(0);
+  const guarantorReadinessRequestRef = useRef(0);
+
+  useEffect(() => {
+    const requestId = ++guarantorReadinessRequestRef.current;
+    if (resolvedTargetCustomerId <= 0 || resolvedAppProdId <= 0) {
+      setGuarantorReadiness({ status: 'idle', guarantor: null, documents: [], error: null });
+      return () => { guarantorReadinessRequestRef.current += 1; };
+    }
+
+    setGuarantorReadiness({ status: 'loading', guarantor: null, documents: [], error: null });
+    (async () => {
+      try {
+        const result = await getActiveApplicationGuarantor({
+          agentCustomerId: resolvedTargetCustomerId,
+          applicationProductDetailsId: resolvedAppProdId,
+        });
+        if (guarantorReadinessRequestRef.current !== requestId) return;
+        if (result.state === 'absent') {
+          setGuarantorReadiness({ status: 'absent', guarantor: null, documents: [], error: null });
+          return;
+        }
+        const documents = await getGuarantorDocuments({
+          guarantorId: result.guarantor.guarantorId,
+          agentCustomerId: resolvedTargetCustomerId,
+          applicationProductDetailsId: resolvedAppProdId,
+        });
+        if (guarantorReadinessRequestRef.current !== requestId) return;
+        setGuarantorReadiness({ status: 'available', guarantor: result.guarantor, documents, error: null });
+      } catch (error) {
+        if (guarantorReadinessRequestRef.current !== requestId) return;
+        setGuarantorReadiness({
+          status: 'error',
+          guarantor: null,
+          documents: [],
+          error: error?.message || 'Unable to resolve Guarantor document verification readiness.',
+        });
+      }
+    })();
+
+    return () => { guarantorReadinessRequestRef.current += 1; };
+  }, [guarantorReadinessRevision, resolvedAppProdId, resolvedTargetCustomerId]);
+
+  useEffect(() => {
+    if (!location.state?.guarantorVerificationChanged) return;
+    invalidateStep13Readiness();
+    setGuarantorReadinessRevision((revision) => revision + 1);
+    navigate(`${location.pathname}${location.search}`, { replace: true, state: null });
+  }, [invalidateStep13Readiness, location.pathname, location.search, location.state?.guarantorVerificationChanged, navigate]);
+
   const revalidateBackOfficeEditState = useCallback(async () => {
     if (!resolvedTargetCustomerId || resolvedTargetCustomerId <= 0 || !resolvedAppProdId || resolvedAppProdId <= 0) {
       throw new Error('The selected customer and application product could not be identified. Refresh and try again.');
@@ -8573,6 +8643,9 @@ export default function CustomerVerification({
       isCustomerDocsLoading,
       customerDocsError,
       applicantDocumentEvidenceRef.current.signature,
+      guarantorReadinessRevision,
+      guarantorReadiness.status,
+      guarantorReadiness.documents.map((document) => `${document.customerDocumentProofId}:${Boolean(document.isVerified)}`).join(','),
     ].join(':');
     const activeEvaluation = step13EvaluationRef.current;
     if (!force && activeEvaluation.key === contextKey && activeEvaluation.promise) return activeEvaluation.promise;
@@ -8642,6 +8715,8 @@ export default function CustomerVerification({
         || isSupplementaryKycLoading
         || isCustomerDocsLoading
         || documentMetadataState.status === 'loading'
+        || guarantorReadiness.status === 'idle'
+        || guarantorReadiness.status === 'loading'
         || !applicantEvidenceResolved) {
         // Supersede any older request before waiting for authoritative inputs.
         // This prevents an older request from committing after this evaluation
@@ -8726,13 +8801,36 @@ export default function CustomerVerification({
       const serverReadiness = productScopeValid ? summarizeReadiness(readinessPayload) : { ...EMPTY_READINESS };
       const kycMetadataReady = documentMetadataState.status === 'ready';
       const applicantDocumentEvidence = applicantDocumentEvidenceRef.current;
+      const guarantorResponseAvailable = guarantorReadiness.status === 'available' || guarantorReadiness.status === 'absent';
+      const activeGuarantor = guarantorReadiness.status === 'available' ? guarantorReadiness.guarantor : null;
+      const activeGuarantorDocuments = activeGuarantor
+        ? (Array.isArray(guarantorReadiness.documents) ? guarantorReadiness.documents : [])
+          .filter((document) => {
+            const documentSequence = Object.prototype.hasOwnProperty.call(document || {}, 'applicantSequence')
+              ? document.applicantSequence
+              : document?.ApplicantSequence;
+            return document
+              && document.isActive === true
+              && Number(document.agentCustomerId ?? document.AgentCustomerId) === custId
+              && Number(document.applicationProductDetailsId ?? document.ApplicationProductDetailsId ?? document.ApplicationProductDetailsID) === appProdId
+              && Number(document.guarantorId ?? document.GuarantorId ?? document.GuarantorID) === Number(activeGuarantor.guarantorId)
+              && documentSequence === null;
+          })
+        : [];
+      const guarantorDocumentsComplete = !activeGuarantor
+        ? true
+        : activeGuarantorDocuments.length > 0
+          && activeGuarantorDocuments.every((document) => document.isVerified === true);
+      const guarantorReadinessError = guarantorReadiness.status === 'error' ? guarantorReadiness.error : null;
       const kycAvailable = kycMetadataReady
         && isAvailableOrEmpty(stepVerifsRes)
         && applicantDocumentEvidence.signature !== null
-        && !applicantDocumentEvidence.unavailable;
+        && !applicantDocumentEvidence.unavailable
+        && guarantorResponseAvailable;
       const kycComplete = kycAvailable
         && applicantDocumentEvidence.hasRequiredRows
-        && applicantDocumentEvidence.allVerified;
+        && applicantDocumentEvidence.allVerified
+        && guarantorDocumentsComplete;
 
       const rawApplicableSections = sectionsRes.status === 'fulfilled' ? listValue(sectionsRes) : [];
       const applicableSections = rawApplicableSections.filter(
@@ -8932,7 +9030,7 @@ export default function CustomerVerification({
         evaluated: true,
         completionLoading: false,
         completion,
-        completionError: documentMetadataState.error || null,
+        completionError: documentMetadataState.error || guarantorReadinessError || null,
         productScopeValid,
         allStepsComplete,
         stepVerifsCount: applicantDocumentEvidence.verifiedCount,
@@ -8974,6 +9072,8 @@ export default function CustomerVerification({
     isSupplementaryKycLoading,
     isCustomerDocsLoading,
     customerDocsError,
+    guarantorReadiness,
+    guarantorReadinessRevision,
   ]);
 
   // Readiness is evaluated when Step 13 opens. Workflow history is loaded on demand
@@ -13369,6 +13469,18 @@ export default function CustomerVerification({
   );
 
   const allApplicantDocsVerified = applicantKycCompletionEvidence.allVerified;
+  const guarantorHasActive = guarantorReadiness.status === 'available' && Boolean(guarantorReadiness.guarantor);
+  const guarantorDataResolved = guarantorReadiness.status === 'available' || guarantorReadiness.status === 'absent';
+  const guarantorRequiredCount = guarantorHasActive ? guarantorReadiness.documents.length : 0;
+  const guarantorVerifiedCount = guarantorHasActive
+    ? guarantorReadiness.documents.filter((document) => document.isVerified === true).length
+    : 0;
+  const guarantorComplete = !guarantorHasActive
+    ? guarantorDataResolved
+    : guarantorRequiredCount > 0 && guarantorVerifiedCount === guarantorRequiredCount;
+  const allKycDocumentsVerified = allApplicantDocsVerified && guarantorComplete;
+  const totalKycVerifiedCount = applicantVerifiedCount + guarantorVerifiedCount;
+  const totalKycDocumentCount = applicantRequiredCount + guarantorRequiredCount;
 
   useEffect(() => {
     const signature = [
@@ -14296,10 +14408,11 @@ export default function CustomerVerification({
                   ? 'KYC Document Verification'
                   : step.title;
                 const formattedNum = String(step.apiDisplayStepNo ?? (index + 1)).padStart(2, '0');
-                const allVerified = allApplicantDocsVerified;
-                const totalRequired = applicantRequiredCount || 1;
+                const allVerified = allKycDocumentsVerified;
+                const totalRequired = totalKycDocumentCount || 1;
+                const verifiedCount = totalKycVerifiedCount;
                 const subtitle = isDocStep
-                  ? (allVerified ? `${totalRequired}/${totalRequired} Verified` : `${applicantVerifiedCount}/${totalRequired} Verified`)
+                  ? (allVerified ? `${totalRequired}/${totalRequired} Verified` : `${verifiedCount}/${totalRequired} Verified`)
                   : step.subtitle;
 
                 const cmSectionStatus =
@@ -14328,7 +14441,7 @@ export default function CustomerVerification({
                           navigateToStep(stepNum);
                         }
                       }}
-                      aria-label={`Step ${formattedNum}: ${stepTitle}.${isDocStep ? ` ${applicantVerifiedCount} of ${totalRequired} verified.` : ''}${returnAttentionCount ? ' Action required on Credit Manager return.' : ''} Click to view.`}
+                      aria-label={`Step ${formattedNum}: ${stepTitle}.${isDocStep ? ` ${verifiedCount} of ${totalRequired} verified.` : ''}${returnAttentionCount ? ' Action required on Credit Manager return.' : ''} Click to view.`}
                     >
                       <div className="bo-cv-step-num-box" aria-hidden="true">
                         {formattedNum}
@@ -14363,12 +14476,12 @@ export default function CustomerVerification({
                             className={`bo-cv-sidebar-progress-pill ${
                               allVerified
                                 ? 'is-completed'
-                                : applicantVerifiedCount > 0
+                                : verifiedCount > 0
                                 ? 'is-progressing'
                                 : ''
                             }`}
                           >
-                            {allVerified ? `${totalRequired}/${totalRequired} ✓` : `${applicantVerifiedCount}/${totalRequired}`}
+                            {allVerified ? `${totalRequired}/${totalRequired} ✓` : `${verifiedCount}/${totalRequired}`}
                           </span>
                         ) : !isSelected ? (
                           <span className="bo-cv-view-btn">
@@ -14446,10 +14559,6 @@ export default function CustomerVerification({
                   <PdfView key={`pdf-view-${viewFormRefreshKey}`} />
                 </ApplicationDraftProvider>
               </div>
-              <GuarantorReadOnlyCard
-                applicationProductDetailsId={resolvedAppProdId || calculationAppProdId}
-                canVerifyDocuments={!isCreditManagerView && isBackOfficeEditable}
-              />
             </div>
           )}
 
@@ -14467,15 +14576,17 @@ export default function CustomerVerification({
                       <h2 className="bo-cv-step-panel-title">DOCUMENT VERIFICATION</h2>
                       <span
                         className={`bo-cv-group-progress-badge ${
-                          allApplicantDocsVerified
+                          allKycDocumentsVerified
                             ? 'is-completed'
-                            : applicantVerifiedCount > 0
+                            : totalKycVerifiedCount > 0
                             ? 'is-progressing'
                             : ''
                         }`}
                       >
-                        {allApplicantDocsVerified && '✓ '}
+                        {allKycDocumentsVerified && '✓ '}
                         {applicantVerifiedCount}/{applicantRequiredCount || 1} VERIFIED
+                        {guarantorHasActive && ` · Guarantor ${guarantorVerifiedCount}/${guarantorRequiredCount} VERIFIED`}
+                        {guarantorReadiness.status === 'error' && ' · Guarantor unavailable'}
                       </span>
                     </div>
                   </div>
@@ -14920,6 +15031,12 @@ export default function CustomerVerification({
                     readOnly={!isSectionEditable}
                   />
                 </div>
+
+                <GuarantorReadOnlyCard
+                  agentCustomerId={calculationAgentCustId}
+                  applicationProductDetailsId={resolvedAppProdId || calculationAppProdId}
+                  onViewDetails={handleViewGuarantor}
+                />
               </div>
             </div>
           )}

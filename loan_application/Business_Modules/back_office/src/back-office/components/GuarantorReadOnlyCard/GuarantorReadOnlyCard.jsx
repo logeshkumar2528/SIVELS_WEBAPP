@@ -1,244 +1,125 @@
-import { useCallback, useEffect, useState } from 'react';
-import { apiFetch } from '../../../../../../Core/src/api/apiFetch';
-import { API_BASE_URL } from '../../../../../../Core/src/api/apiConfig';
+import { RefreshCw, ShieldCheck } from 'lucide-react';
+import { useCallback, useEffect, useRef, useState } from 'react';
+import {
+  getActiveApplicationGuarantor,
+  getGuarantorDocuments,
+} from '../../../../../../Core/src/services/guarantorService';
+import './GuarantorReadOnlyCard.css';
 
-const API_BASE = API_BASE_URL;
-
-function extractList(payload) {
-  if (Array.isArray(payload)) return payload;
-  if (Array.isArray(payload?.data)) return payload.data;
-  if (Array.isArray(payload?.value)) return payload.value;
-  if (Array.isArray(payload?.items)) return payload.items;
-  return [];
-}
-
-function formatAddress(addr) {
-  if (!addr) return '—';
-  const parts = [
-    addr.addressLine1,
-    addr.addressLine2,
-    addr.landmark,
-    addr.city,
-    addr.state,
-    addr.pincode,
-  ].filter(Boolean);
-  return parts.length > 0 ? parts.join(', ') : '—';
+function firstValue(source, ...keys) {
+  for (const key of keys) {
+    const value = source?.[key];
+    if (value !== undefined && value !== null && value !== '') return value;
+  }
+  return null;
 }
 
 export default function GuarantorReadOnlyCard({
+  agentCustomerId,
   applicationProductDetailsId,
-  canVerifyDocuments = false,
+  onViewDetails,
 }) {
-  const appProdId = Number(applicationProductDetailsId) || 0;
-  const [guarantor, setGuarantor] = useState(null);
-  const [docs, setDocs] = useState([]);
-  const [verifyingId, setVerifyingId] = useState(null);
+  const [state, setState] = useState({ status: 'loading', guarantor: null, docs: [], error: '' });
+  const requestRef = useRef(0);
 
-  const loadDocuments = useCallback(async (guarantorId) => {
-    if (!guarantorId) return;
-    try {
-      const res = await apiFetch(
-        `${API_BASE}/customerdocumentproof?guarantorId=${encodeURIComponent(guarantorId)}`
-      );
-      if (res.ok) {
-        const json = await res.json();
-        setDocs(extractList(json));
-      }
-    } catch {
-      setDocs([]);
+  const load = useCallback(async () => {
+    const requestId = ++requestRef.current;
+    const customerId = Number(agentCustomerId);
+    const productId = Number(applicationProductDetailsId);
+    if (!Number.isInteger(customerId) || customerId <= 0 || !Number.isInteger(productId) || productId <= 0) {
+      setState({ status: 'loading', guarantor: null, docs: [], error: '' });
+      return;
     }
-  }, []);
+
+    setState({ status: 'loading', guarantor: null, docs: [], error: '' });
+    try {
+      const result = await getActiveApplicationGuarantor({
+        agentCustomerId: customerId,
+        applicationProductDetailsId: productId,
+      });
+      if (requestRef.current !== requestId) return;
+      if (result.state === 'absent') {
+        setState({ status: 'absent', guarantor: null, docs: [], error: '' });
+        return;
+      }
+
+      const guarantor = result.guarantor;
+      const docs = await getGuarantorDocuments({
+        guarantorId: guarantor.guarantorId,
+        agentCustomerId: customerId,
+        applicationProductDetailsId: productId,
+      });
+      if (requestRef.current !== requestId) return;
+      setState({ status: 'available', guarantor, docs, error: '' });
+    } catch (error) {
+      if (requestRef.current !== requestId) return;
+      setState({
+        status: 'error',
+        guarantor: null,
+        docs: [],
+        error: error?.message || 'Unable to load Guarantor details.',
+      });
+    }
+  }, [agentCustomerId, applicationProductDetailsId]);
 
   useEffect(() => {
-    if (!appProdId) return;
-    let active = true;
-    (async () => {
-      try {
-        const res = await apiFetch(
-          `${API_BASE}/ApplicationGuarantor/by-application/${encodeURIComponent(appProdId)}`
-        );
-        if (!active) return;
-        if (res.status === 404 || !res.ok) {
-          setGuarantor(null);
-          return;
-        }
-        const dto = await res.json();
-        if (!active) return;
-        setGuarantor(dto);
-        if (dto?.guarantorId) {
-          loadDocuments(dto.guarantorId);
-        }
-      } catch {
-        if (active) setGuarantor(null);
-      }
-    })();
+    load();
     return () => {
-      active = false;
+      requestRef.current += 1;
     };
-  }, [appProdId, loadDocuments]);
+  }, [load]);
 
-  const handleViewDoc = async (doc) => {
-    const id = doc.customerDocumentProofId ?? doc.id;
-    if (!id) return;
-    try {
-      const res = await apiFetch(`${API_BASE}/customerdocumentproof/${encodeURIComponent(id)}/download`);
-      if (!res.ok) return;
-      const blob = await res.blob();
-      const url = URL.createObjectURL(blob);
-      window.open(url, '_blank', 'noopener,noreferrer');
-      setTimeout(() => URL.revokeObjectURL(url), 60000);
-    } catch {
-      // ignore
-    }
-  };
+  if (state.status === 'absent') return null;
 
-  const handleVerifyDoc = async (doc) => {
-    const id = doc.customerDocumentProofId ?? doc.id;
-    if (!id || !canVerifyDocuments) return;
-    setVerifyingId(id);
-    try {
-      const res = await apiFetch(`${API_BASE}/customerdocumentproof/${encodeURIComponent(id)}/verify`, {
-        method: 'PUT',
-      });
-      if (res.ok && guarantor?.guarantorId) {
-        await loadDocuments(guarantor.guarantorId);
-      }
-    } finally {
-      setVerifyingId(null);
-    }
-  };
+  if (state.status === 'error') {
+    return (
+      <div className="bo-guarantor-entry bo-guarantor-entry--error" role="alert">
+        <div className="bo-guarantor-entry-message">{state.error}</div>
+        <button type="button" className="bo-guarantor-entry-retry" onClick={load}>
+          <RefreshCw size={14} /> Retry
+        </button>
+      </div>
+    );
+  }
 
-  if (!guarantor) return null;
+  if (state.status === 'loading' || !state.guarantor) {
+    return (
+      <div className="bo-guarantor-entry bo-guarantor-entry--loading" role="status" aria-live="polite">
+        <RefreshCw size={15} className="bo-guarantor-entry-spin" /> Loading Guarantor details…
+      </div>
+    );
+  }
+
+  const guarantorName = firstValue(state.guarantor, 'fullName', 'FullName') || 'Name unavailable';
+  const relationship = firstValue(
+    state.guarantor,
+    'relationshipToApplicant',
+    'RelationshipToApplicant',
+    'relationship',
+    'Relationship',
+  ) || 'Relationship unavailable';
 
   return (
-    <div
-      style={{
-        marginTop: '18px',
-        background: '#ffffff',
-        border: '1px solid #e2e8f0',
-        borderRadius: '10px',
-        padding: '16px 20px',
-      }}
-    >
-      <div
-        style={{
-          display: 'flex',
-          alignItems: 'center',
-          justifyContent: 'space-between',
-          gap: '10px',
-          marginBottom: '12px',
-          flexWrap: 'wrap',
-        }}
-      >
-        <h4 style={{ margin: 0, fontSize: '0.95rem', fontWeight: 700, color: '#0f172a' }}>
-          Guarantor Details (Read-Only)
-        </h4>
-        <span
-          style={{
-            padding: '2px 10px',
-            borderRadius: '999px',
-            fontSize: '0.75rem',
-            fontWeight: 600,
-            background: guarantor.aadhaarVerified ? '#dcfce7' : '#fef3c7',
-            color: guarantor.aadhaarVerified ? '#166534' : '#92400e',
-          }}
-        >
-          {guarantor.aadhaarVerified ? 'Aadhaar Verified' : 'Aadhaar Pending'}
-        </span>
+    <div className="bo-guarantor-entry">
+      <div className="bo-guarantor-entry-icon" aria-hidden="true">
+        <ShieldCheck size={18} />
       </div>
-
-      <div
-        style={{
-          display: 'grid',
-          gridTemplateColumns: 'repeat(auto-fit, minmax(190px, 1fr))',
-          gap: '10px 16px',
-          fontSize: '0.84rem',
-          marginBottom: '14px',
-        }}
-      >
-        <div><strong>Full Name:</strong> {guarantor.fullName || '—'}</div>
-        <div><strong>DOB:</strong> {guarantor.dateOfBirth || '—'}</div>
-        <div><strong>Gender:</strong> {guarantor.gender || '—'}</div>
-        <div><strong>Masked Aadhaar:</strong> {guarantor.maskedAadhaar || '—'}</div>
-        <div><strong>PAN:</strong> {guarantor.panCardNo || '—'}</div>
-        <div><strong>Mobile:</strong> {guarantor.mobileNumber || '—'}</div>
-        <div><strong>Email:</strong> {guarantor.email || '—'}</div>
-        <div><strong>Relationship:</strong> {guarantor.relationshipToApplicant || '—'}</div>
-      </div>
-
-      <div style={{ display: 'grid', gap: '6px', fontSize: '0.84rem', marginBottom: '14px' }}>
-        <div><strong>Aadhaar Address:</strong> {formatAddress(guarantor.aadhaarAddress)}</div>
-        <div>
-          <strong>Current / Mailing Address:</strong>{' '}
-          {guarantor.mailingAsCurrent
-            ? 'Same as Aadhaar Address'
-            : formatAddress(guarantor.currentAddress)}
+      <div className="bo-guarantor-entry-copy">
+        <div className="bo-guarantor-entry-title">Guarantor Details</div>
+        <div className="bo-guarantor-entry-meta">
+          <strong>{guarantorName}</strong>
+          <span>{relationship}</span>
+          <span>{state.docs.length} uploaded document{state.docs.length === 1 ? '' : 's'}</span>
         </div>
       </div>
-
-      <div>
-        <strong style={{ fontSize: '0.84rem', color: '#1e293b' }}>Guarantor Documents</strong>
-        {docs.length === 0 ? (
-          <p style={{ margin: '6px 0 0', fontSize: '0.82rem', color: '#64748b' }}>
-            No guarantor documents uploaded.
-          </p>
-        ) : (
-          <div style={{ display: 'flex', flexDirection: 'column', gap: '8px', marginTop: '8px' }}>
-            {docs.map((doc) => {
-              const id = doc.customerDocumentProofId ?? doc.id;
-              return (
-                <div
-                  key={id}
-                  style={{
-                    display: 'flex',
-                    alignItems: 'center',
-                    justifyContent: 'space-between',
-                    gap: '10px',
-                    padding: '8px 12px',
-                    background: '#f8fafc',
-                    border: '1px solid #e2e8f0',
-                    borderRadius: '8px',
-                    fontSize: '0.82rem',
-                    flexWrap: 'wrap',
-                  }}
-                >
-                  <div>
-                    <strong>{doc.documentTypeName || doc.proofName || `Document #${id}`}</strong>
-                    {doc.proofName ? ` • ${doc.proofName}` : ''}
-                    {doc.fileName || doc.originalFileName ? ` (${doc.fileName || doc.originalFileName})` : ''}
-                    {doc.isVerified && (
-                      <span style={{ marginLeft: '8px', color: '#166534', fontWeight: 600 }}>
-                        ✓ Verified
-                      </span>
-                    )}
-                  </div>
-                  <div style={{ display: 'flex', gap: '6px' }}>
-                    <button
-                      type="button"
-                      className="bo-btn bo-btn--outline"
-                      style={{ padding: '4px 10px', fontSize: '0.78rem' }}
-                      onClick={() => handleViewDoc(doc)}
-                    >
-                      View
-                    </button>
-                    {canVerifyDocuments && !doc.isVerified && (
-                      <button
-                        type="button"
-                        className="bo-btn bo-btn--primary"
-                        style={{ padding: '4px 10px', fontSize: '0.78rem' }}
-                        disabled={verifyingId === id}
-                        onClick={() => handleVerifyDoc(doc)}
-                      >
-                        {verifyingId === id ? 'Verifying...' : 'Verify'}
-                      </button>
-                    )}
-                  </div>
-                </div>
-              );
-            })}
-          </div>
-        )}
-      </div>
+      <button
+        type="button"
+        className="bo-btn bo-btn--outline bo-guarantor-entry-action"
+        onClick={onViewDetails}
+        disabled={typeof onViewDetails !== 'function'}
+      >
+        View Details
+      </button>
     </div>
   );
 }

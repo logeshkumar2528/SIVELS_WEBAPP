@@ -50,6 +50,7 @@ function UserAvatar({ name = '', role = 'RM', id = null }) {
 const Header = memo(function Header({
   title = '',
   subtitle = '',
+  headerContent = null,
   date = '',
   notificationCount = 0,
   user = { name: 'Relationship Manager', role: 'Relationship Manager' },
@@ -66,7 +67,7 @@ const Header = memo(function Header({
   const displayCount = notificationCount > 99 ? '99+' : notificationCount;
 
   return (
-    <header className="header" role="banner">
+    <header className={['header', headerContent ? 'header--custom-content' : ''].join(' ').trim()} role="banner">
       <div className="header-left">
         {onMenuToggle && (
           <button
@@ -79,7 +80,7 @@ const Header = memo(function Header({
           </button>
         )}
         <div className="header-title-group">
-          <h1 className="header-title">{title}</h1>
+          {headerContent || <h1 className="header-title">{title}</h1>}
         </div>
       </div>
 

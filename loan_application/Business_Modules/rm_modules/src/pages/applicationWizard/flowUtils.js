@@ -13,6 +13,8 @@ import {
   findCurrentAgentDocument,
   getApplicationAgentCustomerDocuments,
   getApplicationKycRows,
+  isApplicantOrCoApplicantDocument,
+  isGuarantorDocument,
   isApplicantDocumentAbsence,
   readApplicationAgentDocuments,
 } from '../../../../../Core/src/services/customerDocumentService';
@@ -1664,6 +1666,7 @@ export async function resolveApplicantCustomerProofDocuments({
   const seenProofIds = new Set();
   return (Array.isArray(records) ? records : [])
     .filter((row) => (row?.isActive ?? row?.IsActive) !== false)
+    .filter((row) => isApplicantOrCoApplicantDocument(row) && !isGuarantorDocument(row))
     .filter((row) => {
       const customerId = row?.agentCustomerId ?? row?.AgentCustomerId;
       return customerId !== undefined && String(customerId) === String(appId);
@@ -1687,11 +1690,14 @@ export async function resolveApplicantCustomerProofDocuments({
       return { row, proofId, categoryName, fileName };
     })
     .filter(({ row, proofId, categoryName }) => {
-      const sequence = Number(row?.applicantSequence ?? row?.ApplicantSequence ?? 0);
+      const sequenceValue = row?.applicantSequence ?? row?.ApplicantSequence;
       const normalizedCategory = categoryName.toLowerCase().replace(/[^a-z]/g, '');
       return proofId !== undefined
-        && Number.isInteger(sequence)
-        && sequence === 0
+        && sequenceValue !== undefined
+        && sequenceValue !== null
+        && sequenceValue !== ''
+        && Number.isInteger(Number(sequenceValue))
+        && Number(sequenceValue) === 0
         && allowedCategories.has(normalizedCategory);
     })
     .filter(({ proofId }) => {

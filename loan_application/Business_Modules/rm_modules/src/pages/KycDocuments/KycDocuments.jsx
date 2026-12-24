@@ -5503,6 +5503,23 @@ export default function KycDocuments() {
     );
   };
 
+  const buildGuarantorRoute = (mode = '') => {
+    const path = ROUTES.GUARANTOR.replace(':applicationId', encodeURIComponent(appId));
+    const params = new URLSearchParams();
+    if (resolvedProductDetailsId) params.set('applicationProductDetailsId', String(resolvedProductDetailsId));
+    if (mode) params.set('mode', mode);
+    return `${path}?${params.toString()}`;
+  };
+
+  const handleAddGuarantor = () => {
+    // Preserve only the current RM draft in the existing session-scoped draft store.
+    // This does not call an API or submit applicant/co-applicant KYC changes.
+    if (!isViewMode) {
+      saveApplication(appId, buildSectionUpdate(appData, 'kycDocuments', form));
+    }
+    navigate(buildGuarantorRoute());
+  };
+
   const viewingPersonTitle =
     viewingDocsFor === 'applicant'
       ? 'Applicant'
@@ -5624,6 +5641,10 @@ export default function KycDocuments() {
           }
           documentTypeOptions={documentTypeOptions}
           readOnly={isViewMode}
+          summaryOnly
+          onAdd={handleAddGuarantor}
+          onView={() => navigate(buildGuarantorRoute('view'))}
+          onEdit={() => navigate(buildGuarantorRoute())}
         />
       </WizardSectionLayout>
 

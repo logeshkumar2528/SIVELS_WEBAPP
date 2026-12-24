@@ -30,6 +30,7 @@ const RMMonitoring = lazy(() => import('../pages/RMMonitoring/RMMonitoring'));
 const AgentMonitoring = lazy(() => import('../pages/AgentMonitoring/AgentMonitoring'));
 const CustomerMonitoring = lazy(() => import('../pages/CustomerMonitoring/CustomerMonitoring'));
 const CustomerVerification = lazy(() => import('../pages/CustomerVerification/CustomerVerification'));
+const GuarantorDetailsPage = lazy(() => import('../pages/GuarantorDetails/GuarantorDetailsPage'));
 const SubmitToCredit = lazy(() => import('../pages/SubmitToCredit/SubmitToCredit'));
 const SubmitToCreditDetail = lazy(() => import('../pages/SubmitToCredit/SubmitToCreditDetail'));
 const ReturnedByCredit = lazy(() => import('../pages/ReturnedByCredit/ReturnedByCredit'));
@@ -231,6 +232,17 @@ export default function AppRoutes() {
             <ProtectedRoute>
               <Suspense fallback={<PageLoading />}>
                 <CustomerVerification />
+              </Suspense>
+            </ProtectedRoute>
+          }
+        />
+
+        <Route
+          path={ROUTES.GUARANTOR_DETAILS}
+          element={
+            <ProtectedRoute>
+              <Suspense fallback={<PageLoading />}>
+                <GuarantorDetailsPage viewerRole="BackOffice" />
               </Suspense>
             </ProtectedRoute>
           }

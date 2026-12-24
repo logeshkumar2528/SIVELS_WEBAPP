@@ -15,6 +15,7 @@ const ApplicationDetails = lazy(() => import('../pages/ApplicationDetails/Applic
 const CustomerRegistration = lazy(() => import('../pages/CustomerRegistration/CustomerRegistration'));
 const AddressDetails = lazy(() => import('../pages/AddressDetails/AddressDetails'));
 const KycDocuments = lazy(() => import('../pages/KycDocuments/KycDocuments'));
+const GuarantorPage = lazy(() => import('../pages/Guarantor/GuarantorPage'));
 const EmploymentIncome = lazy(() => import('../pages/EmploymentIncome/EmploymentIncome'));
 const BankExistingLoans = lazy(() => import('../pages/BankExistingLoans/BankExistingLoans'));
 const CollateralDetails = lazy(() => import('../pages/CollateralDetails/CollateralDetails'));
@@ -49,13 +50,14 @@ function LayoutWrapper({ children, title, subtitle }) {
 }
 
 function PersistentRmLayout() {
-  const [metadata, setMetadata] = useState({ title: '', subtitle: '' });
+  const [metadata, setMetadata] = useState({ title: '', subtitle: '', headerContent: null });
   const navigate = useNavigate();
 
   return (
     <MainLayout
       title={metadata.title}
       subtitle={metadata.subtitle}
+      headerContent={metadata.headerContent}
       onUserMenuClick={() => navigate(ROUTES.PROFILE)}
       onNotificationsClick={() => {}}
     >
@@ -278,6 +280,15 @@ export default function AppRoutes() {
           element={
               <LayoutWrapper title="KYC Documents" subtitle="Step 2 of 12">
               <RmWizardRoute><KycDocuments /></RmWizardRoute>
+            </LayoutWrapper>
+          }
+        />
+
+        <Route
+          path={ROUTES.GUARANTOR}
+          element={
+            <LayoutWrapper title="Guarantor Details" subtitle="">
+              <RmWizardRoute><GuarantorPage /></RmWizardRoute>
             </LayoutWrapper>
           }
         />
