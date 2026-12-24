@@ -54,6 +54,8 @@ const LoanProductTenure = lazyNamed(() => import('./pages/masters/LoanProductTen
 const AssessmentMethod = lazyNamed(() => import('./pages/masters/AssessmentMethod/AssessmentMethod'), 'AssessmentMethod');
 const PDVerificationType = lazyNamed(() => import('./pages/masters/PDVerificationType/PDVerificationType'), 'PDVerificationType');
 const FieldVerificationType = lazyNamed(() => import('./pages/masters/FieldVerificationType/FieldVerificationType'), 'FieldVerificationType');
+const FieldVerificationField = lazyNamed(() => import('./pages/masters/FieldVerificationField/FieldVerificationField'), 'FieldVerificationField');
+const FieldVerificationPhotoType = lazyNamed(() => import('./pages/masters/FieldVerificationPhotoType/FieldVerificationPhotoType'), 'FieldVerificationPhotoType');
 const RTRNormMaster = lazyNamed(() => import('./pages/masters/RTRNormMaster/RTRNormMaster'), 'RTRNormMaster');
 const RTRLoanStatus = lazyNamed(() => import('./pages/masters/RTRLoanStatus/RTRLoanStatus'), 'RTRLoanStatus');
 const HealthCheckType = lazyNamed(() => import('./pages/masters/HealthCheckType/HealthCheckType'), 'HealthCheckType');
@@ -208,6 +210,8 @@ function App() {
                 <Route path="assessment-method" element={<AssessmentMethod />} />
                 <Route path="pd-verification-type" element={<PDVerificationType />} />
                 <Route path="field-verification-type" element={<FieldVerificationType />} />
+                <Route path="field-verification-field" element={<FieldVerificationField />} />
+                <Route path="field-verification-photo-type" element={<FieldVerificationPhotoType />} />
                 <Route path="rtr-norm-master" element={<RTRNormMaster />} />
                 <Route path="rtr-loan-status" element={<RTRLoanStatus />} />
                 <Route path="health-check-type" element={<HealthCheckType />} />

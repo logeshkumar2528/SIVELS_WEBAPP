@@ -49,6 +49,7 @@ import backOfficeService from '../../api/backOfficeService';
 import { getBackOfficeAuth } from '../../auth/authStorage';
 import AssetBase from '../../components/AssetBase/AssetBase';
 import RtrCommonSheet from '../../components/RtrCommonSheet/RtrCommonSheet';
+import GuarantorReadOnlyCard from '../../components/GuarantorReadOnlyCard/GuarantorReadOnlyCard';
 import DeviationAssessment from '../../components/DeviationAssessment/DeviationAssessment';
 import CamReport from '../../components/CamReport/CamReport';
 import RecommendationSheet from '../../components/RecommendationSheet/RecommendationSheet';
@@ -14445,6 +14446,10 @@ export default function CustomerVerification({
                   <PdfView key={`pdf-view-${viewFormRefreshKey}`} />
                 </ApplicationDraftProvider>
               </div>
+              <GuarantorReadOnlyCard
+                applicationProductDetailsId={resolvedAppProdId || calculationAppProdId}
+                canVerifyDocuments={!isCreditManagerView && isBackOfficeEditable}
+              />
             </div>
           )}
 

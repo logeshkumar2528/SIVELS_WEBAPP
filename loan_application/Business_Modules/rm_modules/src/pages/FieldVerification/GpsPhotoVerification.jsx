@@ -2,6 +2,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
   AlertTriangle,
   CheckCircle2,
+  Download,
   Image as ImageIcon,
   MapPin,
   RefreshCw,
@@ -18,11 +19,15 @@ import fieldVerificationService, {
 } from '../../services/fieldVerificationService';
 import { APPLICATION_LOCKED_CODE } from '../../../../../Core/src/auth/authEvents';
 import { isApplicationEditAllowed, getApplicationEditDeniedMessage } from '../../state/ApplicationDraftContext';
+import { generateFieldVerificationPdf } from './generateFieldVerificationPdf';
 import './GpsPhotoVerification.css';
 
 const MAX_IMAGES = 10;
 const MAX_FILE_SIZE = 10 * 1024 * 1024;
+const MAX_REMARKS_LENGTH = 500;
 const IMAGE_TYPES = ['Property', 'Signboard', 'Interior', 'Selfie', 'Other'];
+const FI_STATUS_OPTIONS = ['Positive', 'Negative'];
+const LONG_TEXT_FIELD_PATTERN = /address|neighbour|neighbor|feedback|remark|stock|detail/i;
 const STAMP_FIELDS = [
   'stampCityLine',
   'stampAddress',
@@ -88,6 +93,85 @@ function normalizeVerificationTypes(payload) {
     .filter((record) => record.id !== null && record.id > 0 && record.name && record.isActive);
 }
 
+function normalizePhotoTypes(payload) {
+  return unwrapCollection(payload)
+    .map((record) => ({
+      id: toNumberOrNull(firstValue(record, ['fieldVerificationPhotoTypeId', 'FieldVerificationPhotoTypeId'], null)),
+      fieldVerificationTypeId: toNumberOrNull(firstValue(record, ['fieldVerificationTypeId', 'FieldVerificationTypeId'], null)),
+      code: toText(firstValue(record, ['photoTypeCode', 'PhotoTypeCode'], '')),
+      name: toText(firstValue(record, ['photoTypeName', 'PhotoTypeName'], '')).trim(),
+      isActive: firstValue(record, ['isActive', 'IsActive'], true) !== false,
+    }))
+    .filter((record) => record.id !== null && record.id > 0 && record.name && record.isActive);
+}
+
+function parseOptionsJson(raw) {
+  if (Array.isArray(raw)) return raw.map((item) => String(item).trim()).filter(Boolean);
+  if (!raw || typeof raw !== 'string') return [];
+  try {
+    const parsed = JSON.parse(raw);
+    if (Array.isArray(parsed)) return parsed.map((item) => String(item).trim()).filter(Boolean);
+  } catch {
+    return raw.split(',').map((item) => item.trim()).filter(Boolean);
+  }
+  return [];
+}
+
+function normalizeDynamicFields(payload) {
+  return unwrapCollection(payload)
+    .map((record) => {
+      const inputType = toText(firstValue(record, ['inputType', 'InputType'], 'TEXT')).trim().toUpperCase();
+      const optionsJson = toText(firstValue(record, ['optionsJson', 'OptionsJson'], ''));
+      return {
+        id: toNumberOrNull(firstValue(record, ['fieldVerificationFieldId', 'FieldVerificationFieldId'], null)),
+        fieldVerificationTypeId: toNumberOrNull(firstValue(record, ['fieldVerificationTypeId', 'FieldVerificationTypeId'], null)),
+        code: toText(firstValue(record, ['fieldCode', 'FieldCode'], '')),
+        label: toText(firstValue(record, ['fieldLabel', 'FieldLabel'], '')).trim(),
+        inputType: ['TEXT', 'RADIO', 'YES_NO'].includes(inputType) ? inputType : 'TEXT',
+        optionsJson,
+        options: parseOptionsJson(optionsJson),
+        isActive: firstValue(record, ['isActive', 'IsActive'], true) !== false,
+      };
+    })
+    .filter((record) => record.id !== null && record.id > 0 && record.label && record.isActive);
+}
+
+function normalizeFieldValues(items) {
+  if (!Array.isArray(items)) return [];
+  return items
+    .map((item) => ({
+      fieldVerificationFieldId: toNumberOrNull(firstValue(item, ['fieldVerificationFieldId', 'FieldVerificationFieldId'], null)),
+      fieldCode: toText(firstValue(item, ['fieldCode', 'FieldCode'], '')),
+      fieldLabel: toText(firstValue(item, ['fieldLabel', 'FieldLabel'], '')),
+      inputType: toText(firstValue(item, ['inputType', 'InputType'], 'TEXT')).trim().toUpperCase(),
+      fieldValue: toText(firstValue(item, ['fieldValue', 'FieldValue'], '')),
+    }))
+    .filter((item) => item.fieldVerificationFieldId !== null && item.fieldVerificationFieldId > 0);
+}
+
+function isLongTextField(field) {
+  const haystack = `${field?.label || ''} ${field?.code || ''}`;
+  return LONG_TEXT_FIELD_PATTERN.test(haystack);
+}
+
+function parseYesNoValue(rawValue) {
+  const text = String(rawValue || '').trim();
+  if (!text) return { choice: '', detail: '' };
+  if (/^Yes\s*:/i.test(text)) {
+    return { choice: 'Yes', detail: text.replace(/^Yes\s*:\s*/i, '') };
+  }
+  if (/^Yes$/i.test(text)) return { choice: 'Yes', detail: '' };
+  if (/^No$/i.test(text)) return { choice: 'No', detail: '' };
+  if (/^NA$/i.test(text)) return { choice: 'NA', detail: '' };
+  return { choice: '', detail: '' };
+}
+
+function formatYesNoValue(choice, detail) {
+  if (choice !== 'Yes') return choice;
+  const trimmedDetail = String(detail || '').trim();
+  return trimmedDetail ? `Yes: ${trimmedDetail}` : 'Yes';
+}
+
 function optionalBoolean(source, names, fallback = null) {
   const value = firstValue(source, names, undefined);
   if (value === undefined) return fallback;
@@ -123,7 +207,7 @@ function normalizeParsedFlags(source) {
     stampAddress: ['stampAddressParsed', 'StampAddressParsed', 'stampAddressIsParsed', 'StampAddressIsParsed', 'isStampAddressParsed', 'IsStampAddressParsed', 'addressParsed', 'AddressParsed', 'addressIsParsed', 'AddressIsParsed', 'stampAddress'],
     stampLatitude: ['stampLatitudeParsed', 'StampLatitudeParsed', 'stampLatitudeIsParsed', 'StampLatitudeIsParsed', 'isStampLatitudeParsed', 'IsStampLatitudeParsed', 'latitudeParsed', 'LatitudeParsed', 'latitudeIsParsed', 'LatitudeIsParsed', 'stampLatitude'],
     stampLongitude: ['stampLongitudeParsed', 'StampLongitudeParsed', 'stampLongitudeIsParsed', 'StampLongitudeIsParsed', 'isStampLongitudeParsed', 'IsStampLongitudeParsed', 'longitudeParsed', 'LongitudeParsed', 'longitudeIsParsed', 'LongitudeIsParsed', 'stampLongitude'],
-    stampDateTimeText: ['stampDateTimeTextParsed', 'StampDateTimeTextParsed', 'stampDateTimeTextIsParsed', 'StampDateTimeTextIsParsed', 'isStampDateTimeTextParsed', 'IsStampDateTimeTextParsed', 'dateTimeTextParsed', 'DateTimeTextParsed', 'dateTimeTextIsParsed', 'DateTimeTextIsParsed', 'stampDateTimeText'],
+    stampDateTimeText: ['stampDateTimeTextParsed', 'StampDateTimeTextParsed', 'stampDateTimeTextIsParsed', 'StampDateTimeTextIsParsed', 'isStampDateTimeTextParsed', 'IsStampDateTimeTextParsed', 'dateTimeParsed', 'DateTimeParsed', 'dateTimeTextParsed', 'DateTimeTextParsed', 'dateTimeTextIsParsed', 'DateTimeTextIsParsed', 'stampDateTimeText'],
     stampNote: ['stampNoteParsed', 'StampNoteParsed', 'stampNoteIsParsed', 'StampNoteIsParsed', 'isStampNoteParsed', 'IsStampNoteParsed', 'noteParsed', 'NoteParsed', 'noteIsParsed', 'NoteIsParsed', 'stampNote'],
   };
 
@@ -159,6 +243,10 @@ function normalizeImage(source, fallback = {}) {
     imageType: IMAGE_TYPES.includes(firstValue(image, ['imageType', 'ImageType'], fallback.imageType || 'Other'))
       ? firstValue(image, ['imageType', 'ImageType'], fallback.imageType || 'Other')
       : 'Other',
+    fieldVerificationPhotoTypeId: toNumberOrNull(
+      firstValue(image, ['fieldVerificationPhotoTypeId', 'FieldVerificationPhotoTypeId'], fallback.fieldVerificationPhotoTypeId ?? null),
+    ),
+    photoTypeName: toText(firstValue(image, ['photoTypeName', 'PhotoTypeName'], fallback.photoTypeName || '')),
     stampCityLine: toText(firstValue(image, ['stampCityLine', 'StampCityLine'], fallback.stampCityLine || '')),
     stampAddress: toText(firstValue(image, ['stampAddress', 'StampAddress'], fallback.stampAddress || '')),
     stampLatitude: toText(firstValue(image, ['stampLatitude', 'StampLatitude'], fallback.stampLatitude || '')),
@@ -213,9 +301,11 @@ function normalizeVerificationRecord(root, applicationProductDetailsId) {
     fieldVerificationTypeCode: toText(firstValue(root, ['fieldVerificationTypeCode', 'FieldVerificationTypeCode'], '')),
     fieldVerificationTypeName: toText(firstValue(root, ['fieldVerificationTypeName', 'FieldVerificationTypeName'], '')),
     status: toText(firstValue(root, ['status', 'Status'], '')),
+    fiStatus: toText(firstValue(root, ['fiStatus', 'FiStatus'], '')),
     verifiedBy: firstValue(root, ['verifiedBy', 'VerifiedBy'], null),
     verifiedOn: firstValue(root, ['verifiedOn', 'VerifiedOn'], null),
     remarks: toText(firstValue(root, ['remarks', 'Remarks'], '')),
+    fieldValues: normalizeFieldValues(firstValue(root, ['fieldValues', 'FieldValues'], [])),
     createdBy: firstValue(root, ['createdBy', 'CreatedBy'], null),
     createdAt: firstValue(root, ['createdAt', 'CreatedAt'], null),
     modifiedBy: firstValue(root, ['modifiedBy', 'ModifiedBy'], null),
@@ -463,7 +553,10 @@ function EditableStampField({ field, value, parsed, onChange, disabled, multilin
 function buildIndividualImagePayload(photo) {
   return {
     tempId: photo.tempId,
-    imageType: photo.imageType,
+    imageType: 'Other',
+    ...(toNumberOrNull(photo.fieldVerificationPhotoTypeId) !== null
+      ? { fieldVerificationPhotoTypeId: toNumberOrNull(photo.fieldVerificationPhotoTypeId) }
+      : {}),
     stampCityLine: photo.stampCityLine || null,
     stampAddress: photo.stampAddress || null,
     stampLatitude: photo.stampLatitude || null,
@@ -478,12 +571,144 @@ function buildIndividualImagePayload(photo) {
   };
 }
 
+function VisitDetailsCard({ verificationType, appData }) {
+  if (!verificationType && !appData) return null;
+  const typeKey = `${verificationType?.code || ''} ${verificationType?.name || ''}`.toLowerCase();
+  const isResidence = /res|residence/.test(typeKey);
+  const isProperty = /prop|property/.test(typeKey);
+
+  const applicationNumber = firstValue(appData, ['applicationNumber', 'ApplicationNumber', 'applicationId', 'ApplicationId'], '');
+  const applicantName = firstValue(appData, ['applicantName', 'ApplicantName', 'customerName', 'CustomerName', 'fullName', 'FullName'], '');
+  const loanType = firstValue(appData, ['loanTypeName', 'LoanTypeName', 'productName', 'ProductName', 'loanProductName', 'LoanProductName'], '');
+  const loanAmount = firstValue(appData, ['loanAmount', 'LoanAmount', 'requestedLoanAmount', 'RequestedLoanAmount'], '');
+  const propertyOwner = firstValue(appData, ['propertyOwner', 'PropertyOwner', 'ownerName', 'OwnerName', 'applicantName', 'ApplicantName', 'customerName'], '');
+  const personMet = firstValue(appData, ['personMet', 'PersonMet', 'contactPerson', 'ContactPerson'], '');
+
+  return (
+    <div className="fv-gps-visit-details">
+      <div className="fv-gps-visit-details__title">
+        Visit Details{verificationType?.name ? ` — ${verificationType.name}` : ''}
+      </div>
+      <div className="fv-gps-visit-details__grid">
+        <SavedDetail label="Application No." value={applicationNumber} />
+        <SavedDetail label="Applicant Name" value={applicantName} />
+        {isResidence && (
+          <>
+            <SavedDetail label="Loan Type / Product" value={loanType} />
+            <SavedDetail label="Loan Amount" value={loanAmount ? `₹ ${Number(loanAmount).toLocaleString('en-IN')}` : ''} />
+          </>
+        )}
+        {isProperty && (
+          <>
+            <SavedDetail label="Property Owner" value={propertyOwner} />
+            <SavedDetail label="Person Met" value={personMet} />
+          </>
+        )}
+        {!isResidence && !isProperty && (
+          <SavedDetail label="Loan Type / Product" value={loanType} />
+        )}
+      </div>
+    </div>
+  );
+}
+
+function DynamicFieldInput({ field, value, onChange, disabled, groupPrefix }) {
+  const inputType = field.inputType || 'TEXT';
+
+  if (inputType === 'RADIO') {
+    const options = field.options.some((opt) => opt.toUpperCase() === 'NA')
+      ? field.options
+      : [...field.options, 'NA'];
+    return (
+      <div className="fv-gps-question-item">
+        <span className="fv-gps-question-label">{field.label}</span>
+        <div className="fv-gps-radio-group" role="radiogroup" aria-label={field.label}>
+          {options.map((option) => (
+            <label key={option} className={`fv-gps-radio-pill ${value === option ? 'is-selected' : ''}`}>
+              <input
+                type="radio"
+                name={`${groupPrefix}-field-${field.id}`}
+                value={option}
+                checked={value === option}
+                onChange={() => onChange(option)}
+                disabled={disabled}
+              />
+              <span>{option}</span>
+            </label>
+          ))}
+        </div>
+      </div>
+    );
+  }
+
+  if (inputType === 'YES_NO') {
+    const { choice, detail } = parseYesNoValue(value);
+    return (
+      <div className="fv-gps-question-item">
+        <span className="fv-gps-question-label">{field.label}</span>
+        <div className="fv-gps-radio-group" role="radiogroup" aria-label={field.label}>
+          {['Yes', 'No', 'NA'].map((option) => (
+            <label key={option} className={`fv-gps-radio-pill ${choice === option ? 'is-selected' : ''}`}>
+              <input
+                type="radio"
+                name={`${groupPrefix}-field-${field.id}`}
+                value={option}
+                checked={choice === option}
+                onChange={() => onChange(formatYesNoValue(option, option === 'Yes' ? detail : ''))}
+                disabled={disabled}
+              />
+              <span>{option}</span>
+            </label>
+          ))}
+        </div>
+        {choice === 'Yes' && (
+          <input
+            type="text"
+            className="fv-gps-question-input fv-gps-question-input--detail"
+            value={detail}
+            onChange={(event) => onChange(formatYesNoValue('Yes', event.target.value))}
+            placeholder="Enter details (optional)"
+            disabled={disabled}
+          />
+        )}
+      </div>
+    );
+  }
+
+  const multiline = isLongTextField(field);
+  return (
+    <label className={`fv-gps-question-item ${multiline ? 'fv-gps-question-item--wide' : ''}`}>
+      <span className="fv-gps-question-label">{field.label}</span>
+      {multiline ? (
+        <textarea
+          className="fv-gps-question-textarea"
+          rows={3}
+          value={value}
+          onChange={(event) => onChange(event.target.value)}
+          placeholder="Enter details or NA if not applicable"
+          disabled={disabled}
+        />
+      ) : (
+        <input
+          type="text"
+          className="fv-gps-question-input"
+          value={value}
+          onChange={(event) => onChange(event.target.value)}
+          placeholder="Enter value or NA if not applicable"
+          disabled={disabled}
+        />
+      )}
+    </label>
+  );
+}
+
 function CorrectionDraft({ draft, onFileChange, onChange, onSave, onCancel, isBusy, error }) {
   const photo = draft.photo;
+  const slotLabel = draft.photoTypeName ? ` — ${draft.photoTypeName}` : '';
   return (
     <div className="fv-gps-correction-draft">
       <div className="fv-gps-correction-draft__header">
-        <strong>{draft.action === 'replace' ? 'Replace Photo' : 'Add Photo'}</strong>
+        <strong>{draft.action === 'replace' ? `Replace Photo${slotLabel}` : `Add Photo${slotLabel}`}</strong>
         <Button variant="secondary" size="sm" onClick={onCancel} disabled={isBusy}>Cancel</Button>
       </div>
       {!photo ? (
@@ -507,10 +732,6 @@ function CorrectionDraft({ draft, onFileChange, onChange, onSave, onCancel, isBu
           </div>
           {photo.extractError && <div className="fv-gps-feedback fv-gps-feedback--error"><AlertTriangle size={14} />{photo.extractError}</div>}
           <div className="fv-gps-edit-grid">
-            <label className="fv-gps-field fv-gps-field--image-type">
-              <span>Image Type</span>
-              <Select value={photo.imageType} onChange={(value) => onChange('imageType', value)} options={IMAGE_TYPES.map((type) => ({ value: type, label: type }))} disabled={photo.status === 'extracting' || isBusy} />
-            </label>
             <EditableStampField className="fv-gps-field--city-line" field="stampCityLine" value={photo.stampCityLine} parsed={photo.parsedFlags.stampCityLine} onChange={(value) => onChange('stampCityLine', value)} disabled={photo.status === 'extracting' || isBusy} />
             <EditableStampField className="fv-gps-field--address" field="stampAddress" value={photo.stampAddress} parsed={photo.parsedFlags.stampAddress} onChange={(value) => onChange('stampAddress', value)} disabled={photo.status === 'extracting' || isBusy} multiline />
             <EditableStampField className="fv-gps-field--latitude" field="stampLatitude" value={photo.stampLatitude} parsed={photo.parsedFlags.stampLatitude} onChange={(value) => onChange('stampLatitude', value)} disabled={photo.status === 'extracting' || isBusy} />
@@ -528,10 +749,200 @@ function CorrectionDraft({ draft, onFileChange, onChange, onSave, onCancel, isBu
   );
 }
 
-function SavedVerification({ verification, unavailableImages, onImageError, readOnly, correctionDraft, onAddPhoto, onReplacePhoto, onDeletePhoto, onCancelCorrection, onCorrectionFileChange, onCorrectionChange, onSaveCorrection, correctionBusy, correctionLocked, correctionError }) {
+function SavedVerification({
+  verification,
+  applicationProductDetailsId,
+  agentCustomerId,
+  appData,
+  photoTypesForType = [],
+  fieldsForType = [],
+  onSaveFields,
+  unavailableImages,
+  onImageError,
+  readOnly,
+  correctionDraft,
+  onAddPhoto,
+  onReplacePhoto,
+  onDeletePhoto,
+  onCancelCorrection,
+  onCorrectionFileChange,
+  onCorrectionChange,
+  onSaveCorrection,
+  correctionBusy,
+  correctionLocked,
+  correctionError,
+}) {
   const [selectedImage, setSelectedImage] = useState(null);
+  const [isEditingFields, setIsEditingFields] = useState(false);
+  const [editFieldValues, setEditFieldValues] = useState({});
+  const [editFiStatus, setEditFiStatus] = useState('');
+  const [editRemarks, setEditRemarks] = useState('');
+  const [fieldsSaving, setFieldsSaving] = useState(false);
+  const [fieldsError, setFieldsError] = useState('');
+  const [fieldsSuccess, setFieldsSuccess] = useState(false);
+  const [isDownloadingPdf, setIsDownloadingPdf] = useState(false);
+  const [isSavingPdf, setIsSavingPdf] = useState(false);
+  const [fiReportDoc, setFiReportDoc] = useState(null);
+  const [pdfFeedback, setPdfFeedback] = useState({ type: '', message: '' });
+
+  const resolvedAppProdId = verification.applicationProductDetailsId || applicationProductDetailsId;
+  const resolvedAgentCustomerId = verification.agentCustomerId || agentCustomerId || firstValue(appData, ['agentCustomerId', 'AgentCustomerId', 'fieldVerificationAgentCustomerId'], '');
+  const resolvedCustomerCode = firstValue(appData, ['customerCode', 'CustomerCode', 'applicantCode', 'ApplicantCode'], '');
+
+  useEffect(() => {
+    let active = true;
+    if (!resolvedAppProdId || !verification.fieldVerificationId) return undefined;
+    fieldVerificationService.getFiReportDocument(resolvedAppProdId, verification.fieldVerificationId)
+      .then((res) => {
+        if (!active) return;
+        const doc = res ? unwrapPayload(res) : null;
+        setFiReportDoc(doc && (doc.documentId || doc.DocumentId) ? {
+          documentId: doc.documentId ?? doc.DocumentId,
+          fileName: doc.fileName ?? doc.FileName ?? 'FI_Report.pdf',
+          fiReportRequiresRefresh: Boolean(doc.fiReportRequiresRefresh ?? doc.FiReportRequiresRefresh),
+          uploadedAt: doc.uploadedAt ?? doc.UploadedAt ?? null,
+          modifiedAt: doc.modifiedAt ?? doc.ModifiedAt ?? null,
+        } : null);
+      })
+      .catch(() => {
+        if (active) setFiReportDoc(null);
+      });
+    return () => { active = false; };
+  }, [resolvedAppProdId, verification.fieldVerificationId, verification.modifiedAt, verification.images.length, verification.fieldValues.length, verification.fiStatus, verification.remarks]);
+
+  const handleSaveOrRegeneratePdf = async () => {
+    if (isSavingPdf) return;
+    setIsSavingPdf(true);
+    setPdfFeedback({ type: '', message: '' });
+    try {
+      const generated = await generateFieldVerificationPdf({
+        verification,
+        appData,
+        photoTypesForType,
+        fieldsForType,
+        autoDownload: false,
+      });
+      if (!generated?.blob) throw new Error('Unable to generate FI Report PDF.');
+
+      const uploadedBy = (typeof window !== 'undefined' && (localStorage.getItem('userId') || localStorage.getItem('rmId'))) || '';
+      const pdfFile = new File([generated.blob], generated.fileName, { type: 'application/pdf' });
+      const formData = new FormData();
+      formData.append('file', pdfFile);
+      formData.append('applicationProductDetailsId', String(resolvedAppProdId));
+      if (resolvedAgentCustomerId) formData.append('agentCustomerId', String(resolvedAgentCustomerId));
+      if (resolvedCustomerCode) formData.append('customerCode', String(resolvedCustomerCode));
+      formData.append('documentType', 'FI_REPORT');
+      formData.append('fieldVerificationId', String(verification.fieldVerificationId));
+      if (uploadedBy) formData.append('uploadedBy', String(uploadedBy));
+
+      const response = fiReportDoc?.documentId
+        ? await fieldVerificationService.replaceFiReportPdf(fiReportDoc.documentId, formData)
+        : await fieldVerificationService.uploadFiReportPdf(formData);
+
+      const saved = unwrapPayload(response);
+      setFiReportDoc({
+        documentId: saved?.documentId ?? saved?.DocumentId ?? fiReportDoc?.documentId,
+        fileName: saved?.fileName ?? saved?.FileName ?? generated.fileName,
+        fiReportRequiresRefresh: Boolean(saved?.fiReportRequiresRefresh ?? saved?.FiReportRequiresRefresh ?? false),
+        uploadedAt: saved?.uploadedAt ?? saved?.UploadedAt ?? null,
+        modifiedAt: saved?.modifiedAt ?? saved?.ModifiedAt ?? null,
+      });
+      setPdfFeedback({
+        type: 'success',
+        message: fiReportDoc?.documentId ? 'FI Report PDF regenerated and saved.' : 'FI Report PDF saved successfully.',
+      });
+    } catch (error) {
+      setPdfFeedback({ type: 'error', message: error.message || 'Unable to save FI Report PDF.' });
+    } finally {
+      setIsSavingPdf(false);
+    }
+  };
+
+  const handleDownloadPdf = async () => {
+    if (isDownloadingPdf) return;
+    setIsDownloadingPdf(true);
+    setPdfFeedback({ type: '', message: '' });
+    try {
+      if (fiReportDoc?.documentId) {
+        await fieldVerificationService.downloadFiReportPdf(fiReportDoc.documentId, fiReportDoc.fileName || 'FI_Report.pdf');
+      } else {
+        await generateFieldVerificationPdf({
+          verification,
+          appData,
+          photoTypesForType,
+          fieldsForType,
+          autoDownload: true,
+        });
+      }
+    } catch (error) {
+      setPdfFeedback({ type: 'error', message: error.message || 'Unable to download FI Report PDF.' });
+    } finally {
+      setIsDownloadingPdf(false);
+    }
+  };
+
   const hasCorrection = correctionDraft?.fieldVerificationId === String(verification.fieldVerificationId);
   const canDelete = verification.images.length > 1;
+  const maxAllowedPhotos = Math.max(MAX_IMAGES, photoTypesForType.length);
+
+  const filledPhotoTypeIds = useMemo(() => new Set(
+    verification.images
+      .map((img) => img.fieldVerificationPhotoTypeId)
+      .filter((id) => id !== null && id > 0),
+  ), [verification.images]);
+
+  const remainingPhotoSlots = useMemo(
+    () => photoTypesForType.filter((pt) => !filledPhotoTypeIds.has(pt.id)),
+    [filledPhotoTypeIds, photoTypesForType],
+  );
+
+  const startEditingFields = () => {
+    const initialValues = {};
+    (verification.fieldValues || []).forEach((fv) => {
+      initialValues[fv.fieldVerificationFieldId] = fv.fieldValue || '';
+    });
+    setEditFieldValues(initialValues);
+    setEditFiStatus(verification.fiStatus || '');
+    setEditRemarks(verification.remarks || '');
+    setFieldsError('');
+    setFieldsSuccess(false);
+    setIsEditingFields(true);
+  };
+
+  const handleSaveFieldsClick = async () => {
+    if (!onSaveFields || fieldsSaving) return;
+    if (editRemarks.length > MAX_REMARKS_LENGTH) {
+      setFieldsError(`Remarks must be ${MAX_REMARKS_LENGTH} characters or fewer.`);
+      return;
+    }
+    setFieldsSaving(true);
+    setFieldsError('');
+    setFieldsSuccess(false);
+    try {
+      const fieldValuesPayload = fieldsForType
+        .filter((f) => String(editFieldValues[f.id] ?? '').trim() !== '')
+        .map((f) => ({
+          fieldVerificationFieldId: f.id,
+          fieldValue: String(editFieldValues[f.id]).trim(),
+        }));
+      await onSaveFields(verification.fieldVerificationId, {
+        fieldValues: fieldValuesPayload,
+        fiStatus: editFiStatus || null,
+        remarks: editRemarks.trim() || null,
+      });
+      setIsEditingFields(false);
+      setFieldsSuccess(true);
+    } catch (error) {
+      setFieldsError(error.message || 'Unable to update verification details.');
+    } finally {
+      setFieldsSaving(false);
+    }
+  };
+
+  const verificationTypeMeta = {
+    code: verification.fieldVerificationTypeCode,
+    name: verification.fieldVerificationTypeName,
+  };
 
   return (
     <div className="fv-gps-saved">
@@ -539,16 +950,43 @@ function SavedVerification({ verification, unavailableImages, onImageError, read
         <div><span>Verified On</span><strong>{formatDisplayValue(formatVerificationTimestamp(verification.verifiedOn))}</strong></div>
         <div><span>Verified By</span><strong>{formatActor(verification.verifiedBy)}</strong></div>
         <div><span>Verification Type</span><strong>{formatDisplayValue(verification.fieldVerificationTypeName, 'Verification Type Not Available')}</strong></div>
-        <div><span>Active Photos</span><strong>{verification.images.length}/{MAX_IMAGES}</strong></div>
+        <div><span>Active Photos</span><strong>{verification.images.length}{photoTypesForType.length > 0 ? `/${photoTypesForType.length}` : `/${MAX_IMAGES}`}</strong></div>
+        <div>
+          <span>FI Result</span>
+          <strong className={verification.fiStatus === 'Negative' ? 'fv-gps-result--negative' : (verification.fiStatus === 'Positive' ? 'fv-gps-result--positive' : '')}>
+            {formatDisplayValue(verification.fiStatus, 'Not set')}
+          </strong>
+        </div>
         <div><span>Status</span><strong>{formatDisplayValue(verification.status, 'Saved')} <CheckCircle2 size={13} aria-hidden="true" /></strong></div>
       </div>
 
+      <VisitDetailsCard verificationType={verificationTypeMeta} appData={appData} />
+
       {!readOnly && !hasCorrection && (
         <div className="fv-gps-saved-actions">
-          <Button variant="primary" size="sm" onClick={() => onAddPhoto(verification)} disabled={correctionLocked || verification.images.length >= MAX_IMAGES}><Upload size={14} /> Add Photo</Button>
+          {photoTypesForType.length > 0 ? (
+            remainingPhotoSlots.length > 0 ? (
+              <div className="fv-gps-remaining-slots">
+                <div className="fv-gps-remaining-slots__buttons">
+                  {remainingPhotoSlots.map((slot) => (
+                    <Button
+                      key={slot.id}
+                      variant="outline"
+                      size="sm"
+                      onClick={() => onAddPhoto(verification, slot)}
+                      disabled={correctionLocked}
+                    >
+                      <Upload size={13} /> {slot.name}
+                    </Button>
+                  ))}
+                </div>
+              </div>
+            ) : null
+          ) : (
+            <Button variant="primary" size="sm" onClick={() => onAddPhoto(verification, null)} disabled={correctionLocked || verification.images.length >= maxAllowedPhotos}><Upload size={14} /> Add Photo</Button>
+          )}
         </div>
       )}
-      {!readOnly && verification.images.length >= MAX_IMAGES && !hasCorrection && <div className="fv-gps-helper">The maximum of {MAX_IMAGES} active photos has been reached.</div>}
       {hasCorrection && (
         <CorrectionDraft
           draft={correctionDraft}
@@ -561,9 +999,138 @@ function SavedVerification({ verification, unavailableImages, onImageError, read
         />
       )}
 
-      <div className="fv-gps-remarks-readonly">
-        <strong>Verification Remarks</strong>
-        <span>{formatDisplayValue(verification.remarks)}</span>
+      <div className="fv-gps-saved-questions">
+        <div className="fv-gps-saved-questions__header">
+          <strong>Verification Questions &amp; Result</strong>
+          <div style={{ display: 'flex', gap: '8px', alignItems: 'center', flexWrap: 'wrap' }}>
+            {!readOnly && (
+              <Button
+                variant={fiReportDoc?.fiReportRequiresRefresh ? 'primary' : 'outline'}
+                size="sm"
+                icon={<RefreshCw size={14} className={isSavingPdf ? 'fv-gps-spin' : ''} />}
+                onClick={handleSaveOrRegeneratePdf}
+                disabled={isSavingPdf || isDownloadingPdf}
+              >
+                {isSavingPdf
+                  ? 'Saving PDF...'
+                  : (fiReportDoc?.documentId
+                    ? (fiReportDoc.fiReportRequiresRefresh ? 'Regenerate & Save PDF' : 'Regenerate PDF')
+                    : 'Save FI Report PDF')}
+              </Button>
+            )}
+            <Button
+              variant="outline"
+              size="sm"
+              icon={<Download size={14} />}
+              onClick={handleDownloadPdf}
+              disabled={isDownloadingPdf || isSavingPdf}
+            >
+              {isDownloadingPdf ? 'Downloading...' : (fiReportDoc?.documentId ? 'Download Saved PDF' : 'Download FI Report PDF')}
+            </Button>
+            {!readOnly && !isEditingFields && (
+              <Button variant="outline" size="sm" onClick={startEditingFields} disabled={correctionLocked}>
+                Edit Questions &amp; Result
+              </Button>
+            )}
+          </div>
+        </div>
+
+        {fiReportDoc?.fiReportRequiresRefresh && (
+          <div className="aw-inline-alert aw-inline-alert--amber">
+            <AlertTriangle size={14} /> FI details or photos were updated after the PDF was saved. Click &ldquo;Regenerate &amp; Save PDF&rdquo; to update the stored document.
+          </div>
+        )}
+        {pdfFeedback.message && (
+          <div className={`fv-gps-feedback fv-gps-feedback--${pdfFeedback.type === 'error' ? 'error' : 'success'}`}>
+            {pdfFeedback.type === 'error' ? <AlertTriangle size={14} /> : <CheckCircle2 size={14} />}
+            {pdfFeedback.message}
+          </div>
+        )}
+
+        {fieldsSuccess && (
+          <div className="fv-gps-feedback fv-gps-feedback--success"><CheckCircle2 size={14} />Verification questions and result updated.</div>
+        )}
+
+        {isEditingFields ? (
+          <div className="fv-gps-questions-edit-box">
+            {fieldsForType.length > 0 && (
+              <div className="fv-gps-questions-grid">
+                {fieldsForType.map((field) => (
+                  <DynamicFieldInput
+                    key={field.id}
+                    field={field}
+                    value={editFieldValues[field.id] ?? ''}
+                    onChange={(nextVal) => setEditFieldValues((prev) => ({ ...prev, [field.id]: nextVal }))}
+                    disabled={fieldsSaving}
+                    groupPrefix={`saved-${verification.fieldVerificationId}`}
+                  />
+                ))}
+              </div>
+            )}
+
+            <div className="fv-gps-result-section">
+              <div className="fv-gps-question-item">
+                <span className="fv-gps-question-label">FI Result (Status)</span>
+                <div className="fv-gps-radio-group" role="radiogroup" aria-label="FI Result">
+                  {FI_STATUS_OPTIONS.map((opt) => (
+                    <label key={opt} className={`fv-gps-radio-pill ${editFiStatus === opt ? 'is-selected' : ''} ${opt === 'Negative' ? 'is-negative' : ''}`}>
+                      <input
+                        type="radio"
+                        name={`saved-fi-status-${verification.fieldVerificationId}`}
+                        value={opt}
+                        checked={editFiStatus === opt}
+                        onChange={() => setEditFiStatus(opt)}
+                        disabled={fieldsSaving}
+                      />
+                      <span>{opt}</span>
+                    </label>
+                  ))}
+                </div>
+              </div>
+
+              <label className="fv-gps-remarks-field">
+                <span>Verification Remarks <small>({editRemarks.length}/{MAX_REMARKS_LENGTH})</small></span>
+                <textarea
+                  value={editRemarks}
+                  onChange={(event) => setEditRemarks(event.target.value.slice(0, MAX_REMARKS_LENGTH))}
+                  maxLength={MAX_REMARKS_LENGTH}
+                  rows={3}
+                  placeholder="Add remarks for this verification (max 500 characters)"
+                  disabled={fieldsSaving}
+                />
+              </label>
+            </div>
+
+            {fieldsError && <div className="fv-gps-feedback fv-gps-feedback--error"><AlertTriangle size={14} />{fieldsError}</div>}
+
+            <div className="fv-gps-correction-draft__actions">
+              <Button variant="secondary" size="sm" onClick={() => { setIsEditingFields(false); setFieldsError(''); }} disabled={fieldsSaving}>
+                Cancel
+              </Button>
+              <Button variant="primary" size="sm" onClick={handleSaveFieldsClick} disabled={fieldsSaving}>
+                {fieldsSaving ? 'Saving...' : 'Save Questions & Result'}
+              </Button>
+            </div>
+          </div>
+        ) : (
+          <>
+            {(verification.fieldValues || []).length > 0 && (
+              <div className="fv-gps-saved-field-values">
+                {verification.fieldValues.map((fv) => (
+                  <SavedDetail
+                    key={fv.fieldVerificationFieldId}
+                    label={fv.fieldLabel || fv.fieldCode || `Field #${fv.fieldVerificationFieldId}`}
+                    value={fv.fieldValue}
+                  />
+                ))}
+              </div>
+            )}
+            <div className="fv-gps-remarks-readonly">
+              <strong>Verification Remarks</strong>
+              <span>{formatDisplayValue(verification.remarks)}</span>
+            </div>
+          </>
+        )}
       </div>
 
       {verification.warnings.length > 0 && (
@@ -581,6 +1148,7 @@ function SavedVerification({ verification, unavailableImages, onImageError, read
             ? fieldVerificationService.getImageFileUrl(image.fieldVerificationImageId)
             : '';
           const mapUrl = getTrustedMapUrl(image);
+          const displayPhotoLabel = image.photoTypeName || image.imageType || 'Other';
           return (
             <article className="fv-gps-saved-card" key={imageId}>
               <div className="fv-gps-saved-preview-wrap">
@@ -588,12 +1156,12 @@ function SavedVerification({ verification, unavailableImages, onImageError, read
                   <button
                     type="button"
                     className="fv-gps-image-button"
-                    onClick={() => setSelectedImage({ ...image, imageUrl, index })}
+                    onClick={() => setSelectedImage({ ...image, imageUrl, index, displayPhotoLabel })}
                     aria-label={`View saved verification photo ${index + 1}`}
                   >
                     <AuthImage
                       src={imageUrl}
-                      alt={`Saved verification photo ${index + 1}`}
+                      alt={displayPhotoLabel}
                       onError={() => onImageError(imageId)}
                     />
                   </button>
@@ -604,9 +1172,9 @@ function SavedVerification({ verification, unavailableImages, onImageError, read
               </div>
               <div className="fv-gps-saved-details">
                 <div className="fv-gps-saved-card-heading">
-                  <strong>Photo {index + 1}</strong>
+                  <strong>{displayPhotoLabel}</strong>
                   <div className="fv-gps-saved-card-heading__actions">
-                    <span className="fv-gps-status fv-gps-status--saved">{formatDisplayValue(image.imageType, 'Other')}</span>
+                    <span className="fv-gps-status fv-gps-status--saved">Photo {index + 1}</span>
                     {!readOnly && <>
                       <Button variant="outline" size="sm" onClick={() => onReplacePhoto(verification, image)} disabled={correctionLocked}>Replace</Button>
                       <Button variant="secondary" size="sm" onClick={() => onDeletePhoto(verification, image)} disabled={correctionLocked || !canDelete}>Delete</Button>
@@ -650,17 +1218,16 @@ function SavedVerification({ verification, unavailableImages, onImageError, read
       {verification.images.length === 0 && (
         <div className="fv-gps-empty">The saved verification has no active images.</div>
       )}
-      {!readOnly && verification.images.length === 1 && <div className="fv-gps-helper">The last remaining image cannot be deleted. Replace it instead.</div>}
 
       <Modal
         show={Boolean(selectedImage)}
         onHide={() => setSelectedImage(null)}
-        title={selectedImage ? `Saved Verification Photo ${selectedImage.index + 1}` : ''}
+        title={selectedImage ? (selectedImage.displayPhotoLabel || `Saved Verification Photo ${selectedImage.index + 1}`) : ''}
         size="lg"
       >
         {selectedImage && (
           <div className="fv-gps-image-modal">
-            <AuthImage src={selectedImage.imageUrl} alt={`Saved verification photo ${selectedImage.index + 1}`} />
+            <AuthImage src={selectedImage.imageUrl} alt={selectedImage.displayPhotoLabel || `Saved verification photo ${selectedImage.index + 1}`} />
           </div>
         )}
       </Modal>
@@ -671,6 +1238,7 @@ function SavedVerification({ verification, unavailableImages, onImageError, read
 export default function GpsPhotoVerification({
   applicationProductDetailsId,
   agentCustomerId,
+  appData = null,
   readOnly = false,
   editState,
   onUnsavedChange,
@@ -692,6 +1260,12 @@ export default function GpsPhotoVerification({
     : 'The Field Verification customer or application product could not be confirmed for the authorized application. Reload the page before making changes.';
   const [photos, setPhotos] = useState([]);
   const [remarks, setRemarks] = useState('');
+  const [draftFiStatus, setDraftFiStatus] = useState('');
+  const [draftFieldValues, setDraftFieldValues] = useState({});
+  const [photoTypesByTypeId, setPhotoTypesByTypeId] = useState({});
+  const [fieldsByTypeId, setFieldsByTypeId] = useState({});
+  const [isLoadingTypeConfig, setIsLoadingTypeConfig] = useState(false);
+  const [typeConfigError, setTypeConfigError] = useState('');
   const [savedVerifications, setSavedVerifications] = useState([]);
   const [isAddingVerification, setIsAddingVerification] = useState(false);
   const [isLoadingSaved, setIsLoadingSaved] = useState(true);
@@ -769,6 +1343,9 @@ export default function GpsPhotoVerification({
     });
     setPhotoErrors({});
     setRemarks('');
+    setDraftFiStatus('');
+    setDraftFieldValues({});
+    setTypeConfigError('');
     setSelectedVerificationTypeId('');
     setSelectionError('');
     setSaveError('');
@@ -840,10 +1417,56 @@ export default function GpsPhotoVerification({
     };
   }, []);
 
+  const loadedTypeIdsRef = useRef(new Set());
+
+  const loadTypeConfig = useCallback(async (typeId, { showLoading = false } = {}) => {
+    const numericId = toNumberOrNull(typeId);
+    if (numericId === null || numericId <= 0) return;
+    if (loadedTypeIdsRef.current.has(numericId)) return;
+    loadedTypeIdsRef.current.add(numericId);
+    if (showLoading) {
+      setIsLoadingTypeConfig(true);
+      setTypeConfigError('');
+    }
+    try {
+      const [photoTypesRes, fieldsRes] = await Promise.all([
+        fieldVerificationService.getPhotoTypes(numericId),
+        fieldVerificationService.getFields(numericId),
+      ]);
+      if (!mountedRef.current) return;
+      setPhotoTypesByTypeId((prev) => ({ ...prev, [numericId]: normalizePhotoTypes(photoTypesRes) }));
+      setFieldsByTypeId((prev) => ({ ...prev, [numericId]: normalizeDynamicFields(fieldsRes) }));
+    } catch (error) {
+      loadedTypeIdsRef.current.delete(numericId);
+      if (mountedRef.current && showLoading) {
+        setTypeConfigError(error.message || 'Unable to load photo types and questions for this verification type.');
+      }
+    } finally {
+      if (mountedRef.current && showLoading) setIsLoadingTypeConfig(false);
+    }
+  }, []);
+
   useEffect(() => {
-    dirtyRef.current = !readOnly && (photos.length > 0 || remarks.trim() !== '');
+    const selectedId = toNumberOrNull(selectedVerificationTypeId);
+    if (selectedId !== null && selectedId > 0) {
+      loadTypeConfig(selectedId, { showLoading: true });
+    } else {
+      setTypeConfigError('');
+      setIsLoadingTypeConfig(false);
+    }
+  }, [loadTypeConfig, selectedVerificationTypeId]);
+
+  useEffect(() => {
+    savedVerifications.forEach((v) => {
+      if (v.fieldVerificationTypeId) loadTypeConfig(v.fieldVerificationTypeId);
+    });
+  }, [loadTypeConfig, savedVerifications]);
+
+  useEffect(() => {
+    const hasFieldValues = Object.values(draftFieldValues).some((v) => String(v || '').trim() !== '');
+    dirtyRef.current = !readOnly && (photos.length > 0 || remarks.trim() !== '' || draftFiStatus !== '' || hasFieldValues);
     onUnsavedChange?.(dirtyRef.current);
-  }, [onUnsavedChange, photos.length, readOnly, remarks]);
+  }, [draftFieldValues, draftFiStatus, onUnsavedChange, photos.length, readOnly, remarks]);
 
   useEffect(() => {
     const beforeUnload = (event) => {
@@ -863,6 +1486,9 @@ export default function GpsPhotoVerification({
     photosRef.current = [];
     setPhotos([]);
     setRemarks('');
+    setDraftFiStatus('');
+    setDraftFieldValues({});
+    setTypeConfigError('');
     setSavedVerifications([]);
     setIsAddingVerification(false);
     setSelectedVerificationTypeId('');
@@ -1016,13 +1642,15 @@ export default function GpsPhotoVerification({
       : current);
   }, []);
 
-  const makeCorrectionPhoto = useCallback((file) => ({
+  const makeCorrectionPhoto = useCallback((file, photoTypeId = null, photoTypeName = '') => ({
     localId: makeLocalId(),
     file,
     previewUrl: URL.createObjectURL(file),
     originalFileName: file.name,
     fileSizeBytes: file.size,
     imageType: 'Other',
+    fieldVerificationPhotoTypeId: photoTypeId,
+    photoTypeName: photoTypeName || '',
     status: 'extracting',
     gpsStatus: 'capturing',
     gpsMessage: '',
@@ -1043,21 +1671,29 @@ export default function GpsPhotoVerification({
     uploadLongitude: null,
   }), []);
 
-  const startCorrection = useCallback((action, verification, image = null) => {
+  const startCorrection = useCallback((action, verification, image = null, photoType = null) => {
     if (readOnly || correctionActionRef.current || correctionRefreshPending || correctionDraft) return;
     if (!verification?.fieldVerificationId || (action === 'replace' && !image?.fieldVerificationImageId)) {
       setCorrectionError('The saved photo identity is unavailable. Refresh the saved records before correcting it.');
       return;
     }
-    if (action === 'add' && verification.images.length >= MAX_IMAGES) return;
+    const configuredPhotoTypes = photoTypesByTypeId[verification.fieldVerificationTypeId] || [];
+    const maxAllowed = Math.max(MAX_IMAGES, configuredPhotoTypes.length);
+    if (action === 'add' && verification.images.length >= maxAllowed) return;
     setCorrectionError('');
     setCorrectionDraft({
       action,
       fieldVerificationId: String(verification.fieldVerificationId),
       fieldVerificationImageId: image ? String(image.fieldVerificationImageId) : '',
+      fieldVerificationPhotoTypeId: action === 'replace'
+        ? (image?.fieldVerificationPhotoTypeId ?? null)
+        : (photoType?.id ?? null),
+      photoTypeName: action === 'replace'
+        ? (image?.photoTypeName || image?.imageType || '')
+        : (photoType?.name || ''),
       photo: null,
     });
-  }, [correctionDraft, correctionRefreshPending, readOnly]);
+  }, [correctionDraft, correctionRefreshPending, photoTypesByTypeId, readOnly]);
 
   const handleCorrectionFileChange = useCallback((event) => {
     const file = event.target.files?.[0];
@@ -1076,7 +1712,7 @@ export default function GpsPhotoVerification({
       setCorrectionError('Maximum file size is 10 MB.');
       return;
     }
-    const photo = makeCorrectionPhoto(file);
+    const photo = makeCorrectionPhoto(file, correctionDraft.fieldVerificationPhotoTypeId ?? null, correctionDraft.photoTypeName || '');
     setCorrectionError('');
     setCorrectionDraft((current) => ({ ...current, photo }));
     runCorrectionExtraction(photo, captureBrowserLocation(), contextVersionRef.current);
@@ -1187,6 +1823,76 @@ export default function GpsPhotoVerification({
     drafts.forEach((photo) => runExtraction(photo, locationPromise, contextVersion));
   }, [awaitingRefresh, correctionDraft, correctionRefreshPending, draftSaveBlocked, isAddingVerification, mutationDeniedMessage, readOnly, runExtraction, savedVerifications.length, selectedVerificationTypeId]);
 
+  const handleSlotFile = useCallback((photoType, event) => {
+    const file = event.target.files?.[0];
+    event.target.value = '';
+    if (!file) return;
+    if (
+      readOnly
+      || correctionActionRef.current
+      || correctionDraft
+      || correctionRefreshPending
+      || (savedVerifications.length > 0 && !isAddingVerification)
+      || draftSaveBlocked
+      || awaitingRefresh
+    ) return;
+    if (!mutationAllowedRef.current) {
+      setSelectionError(mutationDeniedMessage);
+      return;
+    }
+    const isImage = ['image/jpeg', 'image/png'].includes(file.type)
+      || /\.(jpe?g|png)$/i.test(file.name);
+    if (!isImage) {
+      setSelectionError(`${file.name}: only JPG, JPEG and PNG files are allowed.`);
+      return;
+    }
+    if (file.size > MAX_FILE_SIZE) {
+      setSelectionError(`${file.name}: maximum size is 10 MB.`);
+      return;
+    }
+    setSelectionError('');
+    const existing = photosRef.current.find((p) => p.fieldVerificationPhotoTypeId === photoType.id);
+    if (existing) {
+      if (existing.tempId) cleanupTemporaryImage(existing.tempId).catch(() => {});
+      if (existing.previewUrl) URL.revokeObjectURL(existing.previewUrl);
+    }
+    const contextVersion = contextVersionRef.current;
+    const locationPromise = captureBrowserLocation();
+    const draft = {
+      localId: makeLocalId(),
+      file,
+      previewUrl: URL.createObjectURL(file),
+      originalFileName: file.name,
+      fileSizeBytes: file.size,
+      imageType: 'Other',
+      fieldVerificationPhotoTypeId: photoType.id,
+      photoTypeName: photoType.name,
+      status: 'extracting',
+      gpsStatus: 'capturing',
+      gpsMessage: '',
+      tempId: '',
+      parsedFlags: {},
+      warnings: [],
+      isManuallyEdited: false,
+      extractError: '',
+      rawOcrText: '',
+      stampCityLine: '',
+      stampAddress: '',
+      stampLatitude: '',
+      stampLongitude: '',
+      stampDateTimeText: '',
+      stampCapturedOn: '',
+      stampNote: '',
+      uploadLatitude: null,
+      uploadLongitude: null,
+    };
+    setPhotos((current) => [
+      ...current.filter((p) => p.fieldVerificationPhotoTypeId !== photoType.id),
+      draft,
+    ]);
+    runExtraction(draft, locationPromise, contextVersion);
+  }, [awaitingRefresh, cleanupTemporaryImage, correctionDraft, correctionRefreshPending, draftSaveBlocked, isAddingVerification, mutationDeniedMessage, readOnly, runExtraction, savedVerifications.length]);
+
   const removePhoto = useCallback(async (localId) => {
     if (removingPhotoIds.has(localId) || isSaving || awaitingRefresh) return;
     const photo = photosRef.current.find((item) => item.localId === localId);
@@ -1259,6 +1965,8 @@ export default function GpsPhotoVerification({
       return;
     }
     setSelectedVerificationTypeId(value === '' ? '' : String(value));
+    setDraftFieldValues({});
+    setDraftFiStatus('');
     setSelectionError('');
   }, []);
 
@@ -1322,8 +2030,10 @@ export default function GpsPhotoVerification({
       setCorrectionError('The selected Field Verification record is no longer available. Refresh the saved records.');
       return;
     }
-    if (draft.action === 'add' && verification.images.length >= MAX_IMAGES) {
-      setCorrectionError(`A maximum of ${MAX_IMAGES} active photos is allowed for this verification.`);
+    const configuredPhotoTypes = photoTypesByTypeId[verification.fieldVerificationTypeId] || [];
+    const maxAllowed = Math.max(MAX_IMAGES, configuredPhotoTypes.length);
+    if (draft.action === 'add' && verification.images.length >= maxAllowed) {
+      setCorrectionError(`A maximum of ${maxAllowed} active photos is allowed for this verification.`);
       return;
     }
     if (!mutationAllowedRef.current) {
@@ -1471,6 +2181,14 @@ export default function GpsPhotoVerification({
     return { formError: '', errors };
   }, [photos, selectedVerificationTypeId]);
 
+  const handleSaveFields = useCallback(async (fieldVerificationId, payload) => {
+    if (!mutationAllowedRef.current) {
+      throw new Error(mutationDeniedMessage);
+    }
+    await fieldVerificationService.updateFields(fieldVerificationId, payload);
+    await refreshSavedVerifications();
+  }, [mutationDeniedMessage, refreshSavedVerifications]);
+
   const handleSave = useCallback(async () => {
     const draftFormOpen = savedVerifications.length === 0 || isAddingVerification;
     if (isSaving || readOnly || correctionActionRef.current || correctionDraft || correctionRefreshPending || !draftFormOpen || awaitingRefresh || draftSaveBlocked) return;
@@ -1482,6 +2200,10 @@ export default function GpsPhotoVerification({
       setSaveError(validation.formError || 'Review the highlighted GPS photos before saving.');
       return;
     }
+    if (remarks.length > MAX_REMARKS_LENGTH) {
+      setSaveError(`Verification remarks must be ${MAX_REMARKS_LENGTH} characters or fewer.`);
+      return;
+    }
 
     if (!mutationAllowedRef.current) {
       setSaveError(mutationDeniedMessage);
@@ -1489,35 +2211,45 @@ export default function GpsPhotoVerification({
     }
 
     const fieldVerificationTypeId = toNumberOrNull(selectedVerificationTypeId);
+    const currentFields = fieldsByTypeId[fieldVerificationTypeId] || [];
+    const fieldValuesPayload = currentFields
+      .filter((f) => String(draftFieldValues[f.id] ?? '').trim() !== '')
+      .map((f) => ({
+        fieldVerificationFieldId: f.id,
+        fieldValue: String(draftFieldValues[f.id]).trim(),
+      }));
+
+    const firstBatch = photos.slice(0, MAX_IMAGES);
+    const overflowBatch = photos.slice(MAX_IMAGES);
 
     const payload = {
       applicationProductDetailsId: Number(applicationProductDetailsId),
       ...(toNumberOrNull(agentCustomerId) !== null ? { agentCustomerId: toNumberOrNull(agentCustomerId) } : {}),
       fieldVerificationTypeId,
+      fiStatus: draftFiStatus || null,
       remarks: remarks.trim() || null,
-      images: photos.map((photo) => ({
-        tempId: photo.tempId,
-        imageType: photo.imageType,
-        stampCityLine: photo.stampCityLine || null,
-        stampAddress: photo.stampAddress || null,
-        stampLatitude: photo.stampLatitude || null,
-        stampLongitude: photo.stampLongitude || null,
-        stampDateTimeText: photo.stampDateTimeText || null,
-        stampCapturedOn: photo.stampCapturedOn || photo.stampDateTimeText || null,
-        stampNote: photo.stampNote || null,
-        rawOcrText: photo.rawOcrText || null,
-        isManuallyEdited: Boolean(photo.isManuallyEdited),
-        uploadLatitude: toNumberOrNull(photo.uploadLatitude),
-        uploadLongitude: toNumberOrNull(photo.uploadLongitude),
-      })),
+      fieldValues: fieldValuesPayload,
+      images: firstBatch.map((photo) => buildIndividualImagePayload(photo)),
     };
 
     setIsSaving(true);
     try {
-      await fieldVerificationService.createVerification(payload);
-      photos.forEach((photo) => {
+      const createResponse = await fieldVerificationService.createVerification(payload);
+      firstBatch.forEach((photo) => {
         if (photo.tempId) promotedTempIdsRef.current.add(String(photo.tempId));
       });
+
+      if (overflowBatch.length > 0) {
+        const unwrappedCreate = unwrapPayload(createResponse);
+        const createdId = firstValue(unwrappedCreate, ['fieldVerificationId', 'FieldVerificationId', 'id', 'Id'], '');
+        if (createdId) {
+          for (const extraPhoto of overflowBatch) {
+            await fieldVerificationService.addImage(createdId, buildIndividualImagePayload(extraPhoto));
+            if (extraPhoto.tempId) promotedTempIdsRef.current.add(String(extraPhoto.tempId));
+          }
+        }
+      }
+
       setAwaitingRefresh(true);
       try {
         const refreshedRecords = await refreshSavedVerifications({ resetDraft: true });
@@ -1549,7 +2281,7 @@ export default function GpsPhotoVerification({
     } finally {
       if (mountedRef.current) setIsSaving(false);
     }
-  }, [agentCustomerId, applicationProductDetailsId, awaitingRefresh, correctionDraft, correctionRefreshPending, draftSaveBlocked, isAddingVerification, isSaving, mutationDeniedMessage, photos, readOnly, refreshSavedVerifications, remarks, savedVerifications.length, selectedVerificationTypeId, validatePhotos]);
+  }, [agentCustomerId, applicationProductDetailsId, awaitingRefresh, correctionDraft, correctionRefreshPending, draftFieldValues, draftFiStatus, draftSaveBlocked, fieldsByTypeId, isAddingVerification, isSaving, mutationDeniedMessage, photos, readOnly, refreshSavedVerifications, remarks, savedVerifications.length, selectedVerificationTypeId, validatePhotos]);
 
   const handleRetrySavedRefresh = useCallback(async () => {
     setSaveError('');
@@ -1573,18 +2305,79 @@ export default function GpsPhotoVerification({
   const extractionPending = photos.some((photo) => photo.status === 'extracting');
   const selectedVerificationTypeIdNumber = toNumberOrNull(selectedVerificationTypeId);
   const hasSelectedVerificationType = selectedVerificationTypeIdNumber !== null && selectedVerificationTypeIdNumber > 0;
+  const draftPhotoTypes = hasSelectedVerificationType ? (photoTypesByTypeId[selectedVerificationTypeIdNumber] || []) : [];
+  const draftFields = hasSelectedVerificationType ? (fieldsByTypeId[selectedVerificationTypeIdNumber] || []) : [];
   const draftFormOpen = savedVerifications.length === 0 || isAddingVerification;
-  const canUpload = !readOnly && draftFormOpen && !draftSaveBlocked && !awaitingRefresh && remainingSlots > 0 && hasSelectedVerificationType;
+  const canUpload = !readOnly && draftFormOpen && !draftSaveBlocked && !awaitingRefresh && (draftPhotoTypes.length > 0 || remainingSlots > 0) && hasSelectedVerificationType;
   const saveButtonLabel = awaitingRefresh
     ? 'Refreshing Saved Records...'
     : (isSaving ? 'Saving Verification...' : 'Save Verification');
+
+  const renderDraftPhotoCard = (photo, slotLabel = '') => (
+    <article className="fv-gps-photo-card" key={photo.localId}>
+      <div className="fv-gps-photo-topline">
+        <div className="fv-gps-thumbnail-wrap">
+          <img src={photo.previewUrl} alt={slotLabel || photo.originalFileName || 'Selected verification photo'} className="fv-gps-thumbnail" />
+        </div>
+        <div className="fv-gps-photo-heading">
+          {slotLabel && <span className="fv-gps-slot-badge">{slotLabel}</span>}
+          <strong>{photo.originalFileName}</strong>
+          <span>{formatBytes(photo.fileSizeBytes)}</span>
+          {photo.status === 'extracting' && <span className="fv-gps-status fv-gps-status--loading"><RefreshCw size={13} className="fv-gps-spin" /> Extracting OCR...</span>}
+          {photo.status === 'ready' && <span className="fv-gps-status fv-gps-status--ready"><CheckCircle2 size={13} /> OCR ready</span>}
+          {photo.status === 'error' && <span className="fv-gps-status fv-gps-status--error"><AlertTriangle size={13} /> Extraction needs attention</span>}
+        </div>
+        <Button variant="secondary" size="sm" className="fv-gps-remove" onClick={() => removePhoto(photo.localId)} disabled={isSaving || awaitingRefresh || photo.status === 'extracting' || removingPhotoIds.has(photo.localId)} aria-label={`Remove ${photo.originalFileName}`}>
+          <X size={15} />
+        </Button>
+      </div>
+
+      <div className="fv-gps-photo-meta-row">
+        <span className={`fv-gps-gps-state fv-gps-gps-state--${photo.gpsStatus}`}>
+          <MapPin size={13} />
+          {photo.gpsStatus === 'captured'
+            ? `Browser GPS: ${photo.uploadLatitude}, ${photo.uploadLongitude}`
+            : photo.gpsStatus === 'capturing' ? 'Capturing browser GPS...' : `Browser GPS unavailable: ${photo.gpsMessage}`}
+        </span>
+        {photo.tempId && <span className="fv-gps-temp-id">Extraction ID available</span>}
+      </div>
+
+      {photo.extractError && (
+        <div className="fv-gps-feedback fv-gps-feedback--error">
+          <AlertTriangle size={14} />
+          <span>{photo.extractError}</span>
+          <Button variant="outline" size="sm" onClick={() => retryPhoto(photo.localId)} disabled={extractingRef.current.has(photo.localId)}>
+            <RefreshCw size={13} /> Retry
+          </Button>
+        </div>
+      )}
+
+      <div className="fv-gps-edit-grid">
+        <EditableStampField className="fv-gps-field--city-line" field="stampCityLine" value={photo.stampCityLine} parsed={photo.parsedFlags.stampCityLine} onChange={(value) => handleStampChange(photo.localId, 'stampCityLine', value)} disabled={photo.status === 'extracting'} />
+        <EditableStampField className="fv-gps-field--address" field="stampAddress" value={photo.stampAddress} parsed={photo.parsedFlags.stampAddress} onChange={(value) => handleStampChange(photo.localId, 'stampAddress', value)} disabled={photo.status === 'extracting'} multiline />
+        <EditableStampField className="fv-gps-field--latitude" field="stampLatitude" value={photo.stampLatitude} parsed={photo.parsedFlags.stampLatitude} onChange={(value) => handleStampChange(photo.localId, 'stampLatitude', value)} disabled={photo.status === 'extracting'} />
+        <EditableStampField className="fv-gps-field--longitude" field="stampLongitude" value={photo.stampLongitude} parsed={photo.parsedFlags.stampLongitude} onChange={(value) => handleStampChange(photo.localId, 'stampLongitude', value)} disabled={photo.status === 'extracting'} />
+        <EditableStampField className="fv-gps-field--captured" field="stampDateTimeText" value={photo.stampDateTimeText || photo.stampCapturedOn} parsed={photo.parsedFlags.stampDateTimeText} onChange={(value) => handleStampChange(photo.localId, 'stampDateTimeText', value)} disabled={photo.status === 'extracting'} />
+        <EditableStampField className="fv-gps-field--note" field="stampNote" value={photo.stampNote} parsed={photo.parsedFlags.stampNote} onChange={(value) => handleStampChange(photo.localId, 'stampNote', value)} disabled={photo.status === 'extracting'} multiline />
+      </div>
+
+      {photo.warnings.length > 0 && (
+        <div className="fv-gps-warning-list">
+          <AlertTriangle size={14} />
+          <div>{photo.warnings.map((warning) => <span key={warning}>{warning}</span>)}</div>
+        </div>
+      )}
+
+      {photoErrors[photo.localId] && <div className="fv-gps-feedback fv-gps-feedback--error"><AlertTriangle size={14} />{photoErrors[photo.localId]}</div>}
+      {photo.isManuallyEdited && <div className="fv-gps-manual-note">Stamp details manually reviewed</div>}
+    </article>
+  );
 
   return (
     <section className="aw-mini-card fv-gps-card">
       <div className="aw-mini-card__header fv-gps-card__header">
         <div>
           <div className="aw-mini-card__title">GPS Photo Verification</div>
-          <div className="aw-mini-card__subtitle">Upload GPS Map Camera photos and review the extracted stamp details.</div>
         </div>
         {savedVerifications.length > 0 && <span className="fv-gps-saved-count">Saved ({savedVerifications.length})</span>}
       </div>
@@ -1597,12 +2390,18 @@ export default function GpsPhotoVerification({
           <SavedVerification
             key={String(verification.fieldVerificationId || `${verification.applicationProductDetailsId}-${verification.fieldVerificationTypeId ?? 'legacy'}-${index}`)}
             verification={verification}
+            applicationProductDetailsId={applicationProductDetailsId}
+            agentCustomerId={agentCustomerId}
+            appData={appData}
+            photoTypesForType={photoTypesByTypeId[verification.fieldVerificationTypeId] || []}
+            fieldsForType={fieldsByTypeId[verification.fieldVerificationTypeId] || []}
+            onSaveFields={handleSaveFields}
             unavailableImages={unavailableImages}
             onImageError={markImageUnavailable}
             readOnly={readOnly || correctionRefreshPending}
             correctionDraft={correctionDraft}
-            onAddPhoto={(verification) => startCorrection('add', verification)}
-            onReplacePhoto={(verification, image) => startCorrection('replace', verification, image)}
+            onAddPhoto={(targetVerification, slot) => startCorrection('add', targetVerification, null, slot)}
+            onReplacePhoto={(targetVerification, image) => startCorrection('replace', targetVerification, image)}
             onDeletePhoto={requestDeletePhoto}
             onCancelCorrection={cancelCorrection}
             onCorrectionFileChange={handleCorrectionFileChange}
@@ -1614,17 +2413,11 @@ export default function GpsPhotoVerification({
           />
         ))}
 
-        {!isLoadingSaved && !savedError && !readOnly && !correctionRefreshPending && !correctionDraft && savedVerifications.length > 0 && !isAddingVerification && (
+        {!isLoadingSaved && !savedError && !readOnly && !correctionRefreshPending && !correctionDraft && savedVerifications.length > 0 && !isAddingVerification && availableVerificationTypes.length > 0 && (
           <div className="fv-gps-verification-actions">
-            {availableVerificationTypes.length > 0 ? (
-              <Button variant="primary" size="sm" onClick={handleAddVerification}>
-                + Add Verification
-              </Button>
-            ) : verificationTypes.length > 0 ? (
-              <span className="fv-gps-helper">All active Field Verification Types have been saved for this application product.</span>
-            ) : (
-              <span className="fv-gps-helper">No active Field Verification Types are available.</span>
-            )}
+            <Button variant="primary" size="sm" onClick={handleAddVerification}>
+              + Add Verification
+            </Button>
           </div>
         )}
 
@@ -1654,7 +2447,6 @@ export default function GpsPhotoVerification({
                 disabled={isLoadingVerificationTypes || draftVerificationTypeOptions.length === 0 || photos.length > 0 || isSaving}
                 error={!hasSelectedVerificationType && Boolean(saveError)}
               />
-              {photos.length > 0 && <small>Remove all draft photos before changing the verification type.</small>}
             </label>
 
             {verificationTypeError && <div className="fv-gps-feedback fv-gps-feedback--error"><AlertTriangle size={14} />{verificationTypeError}</div>}
@@ -1662,102 +2454,128 @@ export default function GpsPhotoVerification({
               <div className="aw-inline-alert aw-inline-alert--amber">No active Field Verification Types are available.</div>
             )}
 
-            <div className="fv-gps-upload-bar">
-              <div>
-                <strong>Select 1–10 photos</strong>
-                <span>{hasSelectedVerificationType ? 'JPG, JPEG or PNG · maximum 10 MB per photo' : 'Select a Field Verification Type before adding photos.'}</span>
+            {hasSelectedVerificationType && (
+              <VisitDetailsCard verificationType={selectedVerificationType} appData={appData} />
+            )}
+
+            {isLoadingTypeConfig && (
+              <div className="aw-inline-alert aw-inline-alert--amber">Loading photo slots and verification questions...</div>
+            )}
+            {typeConfigError && (
+              <div className="fv-gps-feedback fv-gps-feedback--error"><AlertTriangle size={14} />{typeConfigError}</div>
+            )}
+
+            {hasSelectedVerificationType && !isLoadingTypeConfig && draftPhotoTypes.length > 0 ? (
+              <div className="fv-gps-slots-section">
+                <div className="fv-gps-section-heading">
+                  <strong>Photo Slots ({photos.length}/{draftPhotoTypes.length})</strong>
+                </div>
+
+                {selectionError && <div className="fv-gps-feedback fv-gps-feedback--error"><AlertTriangle size={14} />{selectionError}</div>}
+
+                <div className="fv-gps-slots-list">
+                  {draftPhotoTypes.map((slot) => {
+                    const slotPhoto = photos.find((p) => p.fieldVerificationPhotoTypeId === slot.id);
+                    if (slotPhoto) {
+                      return renderDraftPhotoCard(slotPhoto, slot.name);
+                    }
+                    return (
+                      <div className="fv-gps-slot-empty" key={slot.id}>
+                        <div className="fv-gps-slot-empty__info">
+                          <strong>{slot.name}</strong>
+                        </div>
+                        <label className={`fv-gps-upload-button ${!canUpload ? 'is-disabled' : ''}`}>
+                          <Upload size={14} />
+                          Upload Photo
+                          <input
+                            type="file"
+                            accept="image/jpeg,image/png,.jpg,.jpeg,.png"
+                            disabled={!canUpload}
+                            onChange={(event) => handleSlotFile(slot, event)}
+                          />
+                        </label>
+                      </div>
+                    );
+                  })}
+                </div>
               </div>
-              <label className={`fv-gps-upload-button ${!canUpload ? 'is-disabled' : ''}`}>
-                <Upload size={15} />
-                Add Photos
-                <input
-                  type="file"
-                  accept="image/jpeg,image/png,.jpg,.jpeg,.png"
-                  multiple
-                  disabled={!canUpload}
-                  onChange={handleFiles}
+            ) : (
+              <>
+                <div className="fv-gps-upload-bar">
+                  <div>
+                    <strong>Photos</strong>
+                  </div>
+                  <label className={`fv-gps-upload-button ${!canUpload ? 'is-disabled' : ''}`}>
+                    <Upload size={15} />
+                    Add Photos
+                    <input
+                      type="file"
+                      accept="image/jpeg,image/png,.jpg,.jpeg,.png"
+                      multiple
+                      disabled={!canUpload}
+                      onChange={handleFiles}
+                    />
+                  </label>
+                </div>
+
+                {selectionError && <div className="fv-gps-feedback fv-gps-feedback--error"><AlertTriangle size={14} />{selectionError}</div>}
+
+                {photos.map((photo) => renderDraftPhotoCard(photo, photo.photoTypeName))}
+              </>
+            )}
+
+            {hasSelectedVerificationType && !isLoadingTypeConfig && draftFields.length > 0 && (
+              <div className="fv-gps-questions-section">
+                <div className="fv-gps-section-heading">
+                  <strong>Verification Questions</strong>
+                </div>
+                <div className="fv-gps-questions-grid">
+                  {draftFields.map((field) => (
+                    <DynamicFieldInput
+                      key={field.id}
+                      field={field}
+                      value={draftFieldValues[field.id] ?? ''}
+                      onChange={(nextVal) => setDraftFieldValues((prev) => ({ ...prev, [field.id]: nextVal }))}
+                      disabled={isSaving}
+                      groupPrefix="draft"
+                    />
+                  ))}
+                </div>
+              </div>
+            )}
+
+            <div className="fv-gps-result-section">
+              <div className="fv-gps-question-item">
+                <span className="fv-gps-question-label">FI Result (Status)</span>
+                <div className="fv-gps-radio-group" role="radiogroup" aria-label="FI Result">
+                  {FI_STATUS_OPTIONS.map((opt) => (
+                    <label key={opt} className={`fv-gps-radio-pill ${draftFiStatus === opt ? 'is-selected' : ''} ${opt === 'Negative' ? 'is-negative' : ''}`}>
+                      <input
+                        type="radio"
+                        name="draft-fi-status"
+                        value={opt}
+                        checked={draftFiStatus === opt}
+                        onChange={() => setDraftFiStatus(opt)}
+                        disabled={isSaving}
+                      />
+                      <span>{opt}</span>
+                    </label>
+                  ))}
+                </div>
+              </div>
+
+              <label className="fv-gps-remarks-field">
+                <span>Verification Remarks <small>({remarks.length}/{MAX_REMARKS_LENGTH})</small></span>
+                <textarea
+                  value={remarks}
+                  onChange={(event) => setRemarks(event.target.value.slice(0, MAX_REMARKS_LENGTH))}
+                  maxLength={MAX_REMARKS_LENGTH}
+                  rows={3}
+                  placeholder="Add optional remarks for this verification (max 500 characters)"
+                  disabled={isSaving}
                 />
               </label>
             </div>
-
-            {selectionError && <div className="fv-gps-feedback fv-gps-feedback--error"><AlertTriangle size={14} />{selectionError}</div>}
-
-            <div className="fv-gps-location-note">
-              <MapPin size={14} /> Browser GPS is captured when photos are selected. Stamped GPS and browser GPS remain separate.
-            </div>
-
-            {photos.map((photo) => (
-              <article className="fv-gps-photo-card" key={photo.localId}>
-                <div className="fv-gps-photo-topline">
-                  <div className="fv-gps-thumbnail-wrap">
-                    <img src={photo.previewUrl} alt={photo.originalFileName || 'Selected verification photo'} className="fv-gps-thumbnail" />
-                  </div>
-                  <div className="fv-gps-photo-heading">
-                    <strong>{photo.originalFileName}</strong>
-                    <span>{formatBytes(photo.fileSizeBytes)}</span>
-                    {photo.status === 'extracting' && <span className="fv-gps-status fv-gps-status--loading"><RefreshCw size={13} className="fv-gps-spin" /> Extracting OCR...</span>}
-                    {photo.status === 'ready' && <span className="fv-gps-status fv-gps-status--ready"><CheckCircle2 size={13} /> OCR ready</span>}
-                    {photo.status === 'error' && <span className="fv-gps-status fv-gps-status--error"><AlertTriangle size={13} /> Extraction needs attention</span>}
-                  </div>
-                  <Button variant="secondary" size="sm" className="fv-gps-remove" onClick={() => removePhoto(photo.localId)} disabled={isSaving || awaitingRefresh || photo.status === 'extracting' || removingPhotoIds.has(photo.localId)} aria-label={`Remove ${photo.originalFileName}`}>
-                    <X size={15} />
-                  </Button>
-                </div>
-
-                <div className="fv-gps-photo-meta-row">
-                  <span className={`fv-gps-gps-state fv-gps-gps-state--${photo.gpsStatus}`}>
-                    <MapPin size={13} />
-                    {photo.gpsStatus === 'captured'
-                      ? `Browser GPS: ${photo.uploadLatitude}, ${photo.uploadLongitude}`
-                      : photo.gpsStatus === 'capturing' ? 'Capturing browser GPS...' : `Browser GPS unavailable: ${photo.gpsMessage}`}
-                  </span>
-                  {photo.tempId && <span className="fv-gps-temp-id">Extraction ID available</span>}
-                </div>
-
-                {photo.extractError && (
-                  <div className="fv-gps-feedback fv-gps-feedback--error">
-                    <AlertTriangle size={14} />
-                    <span>{photo.extractError}</span>
-                    <Button variant="outline" size="sm" onClick={() => retryPhoto(photo.localId)} disabled={extractingRef.current.has(photo.localId)}>
-                      <RefreshCw size={13} /> Retry
-                    </Button>
-                  </div>
-                )}
-
-                <div className="fv-gps-edit-grid">
-                  <label className="fv-gps-field fv-gps-field--image-type">
-                    <span>Image Type</span>
-                    <Select
-                      value={photo.imageType}
-                      onChange={(value) => handleImageTypeChange(photo.localId, value)}
-                      options={IMAGE_TYPES.map((type) => ({ value: type, label: type }))}
-                      disabled={photo.status === 'extracting'}
-                    />
-                  </label>
-                  <EditableStampField className="fv-gps-field--city-line" field="stampCityLine" value={photo.stampCityLine} parsed={photo.parsedFlags.stampCityLine} onChange={(value) => handleStampChange(photo.localId, 'stampCityLine', value)} disabled={photo.status === 'extracting'} />
-                  <EditableStampField className="fv-gps-field--address" field="stampAddress" value={photo.stampAddress} parsed={photo.parsedFlags.stampAddress} onChange={(value) => handleStampChange(photo.localId, 'stampAddress', value)} disabled={photo.status === 'extracting'} multiline />
-                  <EditableStampField className="fv-gps-field--latitude" field="stampLatitude" value={photo.stampLatitude} parsed={photo.parsedFlags.stampLatitude} onChange={(value) => handleStampChange(photo.localId, 'stampLatitude', value)} disabled={photo.status === 'extracting'} />
-                  <EditableStampField className="fv-gps-field--longitude" field="stampLongitude" value={photo.stampLongitude} parsed={photo.parsedFlags.stampLongitude} onChange={(value) => handleStampChange(photo.localId, 'stampLongitude', value)} disabled={photo.status === 'extracting'} />
-                  <EditableStampField className="fv-gps-field--captured" field="stampDateTimeText" value={photo.stampDateTimeText || photo.stampCapturedOn} parsed={photo.parsedFlags.stampDateTimeText} onChange={(value) => handleStampChange(photo.localId, 'stampDateTimeText', value)} disabled={photo.status === 'extracting'} />
-                  <EditableStampField className="fv-gps-field--note" field="stampNote" value={photo.stampNote} parsed={photo.parsedFlags.stampNote} onChange={(value) => handleStampChange(photo.localId, 'stampNote', value)} disabled={photo.status === 'extracting'} multiline />
-                </div>
-
-                {photo.warnings.length > 0 && (
-                  <div className="fv-gps-warning-list">
-                    <AlertTriangle size={14} />
-                    <div>{photo.warnings.map((warning) => <span key={warning}>{warning}</span>)}</div>
-                  </div>
-                )}
-
-                {photoErrors[photo.localId] && <div className="fv-gps-feedback fv-gps-feedback--error"><AlertTriangle size={14} />{photoErrors[photo.localId]}</div>}
-                {photo.isManuallyEdited && <div className="fv-gps-manual-note">Stamp details manually reviewed</div>}
-              </article>
-            ))}
-
-            <label className="fv-gps-remarks-field">
-              <span>Verification Remarks</span>
-              <textarea value={remarks} onChange={(event) => setRemarks(event.target.value)} rows={3} placeholder="Add optional remarks for this verification" disabled={isSaving} />
-            </label>
 
             {saveError && <div className="fv-gps-feedback fv-gps-feedback--error"><AlertTriangle size={14} />{saveError}</div>}
             {refreshError && (
@@ -1772,7 +2590,6 @@ export default function GpsPhotoVerification({
             {saveSuccess && <div className="fv-gps-feedback fv-gps-feedback--success"><CheckCircle2 size={14} />Verification saved and confirmed by the backend.</div>}
 
             <div className="fv-gps-actions">
-              <span className="fv-gps-helper">{photos.length}/{MAX_IMAGES} photos selected{extractionPending ? ' · Extraction in progress' : ''}</span>
               <div className="fv-gps-action-buttons">
                 {isAddingVerification && (
                   <Button variant="secondary" size="sm" onClick={handleCancelDraft} disabled={isSaving || awaitingRefresh}>

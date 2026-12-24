@@ -63,6 +63,7 @@ import { getCurrentRMContext } from '../../utils/rmContext';
 import rmCustomerService from '../../services/rmCustomerService';
 import { replaceManualDocument, documentPaths, uploadResponsePaths, overlayPendingManualDocument, syncManualDocuments, isApplicantDocumentTuple, isExactApplicantDocumentTuple, persistManualUploads, KYC_CATEGORIES, storedCategoryDocuments, updateApplicantSlot, clearUploadedSlot, slotReference, persistIdentitySlot, overlayPendingDocuments, documentHistoryKey } from './kycDocumentState';
 import CustomerProofModal from './CustomerProofModal';
+import GuarantorSection from './GuarantorSection';
 import './KycDocuments.css';
 
 const API_BASE = API_BASE_URL;
@@ -5612,6 +5613,18 @@ export default function KycDocuments() {
             />
           ))}
         </fieldset>
+
+        <GuarantorSection
+          applicationProductDetailsId={resolvedProductDetailsId}
+          agentCustomerId={appData?.agentCustomerId || appId}
+          canEditApplication={!applicationFieldsReadOnly}
+          canReplaceDocuments={
+            !isViewMode &&
+            (!documentEditState.applicable || documentEditState.canReplaceDocuments === true)
+          }
+          documentTypeOptions={documentTypeOptions}
+          readOnly={isViewMode}
+        />
       </WizardSectionLayout>
 
       {/* ===================================================================
