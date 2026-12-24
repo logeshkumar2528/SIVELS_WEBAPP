@@ -112,6 +112,7 @@ export default function RtrCommonSheet({
   currentUserId: propUserId,
   actionsSlot = null,
   readOnly = false,
+  onCompletionChanged = null,
 }) {
   // Top Summary Section Groups (Local UI State only, empty strings initially)
   const [summary, setSummary] = useState({
@@ -507,6 +508,7 @@ export default function RtrCommonSheet({
       setDeleteConfirmRow(null);
       setSaveSuccessMessage('Obligation record deleted successfully.');
       await Promise.all([fetchObligations(), fetchSummary()]);
+      onCompletionChanged?.();
     } catch (err) {
       console.error('Failed to delete obligation record:', err);
       const errMsg =
@@ -565,6 +567,7 @@ export default function RtrCommonSheet({
         );
       }));
       await fetchObligations();
+      onCompletionChanged?.();
     } catch (err) {
       setObligationsError(err?.response?.data?.message || err?.message || 'Failed to refresh RTR months.');
     }
@@ -767,6 +770,7 @@ export default function RtrCommonSheet({
 
       // 3. Refresh obligations and summary
       await Promise.all([fetchObligations(), fetchSummary()]);
+      onCompletionChanged?.();
     } catch (err) {
       console.error('Failed to save obligations:', err);
       const errMsg =

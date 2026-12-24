@@ -10,7 +10,6 @@ import {
   X,
 } from 'lucide-react';
 import {
-  REJECTION_STATUS,
   applicantLabel,
   downloadAgentCustomerDocument,
   downloadCustomerDocumentProof,
@@ -33,16 +32,6 @@ import {
 import { downloadDocument, openDocument, readApiError } from '../../../../../../Core/src/utils/documentFileActions';
 import { resolveDocumentTypeId } from '../../../../../../Core/src/utils/documentTypeHelper';
 import './CustomerDocumentsPanel.css';
-
-const STATUS_META = {
-  [REJECTION_STATUS.RETURNED]: { label: 'Returned to RM', tone: 'danger' },
-  [REJECTION_STATUS.RESUBMITTED]: { label: 'Resubmitted', tone: 'warning' },
-  [REJECTION_STATUS.VERIFIED]: { label: 'Verified', tone: 'success' },
-};
-
-function statusMeta(status) {
-  return STATUS_META[status] || { label: 'Pending Review', tone: 'neutral' };
-}
 
 function formatDateTime(value) {
   if (!value) return '';
@@ -337,11 +326,8 @@ export default function CustomerDocumentsPanel({
 
   const totals = useMemo(() => {
     const groups = sections.flatMap((s) => s.groups);
-    const latest = groups.map((g) => g.rejections[0]?.status);
     return {
       documents: groups.length,
-      returned: latest.filter((s) => s === REJECTION_STATUS.RETURNED).length,
-      resubmitted: latest.filter((s) => s === REJECTION_STATUS.RESUBMITTED).length,
     };
   }, [sections]);
 
@@ -369,11 +355,7 @@ export default function CustomerDocumentsPanel({
 
   const renderGroup = (group) => {
     const { key, current } = group;
-    const latest = group.rejections[0];
-    const meta = statusMeta(latest?.status);
     const isBusy = busy?.key === key;
-    // An Agent document superseded by the application's KYC document is shown for reference
-    // only; rejecting it would return a file the application no longer uses.
     const message = messages[key];
 
     return (
@@ -383,46 +365,37 @@ export default function CustomerDocumentsPanel({
           <div className="bo-cdp-doc-info">
             <div className="bo-cdp-doc-title-row">
               <span className="bo-cdp-doc-title">{group.title}</span>
-              <span className={`bo-cdp-source is-${group.kind}`}>{group.kind === 'customer' ? 'Customer Page' : 'RM Proof'}</span>
-              <span className={`bo-cdp-badge is-${meta.tone}`}>{meta.label}</span>
+              {group.kind === 'customer' && (
+                <span className="bo-cdp-source is-customer">Customer Page</span>
+              )}
             </div>
-            <span className="bo-cdp-doc-sub">{group.subtitle}</span>
-            <span className="bo-cdp-doc-file" title={current.filePath}>
-              {current.fileName || 'File'}{current.createdAt ? ` · Uploaded ${formatDateTime(current.createdAt)}` : ''}
-            </span>
+            {current.createdAt && (
+              <span className="bo-cdp-doc-uploaded">Uploaded {formatDateTime(current.createdAt)}</span>
+            )}
           </div>
           <div className="bo-cdp-doc-actions">
             <button
               type="button"
               className="bo-cdp-btn"
               disabled={isBusy}
+              aria-label={`View ${group.title}`}
+              title={`View ${group.title}`}
               onClick={() => runFileAction(key, 'view', () => openDocument(loaderFor(current), current.fileName))}
             >
-              <Eye size={13} /> {isBusy && busy.action === 'view' ? 'Opening...' : 'View'}
+              <Eye size={14} />
             </button>
             <button
               type="button"
               className="bo-cdp-btn"
               disabled={isBusy}
+              aria-label={`Download ${group.title}`}
+              title={`Download ${group.title}`}
               onClick={() => runFileAction(key, 'download', () => downloadDocument(loaderFor(current), current.fileName))}
             >
-              <Download size={13} /> Download
+              <Download size={14} />
             </button>
           </div>
         </div>
-
-        {group.supersededByKyc && (
-          <p className="bo-cdp-note">The application's own KYC document is used for this category. Review it in the verification steps.</p>
-        )}
-        {group.kind === 'customer' && group.precedenceUnknown && (
-          <p className="bo-cdp-note">The application KYC documents could not be confirmed. Refresh before reviewing this document.</p>
-        )}
-        {!group.isCustomerFlow && (
-          <p className="bo-cdp-note">Uploaded with a legacy document type. Review it in the verification steps.</p>
-        )}
-        {latest?.status === REJECTION_STATUS.RETURNED && (
-          <p className="bo-cdp-note is-warning">Awaiting RM correction: “{latest.rejectionRemarks}”</p>
-        )}
 
         {message && (
           <div className={`bo-cdp-message is-${message.type}`} role={message.type === 'error' ? 'alert' : 'status'}>
@@ -441,7 +414,7 @@ export default function CustomerDocumentsPanel({
           <div>
             <h2 id="bo-cdp-title" className="bo-cdp-title">Applicant &amp; Co-Applicant Documents</h2>
             <p className="bo-cdp-subtitle">
-              {totals.documents} documents · {totals.returned} returned to RM · {totals.resubmitted} awaiting verification
+              {totals.documents} documents
             </p>
           </div>
           <div className="bo-cdp-header-actions">
@@ -468,7 +441,6 @@ export default function CustomerDocumentsPanel({
                 <h3 className="bo-cdp-section-title">
                   {section.label}
                   {section.name && <span className="bo-cdp-section-name">{section.name}</span>}
-                  <span className="bo-cdp-section-seq">Seq {section.sequence}</span>
                 </h3>
                 {section.groups.length === 0 ? (
                   <div className="bo-cdp-empty is-inline"><FolderOpen size={16} /><span>No documents uploaded for this {section.sequence === 0 ? 'applicant' : 'co-applicant'}.</span></div>

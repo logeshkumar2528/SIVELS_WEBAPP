@@ -13,6 +13,7 @@ import '../../styles/listingPages.css';
 import './MainLayout.css';
 
 export const MainLayoutMetadataContext = createContext(null);
+export const RmDashboardDataContext = createContext(null);
 
 function firstUsableId(...values) {
   return values.find((value) => {
@@ -149,7 +150,11 @@ function MainLayoutFrame({
   }, []);
   const [currentUser, setCurrentUser] = useState(() => getCurrentUser());
   const [rmIdentity, setRmIdentity] = useState(null);
-  const { badgeCounts } = useRmDashboardData();
+  // The persistent RM frame owns the single dashboard data lifecycle. Pages
+  // consume this context so the sidebar and dashboard never maintain separate
+  // loading states or refresh listeners.
+  const dashboardData = useRmDashboardData();
+  const { badgeCounts } = dashboardData;
   const { roleName, filterNav } = usePermissions();
   const menu = filterNav(NAV_ITEMS);
 
@@ -249,6 +254,7 @@ function MainLayoutFrame({
   };
 
   return (
+    <RmDashboardDataContext.Provider value={dashboardData}>
     <div className={['layout', sidebarOpen ? 'layout--sidebar-open' : ''].join(' ').trim()}>
       <Sidebar
         menu={menu}
@@ -276,6 +282,7 @@ function MainLayoutFrame({
         </main>
       </div>
     </div>
+    </RmDashboardDataContext.Provider>
   );
 }
 

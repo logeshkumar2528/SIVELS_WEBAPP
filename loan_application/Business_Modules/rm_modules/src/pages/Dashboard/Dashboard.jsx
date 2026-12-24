@@ -1,4 +1,4 @@
-import { useState, useMemo, useEffect } from 'react';
+import { useContext, useState, useMemo, useEffect } from 'react';
 import { useNavigate } from 'react-router-dom';
 import iconMap from '../../config/iconMap';
 import StatCard from '../../components/StatCard/StatCard';
@@ -9,9 +9,9 @@ import SectionHeader from '../../components/SectionHeader/SectionHeader';
 import Modal from '../../components/Modal/Modal';
 import Button from '../../components/Button/Button';
 import { ROUTES } from '../../config/routeConfig';
-import { useRmDashboardData } from '../../hooks/useRmDashboardData';
 import { getProfileImageUrl, getInitials } from '../../utils/profileImageHelper';
 import './Dashboard.css';
+import { RmDashboardDataContext } from '../../layouts/MainLayout/MainLayout';
 import AuthImage from '../../../../../Core/src/auth/AuthImage';
 
 function AgentAvatar({ name = '', agentId = null, className = 'agent-avatar-lg', style = {} }) {
@@ -69,7 +69,7 @@ export default function Dashboard() {
     rmProfile = { rmCode: '—', fullName: 'Relationship Manager', branch: 'Branch Details & Targets' },
     isLoading,
     error,
-  } = useRmDashboardData();
+  } = useContext(RmDashboardDataContext) || {};
 
   const currentUser = JSON.parse(localStorage.getItem('sivels_currentUser') || 'null');
   const displayRmCode = rmProfile?.rmCode || currentUser?.rmCode || rmProfile?.fullName || currentUser?.fullName || currentUser?.name || 'RM Profile';
