@@ -5,6 +5,7 @@ import {
   applicantLabel,
   downloadCustomerDocumentProof,
   getCustomerDocumentProofs,
+  isApplicantOrCoApplicantDocument,
   getProofCategories,
   getProofs,
   getRejectionsByApplication,
@@ -87,9 +88,11 @@ export default function CustomerProofVerificationSection({
         getProofs().catch(() => []),
       ]);
       setProofs(proofRows.filter((p) => p.isActive
+        && isApplicantOrCoApplicantDocument(p)
         && sameId(p.agentCustomerId ?? agentCustomerId, agentCustomerId)
-        && (!hasValue(applicationProductDetailsId) || !hasValue(p.applicationProductDetailsId)
-          || sameId(p.applicationProductDetailsId, applicationProductDetailsId))));
+        && (!hasValue(applicationProductDetailsId)
+          || (hasValue(p.applicationProductDetailsId)
+            && sameId(p.applicationProductDetailsId, applicationProductDetailsId)))));
       setRejections(rejectionRows.filter((r) => r.isActive && hasValue(r.customerDocumentProofId)));
       setCategories(categoryRows);
       setProofMasters(proofRowsMaster);

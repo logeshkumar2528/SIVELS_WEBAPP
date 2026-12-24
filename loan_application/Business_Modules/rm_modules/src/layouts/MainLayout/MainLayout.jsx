@@ -66,7 +66,11 @@ function formatHeaderDate(date) {
 
 function EmbeddedMainLayout({ title, subtitle, children, setMetadata }) {
   useEffect(() => {
-    setMetadata({ title, subtitle });
+    setMetadata((current) => ({
+      ...(current || {}),
+      title,
+      subtitle,
+    }));
   }, [setMetadata, subtitle, title]);
 
   return children;
@@ -81,6 +85,7 @@ function MainLayout(props) {
 function MainLayoutFrame({
   title = '',
   subtitle = '',
+  headerContent = null,
   user = { name: 'Rajesh Kumar', role: 'Relationship Manager' },
   notificationCount = 3,
   onNotificationsClick,
@@ -269,6 +274,7 @@ function MainLayoutFrame({
         <Header
           title={title}
           subtitle={subtitle}
+          headerContent={headerContent}
           date={todayDate}
           notificationCount={notificationCount}
           user={resolvedUser}

@@ -3,6 +3,7 @@ import { Download, Eye, File, FileText, Maximize2 } from 'lucide-react';
 import Button from '../Button/Button';
 import Modal from '../Modal/Modal';
 import { downloadCustomerProofWithMeta, loadCustomerProofMetadata } from '../../pages/applicationWizard/flowUtils';
+import { isApplicantOrCoApplicantDocument } from '../../../../../Core/src/services/customerDocumentService';
 import './CustomerProofViewer.css';
 
 const IMAGE_EXTENSIONS = { jpg: 'image/jpeg', jpeg: 'image/jpeg', png: 'image/png', webp: 'image/webp', gif: 'image/gif' };
@@ -119,10 +120,12 @@ export default function CustomerProofButton({ appId, appData }) {
 
         const mapped = records
           .filter((row) => firstValue(row, 'isActive', 'IsActive') !== false)
+          .filter((row) => isApplicantOrCoApplicantDocument(row))
           .filter((row) => String(firstValue(row, 'agentCustomerId', 'AgentCustomerId') ?? appId) === String(appId))
           .filter((row) => {
             const rowProductId = firstValue(row, 'applicationProductDetailsId', 'ApplicationProductDetailsId');
-            return !productDetailsId || rowProductId === undefined || String(rowProductId) === String(productDetailsId);
+            return !productDetailsId
+              || (rowProductId !== undefined && String(rowProductId) === String(productDetailsId));
           })
           .map((row) => {
             const documentTypeId = firstValue(row, 'documentTypeId', 'DocumentTypeId');

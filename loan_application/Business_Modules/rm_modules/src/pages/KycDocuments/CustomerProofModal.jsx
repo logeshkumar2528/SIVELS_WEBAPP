@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { isApplicantOrCoApplicantDocument } from '../../../../../Core/src/services/customerDocumentService';
 import {
   AlertCircle,
   Check,
@@ -326,6 +327,7 @@ export default function CustomerProofModal({
       if (!mountedRef.current || requestId !== savedRequestRef.current) return;
       const matches = rows
         .filter(isActiveRecord)
+        .filter((row) => isApplicantOrCoApplicantDocument(row))
         .map(normalizeProofRecord)
         .filter((r) => hasValue(r.id)
           && sameValue(r.agentCustomerId, customerId)

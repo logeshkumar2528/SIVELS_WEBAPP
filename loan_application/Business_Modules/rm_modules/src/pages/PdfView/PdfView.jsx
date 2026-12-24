@@ -2,7 +2,12 @@ import { apiFetch } from '../../../../../Core/src/api/apiFetch';
 import { API_BASE_URL } from '../../../../../Core/src/api/apiConfig';
 import { getAccessToken } from '../../../../../Core/src/auth/tokenStore';
 import {
+  agentDocumentCategory,
   applicationAgentDocumentsPath,
+  findCurrentAgentDocument,
+  isApplicantOrCoApplicantDocument,
+  isGuarantorDocument,
+  normalizeAgentCustomerDocument,
   readApplicationAgentDocuments,
 } from '../../../../../Core/src/services/customerDocumentService';
 import React, { useRef, useEffect, useState, useMemo } from 'react';
@@ -244,8 +249,8 @@ function isActiveProofRecord(row) {
 
 /**
  * Loads the customer proofs (CustomerDocumentProof) for one customer and application and
- * resolves their display names. Only records that belong to this customer, and to this
- * application product when both sides know it, are kept.
+ * resolves their display names. Only records that belong to this customer and exact
+ * application product are kept when a product context is supplied.
  */
 async function loadCustomerProofs({ customerId, productDetailsId, categoryMap = {}, headers = {} }) {
   if (customerId === undefined || customerId === null || customerId === '') return [];
@@ -268,10 +273,12 @@ async function loadCustomerProofs({ customerId, productDetailsId, categoryMap = 
 
   return records
     .filter(isActiveProofRecord)
+    .filter((row) => isApplicantOrCoApplicantDocument(row) && !isGuarantorDocument(row))
     .filter((row) => String(firstValue(row, 'agentCustomerId', 'AgentCustomerId') ?? '') === String(customerId))
     .filter((row) => {
       const rowProductId = firstValue(row, 'applicationProductDetailsId', 'ApplicationProductDetailsId');
-      return !productDetailsId || rowProductId === undefined || String(rowProductId) === String(productDetailsId);
+      return !productDetailsId
+        || (rowProductId !== undefined && String(rowProductId) === String(productDetailsId));
     })
     .map((row) => {
       const sequence = Number(firstValue(row, 'applicantSequence', 'ApplicantSequence'));
@@ -589,6 +596,8 @@ export default function PdfView() {
   const [liveAllKycRecords, setLiveAllKycRecords] = useState([]);
   const [applicantPhotoUrl, setApplicantPhotoUrl] = useState(null);
   const [isApplicantPhotoLoading, setIsApplicantPhotoLoading] = useState(false);
+  const [canonicalApplicantPhotoState, setCanonicalApplicantPhotoState] = useState('unresolved');
+  const [applicantKycMetadataState, setApplicantKycMetadataState] = useState('loading');
   const [liveApplicantKyc, setLiveApplicantKyc] = useState(null);
   const [coApplicantPhotos, setCoApplicantPhotos] = useState({});
   const [downloadedDocs, setDownloadedDocs] = useState([]);
@@ -796,6 +805,7 @@ export default function PdfView() {
       setIsMetadataLoading(true);
       setIsDocsDownloading(true);
       setCustomerProofsReady(false);
+      setApplicantKycMetadataState('loading');
       let proofsRequested = false;
       try {
         // Hydrate full application data into draft context first (forceRefresh: true)
@@ -829,9 +839,21 @@ export default function PdfView() {
           apiFetch(`${API_BASE}/ApplicationBankExistingLoanDetails`, { headers: authHeaders }).then((r) => (r.ok ? r.json() : null)),
           apiFetch(`${API_BASE}/ApplicationCollateralDetails`, { headers: authHeaders }).then((r) => (r.ok ? r.json() : null)),
           apiFetch(`${API_BASE}/ApplicationProductDetails/my`, { headers: authHeaders }).then((r) => (r.ok ? r.json() : null)),
-          apiFetch(`${API_BASE}/ApplicationKYCDocuments`, { headers: authHeaders }).then((r) => (r.ok ? r.json() : null)),
+          requestedProductDetailsId
+            ? apiFetch(`${API_BASE}/ApplicationKYCDocuments/by-application/${encodeURIComponent(requestedProductDetailsId)}`, { headers: authHeaders }).then((r) => (r.ok ? r.json() : null))
+            : Promise.resolve(null),
           apiFetch(`${API_BASE}/ApplicationFullDetails/${applicationId}`, { headers: authHeaders }).then((r) => (r.ok ? r.json() : null)),
         ]);
+
+          // This state is used only by the profile-photo resolver. An empty successful
+          // KYC response can establish absence; a failed KYC request cannot.
+          if (active) {
+            setApplicantKycMetadataState(
+              kycDetailsRes?.status === 'fulfilled' && kycDetailsRes.value !== null
+                ? 'success'
+                : 'failed'
+            );
+          }
 
         let resolvedCustomerId = applicationId;
 
@@ -879,13 +901,21 @@ export default function PdfView() {
               appData.applicationProductDetailsId;
 
             const filteredKycs = rawKycList.filter((k) =>
-              (targetProdId && String(k.applicationProductDetailsId ?? k.ApplicationProductDetailsId) === String(targetProdId)) ||
-              (resolvedCustomerId && String(k.agentCustomerId ?? k.AgentCustomerId) === String(resolvedCustomerId)) ||
-              (applicationId && String(k.agentCustomerId ?? k.AgentCustomerId) === String(applicationId))
+              targetProdId
+              && String(k.applicationProductDetailsId ?? k.ApplicationProductDetailsId) === String(targetProdId)
             );
 
             allKycRecords.push(...filteredKycs);
           }
+
+          // Application KYC rows are product-scoped. Full-details hydration is only an
+          // additional source, so discard rows that cannot be proven to belong to the
+          // selected application product before any applicant/co-applicant mapping.
+          const selectedProductId = requestedProductDetailsId || appData.applicationProductDetailsId;
+          allKycRecords = allKycRecords.filter((k) =>
+            selectedProductId
+            && String(k.applicationProductDetailsId ?? k.ApplicationProductDetailsId) === String(selectedProductId)
+          );
 
           let combinedKycList = [];
           let applicantKyc = null;
@@ -1572,8 +1602,32 @@ export default function PdfView() {
               throw new Error(`Application documents could not be loaded (HTTP ${res.status}).`);
             }
             const docData = await res.json();
-            activeDocs = readApplicationAgentDocuments(docData, resolvedCustomerId, requestedProductDetailsId)
-              .filter((d) => d.isActive !== false);
+            const rawActiveDocs = readApplicationAgentDocuments(docData, resolvedCustomerId, requestedProductDetailsId)
+              .filter((d) => d.isActive !== false && d.IsActive !== false);
+
+            // Resolve the current lineage member for each returned row. A timestamp is
+            // not authoritative when replacements share a root document, so ambiguous
+            // lineages are excluded rather than showing an older file.
+            const normalizedDocs = rawActiveDocs.map((row) => ({
+              ...normalizeAgentCustomerDocument(row),
+              applicantSequence: row.applicantSequence ?? row.ApplicantSequence ?? null,
+              customerDocumentTypeId: row.customerDocumentTypeId ?? row.CustomerDocumentTypeId ?? null,
+              customerDocumentTypeName: row.customerDocumentTypeName ?? row.CustomerDocumentTypeName ?? '',
+              customerDocumentTypeCode: row.customerDocumentTypeCode ?? row.CustomerDocumentTypeCode ?? '',
+              documentTypeId: row.documentTypeId ?? row.DocumentTypeId ?? null,
+              documentTypeName: row.documentTypeName ?? row.DocumentTypeName ?? '',
+              documentTypeCode: row.documentTypeCode ?? row.DocumentTypeCode ?? '',
+            }));
+            const currentById = new Map();
+            normalizedDocs.forEach((doc) => {
+              const current = findCurrentAgentDocument(normalizedDocs, doc.agentCustomerDocumentId, {
+                applicationProductDetailsId: requestedProductDetailsId,
+              });
+              if (current?.agentCustomerDocumentId) {
+                currentById.set(String(current.agentCustomerDocumentId), current);
+              }
+            });
+            activeDocs = Array.from(currentById.values());
           }
           if (active && activeDocs.length === 0) setDownloadedDocs([]);
 
@@ -1584,24 +1638,19 @@ export default function PdfView() {
               const seq = d.applicantSequence !== undefined && d.applicantSequence !== null ? String(d.applicantSequence) : '0';
               const kycId = d.applicationKYCDocumentId || d.kycDocumentId || '';
               const personKey = seq !== '0' ? `seq_${seq}` : (kycId ? `kyc_${kycId}` : 'applicant');
-              const typeKey = `${personKey}_${String(d.documentTypeId || d.documentTypeName || 'other').toLowerCase()}`;
+              const category = agentDocumentCategory(d) || d.documentTypeId || d.documentTypeName || 'other';
+              const typeKey = `${personKey}_${String(category).toLowerCase()}`;
               if (!docsByType[typeKey]) docsByType[typeKey] = [];
               docsByType[typeKey].push(d);
             });
 
-            // For each document type, select the latest uploaded active version
+            // Each group already contains lineage-resolved current documents. If more than
+            // one independent current record remains for the same person/category, the
+            // source is ambiguous; do not choose by timestamp or show an arbitrary file.
             const selectedDocs = [];
             Object.keys(docsByType).forEach((typeKey) => {
               const list = docsByType[typeKey];
-              list.sort((a, b) => {
-                const timeA = new Date(a.createdAt || 0).getTime();
-                const timeB = new Date(b.createdAt || 0).getTime();
-                if (timeA !== timeB) return timeA - timeB;
-                return (a.agentCustomerDocumentId || 0) - (b.agentCustomerDocumentId || 0);
-              });
-
-              // Latest uploaded document is the active accepted document
-              selectedDocs.push(list[list.length - 1]);
+              if (list.length === 1) selectedDocs.push(list[0]);
             });
 
             const loaded = await Promise.all(
@@ -1631,8 +1680,13 @@ export default function PdfView() {
                       applicantSequence: doc.applicantSequence !== undefined ? doc.applicantSequence : (doc.ApplicantSequence !== undefined ? doc.ApplicantSequence : null),
                       applicationKYCDocumentId: doc.applicationKYCDocumentId || doc.ApplicationKYCDocumentId || doc.kycDocumentId || null,
                       kycDocumentId: doc.applicationKYCDocumentId || doc.ApplicationKYCDocumentId || doc.kycDocumentId || null,
-                      documentTypeId: doc.documentTypeId,
-                      documentTypeName: doc.documentTypeName || doc.documentType || '',
+                      documentTypeId: doc.documentTypeId ?? doc.DocumentTypeId ?? doc.customerDocumentTypeId ?? doc.CustomerDocumentTypeId ?? null,
+                      documentTypeName: doc.documentTypeName || doc.DocumentTypeName || doc.customerDocumentTypeName || doc.CustomerDocumentTypeName || doc.documentType || '',
+                      documentTypeCode: doc.documentTypeCode || doc.DocumentTypeCode || '',
+                      customerDocumentTypeId: doc.customerDocumentTypeId ?? doc.CustomerDocumentTypeId ?? null,
+                      customerDocumentTypeName: doc.customerDocumentTypeName || doc.CustomerDocumentTypeName || '',
+                      customerDocumentTypeCode: doc.customerDocumentTypeCode || doc.CustomerDocumentTypeCode || '',
+                      canonicalCategory: agentDocumentCategory(doc),
                       fileName,
                       filePath: doc.filePath,
                       fileType: isPdf ? 'pdf' : 'image',
@@ -1650,8 +1704,13 @@ export default function PdfView() {
                   applicantSequence: doc.applicantSequence !== undefined ? doc.applicantSequence : (doc.ApplicantSequence !== undefined ? doc.ApplicantSequence : null),
                   applicationKYCDocumentId: doc.applicationKYCDocumentId || doc.ApplicationKYCDocumentId || doc.kycDocumentId || null,
                   kycDocumentId: doc.applicationKYCDocumentId || doc.ApplicationKYCDocumentId || doc.kycDocumentId || null,
-                  documentTypeId: doc.documentTypeId,
-                  documentTypeName: doc.documentTypeName || doc.documentType || '',
+                  documentTypeId: doc.documentTypeId ?? doc.DocumentTypeId ?? doc.customerDocumentTypeId ?? doc.CustomerDocumentTypeId ?? null,
+                  documentTypeName: doc.documentTypeName || doc.DocumentTypeName || doc.customerDocumentTypeName || doc.CustomerDocumentTypeName || doc.documentType || '',
+                  documentTypeCode: doc.documentTypeCode || doc.DocumentTypeCode || '',
+                  customerDocumentTypeId: doc.customerDocumentTypeId ?? doc.CustomerDocumentTypeId ?? null,
+                  customerDocumentTypeName: doc.customerDocumentTypeName || doc.CustomerDocumentTypeName || '',
+                  customerDocumentTypeCode: doc.customerDocumentTypeCode || doc.CustomerDocumentTypeCode || '',
+                  canonicalCategory: agentDocumentCategory(doc),
                   fileName,
                   filePath: doc.filePath,
                   fileType: isPdf ? 'pdf' : 'image',
@@ -2339,21 +2398,35 @@ export default function PdfView() {
     );
   }, [resolvedApplicantKyc]);
 
-  // Fetch Applicant Profile Image from Live KYC endpoint (primary) or path download (fallback)
+  // Resolve the canonical Applicant profile first. Agent fallback is permitted only
+  // after the product-scoped KYC source confirms that no canonical photo exists.
   useEffect(() => {
-    if (!applicantKycId && !applicantProfilePath) {
+    let isMounted = true;
+    let currentObjectUrl = null;
+
+    setApplicantPhotoUrl(null);
+    setCanonicalApplicantPhotoState('unresolved');
+
+    if (applicantKycMetadataState === 'loading') {
+      setIsApplicantPhotoLoading(true);
+      return () => {
+        isMounted = false;
+      };
+    }
+
+    if (applicantKycMetadataState === 'failed') {
       setIsApplicantPhotoLoading(false);
+      setCanonicalApplicantPhotoState('failed');
       return;
     }
 
     setIsApplicantPhotoLoading(true);
-    let isMounted = true;
     const token = getAccessToken();
     const headers = {};
     if (token) headers['Authorization'] = `Bearer ${token}`;
 
     async function loadApplicantPhoto() {
-      let objectUrl = null;
+      let canonicalAbsenceConfirmed = false;
 
       // 1. Primary: GET /ApplicationKYCDocuments/{applicantKycId}/profile-image
       if (applicantKycId) {
@@ -2364,16 +2437,23 @@ export default function PdfView() {
             if (blob && blob.size > 0) {
               const mimeType = blob.type || 'image/jpeg';
               const typedBlob = new Blob([blob], { type: mimeType });
-              objectUrl = URL.createObjectURL(typedBlob);
+              currentObjectUrl = URL.createObjectURL(typedBlob);
+            } else {
+              setCanonicalApplicantPhotoState('failed');
             }
+          } else if (res.status === 404) {
+            canonicalAbsenceConfirmed = true;
+          } else if (isMounted) {
+            setCanonicalApplicantPhotoState('failed');
           }
         } catch (err) {
           console.warn(`Could not load profile image for applicant KYC ${applicantKycId}:`, err);
+          if (isMounted) setCanonicalApplicantPhotoState('failed');
         }
       }
 
       // 2. Fallback: GET /ApplicationKYCDocuments/download?path={encoded applicantProfilePath}
-      if (!objectUrl && applicantProfilePath && isMounted) {
+      if (!currentObjectUrl && applicantProfilePath && isMounted) {
         try {
           const cleanPath = String(applicantProfilePath).trim();
           const dlRes = await apiFetch(`${API_BASE}/ApplicationKYCDocuments/download?path=${encodeURIComponent(cleanPath)}`, { headers });
@@ -2382,20 +2462,36 @@ export default function PdfView() {
             if (blob && blob.size > 0) {
               const mimeType = blob.type || 'image/jpeg';
               const typedBlob = new Blob([blob], { type: mimeType });
-              objectUrl = URL.createObjectURL(typedBlob);
+              currentObjectUrl = URL.createObjectURL(typedBlob);
+            } else {
+              setCanonicalApplicantPhotoState('failed');
             }
+          } else if (dlRes.status === 404) {
+            canonicalAbsenceConfirmed = true;
+          } else if (isMounted) {
+            canonicalAbsenceConfirmed = false;
+            setCanonicalApplicantPhotoState('failed');
           }
         } catch (dlErr) {
           console.warn(`Could not download applicant profile by path ${applicantProfilePath}:`, dlErr);
+          canonicalAbsenceConfirmed = false;
+          if (isMounted) setCanonicalApplicantPhotoState('failed');
         }
       }
 
       if (isMounted) {
-        if (objectUrl) {
-          blobUrlsRef.current.push(objectUrl);
-          setApplicantPhotoUrl(objectUrl);
+        if (currentObjectUrl) {
+          blobUrlsRef.current.push(currentObjectUrl);
+          setApplicantPhotoUrl(currentObjectUrl);
+          setCanonicalApplicantPhotoState('available');
+        } else if (!applicantKycId && !applicantProfilePath) {
+          // Product-scoped KYC metadata loaded successfully and contains no
+          // canonical profile identity/path.
+          setCanonicalApplicantPhotoState('absent');
+        } else if (canonicalAbsenceConfirmed) {
+          setCanonicalApplicantPhotoState('absent');
         } else {
-          setApplicantPhotoUrl(null);
+          setCanonicalApplicantPhotoState('failed');
         }
         setIsApplicantPhotoLoading(false);
       }
@@ -2405,8 +2501,16 @@ export default function PdfView() {
 
     return () => {
       isMounted = false;
+      if (currentObjectUrl) {
+        try {
+          URL.revokeObjectURL(currentObjectUrl);
+        } catch {
+          // ignore
+        }
+        blobUrlsRef.current = blobUrlsRef.current.filter((url) => url !== currentObjectUrl);
+      }
     };
-  }, [applicantKycId, applicantProfilePath]);
+  }, [applicantKycId, applicantProfilePath, applicantKycMetadataState]);
 
   // Fetch Co-Applicant Profile Images using dynamic kycDocumentId
   useEffect(() => {
@@ -2760,8 +2864,9 @@ export default function PdfView() {
     const officialPhotoDocs = downloadedDocs.filter((d) => {
       if (!d || !d.previewUrl || d.isActive === false) return false;
       if (!isApplicantDoc(d)) return false;
+      if (d.canonicalCategory === 'PROFILE') return true;
       const typeId = Number(d.documentTypeId);
-      const typeName = String(d.documentTypeName || '').trim().toLowerCase();
+      const typeName = String(d.documentTypeName || d.documentTypeCode || d.customerDocumentTypeName || '').trim().toLowerCase();
       return typeId === 6 || typeName === 'photo';
     });
 
@@ -2819,6 +2924,10 @@ export default function PdfView() {
 
     return {};
   }, [downloadedDocs]);
+
+  // A canonical KYC profile is authoritative. The Agent document is only a
+  // fallback when no product-scoped Applicant KYC profile identity exists.
+  const canUseAgentApplicantPhotoFallback = canonicalApplicantPhotoState === 'absent';
 
   const getCollectedDocumentNames = (person = {}, documents = [], isCoApplicant = false, coIndex = null) => {
     const names = [];
@@ -2896,7 +3005,12 @@ export default function PdfView() {
       return s;
     };
 
-    const resolveLogicalDocumentName = (docTypeId, rawDocTypeName = '') => {
+    const resolveLogicalDocumentName = (docTypeId, rawDocTypeName = '', canonicalCategory = '') => {
+      if (canonicalCategory === 'PROFILE') return 'Photo';
+      if (canonicalCategory === 'AADHAAR') return 'Aadhaar';
+      if (canonicalCategory === 'PAN') return 'PAN Card';
+      if (canonicalCategory === 'BANK_STATEMENT') return 'Bank Statement';
+      if (canonicalCategory === 'SALARY_SLIP') return 'Salary Slip';
       const idNum = Number(docTypeId);
       if (idNum === 1) return 'Aadhaar';
       if (idNum === 2) return 'PAN Card';
@@ -2940,7 +3054,12 @@ export default function PdfView() {
 
     // 3. Profile Photo verification
     if (!isCoApplicant) {
-      if (applicantPhotoUrl || clientPhotoDoc?.previewUrl || person.profileImagePath || person.ProfileImagePath) {
+      if (
+        applicantPhotoUrl
+        || (canUseAgentApplicantPhotoFallback && clientPhotoDoc?.previewUrl)
+        || person.profileImagePath
+        || person.ProfileImagePath
+      ) {
         addName('Photo');
       }
     } else {
@@ -2958,7 +3077,11 @@ export default function PdfView() {
 
     // 4. Downloaded / Uploaded documents from AgentCustomerDocument
     documents.forEach((document) => {
-      const logicalName = resolveLogicalDocumentName(document.documentTypeId, document.documentTypeName);
+      const logicalName = resolveLogicalDocumentName(
+        document.documentTypeId,
+        document.documentTypeName || document.documentTypeCode || document.customerDocumentTypeName,
+        document.canonicalCategory
+      );
       if (logicalName) {
         addName(logicalName);
       }
@@ -2986,11 +3109,20 @@ export default function PdfView() {
       }
 
       if (matches) {
-        if (k.documentTypeId) {
-          const typeName = resolveLogicalDocumentName(k.documentTypeId, k.documentTypeName);
+        const kTypeId = k.documentTypeId ?? k.DocumentTypeId ?? k.customerDocumentTypeId ?? k.CustomerDocumentTypeId;
+        const kTypeName = k.documentTypeName || k.DocumentTypeName || k.documentTypeCode || k.DocumentTypeCode || k.customerDocumentTypeName || k.CustomerDocumentTypeName;
+        const kCategory = agentDocumentCategory(k);
+        const hasDocumentPath = Boolean(
+          k.documentPath || k.DocumentPath || k.filePath || k.FilePath
+          || k.profileImagePath || k.ProfileImagePath
+          || k.aadharDocumentPath || k.AadharDocumentPath
+          || k.panCardPath || k.PanCardPath
+        );
+        if (hasDocumentPath && kTypeId) {
+          const typeName = resolveLogicalDocumentName(kTypeId, kTypeName, kCategory);
           if (typeName) addName(typeName);
-        } else if (k.documentTypeName) {
-          const typeName = normalizeBadgeName(k.documentTypeName);
+        } else if (hasDocumentPath && kTypeName) {
+          const typeName = resolveLogicalDocumentName(null, kTypeName, kCategory);
           if (typeName) addName(typeName);
         }
         if (k.aadharDocumentPath || k.AadharDocumentPath) addName('Aadhaar');
@@ -3849,7 +3981,7 @@ export default function PdfView() {
             <div className="pdf-office-photos">
               <div className="pdf-photo-column">
                 <div className="pdf-photo-box">
-                  {applicantPhotoUrl || clientPhotoDoc?.previewUrl ? (
+                  {applicantPhotoUrl || (canUseAgentApplicantPhotoFallback && clientPhotoDoc?.previewUrl) ? (
                     <img
                       src={applicantPhotoUrl || clientPhotoDoc.previewUrl}
                       alt="Applicant"

@@ -44,6 +44,43 @@ export function toList(data) {
   return data.data || data.value || data.items || data.result || [];
 }
 
+export const DOCUMENT_OWNER_TYPE = {
+  APPLICANT: 'applicant',
+  CO_APPLICANT: 'coApplicant',
+  GUARANTOR: 'guarantor',
+  UNKNOWN: 'unknown',
+};
+
+function ownField(row, ...keys) {
+  if (!row || typeof row !== 'object') return undefined;
+  return keys.find((key) => Object.prototype.hasOwnProperty.call(row, key));
+}
+
+export function getDocumentOwnerType(row) {
+  if (row?.ownerType && Object.values(DOCUMENT_OWNER_TYPE).includes(row.ownerType)) {
+    return row.ownerType;
+  }
+  const guarantorKey = ownField(row, 'guarantorId', 'GuarantorId', 'GuarantorID');
+  if (guarantorKey && hasValue(row[guarantorKey])) return DOCUMENT_OWNER_TYPE.GUARANTOR;
+
+  const sequenceKey = ownField(row, 'applicantSequence', 'ApplicantSequence');
+  if (!sequenceKey || row[sequenceKey] === null || row[sequenceKey] === undefined || row[sequenceKey] === '') {
+    return DOCUMENT_OWNER_TYPE.UNKNOWN;
+  }
+  const sequence = Number(row[sequenceKey]);
+  if (!Number.isInteger(sequence) || sequence < 0) return DOCUMENT_OWNER_TYPE.UNKNOWN;
+  return sequence === 0 ? DOCUMENT_OWNER_TYPE.APPLICANT : DOCUMENT_OWNER_TYPE.CO_APPLICANT;
+}
+
+export function isGuarantorDocument(row) {
+  return getDocumentOwnerType(row) === DOCUMENT_OWNER_TYPE.GUARANTOR;
+}
+
+export function isApplicantOrCoApplicantDocument(row) {
+  const ownerType = getDocumentOwnerType(row);
+  return ownerType === DOCUMENT_OWNER_TYPE.APPLICANT || ownerType === DOCUMENT_OWNER_TYPE.CO_APPLICANT;
+}
+
 function isActiveFlag(row) {
   return pick(row, 'isActive', 'IsActive') !== false;
 }
@@ -96,8 +133,10 @@ export function normalizeAgentCustomerDocument(row) {
     originalAgentCustomerDocumentId: pick(row, 'originalAgentCustomerDocumentId', 'OriginalAgentCustomerDocumentId') ?? null,
     customerDocumentTypeId: pick(row, 'customerDocumentTypeId', 'CustomerDocumentTypeId'),
     customerDocumentTypeName: pick(row, 'customerDocumentTypeName', 'CustomerDocumentTypeName') || '',
+    customerDocumentTypeCode: pick(row, 'customerDocumentTypeCode', 'CustomerDocumentTypeCode') || '',
     documentTypeId: pick(row, 'documentTypeId', 'DocumentTypeId'),
     documentTypeName: pick(row, 'documentTypeName', 'DocumentTypeName') || '',
+    documentTypeCode: pick(row, 'documentTypeCode', 'DocumentTypeCode') || '',
     fileName: pick(row, 'fileName', 'FileName') || fileNameFromPath(filePath),
     filePath,
     isActive: isActiveFlag(row),
@@ -113,13 +152,19 @@ export function normalizeCustomerDocumentProof(row) {
   const filePath = pick(row, 'filePath', 'FilePath') || '';
   const id = pick(row, 'customerDocumentProofId', 'CustomerDocumentProofId', 'id', 'Id');
   const sequence = pick(row, 'applicantSequence', 'ApplicantSequence');
+  const guarantorId = pick(row, 'guarantorId', 'GuarantorId', 'GuarantorID');
+  const ownerType = getDocumentOwnerType(row);
   return {
     source: DOCUMENT_SOURCE.PROOF,
     key: `cdp-${id}`,
     customerDocumentProofId: id,
     agentCustomerId: pick(row, 'agentCustomerId', 'AgentCustomerId'),
     applicationProductDetailsId: pick(row, 'applicationProductDetailsId', 'ApplicationProductDetailsId'),
-    applicantSequence: hasValue(sequence) ? Number(sequence) : 0,
+    ownerType,
+    guarantorId: hasValue(guarantorId) ? guarantorId : null,
+    applicantSequence: ownerType === DOCUMENT_OWNER_TYPE.GUARANTOR
+      ? null
+      : hasValue(sequence) && Number.isInteger(Number(sequence)) ? Number(sequence) : null,
     verificationTypeCode: pick(row, 'verificationTypeCode', 'VerificationTypeCode') || '',
     documentTypeId: pick(row, 'documentTypeId', 'DocumentTypeId'),
     proofId: pick(row, 'proofId', 'ProofId'),
@@ -140,6 +185,8 @@ export function normalizeCustomerDocumentProof(row) {
 
 export function normalizeRejection(row) {
   const sequence = pick(row, 'applicantSequence', 'ApplicantSequence');
+  const guarantorId = pick(row, 'guarantorId', 'GuarantorId', 'GuarantorID');
+  const ownerType = getDocumentOwnerType(row);
   return {
     raw: row,
     backOfficeDocumentRejectionId: pick(row, 'backOfficeDocumentRejectionId', 'BackOfficeDocumentRejectionId', 'id'),
@@ -150,9 +197,13 @@ export function normalizeRejection(row) {
     documentTypeId: pick(row, 'documentTypeId', 'DocumentTypeId'),
     agentCustomerId: pick(row, 'agentCustomerId', 'AgentCustomerId'),
     applicationProductDetailsId: pick(row, 'applicationProductDetailsId', 'ApplicationProductDetailsId'),
+    guarantorId: hasValue(guarantorId) ? guarantorId : null,
+    ownerType,
     rmId: pick(row, 'rmId', 'RMId', 'RmId'),
     backOfficeId: pick(row, 'backOfficeId', 'BackOfficeId'),
-    applicantSequence: hasValue(sequence) ? Number(sequence) : 0,
+    applicantSequence: ownerType === DOCUMENT_OWNER_TYPE.GUARANTOR
+      ? null
+      : hasValue(sequence) && Number.isInteger(Number(sequence)) ? Number(sequence) : null,
     rejectedDocumentType: pick(row, 'rejectedDocumentType', 'RejectedDocumentType') || '',
     originalDocumentPath: pick(row, 'originalDocumentPath', 'OriginalDocumentPath') || '',
     currentDocumentPath: pick(row, 'currentDocumentPath', 'CurrentDocumentPath') || '',
@@ -307,10 +358,6 @@ export class AgentDocumentResponseError extends Error {
     this.name = 'AgentDocumentResponseError';
     this.malformedResponse = true;
   }
-}
-
-function ownField(row, ...keys) {
-  return keys.some((key) => Object.prototype.hasOwnProperty.call(row, key));
 }
 
 // Value of the first key the row actually carries. An explicit null is returned as null;
@@ -948,10 +995,11 @@ export const loadCombinedCustomerDocuments = async ({ agentCustomerId, applicati
   const customerPageDocs = customerPage.value || [];
   const proofDocs = (proofs.value || [])
     .filter((p) => p.isActive)
+    .filter((p) => isApplicantOrCoApplicantDocument(p))
     .filter((p) => !hasValue(p.agentCustomerId) || sameId(p.agentCustomerId, agentCustomerId))
     .filter((p) => !hasValue(applicationProductDetailsId)
-      || !hasValue(p.applicationProductDetailsId)
-      || sameId(p.applicationProductDetailsId, applicationProductDetailsId));
+      || (hasValue(p.applicationProductDetailsId)
+        && sameId(p.applicationProductDetailsId, applicationProductDetailsId)));
 
   return { customerPageDocs, proofDocs, errors };
 };

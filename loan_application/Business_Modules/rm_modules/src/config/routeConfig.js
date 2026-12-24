@@ -23,6 +23,7 @@ export const ROUTES = {
   PERSONAL_INFORMATION:   `${NEW_APPLICATION_BASE}/personal`,
   ADDRESS_DETAILS:       `${NEW_APPLICATION_BASE}/address`,
   KYC_DOCUMENTS:         `${NEW_APPLICATION_BASE}/kyc-documents`,
+  GUARANTOR:             `${NEW_APPLICATION_BASE}/guarantor`,
   EMPLOYMENT_INCOME:     `${NEW_APPLICATION_BASE}/employment`,
   BANK_EXISTING_LOANS:   `${NEW_APPLICATION_BASE}/banking`,
   COLLATERAL:            `${NEW_APPLICATION_BASE}/collateral`,

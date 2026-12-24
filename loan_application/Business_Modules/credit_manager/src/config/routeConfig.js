@@ -15,6 +15,7 @@ export const ROUTES = {
   REJECTED: '/rejected',
   REPORTS: '/reports',
   APPLICATION_REVIEW: '/applications/:customerId',
+  GUARANTOR_DETAILS: '/applications/:customerId/guarantor',
   PROFILE: '/profile',
   LOGOUT: '/logout',
 };
@@ -24,5 +25,13 @@ export function buildApplicationReviewRoute(customerId, applicationProductDetail
   const normalizedProductId = String(applicationProductDetailsId ?? '').trim();
   return normalizedProductId
     ? `${route}?applicationProductDetailsId=${encodeURIComponent(normalizedProductId)}`
+    : route;
+}
+
+export function buildGuarantorDetailsRoute(customerId, applicationProductDetailsId = '') {
+  const route = ROUTES.GUARANTOR_DETAILS.replace(':customerId', encodeURIComponent(customerId));
+  const normalizedProductId = String(applicationProductDetailsId ?? '').trim();
+  return normalizedProductId
+    ? `${route}?applicationProductDetailsId=${encodeURIComponent(normalizedProductId)}&step=2`
     : route;
 }

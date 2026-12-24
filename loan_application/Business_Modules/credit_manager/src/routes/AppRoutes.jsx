@@ -13,6 +13,7 @@ import MainLayout, { MainLayoutMetadataContext } from '../layouts/MainLayout';
 import ProtectedRoute from '../auth/ProtectedRoute';
 import { logout } from '../../../../Core/src/auth/session';
 import { ROUTES } from '../config/routeConfig';
+const GuarantorDetailsPage = lazy(() => import('../../../back_office/src/back-office/pages/GuarantorDetails/GuarantorDetailsPage'));
 
 import Dashboard from '../pages/Dashboard';
 const ReceivedApplications = lazy(() => import('../pages/ReceivedApplications'));
@@ -151,6 +152,17 @@ export default function AppRoutes() {
           element={
             <ProtectedRoute>
               <ApplicationReview />
+            </ProtectedRoute>
+          }
+        />
+
+        <Route
+          path={ROUTES.GUARANTOR_DETAILS}
+          element={
+            <ProtectedRoute>
+              <Suspense fallback={<PageLoading />}>
+                <GuarantorDetailsPage viewerRole="CreditManager" />
+              </Suspense>
             </ProtectedRoute>
           }
         />

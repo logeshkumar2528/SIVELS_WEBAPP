@@ -3,6 +3,8 @@ import {
   AlertCircle,
   CheckCircle2,
   Download,
+  Eye,
+  Pencil,
   RefreshCw,
   ShieldCheck,
   Trash2,
@@ -11,8 +13,18 @@ import {
 } from 'lucide-react';
 import { apiFetch } from '../../../../../Core/src/api/apiFetch';
 import { API_BASE_URL } from '../../../../../Core/src/api/apiConfig';
+import { APPLICATION_LOCKED_CODE } from '../../../../../Core/src/auth/authEvents';
+import {
+  getActiveApplicationGuarantor,
+  getGuarantorAadhaarDetails,
+  getGuarantorDetails,
+  getGuarantorDocuments,
+  invalidateGuarantorCache,
+  validateGuarantorRecord,
+} from '../../../../../Core/src/services/guarantorService';
 import Button from '../../components/Button/Button';
 import { parseApiErrorBody } from '../../utils/formatUserFacingError';
+import '../NewApplications/NewApplications.css';
 import './GuarantorSection.css';
 
 const API_BASE = API_BASE_URL;
@@ -47,21 +59,84 @@ async function readErrorMessage(res, fallback) {
   }
 }
 
-export default function GuarantorSection({
+function responseRecord(payload) {
+  if (!payload || typeof payload !== 'object' || Array.isArray(payload)) return {};
+  return payload.data && typeof payload.data === 'object' && !Array.isArray(payload.data)
+    ? payload.data
+    : payload.value && typeof payload.value === 'object' && !Array.isArray(payload.value)
+    ? payload.value
+    : payload.result && typeof payload.result === 'object' && !Array.isArray(payload.result)
+    ? payload.result
+    : payload;
+}
+
+const SUPPORTED_GUARANTOR_FILE_EXTENSIONS = new Set(['.pdf', '.jpg', '.jpeg', '.png']);
+const SUPPORTED_GUARANTOR_FILE_TYPES = new Set(['application/pdf', 'image/jpeg', 'image/png']);
+const MAX_GUARANTOR_FILE_SIZE = 10 * 1024 * 1024;
+const GUARANTOR_FILE_TYPE_ERROR = 'Please select a valid PDF, JPG, JPEG, or PNG file.';
+const GUARANTOR_FILE_SIZE_ERROR = 'Selected file must be 10 MB or smaller.';
+
+function isSupportedGuarantorFile(file) {
+  if (!file) return false;
+  const fileName = String(file.name || '').toLowerCase();
+  const extension = fileName.includes('.') ? fileName.slice(fileName.lastIndexOf('.')) : '';
+  const mimeType = String(file.type || '').toLowerCase();
+  return SUPPORTED_GUARANTOR_FILE_EXTENSIONS.has(extension)
+    && (!mimeType || SUPPORTED_GUARANTOR_FILE_TYPES.has(mimeType));
+}
+
+function isWithinGuarantorFileSize(file) {
+  return Boolean(file && Number(file.size) <= MAX_GUARANTOR_FILE_SIZE);
+}
+
+function mergePersistedAadhaarDetails(guarantorDto, aadhaarPayload) {
+  const aadhaar = responseRecord(aadhaarPayload);
+  return {
+    ...guarantorDto,
+    ...aadhaar,
+    aadhaarVerified: aadhaar.aadhaarVerified ?? aadhaar.AadhaarVerified ?? guarantorDto?.aadhaarVerified,
+    fullName: aadhaar.fullName ?? aadhaar.FullName ?? guarantorDto?.fullName,
+    dateOfBirth: aadhaar.dateOfBirth ?? aadhaar.DateOfBirth ?? guarantorDto?.dateOfBirth,
+    gender: aadhaar.gender ?? aadhaar.Gender ?? guarantorDto?.gender,
+    maskedAadhaar: aadhaar.maskedAadhaar ?? aadhaar.MaskedAadhaar ?? guarantorDto?.maskedAadhaar,
+    aadhaarAddress: aadhaar.aadhaarAddress
+      ?? aadhaar.AadhaarAddress
+      ?? aadhaar.address
+      ?? aadhaar.Address
+      ?? guarantorDto?.aadhaarAddress,
+  };
+}
+
+async function isApplicationLockedResponse(response) {
+  if (!response || response.status !== 409) return false;
+  const body = await response.clone().json().catch(() => null);
+  return body?.code === APPLICATION_LOCKED_CODE;
+}
+
+function GuarantorSection({
   applicationProductDetailsId,
   agentCustomerId,
   canEditApplication = true,
   canReplaceDocuments = true,
   documentTypeOptions = [],
   readOnly = false,
+  summaryOnly = false,
+  forceForm = false,
+  dedicatedPage = false,
+  onAdd,
+  onView,
+  onEdit,
+  onMutationStateChange,
 }) {
   const appProdId = Number(applicationProductDetailsId) || 0;
   const custId = Number(agentCustomerId) || 0;
 
   const [loading, setLoading] = useState(false);
   const [guarantor, setGuarantor] = useState(null);
+  const [guarantorLookupState, setGuarantorLookupState] = useState('loading');
   const [showForm, setShowForm] = useState(false);
   const [banner, setBanner] = useState(null);
+  const [duplicateConflict, setDuplicateConflict] = useState(null);
 
   // Basic entered fields
   const [detailsForm, setDetailsForm] = useState({
@@ -78,6 +153,8 @@ export default function GuarantorSection({
   const [otp, setOtp] = useState('');
   const [otpSent, setOtpSent] = useState(false);
   const [otpBusy, setOtpBusy] = useState(false);
+  const [otpCooldownSeconds, setOtpCooldownSeconds] = useState(0);
+  const [aadhaarRefreshError, setAadhaarRefreshError] = useState('');
 
   // Current / Mailing address state
   const [mailingAsCurrent, setMailingAsCurrent] = useState(true);
@@ -102,14 +179,23 @@ export default function GuarantorSection({
   const fileInputRef = useRef(null);
   const replaceInputRef = useRef(null);
   const [replacingDocId, setReplacingDocId] = useState(null);
+  const guarantorRequestRef = useRef(0);
+  const documentsRequestRef = useRef(0);
+  const guarantorContextRef = useRef('');
 
   const allowDetailsEdit = !readOnly && canEditApplication;
   const allowDocEdit = !readOnly && canReplaceDocuments;
+  const documentMutationBusy = docBusy || savingDetails || savingAddress || deleting || otpBusy;
 
-  const syncFromDto = useCallback((dto) => {
+  useEffect(() => {
+    onMutationStateChange?.(savingDetails || savingAddress || docBusy || deleting || otpBusy);
+  }, [deleting, docBusy, onMutationStateChange, otpBusy, savingAddress, savingDetails]);
+
+  const syncFromDto = useCallback((dto, { preserveLocalForms = false } = {}) => {
     setGuarantor(dto);
     if (!dto) return;
-    setShowForm(true);
+    if (!summaryOnly) setShowForm(true);
+    if (preserveLocalForms) return;
     setDetailsForm({
       panCardNo: dto.panCardNo || '',
       mobileNumber: dto.mobileNumber || '',
@@ -138,82 +224,158 @@ export default function GuarantorSection({
         state: '',
       });
     }
-  }, []);
+  }, [summaryOnly]);
+
+  useEffect(() => {
+    if (otpCooldownSeconds <= 0) return undefined;
+    const timer = window.setTimeout(() => {
+      setOtpCooldownSeconds((current) => Math.max(0, current - 1));
+    }, 1000);
+    return () => window.clearTimeout(timer);
+  }, [otpCooldownSeconds]);
+
+  useEffect(() => {
+    setOtpSent(false);
+    setOtp('');
+    setAadhaarNumber('');
+    setOtpCooldownSeconds(0);
+    setAadhaarRefreshError('');
+  }, [appProdId, guarantor?.guarantorId]);
 
   const loadDocuments = useCallback(async (guarantorId) => {
+    const requestId = ++documentsRequestRef.current;
     if (!guarantorId) {
       setDocs([]);
       return;
     }
     setDocsLoading(true);
     try {
-      const res = await apiFetch(
-        `${API_BASE}/customerdocumentproof?guarantorId=${encodeURIComponent(guarantorId)}`
-      );
-      if (res.ok) {
-        const json = await res.json();
-        setDocs(extractList(json));
-      } else if (res.status === 404) {
-        setDocs([]);
-      }
+      const rows = await getGuarantorDocuments({
+        guarantorId,
+        agentCustomerId: custId,
+        applicationProductDetailsId: appProdId,
+      });
+      if (requestId !== documentsRequestRef.current) return;
+      setDocs(rows);
     } catch {
+      if (requestId !== documentsRequestRef.current) return;
       setDocs([]);
     } finally {
-      setDocsLoading(false);
+      if (requestId === documentsRequestRef.current) setDocsLoading(false);
     }
   }, []);
 
-  const loadGuarantor = useCallback(async () => {
-    if (!appProdId) return;
+  const loadGuarantor = useCallback(async ({ preserveLocalForms = false } = {}) => {
+    if (!appProdId) {
+      setGuarantorLookupState('error');
+      return null;
+    }
+    const requestId = ++guarantorRequestRef.current;
+    const contextKey = `${custId}|${appProdId}`;
+    if (guarantorContextRef.current !== contextKey) {
+      guarantorContextRef.current = contextKey;
+      setGuarantor(null);
+    }
+    // A guarantor refresh supersedes any document request for the previous
+    // guarantor. Do not allow that response to repopulate this page later.
+    documentsRequestRef.current += 1;
+    setDocs([]);
+    setDocsLoading(false);
     setLoading(true);
+    setGuarantorLookupState('loading');
+    if (!preserveLocalForms) setDuplicateConflict(null);
     try {
-      const res = await apiFetch(
-        `${API_BASE}/ApplicationGuarantor/by-application/${encodeURIComponent(appProdId)}`
-      );
-      if (res.status === 404) {
+      const result = await getActiveApplicationGuarantor({
+        agentCustomerId: custId,
+        applicationProductDetailsId: appProdId,
+      });
+      if (requestId !== guarantorRequestRef.current) return;
+      if (result.state === 'absent') {
         setGuarantor(null);
         setShowForm(false);
         setDocs([]);
+        setGuarantorLookupState('confirmed-absent');
         return;
       }
-      if (!res.ok) {
-        const msg = await readErrorMessage(res, 'Failed to load guarantor details.');
-        setBanner({ type: 'error', text: msg });
-        return;
-      }
-      const dto = await res.json();
-      syncFromDto(dto);
-      if (dto?.guarantorId) {
+      const dto = result.guarantor;
+      if (requestId !== guarantorRequestRef.current) return;
+      setGuarantorLookupState('ready');
+      syncFromDto(dto, { preserveLocalForms });
+      if (preserveLocalForms) setDuplicateConflict(dto);
+      if (dto?.guarantorId && !summaryOnly) {
         loadDocuments(dto.guarantorId);
       }
+      return dto;
     } catch (err) {
+      if (requestId !== guarantorRequestRef.current) return;
+      setGuarantorLookupState('error');
       setBanner({ type: 'error', text: err?.message || 'Failed to load guarantor details.' });
+      return null;
     } finally {
-      setLoading(false);
+      if (requestId === guarantorRequestRef.current) setLoading(false);
     }
-  }, [appProdId, syncFromDto, loadDocuments]);
+  }, [appProdId, custId, syncFromDto, loadDocuments, summaryOnly]);
 
-  const reloadGuarantorById = useCallback(
+  const refreshPersistedAadhaar = useCallback(
     async (guarantorId) => {
-      if (!guarantorId) return;
-      const res = await apiFetch(
-        `${API_BASE}/ApplicationGuarantor/${encodeURIComponent(guarantorId)}`
-      );
-      if (res.ok) {
-        const dto = await res.json();
-        syncFromDto(dto);
+      if (!guarantorId) return false;
+      const requestId = ++guarantorRequestRef.current;
+      try {
+        const [guarantorRes, aadhaarRes] = await Promise.all([
+          getGuarantorDetails(guarantorId, {
+            agentCustomerId: custId,
+            applicationProductDetailsId: appProdId,
+          }),
+          getGuarantorAadhaarDetails(guarantorId, {
+            agentCustomerId: custId,
+            applicationProductDetailsId: appProdId,
+          }),
+        ]);
+        if (requestId !== guarantorRequestRef.current) return false;
+        const guarantorDto = guarantorRes;
+        const aadhaarPayload = aadhaarRes;
+        if (requestId !== guarantorRequestRef.current) return false;
+        const merged = mergePersistedAadhaarDetails(guarantorDto, aadhaarPayload);
+        syncFromDto(merged, { preserveLocalForms: true });
+        setGuarantorLookupState('ready');
+        setAadhaarRefreshError('');
+        return true;
+      } catch (err) {
+        if (requestId !== guarantorRequestRef.current) return false;
+        setAadhaarRefreshError(err?.message || 'Unable to refresh persisted Aadhaar details.');
+        return false;
       }
     },
-    [syncFromDto]
+    [appProdId, custId, syncFromDto]
   );
+
+  const handleUseExistingGuarantor = () => {
+    if (!duplicateConflict) return;
+    syncFromDto(duplicateConflict);
+    setDuplicateConflict(null);
+    setBanner({ type: 'success', text: 'Existing guarantor details loaded.' });
+  };
+
+  const handleRetryAadhaarRefresh = async () => {
+    if (!guarantor?.guarantorId || otpBusy) return;
+    setAadhaarRefreshError('');
+    const refreshed = await refreshPersistedAadhaar(guarantor.guarantorId);
+    setBanner(refreshed
+      ? { type: 'success', text: 'Persisted Aadhaar details refreshed.' }
+      : { type: 'error', text: 'Persisted Aadhaar details could not be refreshed. Please try again.' });
+  };
 
   useEffect(() => {
     loadGuarantor();
+    return () => {
+      guarantorRequestRef.current += 1;
+      documentsRequestRef.current += 1;
+    };
   }, [loadGuarantor]);
 
   // Load ProofMaster options once when guarantor form is open
   useEffect(() => {
-    if (!showForm || proofOptions.length > 0) return;
+    if (summaryOnly || (!showForm && !forceForm) || proofOptions.length > 0) return;
     let active = true;
     (async () => {
       try {
@@ -230,10 +392,27 @@ export default function GuarantorSection({
     return () => {
       active = false;
     };
-  }, [showForm, proofOptions.length]);
+  }, [forceForm, showForm, proofOptions.length, summaryOnly]);
 
   const handleSaveDetails = async () => {
     if (!allowDetailsEdit || !appProdId) return;
+    const isUpdate = Boolean(guarantor?.guarantorId);
+    if (!isUpdate && guarantorLookupState !== 'confirmed-absent') {
+      setBanner({
+        type: 'error',
+        text: guarantorLookupState === 'loading'
+          ? 'Guarantor details are still loading. Please wait before creating a guarantor.'
+          : 'The existing guarantor could not be confirmed. Refresh before trying again.',
+      });
+      return;
+    }
+    if (duplicateConflict) {
+      setBanner({
+        type: 'error',
+        text: 'An existing guarantor was found. Review and explicitly load those details before saving changes.',
+      });
+      return;
+    }
     setBanner(null);
     setSavingDetails(true);
     try {
@@ -243,7 +422,6 @@ export default function GuarantorSection({
         email: detailsForm.email.trim() || null,
         relationshipToApplicant: detailsForm.relationshipToApplicant.trim() || null,
       };
-      const isUpdate = Boolean(guarantor?.guarantorId);
       const url = isUpdate
         ? `${API_BASE}/ApplicationGuarantor/${encodeURIComponent(guarantor.guarantorId)}`
         : `${API_BASE}/ApplicationGuarantor`;
@@ -256,13 +434,32 @@ export default function GuarantorSection({
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify(body),
       });
+      if (await isApplicationLockedResponse(res)) {
+        setBanner({ type: 'error', text: 'This application is locked and can no longer be changed.' });
+        return;
+      }
       if (!res.ok) {
         const msg = await readErrorMessage(res, 'Failed to save guarantor details.');
+        if (res.status === 409 && !isUpdate) {
+          setBanner({ type: 'error', text: msg || 'This application already has a guarantor. Reloading the existing record.' });
+          await loadGuarantor({ preserveLocalForms: true });
+          return;
+        }
         setBanner({ type: 'error', text: msg });
         return;
       }
-      const dto = await res.json();
+      const dto = validateGuarantorRecord(responseRecord(await res.json()), {
+        agentCustomerId: custId,
+        applicationProductDetailsId: appProdId,
+      });
       syncFromDto(dto);
+      setGuarantorLookupState('ready');
+      setDuplicateConflict(null);
+      invalidateGuarantorCache({
+        agentCustomerId: custId,
+        applicationProductDetailsId: appProdId,
+        guarantorId: dto?.guarantorId,
+      });
       setBanner({
         type: 'success',
         text: isUpdate ? 'Guarantor details updated.' : 'Guarantor created. You can now verify Aadhaar via OTP.',
@@ -287,17 +484,30 @@ export default function GuarantorSection({
         `${API_BASE}/ApplicationGuarantor/${encodeURIComponent(guarantor.guarantorId)}`,
         { method: 'DELETE' }
       );
+      if (await isApplicationLockedResponse(res)) {
+        setBanner({ type: 'error', text: 'This application is locked and can no longer be changed.' });
+        return;
+      }
       if (!res.ok && res.status !== 204) {
         const msg = await readErrorMessage(res, 'Failed to remove guarantor.');
         setBanner({ type: 'error', text: msg });
         return;
       }
       setGuarantor(null);
+      invalidateGuarantorCache({
+        agentCustomerId: custId,
+        applicationProductDetailsId: appProdId,
+        guarantorId: guarantor.guarantorId,
+      });
       setShowForm(false);
       setDocs([]);
       setAadhaarNumber('');
       setOtp('');
       setOtpSent(false);
+      setOtpCooldownSeconds(0);
+      setAadhaarRefreshError('');
+      setGuarantorLookupState('confirmed-absent');
+      setDuplicateConflict(null);
       setDetailsForm({ panCardNo: '', mobileNumber: '', email: '', relationshipToApplicant: '' });
       setBanner(null);
     } catch (err) {
@@ -308,12 +518,13 @@ export default function GuarantorSection({
   };
 
   const handleSendOtp = async () => {
-    if (!allowDetailsEdit || !guarantor?.guarantorId) return;
-    const cleanAadhaar = aadhaarNumber.replace(/\D/g, '');
-    if (cleanAadhaar.length !== 12) {
+    if (!allowDetailsEdit || !guarantor?.guarantorId || otpBusy || otpCooldownSeconds > 0) return;
+    const cleanAadhaar = aadhaarNumber.trim();
+    if (!/^\d{12}$/.test(cleanAadhaar)) {
       setBanner({ type: 'error', text: 'Please enter a valid 12-digit Aadhaar number.' });
       return;
     }
+    const hadPendingOtp = otpSent;
     setBanner(null);
     setOtpBusy(true);
     try {
@@ -325,14 +536,49 @@ export default function GuarantorSection({
           aadhaarNumber: cleanAadhaar,
         }),
       });
+      const responseBody = await res.clone().json().catch(() => null);
+      const responseMessage = responseBody?.message || responseBody?.Message;
+      const resendAfterSeconds = responseBody?.resendAfterSeconds;
+      const parsedCooldown = Number(resendAfterSeconds);
+      if (resendAfterSeconds !== null && resendAfterSeconds !== undefined && Number.isFinite(parsedCooldown) && parsedCooldown > 0) {
+        setOtpCooldownSeconds(Math.floor(parsedCooldown));
+      }
+      if (await isApplicationLockedResponse(res)) {
+        setBanner({ type: 'error', text: 'This application is locked and can no longer be changed.' });
+        return;
+      }
       if (!res.ok) {
         const msg = await readErrorMessage(res, 'Failed to initiate Aadhaar OTP.');
+        const preservesPendingOtp = hadPendingOtp && (
+          resendAfterSeconds !== null && resendAfterSeconds !== undefined
+          || /wait|cooldown|try again after/i.test(msg)
+        );
+        if (!preservesPendingOtp) {
+          setOtpSent(false);
+          setOtp('');
+        }
+        setBanner({ type: 'error', text: msg });
+        return;
+      }
+      if (responseBody?.success !== true) {
+        const msg = responseMessage || 'Aadhaar OTP initiation was not accepted.';
+        const preservesPendingOtp = hadPendingOtp && (
+          resendAfterSeconds !== null && resendAfterSeconds !== undefined
+          || /wait|cooldown|try again after/i.test(msg)
+        );
+        if (!preservesPendingOtp) {
+          setOtpSent(false);
+          setOtp('');
+        }
         setBanner({ type: 'error', text: msg });
         return;
       }
       setOtpSent(true);
-      setBanner({ type: 'success', text: 'Aadhaar OTP sent successfully.' });
+      setOtp('');
+      setBanner({ type: 'success', text: responseMessage || 'Aadhaar OTP sent successfully.' });
     } catch (err) {
+      setOtpSent(false);
+      setOtp('');
       setBanner({ type: 'error', text: err?.message || 'Failed to initiate Aadhaar OTP.' });
     } finally {
       setOtpBusy(false);
@@ -340,10 +586,14 @@ export default function GuarantorSection({
   };
 
   const handleVerifyOtp = async () => {
-    if (!allowDetailsEdit || !guarantor?.guarantorId) return;
+    if (!allowDetailsEdit || !guarantor?.guarantorId || otpBusy) return;
+    if (!otpSent) {
+      setBanner({ type: 'error', text: 'Request a new Aadhaar OTP before verifying.' });
+      return;
+    }
     const cleanOtp = otp.trim();
-    if (!cleanOtp) {
-      setBanner({ type: 'error', text: 'Please enter the OTP.' });
+    if (!/^\d{6}$/.test(cleanOtp)) {
+      setBanner({ type: 'error', text: 'Please enter a valid 6-digit OTP.' });
       return;
     }
     setBanner(null);
@@ -357,21 +607,50 @@ export default function GuarantorSection({
           otp: cleanOtp,
         }),
       });
+      const responseBody = await res.clone().json().catch(() => null);
+      const responseMessage = responseBody?.message || responseBody?.Message;
+      if (await isApplicationLockedResponse(res)) {
+        setBanner({ type: 'error', text: 'This application is locked and can no longer be changed.' });
+        return;
+      }
       if (!res.ok) {
         const msg = await readErrorMessage(res, 'Failed to verify Aadhaar OTP.');
+        if (/no pending|expired|maximum.*attempt/i.test(msg)) {
+          setOtpSent(false);
+          setOtp('');
+          setOtpCooldownSeconds(0);
+        }
         setBanner({ type: 'error', text: msg });
         return;
       }
-      const data = await res.json();
-      if (data?.success === false) {
-        setBanner({ type: 'error', text: data?.message || 'Aadhaar OTP verification failed.' });
+      if (responseBody?.success !== true) {
+        const msg = responseMessage || 'Aadhaar OTP verification failed.';
+        if (/no pending|expired|maximum.*attempt/i.test(msg)) {
+          setOtpSent(false);
+          setOtp('');
+          setOtpCooldownSeconds(0);
+        }
+        setBanner({ type: 'error', text: msg });
         return;
       }
-      await reloadGuarantorById(guarantor.guarantorId);
       setOtp('');
       setOtpSent(false);
       setAadhaarNumber('');
-      setBanner({ type: 'success', text: 'Guarantor Aadhaar verified successfully.' });
+      setOtpCooldownSeconds(0);
+      invalidateGuarantorCache({
+        agentCustomerId: custId,
+        applicationProductDetailsId: appProdId,
+        guarantorId: guarantor.guarantorId,
+      });
+      const refreshed = await refreshPersistedAadhaar(guarantor.guarantorId);
+      if (!refreshed) {
+        setBanner({
+          type: 'error',
+          text: `${responseMessage || 'Guarantor Aadhaar verification succeeded.'} Persisted details could not be refreshed; retry retrieval before using dependent sections.`,
+        });
+        return;
+      }
+      setBanner({ type: 'success', text: responseMessage || 'Guarantor Aadhaar verified successfully.' });
     } catch (err) {
       setBanner({ type: 'error', text: err?.message || 'Failed to verify Aadhaar OTP.' });
     } finally {
@@ -418,12 +697,21 @@ export default function GuarantorSection({
           body: JSON.stringify(body),
         }
       );
+      if (await isApplicationLockedResponse(res)) {
+        setBanner({ type: 'error', text: 'This application is locked and can no longer be changed.' });
+        return;
+      }
       if (!res.ok) {
         const msg = await readErrorMessage(res, 'Failed to save current address.');
         setBanner({ type: 'error', text: msg });
         return;
       }
-      const dto = await res.json();
+      const dto = responseRecord(await res.json());
+      invalidateGuarantorCache({
+        agentCustomerId: custId,
+        applicationProductDetailsId: appProdId,
+        guarantorId: guarantor.guarantorId,
+      });
       syncFromDto(dto);
       setBanner({ type: 'success', text: 'Guarantor current address saved.' });
     } catch (err) {
@@ -433,10 +721,42 @@ export default function GuarantorSection({
     }
   };
 
+  const isCurrentGuarantorDocument = (documentId) => {
+    const normalizedId = String(documentId ?? '').trim();
+    return Boolean(normalizedId && docs.some((doc) => String(doc?.customerDocumentProofId ?? doc?.id ?? '').trim() === normalizedId));
+  };
+
+  const hasValidDocumentType = Boolean(
+    selectedDocTypeId
+    && documentTypeOptions.some((documentType) => {
+      const id = documentType.documentTypeId ?? documentType.id ?? documentType.value;
+      return id !== undefined && id !== null && String(id) === String(selectedDocTypeId);
+    })
+  );
+
+  const hasValidProof = Boolean(
+    hasValidDocumentType
+    && selectedProofId
+    && proofOptions.some((proof) => {
+      const id = proof.proofId ?? proof.ProofId ?? proof.id;
+      const proofDocumentTypeId = proof.documentTypeId ?? proof.DocumentTypeId;
+      return id !== undefined
+        && id !== null
+        && String(id) === String(selectedProofId)
+        && proofDocumentTypeId !== undefined
+        && proofDocumentTypeId !== null
+        && String(proofDocumentTypeId) === String(selectedDocTypeId);
+    })
+  );
+
   const handleUploadDocument = async () => {
     if (!allowDocEdit || !guarantor?.guarantorId || !custId) return;
-    if (!selectedDocTypeId || !selectedProofId || !selectedFile) {
-      setBanner({ type: 'error', text: 'Please select Document Type, Proof, and a file to upload.' });
+    if (!hasValidDocumentType || !hasValidProof || !selectedFile || !isSupportedGuarantorFile(selectedFile)) {
+      setBanner({ type: 'error', text: GUARANTOR_FILE_TYPE_ERROR });
+      return;
+    }
+    if (!isWithinGuarantorFileSize(selectedFile)) {
+      setBanner({ type: 'error', text: GUARANTOR_FILE_SIZE_ERROR });
       return;
     }
     setBanner(null);
@@ -445,6 +765,7 @@ export default function GuarantorSection({
       const fd = new FormData();
       fd.append('agentCustomerId', String(custId));
       fd.append('guarantorId', String(guarantor.guarantorId));
+      fd.append('applicationProductDetailsId', String(appProdId));
       fd.append('documentTypeId', String(selectedDocTypeId));
       fd.append('proofId', String(selectedProofId));
       fd.append('file', selectedFile);
@@ -454,11 +775,20 @@ export default function GuarantorSection({
         method: 'POST',
         body: fd,
       });
+      if (await isApplicationLockedResponse(res)) {
+        setBanner({ type: 'error', text: 'This application is locked and can no longer be changed.' });
+        return;
+      }
       if (!res.ok) {
         const msg = await readErrorMessage(res, 'Failed to upload guarantor document.');
         setBanner({ type: 'error', text: msg });
         return;
       }
+      invalidateGuarantorCache({
+        agentCustomerId: custId,
+        applicationProductDetailsId: appProdId,
+        guarantorId: guarantor.guarantorId,
+      });
       setSelectedFile(null);
       if (fileInputRef.current) fileInputRef.current.value = '';
       await loadDocuments(guarantor.guarantorId);
@@ -471,7 +801,7 @@ export default function GuarantorSection({
   };
 
   const handleReplaceDocument = async (file) => {
-    if (!allowDocEdit || !replacingDocId || !file) return;
+    if (!allowDocEdit || !replacingDocId || !file || !isCurrentGuarantorDocument(replacingDocId)) return;
     setBanner(null);
     setDocBusy(true);
     try {
@@ -481,11 +811,20 @@ export default function GuarantorSection({
         `${API_BASE}/customerdocumentproof/${encodeURIComponent(replacingDocId)}`,
         { method: 'PUT', body: fd }
       );
+      if (await isApplicationLockedResponse(res)) {
+        setBanner({ type: 'error', text: 'This application is locked and can no longer be changed.' });
+        return;
+      }
       if (!res.ok) {
         const msg = await readErrorMessage(res, 'Failed to replace guarantor document.');
         setBanner({ type: 'error', text: msg });
         return;
       }
+      invalidateGuarantorCache({
+        agentCustomerId: custId,
+        applicationProductDetailsId: appProdId,
+        guarantorId: guarantor.guarantorId,
+      });
       await loadDocuments(guarantor.guarantorId);
       setBanner({ type: 'success', text: 'Guarantor document replaced.' });
     } catch (err) {
@@ -497,15 +836,40 @@ export default function GuarantorSection({
     }
   };
 
-  const handleDownloadDocument = async (doc) => {
+  const fetchDocumentBlob = async (doc) => {
     const id = doc.customerDocumentProofId ?? doc.id;
-    if (!id) return;
+    if (!id) return null;
+    const res = await apiFetch(`${API_BASE}/customerdocumentproof/${encodeURIComponent(id)}/download`);
+    if (!res.ok) return null;
+    const blob = await res.blob();
+    return blob && blob.size > 0 ? blob : null;
+  };
+
+  const handleViewDocument = async (doc) => {
     try {
-      const res = await apiFetch(`${API_BASE}/customerdocumentproof/${encodeURIComponent(id)}/download`);
-      if (!res.ok) return;
-      const blob = await res.blob();
+      const blob = await fetchDocumentBlob(doc);
+      if (!blob) return;
       const url = URL.createObjectURL(blob);
       window.open(url, '_blank', 'noopener,noreferrer');
+      setTimeout(() => URL.revokeObjectURL(url), 60000);
+    } catch {
+      // ignore
+    }
+  };
+
+  const handleDownloadDocument = async (doc) => {
+    try {
+      const blob = await fetchDocumentBlob(doc);
+      if (!blob) return;
+      const url = URL.createObjectURL(blob);
+      const rawName = doc.originalFileName || doc.fileName || doc.proofName || doc.documentTypeName || 'guarantor-document';
+      const fileName = String(rawName).split(/[\\/]/).pop() || 'guarantor-document';
+      const link = document.createElement('a');
+      link.href = url;
+      link.download = fileName;
+      document.body.appendChild(link);
+      link.click();
+      link.remove();
       setTimeout(() => URL.revokeObjectURL(url), 60000);
     } catch {
       // ignore
@@ -515,18 +879,27 @@ export default function GuarantorSection({
   const handleDeleteDocument = async (doc) => {
     if (!allowDocEdit) return;
     const id = doc.customerDocumentProofId ?? doc.id;
-    if (!id || !window.confirm('Delete this guarantor document?')) return;
+    if (!id || !isCurrentGuarantorDocument(id) || !window.confirm('Delete this guarantor document?')) return;
     setBanner(null);
     setDocBusy(true);
     try {
       const res = await apiFetch(`${API_BASE}/customerdocumentproof/${encodeURIComponent(id)}`, {
         method: 'DELETE',
       });
+      if (await isApplicationLockedResponse(res)) {
+        setBanner({ type: 'error', text: 'This application is locked and can no longer be changed.' });
+        return;
+      }
       if (!res.ok && res.status !== 204) {
         const msg = await readErrorMessage(res, 'Failed to delete guarantor document.');
         setBanner({ type: 'error', text: msg });
         return;
       }
+      invalidateGuarantorCache({
+        agentCustomerId: custId,
+        applicationProductDetailsId: appProdId,
+        guarantorId: guarantor.guarantorId,
+      });
       await loadDocuments(guarantor.guarantorId);
     } catch (err) {
       setBanner({ type: 'error', text: err?.message || 'Failed to delete guarantor document.' });
@@ -535,30 +908,169 @@ export default function GuarantorSection({
     }
   };
 
+  const resolveGuarantorDocumentTypeName = (doc) => {
+    const explicitName = doc?.documentTypeName
+      || doc?.DocumentTypeName
+      || doc?.documentType?.name
+      || doc?.documentType?.documentTypeName
+      || doc?.documentTypeMaster?.documentTypeName
+      || doc?.DocumentTypeMaster?.DocumentTypeName;
+    if (explicitName) return explicitName;
+
+    const documentTypeId = doc?.documentTypeId
+      ?? doc?.DocumentTypeId
+      ?? doc?.documentType?.documentTypeId
+      ?? doc?.documentType?.id;
+    const master = documentTypeOptions.find((row) => {
+      const masterId = row?.documentTypeId ?? row?.DocumentTypeId ?? row?.id ?? row?.Id;
+      return masterId !== undefined
+        && masterId !== null
+        && documentTypeId !== undefined
+        && documentTypeId !== null
+        && String(masterId) === String(documentTypeId);
+    });
+    return master?.documentTypeName
+      || master?.DocumentTypeName
+      || master?.documentTypeCode
+      || master?.DocumentTypeCode
+      || 'Document Type unavailable';
+  };
+
+  const resolveGuarantorProofName = (doc) => {
+    const explicitName = doc?.proofName
+      || doc?.ProofName
+      || doc?.proof?.name
+      || doc?.proof?.proofName
+      || doc?.proofMaster?.proofName
+      || doc?.ProofMaster?.ProofName;
+    if (explicitName) return explicitName;
+
+    const proofId = doc?.proofId
+      ?? doc?.ProofId
+      ?? doc?.proof?.proofId
+      ?? doc?.proof?.id;
+    const master = proofOptions.find((row) => {
+      const masterId = row?.proofId ?? row?.ProofId ?? row?.id ?? row?.Id;
+      return masterId !== undefined
+        && masterId !== null
+        && proofId !== undefined
+        && proofId !== null
+        && String(masterId) === String(proofId);
+    });
+    return master?.proofName
+      || master?.ProofName
+      || master?.proofCode
+      || master?.ProofCode
+      || 'Proof unavailable';
+  };
+
   if (!appProdId) return null;
-  if (loading && !guarantor && !showForm) return null;
+  if (loading && !guarantor && !showForm && !forceForm && !dedicatedPage) return null;
 
   // Empty state: show "Add Guarantor" button for RM
-  if (!showForm && !guarantor) {
-    if (!allowDetailsEdit) return null;
+  if (summaryOnly) {
+    const name = guarantor?.fullName || guarantor?.FullName || guarantor?.name || guarantor?.guarantorName || '';
+    const relationship = guarantor?.relationshipToApplicant || guarantor?.RelationshipToApplicant || '';
     return (
-      <div className="rm-guarantor-wrapper">
+      <div className="rm-guarantor-wrapper rm-guarantor-wrapper--summary">
+        <div className="rm-guarantor-summary-card">
+          <div className="rm-guarantor-summary-copy">
+            <div className="rm-guarantor-summary-heading">
+              <h3 className="rm-guarantor-summary-title">Guarantor Details</h3>
+              <span className="rm-guarantor-badge rm-guarantor-badge--optional">Optional</span>
+            </div>
+            {guarantor ? (
+              <div className="rm-guarantor-summary-details">
+                <strong>{name || 'Name unavailable'}</strong>
+                <span>{relationship || 'Relationship unavailable'}</span>
+                <span className={`rm-guarantor-badge ${guarantor.aadhaarVerified ? 'rm-guarantor-badge--verified' : 'rm-guarantor-badge--pending'}`}>
+                  {guarantor.aadhaarVerified ? 'Aadhaar Verified' : 'Aadhaar Pending'}
+                </span>
+              </div>
+            ) : (
+              <span className="rm-guarantor-summary-empty">No guarantor added</span>
+            )}
+          </div>
+          <div className="rm-guarantor-summary-actions">
+            {!guarantor ? (
+              allowDetailsEdit && (
+                <Button
+                  type="button"
+                  variant="primary"
+                  size="sm"
+                  icon={<UserPlus size={14} />}
+                  onClick={onAdd || (() => setShowForm(true))}
+                >
+                  Add Guarantor
+                </Button>
+              )
+            ) : (
+              <>
+                <Button
+                  type="button"
+                  variant="outline"
+                  size="sm"
+                  className="rm-guarantor-icon-button"
+                  icon={<Eye size={15} />}
+                  title="View guarantor details"
+                  aria-label="View guarantor details"
+                  onClick={onView}
+                />
+                {allowDetailsEdit && (
+                  <Button
+                    type="button"
+                    variant="outline"
+                    size="sm"
+                    className="rm-guarantor-icon-button"
+                    icon={<Pencil size={15} />}
+                    title="Edit guarantor details"
+                    aria-label="Edit guarantor details"
+                    onClick={onEdit || (() => setShowForm(true))}
+                  />
+                )}
+                {allowDetailsEdit && (
+                  <Button
+                    type="button"
+                    variant="outline"
+                    size="sm"
+                    className="rm-guarantor-icon-button rm-guarantor-icon-button--danger"
+                    icon={<Trash2 size={15} />}
+                    title="Remove guarantor"
+                    aria-label="Remove guarantor"
+                    disabled={deleting}
+                    onClick={handleDeleteGuarantor}
+                  />
+                )}
+              </>
+            )}
+          </div>
+        </div>
+      </div>
+    );
+  }
+
+  if (!forceForm && !showForm && !guarantor) {
+    if (!allowDetailsEdit && !dedicatedPage) return null;
+    return (
+      <div className={`rm-guarantor-wrapper${dedicatedPage ? ' rm-guarantor-wrapper--summary' : ''}`}>
         <div className="rm-guarantor-add-bar">
           <div className="rm-guarantor-add-info">
-            <h4>Guarantor (Optional)</h4>
-            <p>You may add at most 1 optional guarantor for this application.</p>
+            <h4>Guarantor Details <span className="rm-guarantor-badge rm-guarantor-badge--optional">Optional</span></h4>
+            <p>No guarantor added</p>
           </div>
-          <Button
-            type="button"
-            variant="outline"
-            icon={<UserPlus size={16} />}
-            onClick={() => {
-              setBanner(null);
-              setShowForm(true);
-            }}
-          >
-            Add Guarantor
-          </Button>
+          {allowDetailsEdit && (
+            <Button
+              type="button"
+              variant="outline"
+              icon={<UserPlus size={16} />}
+              onClick={() => {
+                setBanner(null);
+                setShowForm(true);
+              }}
+            >
+              Add Guarantor
+            </Button>
+          )}
         </div>
       </div>
     );
@@ -567,52 +1079,53 @@ export default function GuarantorSection({
   const aadhaarAddr = guarantor?.aadhaarAddress;
 
   return (
-    <div className="rm-guarantor-wrapper">
+    <div className={`rm-guarantor-wrapper${dedicatedPage ? ' rm-guarantor-wrapper--dedicated' : ''}`}>
       <div className="rm-guarantor-card">
-        <div className="rm-guarantor-header">
-          <div className="rm-guarantor-header-left">
-            <h3 className="rm-guarantor-title">Guarantor Details</h3>
-            <span className="rm-guarantor-badge rm-guarantor-badge--optional">Optional</span>
-            {guarantor?.aadhaarVerified ? (
-              <span className="rm-guarantor-badge rm-guarantor-badge--verified">
-                <CheckCircle2 size={13} /> Aadhaar Verified
-              </span>
-            ) : guarantor?.guarantorId ? (
-              <span className="rm-guarantor-badge rm-guarantor-badge--pending">
-                Aadhaar Pending
-              </span>
-            ) : null}
-          </div>
-
-          {allowDetailsEdit && (
-            <div style={{ display: 'flex', gap: '8px' }}>
-              {guarantor?.guarantorId ? (
-                <Button
-                  type="button"
-                  variant="outline"
-                  size="sm"
-                  icon={<Trash2 size={14} />}
-                  disabled={deleting}
-                  onClick={handleDeleteGuarantor}
-                >
-                  {deleting ? 'Removing...' : 'Remove Guarantor'}
-                </Button>
-              ) : (
-                <Button
-                  type="button"
-                  variant="outline"
-                  size="sm"
-                  onClick={() => {
-                    setShowForm(false);
-                    setBanner(null);
-                  }}
-                >
-                  Cancel
-                </Button>
+          {!dedicatedPage && (
+            <div className="rm-guarantor-header">
+              <div className="rm-guarantor-header-left">
+                <h3 className="rm-guarantor-title">Guarantor Details</h3>
+                <span className="rm-guarantor-badge rm-guarantor-badge--optional">Optional</span>
+                {guarantor?.aadhaarVerified ? (
+                  <span className="rm-guarantor-badge rm-guarantor-badge--verified">
+                    <CheckCircle2 size={13} /> Aadhaar Verified
+                  </span>
+                ) : guarantor?.guarantorId ? (
+                  <span className="rm-guarantor-badge rm-guarantor-badge--pending">
+                    Aadhaar Pending
+                  </span>
+                ) : null}
+              </div>
+              {allowDetailsEdit && (
+                <div style={{ display: 'flex', gap: '8px' }}>
+                  {guarantor?.guarantorId ? (
+                    <Button
+                      type="button"
+                      variant="outline"
+                      size="sm"
+                      icon={<Trash2 size={14} />}
+                      disabled={deleting}
+                      onClick={handleDeleteGuarantor}
+                    >
+                      {deleting ? 'Removing...' : 'Remove Guarantor'}
+                    </Button>
+                  ) : (
+                    <Button
+                      type="button"
+                      variant="outline"
+                      size="sm"
+                      onClick={() => {
+                        setShowForm(false);
+                        setBanner(null);
+                      }}
+                    >
+                      Cancel
+                    </Button>
+                  )}
+                </div>
               )}
             </div>
           )}
-        </div>
 
         <div className="rm-guarantor-body">
           {banner && (
@@ -622,12 +1135,32 @@ export default function GuarantorSection({
             </div>
           )}
 
+          {duplicateConflict && (
+            <div className="rm-guarantor-alert rm-guarantor-alert--warning">
+              <AlertCircle size={16} />
+              <span>An existing guarantor was found. Your unsaved contact values were kept.</span>
+              <Button type="button" variant="outline" size="sm" onClick={handleUseExistingGuarantor}>
+                Load Existing Details
+              </Button>
+            </div>
+          )}
+
+          {aadhaarRefreshError && (
+            <div className="rm-guarantor-alert rm-guarantor-alert--warning">
+              <AlertCircle size={16} />
+              <span>{aadhaarRefreshError}</span>
+              <Button type="button" variant="outline" size="sm" onClick={handleRetryAadhaarRefresh}>
+                Retry Retrieval
+              </Button>
+            </div>
+          )}
+
           {/* 1. Basic / Entered Fields */}
           <div className="rm-guarantor-section">
             <div className="rm-guarantor-section-head">
-              <h4 className="rm-guarantor-section-title">1. Contact &amp; KYC Information</h4>
+              <h4 className="rm-guarantor-section-title">1. Contact Information</h4>
             </div>
-            <div className="rm-guarantor-grid">
+            <div className="rm-guarantor-grid rm-guarantor-grid--4">
               <div className="rm-guarantor-field">
                 <label className="rm-guarantor-label">PAN Number</label>
                 <input
@@ -695,53 +1228,70 @@ export default function GuarantorSection({
                   type="button"
                   variant="primary"
                   size="sm"
-                  disabled={savingDetails}
+                  disabled={savingDetails || (!guarantor?.guarantorId && guarantorLookupState !== 'confirmed-absent')}
                   onClick={handleSaveDetails}
                 >
                   {savingDetails
                     ? 'Saving...'
-                    : guarantor?.guarantorId
-                    ? 'Update Guarantor Details'
-                    : 'Save Guarantor'}
+                    : 'Save Details'}
                 </Button>
               </div>
             )}
           </div>
 
           {/* 2. Aadhaar OTP Verification & Read-Only Aadhaar Profile */}
-          {guarantor?.guarantorId && (
+          {(dedicatedPage || guarantor?.guarantorId) && (
             <div className="rm-guarantor-section">
               <div className="rm-guarantor-section-head">
-                <h4 className="rm-guarantor-section-title">2. Aadhaar KYC Verification</h4>
+                <h4 className="rm-guarantor-section-title">2. Aadhaar Verification</h4>
               </div>
 
-              {!guarantor.aadhaarVerified && allowDetailsEdit && (
-                <div className="rm-guarantor-otp-row" style={{ marginBottom: '14px' }}>
-                  <div className="rm-guarantor-field">
-                    <label className="rm-guarantor-label">Aadhaar Number</label>
-                    <input
-                      type="text"
-                      className="rm-guarantor-input"
-                      placeholder="Enter 12-digit Aadhaar number"
-                      maxLength={12}
-                      value={aadhaarNumber}
-                      disabled={otpBusy}
-                      onChange={(e) => setAadhaarNumber(e.target.value.replace(/\D/g, ''))}
-                    />
+              {!guarantor?.guarantorId && (
+                <p className="rm-guarantor-prerequisite">
+                  Save the contact details first to create the guarantor record before starting Aadhaar verification.
+                </p>
+              )}
+
+              {!guarantor?.aadhaarVerified && allowDetailsEdit && (
+                <div className="rm-guarantor-otp-row">
+                  <div className="rm-guarantor-otp-group">
+                    <div className="rm-guarantor-field">
+                      <label className="rm-guarantor-label">Aadhaar Number</label>
+                      <input
+                        type="text"
+                        className="rm-guarantor-input"
+                        placeholder="Enter 12-digit Aadhaar number"
+                        maxLength={12}
+                        value={aadhaarNumber}
+                        disabled={!guarantor?.guarantorId || otpBusy}
+                        onChange={(e) => {
+                          setAadhaarNumber(e.target.value.replace(/\D/g, ''));
+                          setOtp('');
+                          setOtpSent(false);
+                          setOtpCooldownSeconds(0);
+                        }}
+                      />
+                    </div>
+                    <Button
+                      type="button"
+                      variant="outline"
+                      size="sm"
+                      icon={<ShieldCheck size={15} />}
+                      disabled={!guarantor?.guarantorId || otpBusy || otpCooldownSeconds > 0}
+                      onClick={handleSendOtp}
+                    >
+                      {otpBusy && !otpSent
+                        ? 'Sending...'
+                        : otpCooldownSeconds > 0
+                        ? `Resend OTP (${otpCooldownSeconds}s)`
+                        : otpSent
+                        ? 'Resend OTP'
+                        : 'Send OTP'}
+                    </Button>
                   </div>
-                  <Button
-                    type="button"
-                    variant="outline"
-                    size="sm"
-                    icon={<ShieldCheck size={15} />}
-                    disabled={otpBusy}
-                    onClick={handleSendOtp}
-                  >
-                    {otpBusy && !otpSent ? 'Sending...' : otpSent ? 'Resend OTP' : 'Send OTP'}
-                  </Button>
 
                   {otpSent && (
-                    <>
+                    <div className="rm-guarantor-otp-group">
                       <div className="rm-guarantor-field">
                         <label className="rm-guarantor-label">Enter OTP</label>
                         <input
@@ -750,7 +1300,7 @@ export default function GuarantorSection({
                           placeholder="6-digit OTP"
                           maxLength={6}
                           value={otp}
-                          disabled={otpBusy}
+                          disabled={!guarantor?.guarantorId || otpBusy}
                           onChange={(e) => setOtp(e.target.value.replace(/\D/g, ''))}
                         />
                       </div>
@@ -758,23 +1308,23 @@ export default function GuarantorSection({
                         type="button"
                         variant="primary"
                         size="sm"
-                        disabled={otpBusy}
+                        disabled={!guarantor?.guarantorId || otpBusy}
                         onClick={handleVerifyOtp}
                       >
                         {otpBusy ? 'Verifying...' : 'Verify OTP'}
                       </Button>
-                    </>
+                    </div>
                   )}
                 </div>
               )}
 
-              <div className="rm-guarantor-grid rm-guarantor-grid--3">
+              <div className="rm-guarantor-grid rm-guarantor-grid--4">
                 <div className="rm-guarantor-field">
                   <label className="rm-guarantor-label">Full Name (Aadhaar)</label>
                   <input
                     type="text"
                     className="rm-guarantor-input"
-                    value={guarantor.fullName || '—'}
+                    value={guarantor?.fullName || '—'}
                     readOnly
                   />
                 </div>
@@ -783,7 +1333,7 @@ export default function GuarantorSection({
                   <input
                     type="text"
                     className="rm-guarantor-input"
-                    value={guarantor.dateOfBirth || '—'}
+                    value={guarantor?.dateOfBirth || '—'}
                     readOnly
                   />
                 </div>
@@ -792,7 +1342,7 @@ export default function GuarantorSection({
                   <input
                     type="text"
                     className="rm-guarantor-input"
-                    value={guarantor.gender || '—'}
+                    value={guarantor?.gender || '—'}
                     readOnly
                   />
                 </div>
@@ -801,7 +1351,7 @@ export default function GuarantorSection({
                   <input
                     type="text"
                     className="rm-guarantor-input"
-                    value={guarantor.maskedAadhaar || '—'}
+                    value={guarantor?.maskedAadhaar || '—'}
                     readOnly
                   />
                 </div>
@@ -810,14 +1360,14 @@ export default function GuarantorSection({
           )}
 
           {/* 3. Aadhaar & Current / Mailing Address */}
-          {guarantor?.guarantorId && (
+          {(dedicatedPage || guarantor?.guarantorId) && (
             <div className="rm-guarantor-section">
               <div className="rm-guarantor-section-head">
-                <h4 className="rm-guarantor-section-title">3. Aadhaar &amp; Current / Mailing Address</h4>
+                <h4 className="rm-guarantor-section-title">3. Address Details</h4>
               </div>
 
               {aadhaarAddr && (
-                <div className="rm-guarantor-grid rm-guarantor-grid--3" style={{ marginBottom: '14px' }}>
+                <div className="rm-guarantor-grid rm-guarantor-grid--address-preview">
                   <div className="rm-guarantor-field rm-guarantor-field--full">
                     <label className="rm-guarantor-label">Aadhaar Address (Read-Only)</label>
                     <input
@@ -842,7 +1392,7 @@ export default function GuarantorSection({
               <div className="rm-guarantor-toggle-row">
                 <span className="rm-guarantor-label">
                   Mailing / Current address same as Aadhaar?
-                  {!guarantor.aadhaarVerified && (
+                  {!guarantor?.aadhaarVerified && (
                     <span style={{ fontWeight: 400, color: '#64748b', marginLeft: '6px' }}>
                       (Verify Aadhaar first)
                     </span>
@@ -852,7 +1402,7 @@ export default function GuarantorSection({
                   <button
                     type="button"
                     className={`rm-guarantor-toggle-btn ${mailingAsCurrent ? 'is-active' : ''}`}
-                    disabled={!allowDetailsEdit || !guarantor.aadhaarVerified || savingAddress}
+                    disabled={!allowDetailsEdit || !guarantor?.aadhaarVerified || savingAddress}
                     onClick={() => setMailingAsCurrent(true)}
                   >
                     Yes
@@ -860,7 +1410,7 @@ export default function GuarantorSection({
                   <button
                     type="button"
                     className={`rm-guarantor-toggle-btn ${!mailingAsCurrent ? 'is-active' : ''}`}
-                    disabled={!allowDetailsEdit || !guarantor.aadhaarVerified || savingAddress}
+                    disabled={!allowDetailsEdit || !guarantor?.aadhaarVerified || savingAddress}
                     onClick={() => setMailingAsCurrent(false)}
                   >
                     No
@@ -869,7 +1419,7 @@ export default function GuarantorSection({
               </div>
 
               {!mailingAsCurrent && (
-                <div className="rm-guarantor-grid rm-guarantor-grid--3">
+                <div className="rm-guarantor-grid rm-guarantor-grid--4">
                   <div className="rm-guarantor-field">
                     <label className="rm-guarantor-label">
                       Address Line 1 <span className="rm-required-star">*</span>
@@ -878,7 +1428,7 @@ export default function GuarantorSection({
                       type="text"
                       className="rm-guarantor-input"
                       value={mailingForm.addressLine1}
-                      disabled={!allowDetailsEdit || !guarantor.aadhaarVerified || savingAddress}
+                      disabled={!allowDetailsEdit || !guarantor?.aadhaarVerified || savingAddress}
                       onChange={(e) =>
                         setMailingForm((prev) => ({ ...prev, addressLine1: e.target.value }))
                       }
@@ -890,7 +1440,7 @@ export default function GuarantorSection({
                       type="text"
                       className="rm-guarantor-input"
                       value={mailingForm.addressLine2}
-                      disabled={!allowDetailsEdit || !guarantor.aadhaarVerified || savingAddress}
+                      disabled={!allowDetailsEdit || !guarantor?.aadhaarVerified || savingAddress}
                       onChange={(e) =>
                         setMailingForm((prev) => ({ ...prev, addressLine2: e.target.value }))
                       }
@@ -902,7 +1452,7 @@ export default function GuarantorSection({
                       type="text"
                       className="rm-guarantor-input"
                       value={mailingForm.landmark}
-                      disabled={!allowDetailsEdit || !guarantor.aadhaarVerified || savingAddress}
+                      disabled={!allowDetailsEdit || !guarantor?.aadhaarVerified || savingAddress}
                       onChange={(e) =>
                         setMailingForm((prev) => ({ ...prev, landmark: e.target.value }))
                       }
@@ -916,7 +1466,7 @@ export default function GuarantorSection({
                       type="text"
                       className="rm-guarantor-input"
                       value={mailingForm.city}
-                      disabled={!allowDetailsEdit || !guarantor.aadhaarVerified || savingAddress}
+                      disabled={!allowDetailsEdit || !guarantor?.aadhaarVerified || savingAddress}
                       onChange={(e) =>
                         setMailingForm((prev) => ({ ...prev, city: e.target.value }))
                       }
@@ -930,7 +1480,7 @@ export default function GuarantorSection({
                       type="text"
                       className="rm-guarantor-input"
                       value={mailingForm.state}
-                      disabled={!allowDetailsEdit || !guarantor.aadhaarVerified || savingAddress}
+                      disabled={!allowDetailsEdit || !guarantor?.aadhaarVerified || savingAddress}
                       onChange={(e) =>
                         setMailingForm((prev) => ({ ...prev, state: e.target.value }))
                       }
@@ -945,7 +1495,7 @@ export default function GuarantorSection({
                       className="rm-guarantor-input"
                       maxLength={6}
                       value={mailingForm.pincode}
-                      disabled={!allowDetailsEdit || !guarantor.aadhaarVerified || savingAddress}
+                      disabled={!allowDetailsEdit || !guarantor?.aadhaarVerified || savingAddress}
                       onChange={(e) =>
                         setMailingForm((prev) => ({
                           ...prev,
@@ -957,7 +1507,7 @@ export default function GuarantorSection({
                 </div>
               )}
 
-              {allowDetailsEdit && guarantor.aadhaarVerified && (
+              {allowDetailsEdit && guarantor?.aadhaarVerified && (
                 <div className="rm-guarantor-actions">
                   <Button
                     type="button"
@@ -974,33 +1524,36 @@ export default function GuarantorSection({
           )}
 
           {/* 4. Guarantor Documents */}
-          {guarantor?.guarantorId && (
+          {(dedicatedPage || guarantor?.guarantorId) && (
             <div className="rm-guarantor-section">
               <div className="rm-guarantor-section-head">
                 <h4 className="rm-guarantor-section-title">4. Guarantor Documents</h4>
+                <span className="rm-guarantor-document-count">{docs.length} uploaded</span>
                 <Button
                   type="button"
                   variant="outline"
                   size="sm"
                   icon={<RefreshCw size={13} />}
-                  disabled={docsLoading}
-                  onClick={() => loadDocuments(guarantor.guarantorId)}
+                  disabled={docsLoading || documentMutationBusy || !guarantor?.guarantorId}
+                  onClick={() => guarantor?.guarantorId && loadDocuments(guarantor.guarantorId)}
                 >
                   Refresh
                 </Button>
               </div>
 
-              {allowDocEdit && (
+              {allowDocEdit && guarantor?.guarantorId && (
                 <div className="rm-guarantor-doc-upload-bar">
                   <div className="rm-guarantor-field">
                     <label className="rm-guarantor-label">Document Type</label>
                     <select
                       className="rm-guarantor-input"
                       value={selectedDocTypeId}
-                      disabled={docBusy}
+                      disabled={documentMutationBusy}
                       onChange={(e) => {
                         setSelectedDocTypeId(e.target.value);
                         setSelectedProofId('');
+                        setSelectedFile(null);
+                        if (fileInputRef.current) fileInputRef.current.value = '';
                       }}
                     >
                       <option value="">Select Document Type</option>
@@ -1021,8 +1574,12 @@ export default function GuarantorSection({
                     <select
                       className="rm-guarantor-input"
                       value={selectedProofId}
-                      disabled={docBusy || !selectedDocTypeId}
-                      onChange={(e) => setSelectedProofId(e.target.value)}
+                      disabled={documentMutationBusy || !hasValidDocumentType}
+                      onChange={(e) => {
+                        setSelectedProofId(e.target.value);
+                        setSelectedFile(null);
+                        if (fileInputRef.current) fileInputRef.current.value = '';
+                      }}
                     >
                       <option value="">
                         {!selectedDocTypeId ? 'Select Document Type first' : 'Select Proof'}
@@ -1055,8 +1612,21 @@ export default function GuarantorSection({
                       accept=".pdf,.jpg,.jpeg,.png"
                       className="rm-guarantor-input"
                       style={{ paddingTop: '6px' }}
-                      disabled={docBusy}
-                      onChange={(e) => setSelectedFile(e.target.files?.[0] || null)}
+                      disabled={documentMutationBusy || !hasValidDocumentType || !hasValidProof}
+                      onChange={(e) => {
+                        const file = e.target.files?.[0] || null;
+                        setSelectedFile(file);
+                        if (file && !isSupportedGuarantorFile(file)) {
+                          setBanner({ type: 'error', text: GUARANTOR_FILE_TYPE_ERROR });
+                        } else if (file && !isWithinGuarantorFileSize(file)) {
+                          setBanner({ type: 'error', text: GUARANTOR_FILE_SIZE_ERROR });
+                        } else if (
+                          banner?.text === GUARANTOR_FILE_TYPE_ERROR
+                          || banner?.text === GUARANTOR_FILE_SIZE_ERROR
+                        ) {
+                          setBanner(null);
+                        }
+                      }}
                     />
                   </div>
 
@@ -1065,7 +1635,15 @@ export default function GuarantorSection({
                     variant="primary"
                     size="sm"
                     icon={<Upload size={14} />}
-                    disabled={docBusy || !selectedFile || !selectedDocTypeId || !selectedProofId}
+                    disabled={
+                      documentMutationBusy
+                      || !custId
+                      || !appProdId
+                      || !hasValidDocumentType
+                      || !hasValidProof
+                      || !isSupportedGuarantorFile(selectedFile)
+                      || !isWithinGuarantorFileSize(selectedFile)
+                    }
                     onClick={handleUploadDocument}
                   >
                     {docBusy ? 'Uploading...' : 'Upload'}
@@ -1084,7 +1662,11 @@ export default function GuarantorSection({
                 }}
               />
 
-              {docsLoading ? (
+              {!guarantor?.guarantorId ? (
+                <p className="rm-guarantor-prerequisite">
+                  Save the contact details first to add guarantor documents.
+                </p>
+              ) : docsLoading ? (
                 <p style={{ margin: 0, fontSize: '0.84rem', color: '#64748b' }}>
                   Loading guarantor documents...
                 </p>
@@ -1093,61 +1675,89 @@ export default function GuarantorSection({
                   No guarantor documents uploaded yet.
                 </p>
               ) : (
-                <div className="rm-guarantor-doc-list">
-                  {docs.map((doc) => {
-                    const id = doc.customerDocumentProofId ?? doc.id;
-                    return (
-                      <div key={id} className="rm-guarantor-doc-item">
-                        <div className="rm-guarantor-doc-meta">
-                          <span className="rm-guarantor-doc-name">
-                            {doc.documentTypeName || doc.proofName || `Document #${id}`}
-                          </span>
-                          <span className="rm-guarantor-doc-sub">
-                            {doc.proofName ? `${doc.proofName} • ` : ''}
-                            {doc.fileName || doc.originalFileName || ''}
-                            {doc.isVerified ? ' • Verified' : ''}
-                          </span>
-                        </div>
-                        <div className="rm-guarantor-doc-actions">
-                          <Button
-                            type="button"
-                            variant="outline"
-                            size="sm"
-                            icon={<Download size={13} />}
-                            onClick={() => handleDownloadDocument(doc)}
-                          >
-                            View
-                          </Button>
-                          {allowDocEdit && (
-                            <>
-                              <Button
-                                type="button"
-                                variant="outline"
-                                size="sm"
-                                disabled={docBusy}
-                                onClick={() => {
-                                  setReplacingDocId(id);
-                                  replaceInputRef.current?.click();
-                                }}
-                              >
-                                Replace
-                              </Button>
-                              <Button
-                                type="button"
-                                variant="outline"
-                                size="sm"
-                                icon={<Trash2 size={13} />}
-                                disabled={docBusy}
-                                onClick={() => handleDeleteDocument(doc)}
-                              >
-                                Delete
-                              </Button>
-                            </>
-                          )}
-                        </div>
-                      </div>
-                    );
-                  })}
+                <div className="rm-guarantor-doc-table-wrap">
+                  <table className="rm-guarantor-doc-table">
+                    <thead>
+                      <tr>
+                        <th scope="col">S.No</th>
+                        <th scope="col">Document Type</th>
+                        <th scope="col">Proof</th>
+                        <th scope="col">Actions</th>
+                      </tr>
+                    </thead>
+                    <tbody>
+                      {docs.map((doc, index) => {
+                        const id = doc.customerDocumentProofId ?? doc.id;
+                        const documentTypeName = resolveGuarantorDocumentTypeName(doc);
+                        const proofName = resolveGuarantorProofName(doc);
+                        const documentLabel = `${documentTypeName} ${proofName}`.trim();
+                        return (
+                          <tr key={id || `guarantor-document-${index}`}>
+                            <td>{index + 1}</td>
+                            <td>{documentTypeName}</td>
+                            <td>{proofName}</td>
+                            <td>
+                              <div className="new-apps-actions-cell">
+                                <Button
+                                  type="button"
+                                  variant="outline"
+                                  size="sm"
+                                  className="new-apps-action-btn"
+                                  title="View document"
+                                  aria-label={`View ${documentLabel}`}
+                                  onClick={() => handleViewDocument(doc)}
+                                >
+                                  <Eye size={16} />
+                                </Button>
+                                <Button
+                                  type="button"
+                                  variant="outline"
+                                  size="sm"
+                                  className="new-apps-action-btn"
+                                  title="Download document"
+                                  aria-label={`Download ${documentLabel}`}
+                                  onClick={() => handleDownloadDocument(doc)}
+                                >
+                                  <Download size={16} />
+                                </Button>
+                                {allowDocEdit && (
+                                  <>
+                                    <Button
+                                      type="button"
+                                      variant="outline"
+                                      size="sm"
+                                      className="new-apps-action-btn"
+                                      title="Replace document"
+                                      aria-label={`Replace ${documentLabel}`}
+                                      disabled={docBusy}
+                                      onClick={() => {
+                                        setReplacingDocId(id);
+                                        replaceInputRef.current?.click();
+                                      }}
+                                    >
+                                      <Pencil size={16} />
+                                    </Button>
+                                    <Button
+                                      type="button"
+                                      variant="outline"
+                                      size="sm"
+                                      className="new-apps-action-btn rm-guarantor-icon-button--danger"
+                                      title="Remove document"
+                                      aria-label={`Remove ${documentLabel}`}
+                                      disabled={docBusy}
+                                      onClick={() => handleDeleteDocument(doc)}
+                                    >
+                                      <Trash2 size={16} />
+                                    </Button>
+                                  </>
+                                )}
+                              </div>
+                            </td>
+                          </tr>
+                        );
+                      })}
+                    </tbody>
+                  </table>
                 </div>
               )}
             </div>
@@ -1157,3 +1767,5 @@ export default function GuarantorSection({
     </div>
   );
 }
+
+export default GuarantorSection;

@@ -26,6 +26,7 @@ export const ROUTES = {
   CUSTOMERS:            `${BASE}/customers`,
   CUSTOMER_DETAIL:      `${BASE}/customers/:customerId`,
   CUSTOMER_VERIFICATION: `${BASE}/customers/:customerId/verify`,
+  GUARANTOR_DETAILS: `${BASE}/customers/:customerId/guarantor`,
   CUSTOMER_VIEW_FORM:   `${BASE}/customers/:customerId/view-form`,
   SUBMIT_TO_CREDIT:     `${BASE}/submit-to-credit`,
   SUBMIT_TO_CREDIT_DETAIL: `${BASE}/submit-to-credit/:customerId`,
@@ -55,6 +56,11 @@ export const buildRoute = {
     const route = `${BASE}/customers/${customerId}/verify`;
     const normalizedProductId = String(applicationProductDetailsId ?? '').trim();
     return normalizedProductId ? `${route}?applicationProductDetailsId=${encodeURIComponent(normalizedProductId)}` : route;
+  },
+  guarantorDetails: (customerId, applicationProductDetailsId = '') => {
+    const route = `${BASE}/customers/${customerId}/guarantor`;
+    const normalizedProductId = String(applicationProductDetailsId ?? '').trim();
+    return normalizedProductId ? `${route}?applicationProductDetailsId=${encodeURIComponent(normalizedProductId)}&step=2` : route;
   },
   customerViewForm: (customerId) => `${BASE}/customers/${customerId}/view-form`,
   submitToCredit: () => ROUTES.SUBMIT_TO_CREDIT,
