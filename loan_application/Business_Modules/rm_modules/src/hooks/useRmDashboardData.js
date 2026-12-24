@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useRef, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { formatDate } from '../utils/dateHelper';
 import {
   buildAllowedAgentIdSet,
@@ -37,9 +37,9 @@ const EMPTY_DASHBOARD = {
 };
 
 export const RM_DASHBOARD_REFRESH_EVENT = 'sivels:rm-dashboard-refresh';
-const MAX_RM_IDENTITY_RECOVERY_RETRIES = 2;
 
 const normalizeText = (value) => String(value || '').trim().toLowerCase();
+const MAX_DASHBOARD_RECOVERY_RETRIES = 2;
 
 const formatCurrency = (value) => {
   if (value === null || value === undefined || value === '') return '';
@@ -156,22 +156,74 @@ export function useRmDashboardData() {
   const [error, setError] = useState('');
   const requestStateRef = useRef({
     inFlight: false,
+    owner: null,
+    requestSequence: 0,
     pending: false,
     generation: 0,
     retryTimer: null,
-    identityRetries: 0,
+    recoveryKey: null,
+    recoveryAttempts: 0,
+    refreshQueued: false,
+    lastSuccessfulSessionSignature: '',
+    rejectionEnrichment: null,
   });
 
   useEffect(() => {
     let active = true;
+    const lifecycleId = Symbol('rm-dashboard-effect');
+
+    const isCurrentOwner = (owner) => (
+      active && requestStateRef.current.owner === owner
+    );
+
+    const scheduleRecovery = (owner, failureKey, message, loadDashboardData) => {
+      const requestState = requestStateRef.current;
+      if (!isCurrentOwner(owner)) return false;
+      if (requestState.recoveryKey !== failureKey) {
+        requestState.recoveryKey = failureKey;
+        requestState.recoveryAttempts = 0;
+      }
+
+      if (requestState.recoveryAttempts >= MAX_DASHBOARD_RECOVERY_RETRIES) {
+        requestState.pending = false;
+        if (requestState.retryTimer) {
+          window.clearTimeout(requestState.retryTimer);
+          requestState.retryTimer = null;
+        }
+        setState(EMPTY_DASHBOARD);
+        setError(message);
+        return false;
+      }
+
+      requestState.recoveryAttempts += 1;
+      requestState.pending = false;
+      const retryDelay = 250 * requestState.recoveryAttempts;
+      if (requestState.retryTimer) window.clearTimeout(requestState.retryTimer);
+      requestState.retryTimer = window.setTimeout(() => {
+        // Do not let an obsolete timer clear or replace a newer lifecycle's
+        // timer/request state.
+        if (!isCurrentOwner(owner)) return;
+        requestState.retryTimer = null;
+        loadDashboardData();
+      }, retryDelay);
+      return true;
+    };
 
     async function loadDashboardData() {
       const requestState = requestStateRef.current;
+      if (!active) return;
       if (requestState.inFlight) {
-        requestState.pending = true;
+        if (requestState.owner?.lifecycleId === lifecycleId) {
+          requestState.pending = true;
+        }
         return;
       }
+      const owner = {
+        lifecycleId,
+        requestId: ++requestState.requestSequence,
+      };
       requestState.inFlight = true;
+      requestState.owner = owner;
       requestState.pending = false;
       const requestGeneration = ++requestState.generation;
       let keepLoading = false;
@@ -181,18 +233,15 @@ export function useRmDashboardData() {
       try {
         const sessionBeforeIdentity = getCurrentRMSessionSignature();
         const identityResult = await resolveCurrentRmProfileWithStatus();
-        if (!active || requestGeneration !== requestState.generation) return;
+        if (!isCurrentOwner(owner) || requestGeneration !== requestState.generation) return;
 
         if (!identityResult?.identity?.rmId) {
-          if (identityResult?.retryable && requestState.identityRetries < MAX_RM_IDENTITY_RECOVERY_RETRIES) {
-            requestState.identityRetries += 1;
+          if (identityResult?.retryable && scheduleRecovery(owner,
+            `identity:${identityResult.reason || 'retryable'}`,
+            'Unable to restore the authenticated RM dashboard session. Please retry.',
+            loadDashboardData,
+          )) {
             keepLoading = true;
-            const retryDelay = 250 * requestState.identityRetries;
-            if (requestState.retryTimer) window.clearTimeout(requestState.retryTimer);
-            requestState.retryTimer = window.setTimeout(() => {
-              requestState.retryTimer = null;
-              if (active) loadDashboardData();
-            }, retryDelay);
             return;
           }
 
@@ -205,19 +254,26 @@ export function useRmDashboardData() {
 
         const currentContext = getCurrentRMContext();
         if (currentContext.rmId && Number(currentContext.rmId) !== Number(identityResult.identity.rmId)) {
-          requestState.pending = true;
           setState(EMPTY_DASHBOARD);
+          if (scheduleRecovery(owner,
+            `rm-id:${currentContext.rmId}:${identityResult.identity.rmId}`,
+            'The authenticated RM identity changed while loading the dashboard. Please retry.',
+            loadDashboardData,
+          )) keepLoading = true;
           return;
         }
 
         const resolvedSessionSignature = getCurrentRMSessionSignature();
         if (sessionBeforeIdentity && resolvedSessionSignature !== sessionBeforeIdentity && currentContext.rmId) {
-          requestState.pending = true;
           setState(EMPTY_DASHBOARD);
+          if (scheduleRecovery(owner,
+            `session:${sessionBeforeIdentity}:${resolvedSessionSignature}`,
+            'The authenticated RM session changed while loading the dashboard. Please retry.',
+            loadDashboardData,
+          )) keepLoading = true;
           return;
         }
 
-        requestState.identityRetries = 0;
         const rmContext = {
           ...currentContext,
           rmId: Number(identityResult.identity.rmId),
@@ -225,28 +281,61 @@ export function useRmDashboardData() {
           branch: currentContext.branch || identityResult.identity.profile?.branch || '',
         };
 
-        const [agentRes, customerRes, rmRes, rejectionsRes, appProdRes] = await Promise.all([
+        // The authenticated RMMaster directory lookup has already been
+        // validated by resolveCurrentRmProfileWithStatus(). Reuse that
+        // authoritative record instead of blocking the dashboard on a second
+        // RMMaster request.
+        const cachedRejections = requestState.rejectionEnrichment?.sessionSignature === resolvedSessionSignature
+          ? requestState.rejectionEnrichment.result
+          : null;
+        const rejectionRequest = cachedRejections
+          ? null
+          : fetchRmSharedJson(`/BackOfficeDocumentRejection/rm/${rmContext.rmId}/returned`).catch(() => null);
+
+        // Returned-application enrichment is allowed to complete independently.
+        // Agent, customer and product ownership data remain mandatory.
+        const [agentRes, customerRes, appProdRes] = await Promise.all([
           fetchRmSharedJson('/AgentMaster/my'),
           fetchRmSharedJson('/AgentAddCustomer/my'),
-          fetchRmSharedJson('/RMMaster/my').catch(() => null),
-          fetchRmSharedJson(`/BackOfficeDocumentRejection/rm/${rmContext.rmId}/returned`).catch(() => null),
-          fetchRmSharedJson('/ApplicationProductDetails/my').catch(() => null),
+          // Product ownership is mandatory; a failed response must not be
+          // converted into an empty list and then presented as zero metrics.
+          fetchRmSharedJson('/ApplicationProductDetails/my'),
         ]);
 
         if (!agentRes.ok) throw new Error(`Failed to load agents (${agentRes.status})`);
         if (!customerRes.ok) throw new Error(`Failed to load applications (${customerRes.status})`);
+        if (!appProdRes.ok) throw new Error(`Failed to load application products (${appProdRes.status})`);
+
+        const rejectionsRes = cachedRejections || { ok: false, status: 'pending', data: null };
+        if (rejectionRequest) {
+          rejectionRequest.then((result) => {
+            if (
+              !isCurrentOwner(owner)
+              || requestGeneration !== requestState.generation
+              || getCurrentRMSessionSignature() !== resolvedSessionSignature
+            ) return;
+            if (!result) {
+              setError('Returned application data is temporarily unavailable. Retry to refresh it.');
+              return;
+            }
+            if (result.ok) {
+              requestState.rejectionEnrichment = {
+                sessionSignature: resolvedSessionSignature,
+                result,
+              };
+              loadDashboardData();
+            } else if (requestGeneration === requestState.generation) {
+              setError('Returned application data is temporarily unavailable. Retry to refresh it.');
+            }
+          });
+        }
 
         const agentsData = agentRes.data;
         const customersData = customerRes.data;
 
-        let rmsData = [];
-        if (rmRes && rmRes.ok) {
-          try {
-            rmsData = resolveApiArray(rmRes.data);
-          } catch {
-            rmsData = [];
-          }
-        }
+        const rmsData = identityResult.identity.profile
+          ? [identityResult.identity.profile]
+          : [];
         const rmsById = rmsData.reduce((result, rm) => {
           const id = rm.rmId || rm.RMId || rm.id;
           if (id !== undefined && id !== null) result[String(id)] = rm;
@@ -445,8 +534,14 @@ export function useRmDashboardData() {
         const badgeCounts = {
           newApplications: applications.filter((app) => matchesRmStatusFilter(app.workflowStatus, 'New')).length,
           verification: applications.filter((app) => matchesRmStatusFilter(app.workflowStatus, 'Pending')).length,
-          returned: applications.filter((app) => app.workflowStatusCode === RM_WORKFLOW_CODES.RETURNED_TO_RM).length,
-          approved: applications.filter((app) => app.workflowStatusCode === RM_WORKFLOW_CODES.BO_PENDING).length,
+          // Keep sidebar/dashboard counts on the same semantic predicates as
+          // the corresponding listing filters. Logged to HO includes the
+          // existing downstream and final-operations statuses (including
+          // Loan Disbursement); Returned includes both supported return paths.
+          returned: rejectionsRes.ok
+            ? applications.filter((app) => matchesRmStatusFilter(app.workflowStatus, 'Returned')).length
+            : null,
+          approved: applications.filter((app) => isRmDownstreamStatus(app.workflowStatus)).length,
           customerSubmissionHistory: myDirectCustomers.length,
           submissionHistory: totalApplications,
           myAgents: myAgentsList.length,
@@ -510,13 +605,25 @@ export function useRmDashboardData() {
           .slice(0, 5);
 
         if (!active
-          || requestGeneration !== requestState.generation
-          || resolvedSessionSignature !== getCurrentRMSessionSignature()) {
-          requestState.pending = true;
+          || !isCurrentOwner(owner)
+          || requestGeneration !== requestState.generation) {
           return;
         }
 
-        if (active) {
+        const finalSessionSignature = getCurrentRMSessionSignature();
+        if (resolvedSessionSignature !== finalSessionSignature) {
+          if (scheduleRecovery(owner,
+            `final-session:${resolvedSessionSignature}:${finalSessionSignature}`,
+            'The authenticated RM session changed while loading the dashboard. Please retry.',
+            loadDashboardData,
+          )) keepLoading = true;
+          return;
+        }
+
+        if (isCurrentOwner(owner)) {
+          requestState.recoveryKey = null;
+          requestState.recoveryAttempts = 0;
+          requestState.lastSuccessfulSessionSignature = finalSessionSignature;
           setState({
             badgeCounts,
             dashboardStats,
@@ -533,18 +640,24 @@ export function useRmDashboardData() {
         }
       } catch (err) {
         console.error('Failed to load RM dashboard data:', err);
-        if (active && requestGeneration === requestState.generation) {
+        if (isCurrentOwner(owner) && requestGeneration === requestState.generation) {
           setError('Unable to load live RM dashboard data right now.');
           setState(EMPTY_DASHBOARD);
         }
       } finally {
+        if (requestState.owner !== owner) return;
+        const keepOwnerForRetry = Boolean(keepLoading && requestState.retryTimer);
         requestState.inFlight = false;
+        if (!keepOwnerForRetry) requestState.owner = null;
         if (active) {
           if (!keepLoading) setIsLoading(false);
           if (requestState.pending) {
             requestState.pending = false;
+            const pendingGeneration = requestState.generation;
             window.setTimeout(() => {
-              if (active) loadDashboardData();
+              if (active && requestState.generation === pendingGeneration) {
+                loadDashboardData();
+              }
             }, 0);
           }
         }
@@ -552,18 +665,41 @@ export function useRmDashboardData() {
     }
 
     const refreshForSessionChange = () => {
+      if (!active) return;
       const requestState = requestStateRef.current;
-      requestState.generation += 1;
-      requestState.pending = true;
-      requestState.identityRetries = 0;
-      if (requestState.retryTimer) {
-        window.clearTimeout(requestState.retryTimer);
-        requestState.retryTimer = null;
-      }
-      setState(EMPTY_DASHBOARD);
-      setError('');
-      setIsLoading(true);
-      if (!requestState.inFlight) loadDashboardData();
+      if (requestState.refreshQueued) return;
+      requestState.refreshQueued = true;
+
+      const applyRefresh = () => {
+        if (!active) return;
+        requestState.refreshQueued = false;
+
+        const nextSessionSignature = getCurrentRMSessionSignature();
+        const sameSession = Boolean(
+          nextSessionSignature
+          && requestState.lastSuccessfulSessionSignature
+          && nextSessionSignature === requestState.lastSuccessfulSessionSignature,
+        );
+
+        requestState.generation += 1;
+        requestState.pending = true;
+        requestState.recoveryKey = null;
+        requestState.recoveryAttempts = 0;
+        if (!sameSession) requestState.rejectionEnrichment = null;
+        if (requestState.retryTimer) {
+          window.clearTimeout(requestState.retryTimer);
+          requestState.retryTimer = null;
+        }
+        // Preserve a validated same-session snapshot while it refreshes. A
+        // logout, role switch or unknown session still clears it immediately.
+        if (!sameSession) setState(EMPTY_DASHBOARD);
+        setError('');
+        setIsLoading(true);
+        if (!requestState.inFlight) loadDashboardData();
+      };
+
+      if (typeof queueMicrotask === 'function') queueMicrotask(applyRefresh);
+      else window.setTimeout(applyRefresh, 0);
     };
 
     const handleStorage = (event) => {
@@ -579,22 +715,55 @@ export function useRmDashboardData() {
       }
     };
 
+    const refreshDashboardData = () => {
+      if (!active) return;
+      const requestState = requestStateRef.current;
+      requestState.rejectionEnrichment = null;
+      requestState.recoveryKey = null;
+      requestState.recoveryAttempts = 0;
+      if (requestState.retryTimer) {
+        window.clearTimeout(requestState.retryTimer);
+        requestState.retryTimer = null;
+      }
+      loadDashboardData();
+    };
+
     loadDashboardData();
-    window.addEventListener(RM_DASHBOARD_REFRESH_EVENT, loadDashboardData);
+    window.addEventListener(RM_DASHBOARD_REFRESH_EVENT, refreshDashboardData);
     window.addEventListener(PERMISSIONS_CHANGED_EVENT, refreshForSessionChange);
     window.addEventListener('storage', handleStorage);
 
     return () => {
       active = false;
-      requestStateRef.current.generation += 1;
-      if (requestStateRef.current.retryTimer) {
-        window.clearTimeout(requestStateRef.current.retryTimer);
-        requestStateRef.current.retryTimer = null;
+      const requestState = requestStateRef.current;
+      requestState.generation += 1;
+
+      // The network promise is intentionally allowed to remain shared, but
+      // this effect must relinquish lifecycle ownership so a StrictMode
+      // replacement effect can adopt the same request or start a replacement.
+      // Obsolete finalizers are owner-checked and cannot touch the new state.
+      if (requestState.owner?.lifecycleId === lifecycleId) {
+        requestState.inFlight = false;
+        requestState.owner = null;
+        requestState.pending = false;
+        requestState.recoveryKey = null;
+        requestState.recoveryAttempts = 0;
+        requestState.refreshQueued = false;
+        if (requestState.retryTimer) {
+          window.clearTimeout(requestState.retryTimer);
+          requestState.retryTimer = null;
+        }
       }
-      window.removeEventListener(RM_DASHBOARD_REFRESH_EVENT, loadDashboardData);
+      window.removeEventListener(RM_DASHBOARD_REFRESH_EVENT, refreshDashboardData);
       window.removeEventListener(PERMISSIONS_CHANGED_EVENT, refreshForSessionChange);
       window.removeEventListener('storage', handleStorage);
     };
+  }, []);
+
+  const refresh = useCallback(() => {
+    if (typeof window !== 'undefined') {
+      window.dispatchEvent(new CustomEvent(RM_DASHBOARD_REFRESH_EVENT));
+    }
   }, []);
 
   return useMemo(
@@ -602,7 +771,8 @@ export function useRmDashboardData() {
       ...state,
       isLoading,
       error,
+      refresh,
     }),
-    [state, isLoading, error]
+    [state, isLoading, error, refresh]
   );
 }

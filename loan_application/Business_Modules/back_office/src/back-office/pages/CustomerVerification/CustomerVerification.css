@@ -21,13 +21,13 @@
   position: sticky;
   top: 0;
   z-index: 50;
-  height: 60px;
+  height: 64px;
   background: #ffffff;
   border-bottom: 1px solid #e2e8f0;
   display: flex;
   align-items: center;
   justify-content: space-between;
-  padding: 0 24px;
+  padding: 0 20px;
   gap: 16px;
   box-shadow: 0 1px 2px rgba(0, 0, 0, 0.03);
   box-sizing: border-box;
@@ -64,18 +64,27 @@
   color: #0f172a;
 }
 
+.bo-cv-back-btn--icon {
+  width: 32px;
+  height: 32px;
+  padding: 0;
+  justify-content: center;
+  flex: 0 0 32px;
+}
+
 .bo-cv-header-details {
   flex: 1 1 auto;
   min-width: 0;
   display: grid;
-  grid-template-columns: minmax(180px, 1.35fr) minmax(160px, 1fr) minmax(140px, 0.85fr) minmax(140px, 0.85fr);
+  grid-template-columns: minmax(160px, 1.35fr) minmax(145px, 1fr) minmax(125px, 0.85fr) minmax(125px, 0.85fr);
   align-items: center;
+  gap: 16px;
 }
 
 .bo-cv-header-group {
   min-width: 0;
-  padding: 0 14px;
-  border-left: 1px solid #e2e8f0;
+  padding: 0;
+  border-left: 0;
   display: flex;
   flex-direction: column;
   justify-content: center;
@@ -126,7 +135,7 @@
   align-items: center;
   justify-content: flex-end;
   gap: 12px;
-  flex: 0 0 auto;
+  flex: 0 1 auto;
   min-width: 0;
 }
 
@@ -13183,36 +13192,20 @@
   margin: 0;
 }
 
-.bo-cv-final-header-actions {
+.bo-cv-workflow-panel .bo-cv-final-header-actions {
+  display: flex;
   align-items: center;
-  gap: 8px;
+  gap: 12px;
   flex-wrap: wrap;
 }
 
-.bo-cv-start-verification-trigger {
-  display: inline-flex;
+.bo-cv-workflow-panel .bo-cv-final-header-actions .bo-cv-history-trigger,
+.bo-cv-workflow-panel .bo-cv-final-header-actions .bo-cv-step-tag-pill {
+  height: 32px;
+  min-height: 32px;
+  box-sizing: border-box;
   align-items: center;
-  justify-content: center;
-  min-height: 30px;
-  padding: 5px 10px;
-  border: 1px solid var(--sivels-primary);
-  border-radius: 6px;
-  background: var(--sivels-primary);
-  color: #ffffff;
-  cursor: pointer;
-  font: inherit;
-  font-size: 0.78rem;
-  font-weight: 600;
-}
-
-.bo-cv-start-verification-trigger:hover:not(:disabled) {
-  background: #0d6840;
-  border-color: #0d6840;
-}
-
-.bo-cv-start-verification-trigger:disabled {
-  opacity: 0.65;
-  cursor: not-allowed;
+  margin: 0;
 }
 
 .bo-cv-history-trigger,
@@ -13245,7 +13238,7 @@
   align-items: center;
 }
 
-/* Step 16 Readiness Summary Card */
+/* Step 13 Readiness Card */
 .bo-cv-workflow-panel .bo-cv-readiness-summary-card {
   background: #ffffff;
   border: 1px solid #e2e8f0;
@@ -13295,47 +13288,10 @@
   cursor: not-allowed;
 }
 
-/* Step 13 compact requirement cards and footer actions. */
-.bo-cv-workflow-panel .bo-cv-readiness-summary-grid {
-  display: grid;
-  grid-template-columns: repeat(3, minmax(0, 1fr));
-  gap: 12px;
-  margin-bottom: 12px;
-}
-
-.bo-cv-workflow-panel .bo-cv-readiness-summary-card-item {
-  min-width: 0;
-  min-height: 76px;
-  padding: 10px 12px;
-  border: 1px solid #e2e8f0;
-  border-radius: 8px;
-  background: #f8fafc;
-  display: flex;
-  flex-direction: column;
-  justify-content: center;
-  gap: 2px;
-}
-
-.bo-cv-readiness-summary-card-item > span,
-.bo-cv-readiness-summary-card-item > small {
-  color: #64748b;
-  font-size: 0.72rem;
-  line-height: 1.2;
-}
-
-.bo-cv-readiness-summary-card-item > span {
-  font-weight: 600;
-}
-
-.bo-cv-readiness-summary-card-item > strong {
-  color: #0f172a;
-  font-size: 1.05rem;
-  line-height: 1.2;
-}
-
+/* Step 13 compact 12-card completion grid and footer actions. */
 .bo-cv-workflow-panel .bo-cv-readiness-requirements {
   display: grid;
-  grid-template-columns: repeat(3, minmax(0, 1fr));
+  grid-template-columns: repeat(4, minmax(0, 1fr));
   gap: 12px;
 }
 
@@ -13350,6 +13306,14 @@
   flex-direction: column;
   justify-content: space-between;
   gap: 8px;
+}
+
+.bo-cv-readiness-requirement-number {
+  color: #64748b;
+  font-size: 0.68rem;
+  font-weight: 700;
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
 }
 
 .bo-cv-readiness-requirement-name {
@@ -13389,6 +13353,13 @@
   background: #f8fafc;
   color: #64748b;
   border-color: #cbd5e1;
+}
+
+.bo-cv-readiness-completion-note {
+  margin: 10px 0 0;
+  color: #64748b;
+  font-size: 0.75rem;
+  line-height: 1.35;
 }
 
 .bo-cv-step13-actions-footer {
@@ -13472,8 +13443,8 @@
 }
 
 .bo-cv-history-modal {
-  width: min(800px, calc(100vw - 40px));
-  max-height: min(720px, calc(100vh - 40px));
+  width: min(460px, calc(100vw - 40px));
+  max-height: min(620px, calc(100vh - 40px));
   display: flex;
   flex-direction: column;
   overflow: hidden;
@@ -13546,30 +13517,7 @@
 
 .bo-cv-history-event {
   position: relative;
-  display: grid;
-  grid-template-columns: 18px minmax(0, 1fr);
-  gap: 10px;
-}
-
-.bo-cv-history-event:not(:last-child)::after {
-  position: absolute;
-  top: 20px;
-  bottom: -10px;
-  left: 8px;
-  width: 2px;
-  content: '';
-  background: #e2e8f0;
-}
-
-.bo-cv-history-event-marker {
-  z-index: 1;
-  width: 16px;
-  height: 16px;
-  margin-top: 12px;
-  border: 3px solid #f8fafc;
-  border-radius: 50%;
-  background: #94a3b8;
-  box-shadow: 0 0 0 1px #cbd5e1;
+  display: block;
 }
 
 .bo-cv-history-event-card {
@@ -13581,31 +13529,16 @@
   background: #ffffff;
 }
 
-.bo-cv-history-event--return .bo-cv-history-event-marker,
 .bo-cv-history-event--return .bo-cv-history-event-card {
   border-left-color: var(--sivels-status-returned-border);
 }
 
-.bo-cv-history-event--return .bo-cv-history-event-marker {
-  background: var(--sivels-status-returned-text);
-}
-
-.bo-cv-history-event--credit .bo-cv-history-event-marker,
 .bo-cv-history-event--credit .bo-cv-history-event-card {
   border-left-color: var(--sivels-status-approved-border);
 }
 
-.bo-cv-history-event--credit .bo-cv-history-event-marker {
-  background: var(--sivels-status-approved-text);
-}
-
-.bo-cv-history-event--resubmit .bo-cv-history-event-marker,
 .bo-cv-history-event--resubmit .bo-cv-history-event-card {
   border-left-color: var(--sivels-status-progress-border);
-}
-
-.bo-cv-history-event--resubmit .bo-cv-history-event-marker {
-  background: var(--sivels-status-progress-text);
 }
 
 .bo-cv-history-event-header {
@@ -13653,9 +13586,9 @@
 }
 
 .bo-cv-history-event-remarks {
-  margin-top: 8px;
-  padding-top: 8px;
-  border-top: 1px solid #f1f5f9;
+  margin-top: 6px;
+  padding-top: 0;
+  border-top: 0;
   color: #334155;
   font-size: 0.79rem;
   line-height: 1.45;
@@ -13663,26 +13596,14 @@
   overflow-wrap: anywhere;
 }
 
-.bo-cv-history-event-remarks-label {
-  display: block;
-  margin-bottom: 3px;
-  color: #64748b;
-  font-size: 0.68rem;
-  font-weight: 700;
-  letter-spacing: 0.04em;
-  text-transform: uppercase;
-}
-
 /* Step 13 Responsive Media Queries */
 @media (max-width: 991px) {
-  .bo-cv-workflow-panel .bo-cv-readiness-summary-grid,
   .bo-cv-workflow-panel .bo-cv-readiness-requirements {
     grid-template-columns: repeat(2, 1fr);
   }
 }
 
 @media (max-width: 640px) {
-  .bo-cv-workflow-panel .bo-cv-readiness-summary-grid,
   .bo-cv-workflow-panel .bo-cv-readiness-requirements {
     grid-template-columns: 1fr;
   }

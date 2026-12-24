@@ -85,6 +85,7 @@ export default function DeviationAssessment({
   showRefresh = true,
   canEdit = true,
   isCmLocked = false,
+  onCompletionChanged = null,
 }) {
   const [masters, setMasters] = useState({ general: [], cir: [], negativeFi: [] });
   const [decisions, setDecisions] = useState({ general: [], cir: [], negativeFi: [] });
@@ -514,6 +515,8 @@ export default function DeviationAssessment({
       );
     }
 
+    if (successfulKeys.length > 0) onCompletionChanged?.();
+
     setIsSaving(false);
   };
 
@@ -542,7 +545,9 @@ export default function DeviationAssessment({
               const key = `${type}:${id}`;
               const savedVal = decisionValue(existing);
               const savedRemarks = decisionRemarks(existing);
-              const value = pendingDecisions[key] ?? (savedVal || 'No');
+              // An untouched row must remain distinct from an explicitly persisted
+              // No decision. Do not turn the absence of a decision into completion.
+              const value = pendingDecisions[key] ?? savedVal;
               const remarks = pendingRemarks[key] !== undefined ? pendingRemarks[key] : savedRemarks;
               const hasRemarks = Boolean(remarks && remarks.trim());
 
@@ -570,6 +575,7 @@ export default function DeviationAssessment({
                         disabled={!canEdit || isSaving || savingKey === `${type}-${id}`}
                         className={`bo-deviation-select ${value === 'Yes' ? 'is-yes' : ''}`}
                       >
+                        <option value="">Select decision</option>
                         <option value="No">No</option>
                         <option value="Yes">Yes</option>
                       </select>

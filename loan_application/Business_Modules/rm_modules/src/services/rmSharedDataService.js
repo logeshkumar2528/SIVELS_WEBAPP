@@ -12,6 +12,7 @@ const rmIdentityRequests = new Map();
 const rmIdentityCache = new Map();
 let rmIdentityRevision = 0;
 let rmIdentityListenersAttached = false;
+export const RM_SHARED_REQUEST_TIMEOUT_MS = 15_000;
 
 function validId(value) {
   const normalized = String(value ?? '').trim();
@@ -73,9 +74,10 @@ function getRmIdentitySessionKey() {
 function clearRmIdentityState() {
   rmIdentityRevision += 1;
   rmIdentityCache.clear();
-  // Keep an invalidated request shareable until it settles. Its revision
-  // guard prevents the result from being cached, and this avoids overlapping
-  // replacement requests during the same-session refresh window.
+  // Do not reuse identity promises created under the previous revision. Old
+  // requests may still settle, but their cleanup is identity-checked below so
+  // it cannot remove a replacement request.
+  rmIdentityRequests.clear();
   inFlightRequests.clear();
 }
 
@@ -108,7 +110,26 @@ export function fetchRmSharedJson(path) {
 
   const token = getAccessToken();
   const headers = token ? { Authorization: `Bearer ${token}` } : {};
-  const request = apiFetch(`${API_BASE_URL}${path}`, { headers })
+  const controller = typeof AbortController !== 'undefined' ? new AbortController() : null;
+  let timeoutId = null;
+  let request;
+
+  const timeoutPromise = new Promise((_, reject) => {
+    timeoutId = setTimeout(() => {
+      if (controller) controller.abort();
+      const error = new Error(`RM shared request timed out after ${RM_SHARED_REQUEST_TIMEOUT_MS}ms.`);
+      error.name = 'RmSharedRequestTimeoutError';
+      reject(error);
+    }, RM_SHARED_REQUEST_TIMEOUT_MS);
+  });
+
+  request = Promise.race([
+    apiFetch(`${API_BASE_URL}${path}`, {
+      headers,
+      ...(controller ? { signal: controller.signal } : {}),
+    }),
+    timeoutPromise,
+  ])
     .then(async (response) => {
       let data = null;
       if (response.ok) {
@@ -121,6 +142,9 @@ export function fetchRmSharedJson(path) {
       return { ok: response.ok, status: response.status, data };
     })
     .finally(() => {
+      if (timeoutId) clearTimeout(timeoutId);
+      // An older timed-out or invalidated request may finish after a newer
+      // request has replaced it. Only the exact request may clean the entry.
       if (inFlightRequests.get(requestKey) === request) {
         inFlightRequests.delete(requestKey);
       }
@@ -155,8 +179,11 @@ export function resolveCurrentRmProfileWithStatus() {
     });
   }
 
-  const existingRequest = rmIdentityRequests.get(sessionKey);
-  if (existingRequest) return existingRequest;
+  const existingEntry = rmIdentityRequests.get(sessionKey);
+  if (existingEntry && existingEntry.revision === rmIdentityRevision) {
+    return existingEntry.promise;
+  }
+  if (existingEntry) rmIdentityRequests.delete(sessionKey);
 
   const requestRevision = rmIdentityRevision;
   const request = fetchRmSharedJson('/RMMaster').then((result) => {
@@ -215,13 +242,14 @@ export function resolveCurrentRmProfileWithStatus() {
       : { identity: null, reason: 'transient_failure', retryable: true }
   ));
 
-  rmIdentityRequests.set(sessionKey, request);
+  const requestEntry = { revision: requestRevision, promise: request };
+  rmIdentityRequests.set(sessionKey, requestEntry);
   request.then(
     () => {
-      if (rmIdentityRequests.get(sessionKey) === request) rmIdentityRequests.delete(sessionKey);
+      if (rmIdentityRequests.get(sessionKey) === requestEntry) rmIdentityRequests.delete(sessionKey);
     },
     () => {
-      if (rmIdentityRequests.get(sessionKey) === request) rmIdentityRequests.delete(sessionKey);
+      if (rmIdentityRequests.get(sessionKey) === requestEntry) rmIdentityRequests.delete(sessionKey);
     },
   );
   return request;

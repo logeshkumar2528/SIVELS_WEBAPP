@@ -47,6 +47,7 @@ export default function AssetBase({
   currentUserId: propUserId,
   actionsSlot = null,
   readOnly = false,
+  onCompletionChanged = null,
 }) {
   // Master Data State
   const [propertyMasters, setPropertyMasters] = useState([]);
@@ -299,6 +300,7 @@ export default function AssetBase({
       setIsAdding(false);
       setNewAssetForm(initialNewAssetForm);
       await fetchApplicationAssets();
+      onCompletionChanged?.();
     } catch (err) {
       console.error('Failed to create asset record:', err);
       const msg = err?.response?.data?.message || err?.response?.data?.title || err?.message || 'Failed to save asset record.';
@@ -406,6 +408,7 @@ export default function AssetBase({
       setEditingAssetId(null);
       setEditAssetForm(initialNewAssetForm);
       await fetchApplicationAssets();
+      onCompletionChanged?.();
     } catch (err) {
       console.error('Failed to update asset record:', err);
       const msg = err?.response?.data?.message || err?.response?.data?.title || err?.message || 'Failed to update asset record.';
@@ -435,6 +438,7 @@ export default function AssetBase({
       setDeleteConfirmRow(null);
       setSuccessMessage('Asset record deleted successfully.');
       await fetchApplicationAssets();
+      onCompletionChanged?.();
     } catch (err) {
       console.error('Failed to delete asset record:', err);
       const msg = err?.response?.data?.message || err?.response?.data?.title || err?.message || 'Failed to delete asset record.';

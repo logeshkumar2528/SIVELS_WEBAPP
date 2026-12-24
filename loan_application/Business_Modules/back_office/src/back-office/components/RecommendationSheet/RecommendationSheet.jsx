@@ -205,6 +205,7 @@ export default function RecommendationSheet({
   agentCustomerId,
   healthChecks = {},
   unsavedPdSheet = null,
+  onCompletionChanged = null,
 }) {
   const reportRef = useRef(null);
   const [loading, setLoading] = useState(false);
@@ -232,6 +233,7 @@ export default function RecommendationSheet({
       documentType: 'RECOMMENDATION_SHEET',
       uploadedBy,
     });
+    onCompletionChanged?.();
   };
   const {
     handlePrint,
