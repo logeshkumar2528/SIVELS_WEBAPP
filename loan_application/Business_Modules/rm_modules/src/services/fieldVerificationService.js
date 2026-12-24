@@ -37,6 +37,27 @@ const fieldVerificationService = {
     return readResponse(response);
   },
 
+  async getPhotoTypes(fieldVerificationTypeId) {
+    const query = fieldVerificationTypeId ? `?fieldVerificationTypeId=${encoded(fieldVerificationTypeId)}` : '';
+    const response = await apiFetch(`${API_BASE}/FieldVerificationPhotoTypeMaster${query}`);
+    return readResponse(response);
+  },
+
+  async getFields(fieldVerificationTypeId) {
+    const query = fieldVerificationTypeId ? `?fieldVerificationTypeId=${encoded(fieldVerificationTypeId)}` : '';
+    const response = await apiFetch(`${API_BASE}/FieldVerificationFieldMaster${query}`);
+    return readResponse(response);
+  },
+
+  async updateFields(fieldVerificationId, payload) {
+    const response = await apiFetch(`${API_BASE}/field-verification/${encoded(fieldVerificationId)}/fields`, {
+      method: 'PUT',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(payload),
+    });
+    return readResponse(response);
+  },
+
   async extractImage(file) {
     const formData = new FormData();
     formData.append('file', file);
@@ -96,6 +117,47 @@ const fieldVerificationService = {
       method: 'DELETE',
     });
     return readResponse(response);
+  },
+
+  async getFiReportDocument(applicationProductDetailsId, fieldVerificationId) {
+    const response = await apiFetch(
+      `${API_BASE}/ApplicationDocuments/application/${encoded(applicationProductDetailsId)}/application-pdf?documentType=FI_REPORT&fieldVerificationId=${encoded(fieldVerificationId)}`,
+    );
+    if (response.status === 404) return null;
+    return readResponse(response);
+  },
+
+  async uploadFiReportPdf(formData) {
+    const response = await apiFetch(`${API_BASE}/ApplicationDocuments/application-pdf`, {
+      method: 'POST',
+      body: formData,
+    });
+    return readResponse(response);
+  },
+
+  async replaceFiReportPdf(documentId, formData) {
+    const response = await apiFetch(`${API_BASE}/ApplicationDocuments/${encoded(documentId)}/application-pdf`, {
+      method: 'PUT',
+      body: formData,
+    });
+    return readResponse(response);
+  },
+
+  async downloadFiReportPdf(documentId, fallbackFileName = 'FI_Report.pdf') {
+    const response = await apiFetch(`${API_BASE}/ApplicationDocuments/${encoded(documentId)}/download`);
+    if (!response.ok) {
+      const text = await response.text().catch(() => '');
+      throw new Error(text || `Unable to download FI Report PDF (${response.status})`);
+    }
+    const blob = await response.blob();
+    const url = URL.createObjectURL(blob);
+    const link = document.createElement('a');
+    link.href = url;
+    link.download = fallbackFileName;
+    document.body.appendChild(link);
+    link.click();
+    document.body.removeChild(link);
+    setTimeout(() => URL.revokeObjectURL(url), 1000);
   },
 };
 

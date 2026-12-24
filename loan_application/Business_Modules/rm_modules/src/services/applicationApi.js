@@ -56,6 +56,7 @@ export async function loadApplicationHeader(applicationId, applicationProductDet
     applicationId: String(getApplicationId(customer) || applicationId),
     agentCustomerId: customer.agentCustomerId || customer.AgentCustomerId || '',
     fieldVerificationAgentCustomerId: customer.agentCustomerId || customer.AgentCustomerId || '',
+    customerCode: customer.customerCode || customer.CustomerCode || '',
     agentId: agentId || '',
     customerName: customer.fullName || customer.FullName || customer.customerName || '',
     mobile: customer.mobileNumber || customer.MobileNumber || customer.mobile || '',
@@ -65,6 +66,7 @@ export async function loadApplicationHeader(applicationId, applicationProductDet
     createdDate: customer.createdAt || customer.CreatedAt || customer.createdDate || customer.CreatedDate || '',
     applicationNumber: customer.applicationNumber || customer.ApplicationNumber || '',
     loanType: customer.loanProductName || customer.loanPurposeName || customer.LoanPurposeName || customer.loanType || '',
+    loanAmount: customer.expectedLoanAmount || customer.ExpectedLoanAmount || customer.loanAmount || customer.LoanAmount || '',
     applicationProductDetailsId: requestedProductId || recordProductId || '',
   };
 }

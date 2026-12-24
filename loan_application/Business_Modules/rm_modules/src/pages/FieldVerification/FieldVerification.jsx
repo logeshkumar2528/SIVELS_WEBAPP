@@ -162,9 +162,6 @@ export default function FieldVerification() {
       activeStep={isIntegratedWizard ? 9 : 1}
       showStepBadge={isIntegratedWizard}
       title={isIntegratedWizard ? 'Step 9: Field Verification' : 'Field Verification'}
-      subtitle={isIntegratedWizard
-        ? 'Optional GPS photo verification. You can continue without adding a verification.'
-        : 'Capture GPS photo verification details for the applicant.'}
       backLabel={isIntegratedWizard ? 'Back to Collateral' : 'Back to Dashboard'}
       continueLabel={isIntegratedWizard ? 'Continue to PDF' : 'Finish Verification'}
       onBack={handleBack}
@@ -190,9 +187,6 @@ export default function FieldVerification() {
           {isIntegratedWizard ? 'Back to Collateral' : 'Back to Dashboard'}
         </Button>
       }
-      footerHint={isIntegratedWizard
-        ? `Field Verification is optional and is stored against application ${appId} and the selected product ${appProdId}.`
-        : `GPS verification is stored against application ${appId} and the selected product ${appProdId}.`}
     >
       {isLoadingApplication && <div className="aw-inline-alert aw-inline-alert--amber">Loading application details from the API...</div>}
       {applicationError && <div className="aw-inline-alert aw-inline-alert--red">{applicationError}</div>}
@@ -200,6 +194,7 @@ export default function FieldVerification() {
       <GpsPhotoVerification
         applicationProductDetailsId={appProdId}
         agentCustomerId={isLoadingApplication ? '' : appData?.fieldVerificationAgentCustomerId || ''}
+        appData={appData}
         readOnly={controlsReadOnly}
         editState={applicationEditState}
         onUnsavedChange={setHasUnsavedGpsDrafts}
