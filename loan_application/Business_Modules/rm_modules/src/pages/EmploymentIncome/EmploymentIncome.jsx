@@ -17,6 +17,7 @@ import {
   isApplicationEditAllowed,
   getApplicationEditDeniedMessage,
 } from '../../state/ApplicationDraftContext';
+import { useApplicationWizard } from '../../state/ApplicationWizardContext';
 import WizardSectionLayout from '../../components/WizardSectionLayout/WizardSectionLayout';
 import ErrorPopup from '../../components/ErrorPopup/ErrorPopup';
 import {
@@ -320,6 +321,8 @@ export default function EmploymentIncome() {
   const isViewMode = searchParams.get('mode') === 'view';
   const appId = applicationId;
   const { applications, getApplication, ensureApplication, saveApplication } = useApplicationDraftStore();
+  const wizard = useApplicationWizard();
+  const nextWizardStep = wizard.getNextStep('employment-income');
   const hydratedAt = applications?.[appId]?._hydratedAt || 0;
   const [form, setForm] = useState(() => buildEmploymentState(getApplication(appId)));
   const [errors, setErrors] = useState({});
@@ -426,8 +429,9 @@ export default function EmploymentIncome() {
   };
 
   const handleContinue = async () => {
+    if (!nextWizardStep) return;
     if (isViewMode) {
-      navigate(`${ROUTES.BANK_EXISTING_LOANS.replace(':applicationId', appId)}?mode=view`);
+      navigate(wizard.buildStepPath(nextWizardStep, { mode: 'view' }));
       return;
     }
     if (!applicationEditAllowed) {
@@ -588,7 +592,7 @@ export default function EmploymentIncome() {
       };
 
       saveApplication(appId, buildSectionUpdate(appData, 'employmentIncome', finalForm));
-      navigate(ROUTES.BANK_EXISTING_LOANS.replace(':applicationId', appId));
+      navigate(wizard.buildStepPath(nextWizardStep));
     } catch (err) {
       console.error('Error saving Employment Details:', err);
       setErrorPopup({
@@ -600,7 +604,8 @@ export default function EmploymentIncome() {
   };
 
   const handleBack = () => {
-    navigate(isViewMode ? `${ROUTES.ADDRESS_DETAILS.replace(':applicationId', appId)}?mode=view` : ROUTES.ADDRESS_DETAILS.replace(':applicationId', appId));
+    const previousWizardStep = wizard.getPreviousStep('employment-income');
+    if (previousWizardStep) navigate(wizard.buildStepPath(previousWizardStep, { mode: isViewMode ? 'view' : '' }));
   };
 
   return (
@@ -624,7 +629,7 @@ export default function EmploymentIncome() {
         continueLabel={isViewMode ? 'Next' : 'Save & Continue'}
         onBack={handleBack}
         onContinue={handleContinue}
-        onStepClick={(step) => navigate(isViewMode ? `${step.route.replace(':applicationId', appId)}?mode=view` : step.route.replace(':applicationId', appId))}
+      onStepClick={(step) => navigate(wizard.buildStepPath(step, { mode: isViewMode ? 'view' : '' }))}
         headerAction={
           <Button
             variant="secondary"

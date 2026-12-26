@@ -175,6 +175,101 @@
   background: #164b2d;
 }
 
+.operations-readonly-documents-actions {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  flex-wrap: wrap;
+}
+
+.operations-readonly-documents-download-button {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 5px;
+  min-width: 78px;
+  min-height: 28px;
+  padding: 0 10px;
+  color: #164b2d;
+  background: #fff;
+  border: 1px solid #b9d4bf;
+  border-radius: 5px;
+  cursor: pointer;
+  font-size: 11px;
+  font-weight: 700;
+}
+
+.operations-readonly-documents-download-button:hover:not(:disabled) {
+  color: #fff;
+  background: #164b2d;
+}
+
+.operations-readonly-documents-download-button:disabled {
+  cursor: not-allowed;
+  opacity: 0.55;
+}
+
+.operations-readonly-documents-information {
+  display: grid;
+  gap: 10px;
+  margin-bottom: 12px;
+}
+
+.operations-readonly-documents-info-card {
+  padding: 10px 12px;
+  background: #fff;
+  border: 1px solid #d7e8da;
+  border-radius: 8px;
+}
+
+.operations-readonly-documents-info-card h3 {
+  margin: 0 0 8px;
+  color: #164b2d;
+  font-size: 13px;
+}
+
+.operations-readonly-documents-info-grid {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 8px 12px;
+}
+
+.operations-readonly-documents-info-record {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 8px 12px;
+  grid-column: 1 / -1;
+  padding: 8px;
+  background: #f7fbf8;
+  border: 1px solid #e5eee7;
+  border-radius: 6px;
+}
+
+.operations-readonly-documents-info-field {
+  display: flex;
+  min-width: 0;
+  flex-direction: column;
+  gap: 2px;
+}
+
+.operations-readonly-documents-info-field span,
+.operations-readonly-documents-info-count {
+  color: #5f7566;
+  font-size: 11px;
+}
+
+.operations-readonly-documents-info-field strong {
+  overflow-wrap: anywhere;
+  color: #1a2320;
+  font-size: 12px;
+  font-weight: 600;
+}
+
+.operations-readonly-documents-info-count,
+.operations-readonly-documents-info-empty {
+  margin: 8px 0 0;
+}
+
 .operations-readonly-documents-view-button:disabled {
   cursor: not-allowed;
   opacity: 0.55;
@@ -308,6 +403,11 @@
   .operations-readonly-document-preview-modal__window {
     width: 94vw;
     height: 94vh;
+  }
+
+  .operations-readonly-documents-info-grid,
+  .operations-readonly-documents-info-record {
+    grid-template-columns: 1fr;
   }
 
   .operations-readonly-document-preview-modal__header h2 {

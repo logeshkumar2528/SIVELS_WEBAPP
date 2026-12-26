@@ -14949,3 +14949,190 @@
   -moz-appearance: textfield;
   appearance: textfield;
 }
+
+/* Stored RM Field Verification reports. Scoped separately so Credit Manager's
+   existing photo presentation remains unchanged. */
+.bo-cv-fi-report-panel {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+
+.bo-cv-fi-report-card {
+  border: 1px solid var(--sivels-border-color, #e2e8f0);
+  border-radius: 8px;
+  background: var(--sivels-surface, #ffffff);
+  padding: 12px;
+}
+
+.bo-cv-fi-report-card-header,
+.bo-cv-fi-report-actions,
+.bo-cv-fi-report-preview-header,
+.bo-cv-fi-report-preview-footer {
+  display: flex;
+  align-items: center;
+}
+
+.bo-cv-fi-report-card-header {
+  justify-content: space-between;
+  gap: 12px;
+  margin-bottom: 10px;
+}
+
+.bo-cv-fi-report-card-header h4 {
+  margin: 0;
+  color: var(--sivels-text-primary, #1a2320);
+  font-size: 14px;
+  font-weight: 700;
+}
+
+.bo-cv-fi-report-card-header span {
+  color: var(--sivels-text-secondary, #64748b);
+  font-size: 11px;
+}
+
+.bo-cv-fi-report-status {
+  flex: 0 0 auto;
+  border-radius: 999px;
+  padding: 3px 8px;
+  font-size: 10px;
+  font-weight: 700;
+  text-transform: capitalize;
+}
+
+.bo-cv-fi-report-status--available { background: #eaf5ee; color: #0f7a4c; }
+.bo-cv-fi-report-status--loading { background: #f1f5f9; color: #475569; }
+.bo-cv-fi-report-status--missing,
+.bo-cv-fi-report-status--stale,
+.bo-cv-fi-report-status--invalid,
+.bo-cv-fi-report-status--failed,
+.bo-cv-fi-report-status--forbidden { background: #fff7ed; color: #c2410c; }
+
+.bo-cv-fi-report-meta {
+  display: grid;
+  grid-template-columns: minmax(120px, 0.35fr) minmax(0, 1fr);
+  gap: 10px;
+  margin-bottom: 10px;
+}
+
+.bo-cv-fi-report-meta > div {
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+}
+
+.bo-cv-fi-report-meta span {
+  color: #64748b;
+  font-size: 10px;
+  font-weight: 700;
+  text-transform: uppercase;
+  letter-spacing: 0.04em;
+}
+
+.bo-cv-fi-report-meta strong { color: #1a2320; font-size: 12px; font-weight: 600; }
+.bo-cv-fi-report-remarks { white-space: pre-wrap; overflow-wrap: anywhere; }
+.bo-cv-fi-report-message { margin: 0 0 10px; color: #9a3412; font-size: 12px; white-space: pre-wrap; }
+
+.bo-cv-fi-report-actions {
+  justify-content: flex-end;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+.bo-cv-fi-report-action {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 5px;
+  min-height: 30px;
+  border: 1px solid #0f7a4c;
+  border-radius: 5px;
+  background: #0f7a4c;
+  color: #ffffff;
+  padding: 5px 10px;
+  font-size: 11px;
+  font-weight: 700;
+  cursor: pointer;
+}
+
+.bo-cv-fi-report-action--retry { border-color: #64748b; background: #ffffff; color: #475569; }
+.bo-cv-fi-report-action:disabled { cursor: not-allowed; opacity: 0.55; }
+
+.bo-cv-fi-report-preview-backdrop {
+  position: fixed;
+  inset: 0;
+  z-index: 1200;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 20px;
+  background: rgba(15, 23, 42, 0.58);
+}
+
+.bo-cv-fi-report-preview-dialog {
+  display: flex;
+  flex-direction: column;
+  width: min(1000px, 100%);
+  height: min(86vh, 820px);
+  overflow: hidden;
+  border-radius: 10px;
+  background: #ffffff;
+  box-shadow: 0 20px 55px rgba(15, 23, 42, 0.25);
+}
+
+.bo-cv-fi-report-preview-header,
+.bo-cv-fi-report-preview-footer {
+  justify-content: space-between;
+  gap: 12px;
+  flex: 0 0 auto;
+  padding: 10px 14px;
+  border-bottom: 1px solid #e2e8f0;
+}
+
+.bo-cv-fi-report-preview-header h3 { margin: 0; color: #1a2320; font-size: 14px; }
+
+.bo-cv-fi-report-preview-close {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 30px;
+  height: 30px;
+  border: 1px solid #cbd5e1;
+  border-radius: 5px;
+  background: #ffffff;
+  color: #334155;
+  cursor: pointer;
+}
+
+.bo-cv-fi-report-preview-body {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  min-height: 0;
+  flex: 1 1 auto;
+  padding: 10px;
+  background: #f8fafc;
+}
+
+.bo-cv-fi-report-preview-body iframe {
+  width: 100%;
+  height: 100%;
+  min-height: 400px;
+  border: 1px solid #e2e8f0;
+  border-radius: 6px;
+  background: #ffffff;
+}
+
+.bo-cv-fi-report-preview-footer {
+  justify-content: flex-end;
+  border-top: 1px solid #e2e8f0;
+  border-bottom: 0;
+}
+
+@media (max-width: 640px) {
+  .bo-cv-fi-report-meta { grid-template-columns: 1fr; }
+  .bo-cv-fi-report-card-header { align-items: flex-start; }
+  .bo-cv-fi-report-preview-backdrop { padding: 10px; }
+  .bo-cv-fi-report-preview-dialog { height: 92vh; }
+}

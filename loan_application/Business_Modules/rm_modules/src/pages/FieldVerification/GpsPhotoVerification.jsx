@@ -784,34 +784,95 @@ function SavedVerification({
   const [isSavingPdf, setIsSavingPdf] = useState(false);
   const [fiReportDoc, setFiReportDoc] = useState(null);
   const [pdfFeedback, setPdfFeedback] = useState({ type: '', message: '' });
+  const [isDetailsExpanded, setIsDetailsExpanded] = useState(false);
+  const [pdfPreview, setPdfPreview] = useState({ open: false, status: 'idle', url: '', error: '' });
+  const reportRequestRef = useRef(0);
+  const pdfPreviewRequestRef = useRef(0);
+  const pdfPreviewUrlRef = useRef(null);
 
   const resolvedAppProdId = verification.applicationProductDetailsId || applicationProductDetailsId;
   const resolvedAgentCustomerId = verification.agentCustomerId || agentCustomerId || firstValue(appData, ['agentCustomerId', 'AgentCustomerId', 'fieldVerificationAgentCustomerId'], '');
   const resolvedCustomerCode = firstValue(appData, ['customerCode', 'CustomerCode', 'applicantCode', 'ApplicantCode'], '');
+  const verificationImageRevision = useMemo(
+    () => (verification.images || [])
+      .map((image) => [
+        image.fieldVerificationImageId || image.localId || '',
+        image.modifiedAt || image.ModifiedAt || '',
+        image.fileHash || image.FileHash || '',
+        image.originalFileName || image.OriginalFileName || '',
+        image.stampDateTimeText || image.StampDateTimeText || '',
+      ].join(':'))
+      .join('|'),
+    [verification.images],
+  );
+  const verificationFieldRevision = useMemo(
+    () => (verification.fieldValues || [])
+      .map((field) => `${field.fieldVerificationFieldId}:${field.fieldValue}`)
+      .join('|'),
+    [verification.fieldValues],
+  );
+
+  const releasePdfPreviewUrl = useCallback(() => {
+    if (pdfPreviewUrlRef.current) {
+      URL.revokeObjectURL(pdfPreviewUrlRef.current);
+      pdfPreviewUrlRef.current = null;
+    }
+  }, []);
 
   useEffect(() => {
+    const requestId = ++reportRequestRef.current;
     let active = true;
+    releasePdfPreviewUrl();
+    setPdfPreview({ open: false, status: 'idle', url: '', error: '' });
+    setFiReportDoc(null);
     if (!resolvedAppProdId || !verification.fieldVerificationId) return undefined;
     fieldVerificationService.getFiReportDocument(resolvedAppProdId, verification.fieldVerificationId)
       .then((res) => {
-        if (!active) return;
+        if (!active || requestId !== reportRequestRef.current) return;
         const doc = res ? unwrapPayload(res) : null;
-        setFiReportDoc(doc && (doc.documentId || doc.DocumentId) ? {
-          documentId: doc.documentId ?? doc.DocumentId,
+        const documentId = doc?.documentId ?? doc?.DocumentId;
+        const returnedProductId = doc?.applicationProductDetailsId ?? doc?.ApplicationProductDetailsId;
+        const returnedVerificationId = doc?.fieldVerificationId ?? doc?.FieldVerificationId;
+        if (returnedProductId != null && Number(returnedProductId) !== Number(resolvedAppProdId)) {
+          setFiReportDoc(null);
+          return;
+        }
+        if (returnedVerificationId != null && String(returnedVerificationId) !== String(verification.fieldVerificationId)) {
+          setFiReportDoc(null);
+          return;
+        }
+        setFiReportDoc(documentId ? {
+          documentId,
           fileName: doc.fileName ?? doc.FileName ?? 'FI_Report.pdf',
           fiReportRequiresRefresh: Boolean(doc.fiReportRequiresRefresh ?? doc.FiReportRequiresRefresh),
           uploadedAt: doc.uploadedAt ?? doc.UploadedAt ?? null,
           modifiedAt: doc.modifiedAt ?? doc.ModifiedAt ?? null,
+          applicationProductDetailsId: returnedProductId ?? resolvedAppProdId,
+          fieldVerificationId: returnedVerificationId ?? verification.fieldVerificationId,
         } : null);
       })
       .catch(() => {
-        if (active) setFiReportDoc(null);
+        if (active && requestId === reportRequestRef.current) setFiReportDoc(null);
       });
-    return () => { active = false; };
-  }, [resolvedAppProdId, verification.fieldVerificationId, verification.modifiedAt, verification.images.length, verification.fieldValues.length, verification.fiStatus, verification.remarks]);
+    return () => {
+      active = false;
+      releasePdfPreviewUrl();
+      setPdfPreview({ open: false, status: 'idle', url: '', error: '' });
+    };
+  }, [releasePdfPreviewUrl, resolvedAppProdId, verification.fieldVerificationId, verification.modifiedAt, verificationImageRevision, verificationFieldRevision, verification.fiStatus, verification.remarks]);
+
+  useEffect(() => () => {
+    reportRequestRef.current += 1;
+    pdfPreviewRequestRef.current += 1;
+    releasePdfPreviewUrl();
+  }, [releasePdfPreviewUrl]);
 
   const handleSaveOrRegeneratePdf = async () => {
     if (isSavingPdf) return;
+    reportRequestRef.current += 1;
+    pdfPreviewRequestRef.current += 1;
+    releasePdfPreviewUrl();
+    setPdfPreview({ open: false, status: 'idle', url: '', error: '' });
     setIsSavingPdf(true);
     setPdfFeedback({ type: '', message: '' });
     try {
@@ -846,6 +907,8 @@ function SavedVerification({
         fiReportRequiresRefresh: Boolean(saved?.fiReportRequiresRefresh ?? saved?.FiReportRequiresRefresh ?? false),
         uploadedAt: saved?.uploadedAt ?? saved?.UploadedAt ?? null,
         modifiedAt: saved?.modifiedAt ?? saved?.ModifiedAt ?? null,
+        applicationProductDetailsId: saved?.applicationProductDetailsId ?? saved?.ApplicationProductDetailsId ?? resolvedAppProdId,
+        fieldVerificationId: saved?.fieldVerificationId ?? saved?.FieldVerificationId ?? verification.fieldVerificationId,
       });
       setPdfFeedback({
         type: 'success',
@@ -881,9 +944,58 @@ function SavedVerification({
     }
   };
 
+  const handleClosePdfPreview = useCallback(() => {
+    pdfPreviewRequestRef.current += 1;
+    releasePdfPreviewUrl();
+    setPdfPreview({ open: false, status: 'idle', url: '', error: '' });
+  }, [releasePdfPreviewUrl]);
+
+  const handleViewPdf = useCallback(async () => {
+    const documentId = fiReportDoc?.documentId;
+    if (!documentId) {
+      setPdfPreview({ open: true, status: 'unavailable', url: '', error: 'Save FI Report PDF first to view the stored report.' });
+      return;
+    }
+    if (fiReportDoc.applicationProductDetailsId != null
+      && Number(fiReportDoc.applicationProductDetailsId) !== Number(resolvedAppProdId)) {
+      setPdfPreview({ open: true, status: 'error', url: '', error: 'The stored FI Report does not belong to this application product.' });
+      return;
+    }
+    if (fiReportDoc.fieldVerificationId != null
+      && String(fiReportDoc.fieldVerificationId) !== String(verification.fieldVerificationId)) {
+      setPdfPreview({ open: true, status: 'error', url: '', error: 'The stored FI Report does not belong to this verification.' });
+      return;
+    }
+    if (fiReportDoc.fiReportRequiresRefresh) {
+      setPdfPreview({ open: true, status: 'unavailable', url: '', error: 'This FI Report is out of date. Regenerate and save the report before viewing it.' });
+      return;
+    }
+
+    const requestId = ++pdfPreviewRequestRef.current;
+    releasePdfPreviewUrl();
+    setPdfPreview({ open: true, status: 'loading', url: '', error: '' });
+    try {
+      const { blob, contentType } = await fieldVerificationService.getFiReportPdfBlob(documentId);
+      if (requestId !== pdfPreviewRequestRef.current) return;
+      const type = String(contentType || blob.type || '').toLowerCase();
+      if (type && !type.includes('pdf')) throw new Error('The stored FI Report is not a PDF document.');
+      const url = URL.createObjectURL(blob);
+      pdfPreviewUrlRef.current = url;
+      setPdfPreview({ open: true, status: 'ready', url, error: '' });
+    } catch (error) {
+      if (requestId !== pdfPreviewRequestRef.current) return;
+      releasePdfPreviewUrl();
+      setPdfPreview({ open: true, status: 'error', url: '', error: error.message || 'Unable to load the stored FI Report PDF.' });
+    }
+  }, [fiReportDoc, releasePdfPreviewUrl, resolvedAppProdId, verification.fieldVerificationId]);
+
   const hasCorrection = correctionDraft?.fieldVerificationId === String(verification.fieldVerificationId);
   const canDelete = verification.images.length > 1;
   const maxAllowedPhotos = Math.max(MAX_IMAGES, photoTypesForType.length);
+
+  useEffect(() => {
+    if (isEditingFields || hasCorrection) setIsDetailsExpanded(true);
+  }, [hasCorrection, isEditingFields]);
 
   const filledPhotoTypeIds = useMemo(() => new Set(
     verification.images
@@ -960,8 +1072,6 @@ function SavedVerification({
         <div><span>Status</span><strong>{formatDisplayValue(verification.status, 'Saved')} <CheckCircle2 size={13} aria-hidden="true" /></strong></div>
       </div>
 
-      <VisitDetailsCard verificationType={verificationTypeMeta} appData={appData} />
-
       {!readOnly && !hasCorrection && (
         <div className="fv-gps-saved-actions">
           {photoTypesForType.length > 0 ? (
@@ -999,40 +1109,50 @@ function SavedVerification({
         />
       )}
 
-      <div className="fv-gps-saved-questions">
-        <div className="fv-gps-saved-questions__header">
-          <strong>Verification Questions &amp; Result</strong>
-          <div style={{ display: 'flex', gap: '8px', alignItems: 'center', flexWrap: 'wrap' }}>
-            {!readOnly && (
-              <Button
-                variant={fiReportDoc?.fiReportRequiresRefresh ? 'primary' : 'outline'}
-                size="sm"
-                icon={<RefreshCw size={14} className={isSavingPdf ? 'fv-gps-spin' : ''} />}
-                onClick={handleSaveOrRegeneratePdf}
-                disabled={isSavingPdf || isDownloadingPdf}
-              >
-                {isSavingPdf
-                  ? 'Saving PDF...'
-                  : (fiReportDoc?.documentId
-                    ? (fiReportDoc.fiReportRequiresRefresh ? 'Regenerate & Save PDF' : 'Regenerate PDF')
-                    : 'Save FI Report PDF')}
-              </Button>
-            )}
+      <div className="fv-gps-pdf-actions">
+        <div className="fv-gps-pdf-actions__row">
+          {!readOnly && (
+            <Button
+              variant={fiReportDoc?.fiReportRequiresRefresh ? 'primary' : 'outline'}
+              size="sm"
+              icon={<RefreshCw size={14} className={isSavingPdf ? 'fv-gps-spin' : ''} />}
+              onClick={handleSaveOrRegeneratePdf}
+              disabled={isSavingPdf || isDownloadingPdf}
+            >
+              {isSavingPdf
+                ? 'Saving PDF...'
+                : (fiReportDoc?.documentId
+                  ? (fiReportDoc.fiReportRequiresRefresh ? 'Regenerate & Save PDF' : 'Regenerate PDF')
+                  : 'Save FI Report PDF')}
+            </Button>
+          )}
+          <Button
+            variant="outline"
+            size="sm"
+            onClick={handleViewPdf}
+            disabled={isDownloadingPdf || isSavingPdf}
+          >
+            View PDF
+          </Button>
+          <Button
+            variant="outline"
+            size="sm"
+            icon={<Download size={14} />}
+            onClick={handleDownloadPdf}
+            disabled={isDownloadingPdf || isSavingPdf}
+          >
+            {isDownloadingPdf ? 'Downloading...' : (fiReportDoc?.documentId ? 'Download Saved PDF' : 'Download FI Report PDF')}
+          </Button>
+          {!readOnly && !isEditingFields && (
             <Button
               variant="outline"
               size="sm"
-              icon={<Download size={14} />}
-              onClick={handleDownloadPdf}
-              disabled={isDownloadingPdf || isSavingPdf}
+              onClick={() => { setIsDetailsExpanded(true); startEditingFields(); }}
+              disabled={correctionLocked}
             >
-              {isDownloadingPdf ? 'Downloading...' : (fiReportDoc?.documentId ? 'Download Saved PDF' : 'Download FI Report PDF')}
+              Edit Questions &amp; Result
             </Button>
-            {!readOnly && !isEditingFields && (
-              <Button variant="outline" size="sm" onClick={startEditingFields} disabled={correctionLocked}>
-                Edit Questions &amp; Result
-              </Button>
-            )}
-          </div>
+          )}
         </div>
 
         {fiReportDoc?.fiReportRequiresRefresh && (
@@ -1050,8 +1170,30 @@ function SavedVerification({
         {fieldsSuccess && (
           <div className="fv-gps-feedback fv-gps-feedback--success"><CheckCircle2 size={14} />Verification questions and result updated.</div>
         )}
+      </div>
 
-        {isEditingFields ? (
+      <div className="fv-gps-details-toggle-row">
+        <button
+          type="button"
+          className="fv-gps-details-toggle"
+          onClick={() => setIsDetailsExpanded((expanded) => !expanded)}
+          aria-expanded={isDetailsExpanded}
+        >
+          <span aria-hidden="true">{isDetailsExpanded ? '▾' : '▸'}</span>
+          <span>Verification Details</span>
+        </button>
+      </div>
+
+      {isDetailsExpanded && (
+        <div className="fv-gps-details-panel">
+          <VisitDetailsCard verificationType={verificationTypeMeta} appData={appData} />
+
+          <div className="fv-gps-saved-questions">
+            <div className="fv-gps-saved-questions__header">
+              <strong>Verification Questions &amp; Result</strong>
+            </div>
+
+            {isEditingFields ? (
           <div className="fv-gps-questions-edit-box">
             {fieldsForType.length > 0 && (
               <div className="fv-gps-questions-grid">
@@ -1112,8 +1254,8 @@ function SavedVerification({
               </Button>
             </div>
           </div>
-        ) : (
-          <>
+            ) : (
+              <>
             {(verification.fieldValues || []).length > 0 && (
               <div className="fv-gps-saved-field-values">
                 {verification.fieldValues.map((fv) => (
@@ -1129,18 +1271,18 @@ function SavedVerification({
               <strong>Verification Remarks</strong>
               <span>{formatDisplayValue(verification.remarks)}</span>
             </div>
-          </>
-        )}
-      </div>
+              </>
+            )}
+          </div>
 
-      {verification.warnings.length > 0 && (
-        <div className="fv-gps-warning-list fv-gps-saved-warnings">
-          <AlertTriangle size={14} />
-          <div>{verification.warnings.map((warning, index) => <span key={`${warning}-${index}`}>{warning}</span>)}</div>
-        </div>
-      )}
+          {verification.warnings.length > 0 && (
+            <div className="fv-gps-warning-list fv-gps-saved-warnings">
+              <AlertTriangle size={14} />
+              <div>{verification.warnings.map((warning, index) => <span key={`${warning}-${index}`}>{warning}</span>)}</div>
+            </div>
+          )}
 
-      <div className="fv-gps-saved-grid">
+          <div className="fv-gps-saved-grid">
         {verification.images.map((image, index) => {
           const imageId = String(image.fieldVerificationImageId || image.localId || index);
           const missing = unavailableImages.has(imageId);
@@ -1213,10 +1355,12 @@ function SavedVerification({
             </article>
           );
         })}
-      </div>
+          </div>
 
-      {verification.images.length === 0 && (
-        <div className="fv-gps-empty">The saved verification has no active images.</div>
+          {verification.images.length === 0 && (
+            <div className="fv-gps-empty">The saved verification has no active images.</div>
+          )}
+        </div>
       )}
 
       <Modal
@@ -1229,6 +1373,46 @@ function SavedVerification({
           <div className="fv-gps-image-modal">
             <AuthImage src={selectedImage.imageUrl} alt={selectedImage.displayPhotoLabel || `Saved verification photo ${selectedImage.index + 1}`} />
           </div>
+        )}
+      </Modal>
+
+      <Modal
+        show={pdfPreview.open}
+        onHide={handleClosePdfPreview}
+        title={`${verification.fieldVerificationTypeName || 'Field Verification'} PDF`}
+        size="lg"
+        footer={(
+          <>
+            <Button
+              variant="outline"
+              size="sm"
+              icon={<Download size={14} />}
+              onClick={handleDownloadPdf}
+              disabled={pdfPreview.status !== 'ready' || isDownloadingPdf || isSavingPdf}
+            >
+              {isDownloadingPdf ? 'Downloading...' : 'Download PDF'}
+            </Button>
+            <Button variant="secondary" size="sm" onClick={handleClosePdfPreview}>
+              Close
+            </Button>
+          </>
+        )}
+      >
+        {pdfPreview.status === 'loading' && (
+          <div className="fv-gps-pdf-preview-state" role="status">Loading stored FI Report PDF...</div>
+        )}
+        {pdfPreview.status === 'unavailable' && (
+          <div className="fv-gps-pdf-preview-state fv-gps-pdf-preview-state--warning">{pdfPreview.error}</div>
+        )}
+        {pdfPreview.status === 'error' && (
+          <div className="fv-gps-pdf-preview-state fv-gps-pdf-preview-state--error">{pdfPreview.error}</div>
+        )}
+        {pdfPreview.status === 'ready' && pdfPreview.url && (
+          <iframe
+            className="fv-gps-pdf-preview-frame"
+            src={pdfPreview.url}
+            title={`${verification.fieldVerificationTypeName || 'Field Verification'} PDF preview`}
+          />
         )}
       </Modal>
     </div>

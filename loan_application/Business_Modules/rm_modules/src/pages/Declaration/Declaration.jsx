@@ -6,7 +6,7 @@ import { PenTool, Calendar, User, Briefcase, UserCheck, Phone, CheckCircle } fro
 import iconMap from '../../config/iconMap';
 import Button from '../../components/Button/Button';
 import Modal from '../../components/Modal/Modal';
-import { ROUTES, buildApplicationRoute } from '../../config/routeConfig';
+import { ROUTES } from '../../config/routeConfig';
 import { APPLICATION_WIZARD_STEPS } from '../../config/applicationWizard';
 import {
   useApplicationDraftStore,
@@ -16,6 +16,7 @@ import {
   getApplicationEditDeniedMessage,
   revalidateApplicationEditState,
 } from '../../state/ApplicationDraftContext';
+import { useApplicationWizard } from '../../state/ApplicationWizardContext';
 import WizardSectionLayout from '../../components/WizardSectionLayout/WizardSectionLayout';
 import ErrorPopup from '../../components/ErrorPopup/ErrorPopup';
 import { useLoading } from '../../../../../Core/src/context/LoadingContext';
@@ -264,6 +265,7 @@ export default function Declaration() {
   const isViewMode = searchParams.get('mode') === 'view';
   const appId = applicationId;
   const { getApplication, ensureApplication, saveApplication } = useApplicationDraftStore();
+  const wizard = useApplicationWizard();
   const [form, setForm] = useState(() => buildDeclarationState(getApplication(appId)));
   const [errors, setErrors] = useState({});
   const [showSubmitModal, setShowSubmitModal] = useState(false);
@@ -445,6 +447,18 @@ export default function Declaration() {
           throw new Error('Invalid customer ID for final submission.');
         }
 
+        if (wizard.isApplicationWizard) {
+          if (wizard.applicability.state !== 'resolved') {
+            throw new Error('Application applicability is still being confirmed. Please retry before submitting.');
+          }
+          if (
+            Number(wizard.identity?.agentCustomerId) !== agentCustomerId
+            || Number(wizard.identity?.applicationProductDetailsId) !== Number(applicationProductDetailsId)
+          ) {
+            throw new Error('The selected application product changed. Refresh the application before submitting.');
+          }
+        }
+
         const statusRes = await apiFetch(`${API_BASE}/AgentAddCustomer/${agentCustomerId}`);
         if (!statusRes.ok) {
           const statusData = await statusRes.json().catch(() => null);
@@ -575,6 +589,14 @@ export default function Declaration() {
 
   const handleSubmit = () => {
     if (isViewMode) return;
+    if (wizard.isApplicationWizard && wizard.applicability.state !== 'resolved') {
+      setErrorPopup({
+        title: 'Application configuration is still loading',
+        message: wizard.applicability.errors?.[0]?.message || 'Applicable application sections could not be confirmed. Please retry before submitting.',
+        variant: 'error',
+      });
+      return;
+    }
     if (!applicationEditAllowed) {
       setErrorPopup({
         title: 'Application editing is not available',
@@ -603,12 +625,8 @@ export default function Declaration() {
   };
 
   const handleBack = () => {
-    navigate(buildApplicationRoute(
-      ROUTES.DOCUMENT_CHECKLIST,
-      appId,
-      applicationProductDetailsId,
-      { mode: isViewMode ? 'view' : '', flow: 'wizard' },
-    ));
+    const previousStep = wizard.getPreviousStep('declaration');
+    if (previousStep) navigate(wizard.buildStepPath(previousStep, { mode: isViewMode ? 'view' : '', flow: 'wizard' }));
   };
 
   const displayCustomerName = resolveApplicantName(appData);
@@ -634,12 +652,7 @@ export default function Declaration() {
         continueLabel={isViewMode ? 'Exit View' : 'Review & Submit Application'}
         onBack={handleBack}
         onContinue={isViewMode ? () => navigate(ROUTES.APPROVED_APPLICATIONS) : handleSubmit}
-        onStepClick={(step) => navigate(buildApplicationRoute(
-          step.route,
-          appId,
-          applicationProductDetailsId,
-          { mode: isViewMode ? 'view' : '', flow: 'wizard' },
-        ))}
+        onStepClick={(step) => navigate(wizard.buildStepPath(step, { mode: isViewMode ? 'view' : '', flow: 'wizard' }))}
         headerAction={
           <Button
             variant="secondary"

@@ -22,13 +22,87 @@ function firstNonEmpty(source, keys, fallback = '') {
   return fallback;
 }
 
-function formatActorName(value) {
-  if (!value) return '';
-  if (typeof value === 'object') {
-    return firstNonEmpty(value, ['displayName', 'DisplayName', 'fullName', 'FullName', 'name', 'Name'], '');
+function firstNonEmptyAcross(sources, keys, fallback = '') {
+  for (const source of sources) {
+    const value = firstNonEmpty(source, keys, '');
+    if (value) return value;
   }
-  const text = String(value).trim();
-  return /^\d+$/.test(text) ? `ID: ${text}` : text;
+  return fallback;
+}
+
+function nonNumericIdentityCode(value) {
+  const text = String(value ?? '').trim();
+  return text && !/^\d+$/.test(text) ? text : '';
+}
+
+function nonNumericIdentityName(value) {
+  const text = String(value ?? '').trim();
+  return text && !/^\d+$/.test(text) ? text : '';
+}
+
+const PERSON_NAME_KEYS = [
+  'displayName', 'DisplayName', 'fullName', 'FullName', 'name', 'Name',
+  'userName', 'UserName', 'employeeName', 'EmployeeName', 'rmName', 'RMName',
+];
+
+const PERSON_CODE_KEYS = [
+  'rmCode', 'RMCode', 'employeeCode', 'EmployeeCode', 'employeeId', 'EmployeeId',
+  'code', 'Code',
+];
+
+function resolvePersonIdentity(value) {
+  if (!value) return { name: '', code: '' };
+  if (typeof value === 'string' || typeof value === 'number') {
+    const text = String(value).trim();
+    return /^\d+$/.test(text) ? { name: '', code: '' } : { name: text, code: '' };
+  }
+  if (typeof value !== 'object') return { name: '', code: '' };
+
+  const nested = [value.user, value.User, value.rm, value.RM, value.employee, value.Employee];
+  return {
+    name: nonNumericIdentityName(firstNonEmptyAcross([value, ...nested], PERSON_NAME_KEYS, '')),
+    code: nonNumericIdentityCode(firstNonEmptyAcross([value, ...nested], PERSON_CODE_KEYS, '')),
+  };
+}
+
+function resolveCustomerCode(appData) {
+  return firstNonEmptyAcross(
+    [appData, appData?.customer, appData?.Customer, appData?.raw?.customer, appData?.raw?.Customer],
+    ['customerCode', 'CustomerCode', 'applicantCode', 'ApplicantCode'],
+    '',
+  );
+}
+
+function resolveRmIdentity(verification, appData) {
+  const recordedVerifier = resolvePersonIdentity(verification?.verifiedBy);
+  const explicitRecordedVerifier = {
+    name: nonNumericIdentityName(firstNonEmpty(verification, ['verifiedByName', 'VerifiedByName', 'verifierName', 'VerifierName'], '')),
+    code: nonNumericIdentityCode(firstNonEmpty(verification, ['verifiedByCode', 'VerifiedByCode', 'verifierCode', 'VerifierCode'], '')),
+  };
+  const assignedRm = resolvePersonIdentity(
+    appData?.assignedRm
+      || appData?.AssignedRm
+      || appData?.relationshipManager
+      || appData?.RelationshipManager,
+  );
+  const assignedRmFromApplication = {
+    name: nonNumericIdentityName(firstNonEmptyAcross(
+      [appData, appData?.customer, appData?.Customer, appData?.raw?.customer, appData?.raw?.Customer],
+      ['rmName', 'RmName', 'RMName'],
+      '',
+    )),
+    code: nonNumericIdentityCode(firstNonEmptyAcross(
+      [appData, appData?.customer, appData?.Customer, appData?.raw?.customer, appData?.raw?.Customer],
+      ['rmCode', 'RmCode', 'RMCode', 'employeeCode', 'EmployeeCode'],
+      '',
+    )),
+  };
+
+  const recordedName = recordedVerifier.name || explicitRecordedVerifier.name;
+  const recordedCode = recordedVerifier.code || explicitRecordedVerifier.code;
+  const name = recordedName || assignedRm.name || assignedRmFromApplication.name;
+  const code = recordedCode || assignedRm.code || assignedRmFromApplication.code;
+  return [name, code].filter(Boolean).join(' / ') || 'NA';
 }
 
 function formatDateDisplay(value) {
@@ -65,32 +139,38 @@ async function fetchImageAsDataUrl(imageId) {
 
 function formatFieldAnswerHtml(field, rawValue) {
   const value = String(rawValue ?? '').trim();
+  if (!value) return 'NA';
+
   const inputType = String(field?.inputType || 'TEXT').toUpperCase();
-
-  if (inputType === 'RADIO' && Array.isArray(field?.options) && field.options.length > 0) {
-    if (/^NA$/i.test(value)) {
-      return '<span>NA</span>';
+  let parsedArray = null;
+  if (value.startsWith('[') && value.endsWith(']')) {
+    try {
+      const parsed = JSON.parse(value);
+      if (Array.isArray(parsed)) parsedArray = parsed;
+    } catch {
+      parsedArray = null;
     }
-    return field.options
-      .map((opt) => {
-        const checked = value.toLowerCase() === String(opt).trim().toLowerCase();
-        return `<span style="margin-right:12px;white-space:nowrap;">${checked ? '&#9745;' : '&#9744;'} ${escapeHtml(opt)}</span>`;
-      })
-      .join('');
+  }
+  const isMultiSelect = /MULTI|CHECKBOX/.test(inputType) || Array.isArray(parsedArray);
+  if (isMultiSelect) {
+    let selectedValues = Array.isArray(parsedArray)
+      ? parsedArray
+      : value.split(',').map((item) => item.trim()).filter(Boolean);
+    if (selectedValues.length === 0) selectedValues = [value];
+    const options = Array.isArray(field?.options) ? field.options : [];
+    const labels = selectedValues.map((selected) => {
+      const match = options.find((option) => String(option).trim().toLowerCase() === String(selected).trim().toLowerCase());
+      return match || selected;
+    });
+    return escapeHtml(labels.join(', '));
   }
 
-  if (inputType === 'YES_NO') {
-    if (/^NA$/i.test(value)) {
-      return '<span>NA</span>';
-    }
-    const isYes = /^Yes(\s*:|$)/i.test(value);
-    const isNo = /^No$/i.test(value);
-    const detail = /^Yes\s*:/i.test(value) ? value.replace(/^Yes\s*:\s*/i, '').trim() : '';
-    const yesText = detail ? `Yes: ${escapeHtml(detail)}` : 'Yes';
-    return `<span style="margin-right:14px;">${isYes ? '&#9745;' : '&#9744;'} ${yesText}</span><span>${isNo ? '&#9745;' : '&#9744;'} No</span>`;
+  if (Array.isArray(field?.options) && field.options.length > 0) {
+    const match = field.options.find((option) => String(option).trim().toLowerCase() === value.toLowerCase());
+    return escapeHtml(match || value);
   }
 
-  return escapeHtml(value || 'NA');
+  return escapeHtml(value);
 }
 
 function buildReportTitle(verification) {
@@ -103,7 +183,7 @@ function buildVisitDetailRows(verification, appData) {
   const isResidence = /res|residence/.test(typeKey);
   const isProperty = /prop|property/.test(typeKey);
 
-  const appNo = firstNonEmpty(appData, ['applicationNumber', 'ApplicationNumber', 'applicationId', 'ApplicationId'], 'NA');
+  const appNo = resolveCustomerCode(appData) || 'NA';
   const applicantName = firstNonEmpty(appData, ['applicantName', 'ApplicantName', 'customerName', 'CustomerName', 'fullName', 'FullName'], '');
   const mobile = firstNonEmpty(appData, ['mobileNumber', 'MobileNumber', 'mobile', 'Mobile', 'phone', 'Phone'], '');
   const applicantAndMobile = [applicantName, mobile].filter(Boolean).join(' / ') || 'NA';
@@ -161,15 +241,15 @@ function renderKeyValueTable(sectionTitle, rows) {
   const rowsHtml = rows
     .map(([label, htmlValue]) => `
       <tr>
-        <td style="width:42%;padding:5px 8px;border:1px solid #cbd5e1;background:#f8fafc;font-weight:600;color:#1e293b;vertical-align:top;">${escapeHtml(label)}</td>
-        <td style="width:58%;padding:5px 8px;border:1px solid #cbd5e1;color:#0f172a;vertical-align:top;word-break:break-word;">${htmlValue}</td>
+        <td style="width:42%;padding:5px 8px;border:1px solid #E4EDE7;background:#F4F7F5;font-weight:600;color:#1A2320;vertical-align:top;">${escapeHtml(label)}</td>
+        <td style="width:58%;padding:5px 8px;border:1px solid #E4EDE7;color:#1A2320;vertical-align:top;word-break:break-word;">${htmlValue}</td>
       </tr>
     `)
     .join('');
 
   return `
     <div style="margin-bottom:12px;">
-      <div style="font-size:12px;font-weight:700;color:#0f172a;background:#e2e8f0;padding:5px 8px;border:1px solid #cbd5e1;border-bottom:none;">
+      <div style="font-size:12px;font-weight:700;color:#FFFFFF;background:#0F7A4C;padding:5px 8px;border:1px solid #E4EDE7;border-bottom:none;">
         ${escapeHtml(sectionTitle)}
       </div>
       <table style="width:100%;border-collapse:collapse;font-size:11px;line-height:1.4;">
@@ -195,7 +275,7 @@ export async function generateFieldVerificationPdf({
     ? 'All points are mandatory. Write NA if not applicable. This visit does not replace legal and technical valuation.'
     : 'All points are mandatory. Write NA if not applicable.';
 
-  const appNo = firstNonEmpty(appData, ['applicationNumber', 'ApplicationNumber', 'applicationId', 'ApplicationId'], 'NA');
+  const appNo = resolveCustomerCode(appData) || 'NA';
 
   // Fetch all image data URLs in parallel
   const images = verification.images || [];
@@ -224,7 +304,7 @@ export async function generateFieldVerificationPdf({
       ]);
 
   // Build Result rows
-  const rmName = formatActorName(verification.verifiedBy) || 'NA';
+  const rmName = resolveRmIdentity(verification, appData);
   const signedDate = formatDateDisplay(verification.verifiedOn) || '';
   const resultRows = [
     ['FI status', escapeHtml(verification.fiStatus || 'NA')],
@@ -260,16 +340,16 @@ export async function generateFieldVerificationPdf({
 
   const photoGridHtml = photoCells
     .map((cell) => `
-      <div style="border:1px solid #cbd5e1;border-radius:4px;overflow:hidden;display:flex;flex-direction:column;background:#ffffff;">
-        <div style="background:#f1f5f9;padding:5px 8px;font-size:11px;font-weight:700;color:#0f172a;border-bottom:1px solid #cbd5e1;">
+      <div style="border:1px solid #E4EDE7;border-radius:4px;overflow:hidden;display:flex;flex-direction:column;background:#ffffff;">
+        <div style="background:#EAF5EE;padding:5px 8px;font-size:11px;font-weight:700;color:#1A2320;border-bottom:1px solid #E4EDE7;">
           ${escapeHtml(cell.label)}
         </div>
-        <div style="height:225px;display:flex;align-items:center;justify-content:center;background:#f8fafc;padding:4px;">
+          <div style="height:225px;display:flex;align-items:center;justify-content:center;background:#FFFFFF;padding:4px;">
           ${cell.dataUrl
             ? `<img src="${cell.dataUrl}" alt="${escapeHtml(cell.label)}" style="max-width:100%;max-height:100%;object-fit:contain;display:block;" />`
-            : `<span style="font-size:11px;color:#94a3b8;">No photo uploaded</span>`}
+            : `<span style="font-size:11px;color:#1A2320;">No photo uploaded</span>`}
         </div>
-        ${cell.caption ? `<div style="padding:3px 6px;font-size:9px;color:#475569;border-top:1px solid #e2e8f0;background:#ffffff;">${escapeHtml(cell.caption)}</div>` : ''}
+        ${cell.caption ? `<div style="padding:3px 6px;font-size:9px;color:#1A2320;border-top:1px solid #E4EDE7;background:#FFFFFF;">${escapeHtml(cell.caption)}</div>` : ''}
       </div>
     `)
     .join('');
@@ -282,7 +362,7 @@ export async function generateFieldVerificationPdf({
   host.style.width = '794px';
   host.style.background = '#ffffff';
   host.style.fontFamily = 'Arial, Helvetica, sans-serif';
-  host.style.color = '#0f172a';
+  host.style.color = '#1A2320';
 
   const page1 = document.createElement('div');
   page1.style.width = '794px';
@@ -296,8 +376,8 @@ export async function generateFieldVerificationPdf({
   page1.innerHTML = `
     <div>
       <div style="border-bottom:2px solid #0f7a4c;padding-bottom:8px;margin-bottom:12px;">
-        <div style="font-size:18px;font-weight:700;color:#0f172a;">${escapeHtml(title)}</div>
-        <div style="font-size:10px;color:#475569;margin-top:3px;">${escapeHtml(subtitle)}</div>
+        <div style="font-size:18px;font-weight:700;color:#1A2320;">${escapeHtml(title)}</div>
+        <div style="font-size:10px;color:#1A2320;margin-top:3px;">${escapeHtml(subtitle)}</div>
       </div>
       ${renderKeyValueTable('Visit details', visitRows)}
       ${questionRows.length > 0 ? renderKeyValueTable('Verification', questionRows) : ''}
@@ -318,8 +398,8 @@ export async function generateFieldVerificationPdf({
   page2.innerHTML = `
     <div>
       <div style="border-bottom:2px solid #0f7a4c;padding-bottom:8px;margin-bottom:12px;">
-        <div style="font-size:16px;font-weight:700;color:#0f172a;">${escapeHtml(title)}: Photos (date and GPS stamped)</div>
-        <div style="font-size:11px;color:#334155;margin-top:4px;"><strong>Application / Lead No.:</strong> ${escapeHtml(appNo)}</div>
+        <div style="font-size:16px;font-weight:700;color:#1A2320;">${escapeHtml(title)}: Photos (date and GPS stamped)</div>
+        <div style="font-size:11px;color:#1A2320;margin-top:4px;"><strong>Application / Lead No.:</strong> ${escapeHtml(appNo)}</div>
       </div>
       <div style="display:grid;grid-template-columns:repeat(2, minmax(0, 1fr));gap:12px;">
         ${photoGridHtml || '<div style="font-size:11px;color:#64748b;">No photos available.</div>'}

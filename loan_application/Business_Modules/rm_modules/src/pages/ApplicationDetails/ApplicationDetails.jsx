@@ -24,7 +24,7 @@ import Button from '../../components/Button/Button';
 import Select from '../../components/Select/Select';
 import StatusBadge from '../../components/StatusBadge/StatusBadge';
 import ErrorPopup from '../../components/ErrorPopup/ErrorPopup';
-import { ROUTES, buildApplicationRoute } from '../../config/routeConfig';
+import { ROUTES } from '../../config/routeConfig';
 import { APPLICATION_WIZARD_STEPS, getWizardActiveStepByPath } from '../../config/applicationWizard';
 import {
   invalidateInitialProductEditState,
@@ -35,6 +35,7 @@ import {
   useApplicationEditState,
   useInitialProductEditState,
 } from '../../state/ApplicationDraftContext';
+import { useApplicationWizard } from '../../state/ApplicationWizardContext';
 import { usePermissions } from '../../../../../Core/src/auth/permissions';
 import { APPLICATION_LOCKED_CODE } from '../../../../../Core/src/auth/authEvents';
 import { formatDateTimeSeconds as formatDateTime } from '../../utils/dateHelper';
@@ -151,6 +152,7 @@ function validateApplication(record = {}, requiresVariation = false, isRmSourced
 
 export default function ApplicationDetails() {
   const { applicationId: routeAppId } = useParams();
+  const wizard = useApplicationWizard();
   const location = useLocation();
   const navigate = useNavigate();
   const [searchParams] = useSearchParams();
@@ -867,7 +869,12 @@ export default function ApplicationDetails() {
     return () => { isMounted = false; };
   }, [appData.loanProduct]);
 
-  const activeStep = useMemo(() => getWizardActiveStepByPath(location.pathname, APPLICATION_WIZARD_STEPS), [location.pathname]);
+  const staticActiveStep = useMemo(() => getWizardActiveStepByPath(location.pathname, APPLICATION_WIZARD_STEPS), [location.pathname]);
+  const activeStep = wizard.isApplicationWizard ? wizard.activeStep : staticActiveStep;
+  const kycWizardStep = wizard.getStep('kyc-documents')
+    || APPLICATION_WIZARD_STEPS.find((step) => step.id === 'kyc-documents');
+  const applicationDetailsWizardStep = wizard.getStep('application-details')
+    || APPLICATION_WIZARD_STEPS.find((step) => step.id === 'application-details');
 
   const handleLoanTypeChange = (newLoanTypeId) => {
     const finalTypeId = newLoanTypeId !== null && newLoanTypeId !== undefined ? String(newLoanTypeId) : '';
@@ -965,7 +972,7 @@ export default function ApplicationDetails() {
 
   const handleProceed = async () => {
     if (isViewMode) {
-      navigate(buildApplicationRoute(ROUTES.KYC_DOCUMENTS, appId, resolvedProductDetailsId, { mode: 'view' }), {
+          navigate(wizard.buildStepPath(kycWizardStep, { productId: resolvedProductDetailsId, mode: 'view' }), {
         state: location.state,
       });
       return;
@@ -1406,7 +1413,7 @@ export default function ApplicationDetails() {
         saveApplication(appId, { applicationProductDetailsId: Number(createdProductId), productAbsenceConfirmed: false });
         const productEditState = await revalidateApplicationEditState(appId, createdProductId);
         if (productEditState.loading || productEditState.error) {
-          navigate(buildApplicationRoute(ROUTES.APPLICATION_DETAILS, appId, createdProductId), {
+          navigate(wizard.buildStepPath(applicationDetailsWizardStep, { productId: createdProductId }), {
             replace: true,
             state: location.state,
           });
@@ -1417,7 +1424,7 @@ export default function ApplicationDetails() {
           });
           return;
         }
-        navigate(buildApplicationRoute(ROUTES.KYC_DOCUMENTS, appId, createdProductId), {
+        navigate(wizard.buildStepPath(kycWizardStep, { productId: createdProductId }), {
           state: location.state,
         });
         return;
@@ -1427,7 +1434,7 @@ export default function ApplicationDetails() {
       saveApplication(appId, { 
         applicationProductDetailsId: savedProductDetailsId
       });
-      navigate(buildApplicationRoute(ROUTES.KYC_DOCUMENTS, appId, savedProductDetailsId || ''), {
+      navigate(wizard.buildStepPath(kycWizardStep, { productId: savedProductDetailsId || '' }), {
         state: location.state,
       });
     } catch (error) {
@@ -1505,7 +1512,7 @@ export default function ApplicationDetails() {
               <div>
                 <div className="ad-title-row">
                   <h1 className="ad-page-title">Application & Product Details</h1>
-                  <span className="ad-step-badge">Step {activeStep} of {APPLICATION_WIZARD_STEPS.length}</span>
+                <span className="ad-step-badge">Step {activeStep} of {wizard.steps.length}</span>
                 </div>
               </div>
             </div>

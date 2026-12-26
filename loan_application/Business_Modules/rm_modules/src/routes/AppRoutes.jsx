@@ -9,6 +9,7 @@ import { LOGIN_PATH, navigation } from '../../../../Core/src/auth/authEvents';
 import Dashboard from '../pages/Dashboard/Dashboard';
 import { ApplicationDraftProvider } from '../state/ApplicationDraftContext';
 import RmWorkflowGuard from '../components/RmWorkflowGuard/RmWorkflowGuard';
+import { ApplicationWizardProvider, useApplicationWizard } from '../state/ApplicationWizardContext';
 
 const NewApplications = lazy(() => import('../pages/NewApplications/NewApplications'));
 const ApplicationDetails = lazy(() => import('../pages/ApplicationDetails/ApplicationDetails'));
@@ -35,10 +36,14 @@ const PageLoading = () => <div role="status" aria-live="polite">Loading…</div>
 
 function LayoutWrapper({ children, title, subtitle }) {
   const navigate = useNavigate();
+  const wizard = useApplicationWizard();
+  const resolvedSubtitle = subtitle?.startsWith('Step ') && wizard.isApplicationWizard
+    ? `Step ${wizard.activeStep} of ${wizard.steps.length}`
+    : subtitle;
   return (
     <MainLayout
       title={title}
-      subtitle={subtitle}
+      subtitle={resolvedSubtitle}
       onUserMenuClick={() => navigate(ROUTES.PROFILE)}
       onNotificationsClick={() => {}}
     >
@@ -62,7 +67,9 @@ function PersistentRmLayout() {
       onNotificationsClick={() => {}}
     >
       <MainLayoutMetadataContext.Provider value={setMetadata}>
-        <Outlet />
+        <ApplicationWizardProvider>
+          <Outlet />
+        </ApplicationWizardProvider>
       </MainLayoutMetadataContext.Provider>
     </MainLayout>
   );

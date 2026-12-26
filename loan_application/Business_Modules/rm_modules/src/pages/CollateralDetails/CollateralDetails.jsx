@@ -15,6 +15,7 @@ import {
   isApplicationEditAllowed,
   getApplicationEditDeniedMessage,
 } from '../../state/ApplicationDraftContext';
+import { useApplicationWizard } from '../../state/ApplicationWizardContext';
 import WizardSectionLayout from '../../components/WizardSectionLayout/WizardSectionLayout';
 import ErrorPopup from '../../components/ErrorPopup/ErrorPopup';
 import { buildSectionUpdate, getSectionState } from '../applicationWizard/flowUtils';
@@ -258,7 +259,8 @@ export default function CollateralDetails() {
   const [searchParams] = useSearchParams();
   const isViewMode = searchParams.get('mode') === 'view';
   const appId = applicationId;
-  const { getApplication, ensureApplication, saveApplication, loadApplicationFromBackend } = useApplicationDraftStore();
+  const { applications, getApplication, ensureApplication, saveApplication, loadApplicationFromBackend } = useApplicationDraftStore();
+  const wizard = useApplicationWizard();
   const [form, setForm] = useState(() => {
     const app = getApplication(appId);
     if (!app || !app._isHydrated) return createCleanCollateralState();
@@ -271,13 +273,14 @@ export default function CollateralDetails() {
   const [mastersError, setMastersError] = useState(null);
   const [propertyOptions, setPropertyOptions] = useState([]);
   const [usageOptions, setUsageOptions] = useState([]);
-  const [collateralMasterList, setCollateralMasterList] = useState([]);
+  const requestedProductDetailsId = searchParams.get('applicationProductDetailsId') || '';
 
-  const lastAppIdRef = useRef(appId);
+  const lastAppKeyRef = useRef(`${appId}:${requestedProductDetailsId}`);
 
   useEffect(() => {
-    if (lastAppIdRef.current !== appId) {
-      lastAppIdRef.current = appId;
+    const nextAppKey = `${appId}:${requestedProductDetailsId}`;
+    if (lastAppKeyRef.current !== nextAppKey) {
+      lastAppKeyRef.current = nextAppKey;
       hydratedAppIdRef.current = null;
       setForm(createCleanCollateralState());
       setErrors({});
@@ -292,10 +295,9 @@ export default function CollateralDetails() {
     const baseUrl = API_BASE_URL;
 
     try {
-      const [propRes, usageRes, collateralRes] = await Promise.allSettled([
+      const [propRes, usageRes] = await Promise.allSettled([
         apiFetch(`${baseUrl}/PropertyMaster`),
         apiFetch(`${baseUrl}/PropertyUsageMaster`),
-        apiFetch(`${baseUrl}/LoanProductCollateralMaster`),
       ]);
 
       let hasMasterError = false;
@@ -334,16 +336,6 @@ export default function CollateralDetails() {
         hasMasterError = true;
       }
 
-      // 3. Process LoanProductCollateralMaster
-      if (collateralRes.status === 'fulfilled' && collateralRes.value.ok) {
-        const data = await collateralRes.value.json();
-        const list = Array.isArray(data) ? data : (data?.value ?? data?.data ?? data?.result ?? []);
-        setCollateralMasterList(list);
-      } else {
-        console.error('Failed to load LoanProductCollateralMaster:', collateralRes);
-        hasMasterError = true;
-      }
-
       if (hasMasterError) {
         setMastersError('Could not load some master configurations. Click Retry to reload.');
       }
@@ -366,7 +358,8 @@ export default function CollateralDetails() {
   }, [appId, ensureApplication]);
 
   useEffect(() => {
-    if (hydratedAppIdRef.current === appId) return;
+    const hydrationKey = `${appId}:${requestedProductDetailsId}`;
+    if (hydratedAppIdRef.current === hydrationKey) return;
     let active = true;
 
     async function loadApplicationCollateralData() {
@@ -377,33 +370,22 @@ export default function CollateralDetails() {
 
       try {
         // 1. First trigger backend hydration from draft store
-        const hydratedApp = await loadApplicationFromBackend(appId);
+        const hydratedApp = await loadApplicationFromBackend(appId, false, requestedProductDetailsId || null);
 
         // 2. Fetch direct collateral details & product details from backend
         let fetchedCollaterals = [];
         try {
-          const [colRes, prodRes] = await Promise.allSettled([
+          const [colRes] = await Promise.allSettled([
             apiFetch(`${baseUrl}/ApplicationCollateralDetails`),
-            apiFetch(`${baseUrl}/ApplicationProductDetails/my`),
           ]);
 
           if (colRes.status === 'fulfilled' && colRes.value.ok) {
             const rawCol = await colRes.value.json();
             const colList = Array.isArray(rawCol) ? rawCol : (rawCol?.value ?? rawCol?.data ?? []);
 
-            const prodList = prodRes.status === 'fulfilled' && prodRes.value.ok
-              ? await prodRes.value.json().then((p) => (Array.isArray(p) ? p : (p?.value ?? p?.data ?? [])))
-              : [];
-
-            const matchedProduct = prodList.find(
-              (p) =>
-                String(p.agentCustomerId ?? p.AgentCustomerId) === String(appId) ||
-                String(p.agentCustomerId ?? p.AgentCustomerId) === String(hydratedApp?.agentCustomerId)
-            );
-            const targetProdId =
-              matchedProduct?.applicationProductDetailsId ??
-              matchedProduct?.ApplicationProductDetailsId ??
-              hydratedApp?.applicationProductDetailsId;
+            const targetProdId = requestedProductDetailsId
+              || hydratedApp?.applicationProductDetailsId
+              || hydratedApp?.ApplicationProductDetailsId;
 
             if (targetProdId) {
               fetchedCollaterals = colList.filter(
@@ -418,7 +400,7 @@ export default function CollateralDetails() {
         }
 
         if (!active) return;
-        hydratedAppIdRef.current = appId;
+        hydratedAppIdRef.current = hydrationKey;
 
         // 3. Map into state
         if (fetchedCollaterals.length > 0) {
@@ -470,9 +452,9 @@ export default function CollateralDetails() {
     return () => {
       active = false;
     };
-  }, [appId, getApplication, loadApplicationFromBackend, saveApplication]);
+  }, [appId, getApplication, loadApplicationFromBackend, requestedProductDetailsId, saveApplication]);
 
-  const appData = useMemo(() => getApplication(appId), [getApplication, appId]);
+  const appData = useMemo(() => getApplication(appId), [applications, getApplication, appId]);
   const ArrowLeftIcon = iconMap['ArrowLeft'];
   const InfoIcon = iconMap['Info'];
   const applicationEditState = useApplicationEditState(
@@ -486,37 +468,8 @@ export default function CollateralDetails() {
   );
   const applicationEditAllowed = isApplicationEditAllowed(applicationEditState);
 
-  // Dynamically resolve selected loan product ID from Step 1 application data
-  const selectedProductId = appData?.loanProduct ?? appData?.loanProductId ?? appData?.LoanProductId ?? '';
-
-  // Match selected loan product with LoanProductCollateralMaster configuration
-  const matchedCollateral = useMemo(() => {
-    if (!selectedProductId || !collateralMasterList.length) return null;
-    return collateralMasterList.find((item) => {
-      const pId = item.loanProductId ?? item.LoanProductId;
-      if (pId != null && String(pId) === String(selectedProductId)) {
-        return true;
-      }
-      // Fallback matching by product name if loanProduct was stored as name/code
-      const pName = String(item.productName || item.ProductName || '').trim().toLowerCase();
-      if (typeof selectedProductId === 'string' && selectedProductId.trim()) {
-        const target = selectedProductId.trim().toLowerCase();
-        if (pName === target) return true;
-      }
-      return false;
-    });
-  }, [selectedProductId, collateralMasterList]);
-
-  // Determine if collateral is required for this product
-  const collateralRequired = useMemo(() => {
-    if (!matchedCollateral) return false;
-    const val =
-      matchedCollateral.isCollateralRequired ??
-      matchedCollateral.IsCollateralRequired ??
-      matchedCollateral.collateralRequired ??
-      matchedCollateral.CollateralRequired;
-    return val === true || val === 'true' || val === 1;
-  }, [matchedCollateral]);
+  const collateralRequired = wizard.applicability.state === 'resolved'
+    && wizard.applicability.collateral?.isCollateralRequired === true;
 
   const updateField = (scope, field, value) => {
     const nextForm = {
@@ -548,18 +501,19 @@ export default function CollateralDetails() {
   };
 
   const handleContinue = async () => {
-    const selectedProductId =
-      appData?.applicationProductDetailsId ??
-      appData?.ApplicationProductDetailsId ??
-      '';
-
     if (isViewMode) {
-      navigate(buildApplicationRoute(
-        ROUTES.FIELD_VERIFICATION_FOR_APPLICATION,
-        appId,
-        selectedProductId,
-        { mode: 'view', flow: 'wizard' },
-      ));
+      const nextStep = wizard.getNextStep('collateral');
+      if (!nextStep) return;
+      navigate(wizard.buildStepPath(nextStep, { mode: 'view', flow: 'wizard' }));
+      return;
+    }
+    const nextStep = wizard.getNextStep('collateral');
+    if (!nextStep) {
+      setErrorPopup({
+        title: 'Application configuration is still loading',
+        message: wizard.applicability.errors?.[0]?.message || 'Applicable wizard sections could not be confirmed. Please retry and try again.',
+        variant: 'error',
+      });
       return;
     }
     if (!applicationEditAllowed) {
@@ -596,7 +550,10 @@ export default function CollateralDetails() {
     }
 
     const baseUrl = API_BASE_URL;
-    const prodId = appData.applicationProductDetailsId;
+    const prodId = requestedProductDetailsId
+      || appData?.applicationProductDetailsId
+      || appData?.ApplicationProductDetailsId
+      || '';
     const token = getAccessToken();
     const authHeaders = { 'Content-Type': 'application/json' };
     if (token) authHeaders['Authorization'] = `Bearer ${token}`;
@@ -718,30 +675,16 @@ export default function CollateralDetails() {
 
     const currentAppData = getApplication(appId) || appData;
     saveApplication(appId, buildSectionUpdate(currentAppData, 'collateral', form));
-    const effectiveProductId =
-      currentAppData?.applicationProductDetailsId ??
-      currentAppData?.ApplicationProductDetailsId ??
-      selectedProductId;
-    navigate(buildApplicationRoute(
-      ROUTES.FIELD_VERIFICATION_FOR_APPLICATION,
-      appId,
-      effectiveProductId,
-      { flow: 'wizard' },
-    ), {
+    navigate(wizard.buildStepPath(nextStep, { flow: 'wizard' }), {
       state: {
-        returnTo: buildApplicationRoute(ROUTES.COLLATERAL, appId, effectiveProductId, { flow: 'wizard' }),
+        returnTo: wizard.buildStepPath({ id: 'collateral', route: ROUTES.COLLATERAL }, { flow: 'wizard' }),
       },
     });
   };
 
   const handleBack = () => {
-    const productId = appData?.applicationProductDetailsId ?? appData?.ApplicationProductDetailsId ?? '';
-    navigate(buildApplicationRoute(
-      ROUTES.REFERENCES,
-      appId,
-      productId,
-      { mode: isViewMode ? 'view' : '', flow: 'wizard' },
-    ));
+    const previousStep = wizard.getPreviousStep('collateral');
+    if (previousStep) navigate(wizard.buildStepPath(previousStep, { mode: isViewMode ? 'view' : '', flow: 'wizard' }));
   };
 
   return (
@@ -765,12 +708,7 @@ export default function CollateralDetails() {
       continueLabel={isViewMode ? 'Next' : 'Save & Continue'}
       onBack={handleBack}
       onContinue={handleContinue}
-      onStepClick={(step) => navigate(buildApplicationRoute(
-        step.route,
-        appId,
-        appData?.applicationProductDetailsId ?? appData?.ApplicationProductDetailsId ?? '',
-        { mode: isViewMode ? 'view' : '', flow: 'wizard' },
-      ))}
+      onStepClick={(step) => navigate(wizard.buildStepPath(step, { mode: isViewMode ? 'view' : '', flow: 'wizard' }))}
       headerAction={
         <Button
           variant="secondary"
@@ -810,7 +748,14 @@ export default function CollateralDetails() {
         </div>
       )}
 
-      {isLoadingMasters && !mastersError ? (
+      {wizard.applicability.state !== 'resolved' ? (
+        <div className={`aw-inline-alert ${wizard.applicability.state === 'loading' || wizard.applicability.state === 'awaiting-product' ? 'aw-inline-alert--blue' : 'aw-inline-alert--amber'}`}>
+          {InfoIcon && <InfoIcon size={14} />}
+          <span>{wizard.applicability.state === 'loading'
+            ? 'Loading authoritative application applicability…'
+            : (wizard.applicability.errors?.[0]?.message || 'Application applicability could not be confirmed.')}</span>
+        </div>
+      ) : isLoadingMasters && !mastersError ? (
         <div className="aw-inline-alert aw-inline-alert--blue" style={{ display: 'flex', alignItems: 'center', gap: '8px' }}>
           {InfoIcon && <InfoIcon size={14} />}
           <span>Loading collateral requirements and active master records...</span>
@@ -818,14 +763,14 @@ export default function CollateralDetails() {
       ) : !collateralRequired ? (
         <div className="aw-inline-alert aw-inline-alert--amber">
           {InfoIcon && <InfoIcon size={14} />}
-          <span>Collateral details are not applicable for this loan product.</span>
+          <span>Redirecting to the next applicable wizard section…</span>
         </div>
       ) : (
         <>
           <div className="aw-inline-alert aw-inline-alert--green">
             {InfoIcon && <InfoIcon size={14} />}
             <span>
-              Collateral details are required for this loan product{matchedCollateral?.productName ? ` (${matchedCollateral.productName})` : ''}.
+              Collateral details are required for this loan product{wizard.applicability.classification?.loanProductName ? ` (${wizard.applicability.classification.loanProductName})` : ''}.
             </span>
           </div>
           <fieldset disabled={isViewMode || !applicationEditAllowed} style={{ border: 'none', padding: 0, margin: 0 }}>

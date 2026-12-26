@@ -159,6 +159,17 @@ const fieldVerificationService = {
     document.body.removeChild(link);
     setTimeout(() => URL.revokeObjectURL(url), 1000);
   },
+
+  async getFiReportPdfBlob(documentId, { signal } = {}) {
+    const response = await apiFetch(`${API_BASE}/ApplicationDocuments/${encoded(documentId)}/download`, { signal });
+    if (!response.ok) {
+      const text = await response.text().catch(() => '');
+      throw new Error(text || `Unable to load FI Report PDF (${response.status})`);
+    }
+    const blob = await response.blob();
+    if (!blob.size) throw new Error('The stored FI Report PDF is empty.');
+    return { blob, contentType: response.headers.get('content-type') || blob.type || 'application/pdf' };
+  },
 };
 
 export function isFieldVerificationNotFound(error) {

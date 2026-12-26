@@ -14,6 +14,7 @@ import {
   isApplicationEditAllowed,
   getApplicationEditDeniedMessage,
 } from '../../state/ApplicationDraftContext';
+import { useApplicationWizard } from '../../state/ApplicationWizardContext';
 import WizardSectionLayout from '../../components/WizardSectionLayout/WizardSectionLayout';
 import Modal from '../../components/Modal/Modal';
 import CustomerProofButton from '../../components/CustomerProofViewer/CustomerProofButton';
@@ -718,6 +719,8 @@ export default function BankExistingLoans() {
   const isViewMode = searchParams.get('mode') === 'view';
   const appId = applicationId;
   const { getApplication, ensureApplication, saveApplication, loadApplicationFromBackend } = useApplicationDraftStore();
+  const wizard = useApplicationWizard();
+  const nextWizardStep = wizard.getNextStep('bank-existing-loans');
   const [form, setForm] = useState(() => buildBankState(getApplication(appId)));
   const [errors, setErrors] = useState({});
   const [errorPopup, setErrorPopup] = useState(null);
@@ -1657,8 +1660,9 @@ export default function BankExistingLoans() {
   };
 
   const handleContinue = async () => {
+    if (!nextWizardStep) return;
     if (isViewMode) {
-      navigate(`${ROUTES.REFERENCES.replace(':applicationId', appId)}?mode=view`);
+      navigate(wizard.buildStepPath(nextWizardStep, { mode: 'view' }));
       return;
     }
     if (!ensureApplicationEditAllowed()) return;
@@ -1951,7 +1955,7 @@ export default function BankExistingLoans() {
       };
 
       saveApplication(appId, buildSectionUpdate(appData, 'bankExistingLoans', finalForm));
-      navigate(ROUTES.REFERENCES.replace(':applicationId', appId));
+      navigate(wizard.buildStepPath(nextWizardStep));
     } catch (err) {
       console.error('Error saving Bank Details:', err);
       setErrorPopup({
@@ -1963,7 +1967,8 @@ export default function BankExistingLoans() {
   };
 
   const handleBack = () => {
-    navigate(isViewMode ? `${ROUTES.EMPLOYMENT_INCOME.replace(':applicationId', appId)}?mode=view` : ROUTES.EMPLOYMENT_INCOME.replace(':applicationId', appId));
+    const previousWizardStep = wizard.getPreviousStep('bank-existing-loans');
+    if (previousWizardStep) navigate(wizard.buildStepPath(previousWizardStep, { mode: isViewMode ? 'view' : '' }));
   };
 
   return (
@@ -1987,7 +1992,7 @@ export default function BankExistingLoans() {
         continueLabel={isViewMode ? 'Next' : 'Save & Continue'}
         onBack={handleBack}
         onContinue={handleContinue}
-        onStepClick={(step) => navigate(isViewMode ? `${step.route.replace(':applicationId', appId)}?mode=view` : step.route.replace(':applicationId', appId))}
+      onStepClick={(step) => navigate(wizard.buildStepPath(step, { mode: isViewMode ? 'view' : '' }))}
         headerAction={
           <Button
             variant="secondary"

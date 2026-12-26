@@ -11,6 +11,7 @@ import {
 } from '../../utils/rmWorkflowEligibility';
 import { isRmDownstreamStatus } from '../../utils/rmWorkflowStatus';
 import { ROUTES } from '../../config/routeConfig';
+import { useApplicationWizard } from '../../state/ApplicationWizardContext';
 import './RmWorkflowGuard.css';
 
 export default function RmWorkflowGuard({ children, allowDownstreamReadOnly = false }) {
@@ -20,6 +21,7 @@ export default function RmWorkflowGuard({ children, allowDownstreamReadOnly = fa
   const isViewMode = searchParams.get('mode') === 'view';
   const requestKey = `${applicationId || ''}:${isViewMode ? 'view' : 'edit'}`;
   const { can } = usePermissions();
+  const wizard = useApplicationWizard();
   const hasApplicationViewPermission = can('APPLICATIONS.VIEW') || can('APPLICATIONS.EDIT');
   const [state, setState] = useState({ key: '', loading: true, allowed: false, forceView: false, reason: '' });
 
@@ -84,6 +86,39 @@ export default function RmWorkflowGuard({ children, allowDownstreamReadOnly = fa
         Checking application workflow access…
       </div>
     );
+  }
+
+  if (wizard.isApplicationWizard && wizard.optionalStepId) {
+    if (wizard.applicability.state === 'loading' || wizard.applicability.state === 'awaiting-product') {
+      return (
+        <div className="rm-workflow-guard" role="status">
+          Resolving application applicability…
+        </div>
+      );
+    }
+
+    if (wizard.applicability.state !== 'resolved') {
+      return (
+        <div className="rm-workflow-guard rm-workflow-guard--blocked" role="alert">
+          <h2>Application configuration could not be confirmed</h2>
+          <p>{wizard.applicability.errors?.[0]?.message || 'The applicable wizard sections could not be resolved safely.'}</p>
+          <button type="button" onClick={wizard.retry}>Retry</button>
+        </div>
+      );
+    }
+
+    if (!wizard.isOptionalStepApplicable) {
+      const fallbackStep = wizard.getFallbackStep(wizard.optionalStepId);
+      if (fallbackStep) {
+        return (
+          <Navigate
+            to={wizard.buildStepPath(fallbackStep)}
+            replace
+            state={{ ...(location.state || {}), workflowGuardMessage: 'This wizard section is not applicable to the selected product.' }}
+          />
+        );
+      }
+    }
   }
 
   if (!state.allowed) {

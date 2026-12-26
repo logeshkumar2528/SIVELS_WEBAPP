@@ -15,6 +15,7 @@ import {
   isApplicationEditAllowed,
   getApplicationEditDeniedMessage,
 } from '../../state/ApplicationDraftContext';
+import { useApplicationWizard } from '../../state/ApplicationWizardContext';
 import WizardSectionLayout from '../../components/WizardSectionLayout/WizardSectionLayout';
 import UploadedDocumentsViewer from '../../components/UploadedDocumentsViewer/UploadedDocumentsViewer';
 import CustomerProofButton from '../../components/CustomerProofViewer/CustomerProofButton';
@@ -218,6 +219,8 @@ export default function AddressDetails() {
   const isViewMode = searchParams.get('mode') === 'view';
   const appId = applicationId;
   const { applications, getApplication, ensureApplication, saveApplication, loadApplicationFromBackend } = useApplicationDraftStore();
+  const wizard = useApplicationWizard();
+  const nextWizardStep = wizard.getNextStep('address-details');
   const hydratedAt = applications?.[appId]?._hydratedAt || 0;
   const [form, setForm] = useState(() => buildAddressState(getApplication(appId)));
   const formRef = useRef(form);
@@ -421,8 +424,9 @@ export default function AddressDetails() {
   };
 
   const handleContinue = async () => {
+    if (!nextWizardStep) return;
     if (isViewMode) {
-      navigate(`${ROUTES.EMPLOYMENT_INCOME.replace(':applicationId', appId)}?mode=view`);
+      navigate(wizard.buildStepPath(nextWizardStep, { mode: 'view' }));
       return;
     }
     if (!applicationEditAllowed) {
@@ -754,7 +758,7 @@ export default function AddressDetails() {
 
       setForm(finalForm);
       saveApplication(appId, buildSectionUpdate(appData, 'addressDetails', finalForm));
-      navigate(ROUTES.EMPLOYMENT_INCOME.replace(':applicationId', appId));
+      navigate(wizard.buildStepPath(nextWizardStep));
     } catch (err) {
       console.error('Error saving Address Details:', err);
       setErrorPopup({
@@ -803,7 +807,8 @@ export default function AddressDetails() {
   };
 
   const handleBack = () => {
-    navigate(isViewMode ? `${ROUTES.PERSONAL_INFORMATION.replace(':applicationId', appId)}?mode=view` : ROUTES.PERSONAL_INFORMATION.replace(':applicationId', appId));
+    const previousWizardStep = wizard.getPreviousStep('address-details');
+    if (previousWizardStep) navigate(wizard.buildStepPath(previousWizardStep, { mode: isViewMode ? 'view' : '' }));
   };
 
   return (
@@ -827,7 +832,7 @@ export default function AddressDetails() {
       continueLabel={isViewMode ? 'Next' : 'Save & Continue'}
       onBack={handleBack}
       onContinue={handleContinue}
-      onStepClick={(step) => navigate(isViewMode ? `${step.route.replace(':applicationId', appId)}?mode=view` : step.route.replace(':applicationId', appId))}
+      onStepClick={(step) => navigate(wizard.buildStepPath(step, { mode: isViewMode ? 'view' : '' }))}
       headerAction={
         <Button
           variant="secondary"
