@@ -5509,7 +5509,10 @@ export default function KycDocuments() {
     const path = ROUTES.GUARANTOR.replace(':applicationId', encodeURIComponent(appId));
     const params = new URLSearchParams();
     if (resolvedProductDetailsId) params.set('applicationProductDetailsId', String(resolvedProductDetailsId));
-    if (mode) params.set('mode', mode);
+    const targetMode = mode || (isViewMode ? 'view' : '');
+    const flow = searchParams.get('flow');
+    if (targetMode) params.set('mode', targetMode);
+    if (flow) params.set('flow', flow);
     return `${path}?${params.toString()}`;
   };
 

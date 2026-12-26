@@ -80,6 +80,7 @@ function DocumentAction({ label, onClick }) {
       className="operations-new-applications-document-button"
       onClick={onClick}
       aria-label={`${label} document`}
+      title={`${label} document`}
     >
       <Eye size={13} aria-hidden="true" />
       {label}
@@ -297,7 +298,7 @@ export default function NewApplications() {
           )}
         </section>
       </div>
-      {document && (document.type === 'all' || document.type === 'verification' ? (
+      {document && (document.type === 'all' || document.type === 'verification' || document.type === 'guarantor' ? (
         <OperationsReadOnlyDocumentViewer application={document.application} mode={document.type} onClose={() => setDocument(null)} />
       ) : (
         <OperationsDocumentViewer application={document.application} type={document.type} onClose={() => setDocument(null)} />

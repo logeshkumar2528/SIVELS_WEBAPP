@@ -956,7 +956,7 @@ export default function CustomerRegistration() {
   const handleSaveAndContinue = async () => {
     if (!nextWizardStep) return;
     if (isViewMode) {
-      navigate(wizard.buildStepPath(nextWizardStep, { mode: 'view' }));
+      navigate(buildStepPath(nextWizardStep, { mode: 'view' }));
       return;
     }
     if (applicationEditState.applicable && (

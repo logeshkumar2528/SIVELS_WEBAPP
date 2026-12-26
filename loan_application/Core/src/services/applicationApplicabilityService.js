@@ -440,7 +440,11 @@ function normalizeVerificationSection(row) {
   const code = normalizeCode(pick(row, 'sectionCode', 'SectionCode', 'code', 'Code'));
   const name = normalizeString(pick(row, 'sectionName', 'SectionName', 'name', 'Name'));
   const sectionType = normalizeCode(pick(row, 'sectionType', 'SectionType'));
-  const stepValue = pick(row, 'displayStepNo', 'DisplayStepNo', 'stepNo', 'StepNo');
+  // Keep the raw master step independent from the derived display number.
+  // `stepNo` identifies the configured workflow section; `displayStepNo`
+  // is only the current product-visible position.
+  const stepValue = pick(row, 'stepNo', 'StepNo');
+  const displayStepValue = pick(row, 'displayStepNo', 'DisplayStepNo');
   const displayOrderValue = pick(row, 'displayOrder', 'DisplayOrder', 'stepNo', 'StepNo');
   const stepNo = positiveId(stepValue);
   const displayOrder = positiveId(displayOrderValue);
@@ -458,7 +462,7 @@ function normalizeVerificationSection(row) {
     sectionType,
     documentTypeCode: normalizeCode(pick(row, 'documentTypeCode', 'DocumentTypeCode')),
     stepNo,
-    displayStepNo: positiveId(pick(row, 'displayStepNo', 'DisplayStepNo')) || stepNo,
+    displayStepNo: positiveId(displayStepValue) || stepNo,
     displayOrder,
     isMandatory: mandatory,
   };

@@ -414,3 +414,39 @@
     max-width: 72vw;
   }
 }
+
+.operations-readonly-documents-guarantor-card {
+  margin-top: 12px;
+}
+
+.operations-readonly-documents-guarantor-card__header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+}
+
+.operations-readonly-documents-guarantor-card__header h3 {
+  margin: 0;
+}
+
+.operations-readonly-documents-guarantor-card .operations-readonly-documents-info-count {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  margin: 8px 0 0;
+}
+
+.operations-readonly-documents-guarantor-card .operations-readonly-documents-info-count button {
+  min-height: 28px;
+  padding: 4px 9px;
+  color: #164b2d;
+  background: #fff;
+  border: 1px solid #b9d4bf;
+  border-radius: 5px;
+  cursor: pointer;
+  font: inherit;
+  font-size: 11px;
+  font-weight: 700;
+}
