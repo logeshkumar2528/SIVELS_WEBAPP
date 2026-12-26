@@ -1,6 +1,6 @@
 import { resolveApiUrl } from '../api/apiConfig';
 import { handleSessionExpired } from './authEvents';
-import { PERMISSIONS_CHANGED_EVENT, storeRoleDetails } from './permissions';
+import { getPermissions, storeRoleDetails } from './permissions';
 import {
   getAccessToken,
   getRefreshToken,
@@ -101,13 +101,18 @@ async function requestNewTokens(refreshToken, context) {
   if (!saveTokens(data, expectedRole || null)) {
     throw new SessionExpiredError();
   }
-  const roleDetailsStored = storeRoleDetails(data);
-  // Token rotation changes the authenticated session even when the refresh
-  // response does not include a permissions array. Mounted workflow pages use
-  // this existing session event to discard in-flight state and rehydrate with
-  // the new token.
-  if (!roleDetailsStored && typeof window !== 'undefined') {
-    window.dispatchEvent(new CustomEvent(PERMISSIONS_CHANGED_EVENT));
+  if (Array.isArray(data?.permissions)) {
+    const currentPermissions = getPermissions();
+    const nextPermissions = data.permissions.map((permission) => String(permission)).sort();
+    const permissionsChanged = currentPermissions === null
+      || currentPermissions.length !== nextPermissions.length
+      || currentPermissions
+        .map((permission) => String(permission))
+        .sort()
+        .some((permission, index) => permission !== nextPermissions[index]);
+    // Token rotation alone is not a permission change. Persist returned role details
+    // without invalidating mounted applicability requests unless the permission set changed.
+    storeRoleDetails(data, { notify: permissionsChanged });
   }
   return data.token;
 }

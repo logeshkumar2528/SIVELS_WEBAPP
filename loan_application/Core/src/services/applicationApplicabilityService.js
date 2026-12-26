@@ -3,7 +3,6 @@ import { apiFetch } from '../api/apiFetch';
 import { getStoredUser } from '../auth/session';
 import { PERMISSIONS_CHANGED_EVENT } from '../auth/permissions';
 import {
-  getAccessToken,
   getTabRole,
   LOGOUT_EVENT_KEY,
   TAB_USER_KEY,
@@ -90,13 +89,38 @@ function sessionFingerprint() {
   const identity = normalizeString(
     pick(user, 'userId', 'UserId', 'id', 'Id', 'staffId', 'StaffId', 'email', 'Email')
   ) || '';
-  const token = getAccessToken() || '';
-  const tokenFingerprint = token ? `${token.length}:${token.slice(-16)}` : 'no-token';
-  return `${role}|${identity}|${getTabRole() || ''}|${tokenFingerprint}`;
+  // Access and refresh tokens rotate during a valid session. They are deliberately not
+  // part of the applicability identity; logout, account switching and role changes still
+  // invalidate through their explicit user/session events and generation checks.
+  return `${role}|${identity}|${getTabRole() || ''}`;
 }
 
 function isCurrentSession(scope, generation) {
   return generation === cacheGeneration && sessionFingerprint() === scope;
+}
+
+function normalizedStoredIdentity(raw) {
+  try {
+    const parsed = raw ? JSON.parse(raw) : null;
+    if (!parsed || typeof parsed !== 'object') return null;
+    const role = normalizeCode(pick(parsed, 'roleCode', 'role', 'roleName')) || '';
+    const identity = normalizeString(
+      pick(parsed, 'userId', 'UserId', 'id', 'Id', 'staffId', 'StaffId', 'email', 'Email')
+    ) || '';
+    const permissions = Array.isArray(parsed.permissions)
+      ? parsed.permissions.map((permission) => String(permission)).sort().join('|')
+      : '';
+    return `${role}|${identity}|${permissions}`;
+  } catch {
+    return null;
+  }
+}
+
+function currentUserStorageChangeRequiresInvalidation(event) {
+  if (event.key !== 'sivels_currentUser') return false;
+  const previous = normalizedStoredIdentity(event.oldValue);
+  const next = normalizedStoredIdentity(event.newValue);
+  return previous === null || next === null || previous !== next;
 }
 
 function trimCache(cache, limit) {
@@ -659,14 +683,19 @@ function attachListeners() {
   window.addEventListener(PERMISSIONS_CHANGED_EVENT, invalidateAll);
   window.addEventListener(LOGOUT_EVENT_KEY, invalidateAll);
   window.addEventListener('storage', (event) => {
+    const tokenRemoved = (
+      event.key === 'authToken'
+      || event.key === 'refreshToken'
+      || event.key?.startsWith('authToken_')
+      || event.key?.startsWith('refreshToken_')
+    ) && event.newValue === null;
     if (
       event.key === null
       || event.key === TAB_USER_KEY
       || event.key === LOGOUT_EVENT_KEY
-      || event.key === 'sivels_currentUser'
+      || currentUserStorageChangeRequiresInvalidation(event)
       || event.key?.startsWith('sivels_session_')
-      || event.key === 'authToken'
-      || event.key === 'refreshToken'
+      || tokenRemoved
     ) {
       invalidateAll();
     }

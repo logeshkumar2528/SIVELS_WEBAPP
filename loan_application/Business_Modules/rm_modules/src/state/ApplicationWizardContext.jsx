@@ -1,4 +1,4 @@
-import { createContext, useCallback, useContext, useEffect, useMemo, useState } from 'react';
+import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState } from 'react';
 import { matchPath, useLocation, useParams, useSearchParams } from 'react-router-dom';
 import {
   APPLICATION_WIZARD_STEPS,
@@ -139,6 +139,7 @@ export function ApplicationWizardProvider({ children }) {
   ].join(':');
   const [retryNonce, setRetryNonce] = useState(0);
   const [applicability, setApplicability] = useState(() => createApplicationApplicabilityLoadingState(identity));
+  const staleRecoveryRef = useRef({ identityKey: '', attempts: 0 });
 
   useEffect(() => {
     let active = true;
@@ -174,6 +175,17 @@ export function ApplicationWizardProvider({ children }) {
     const controller = typeof AbortController !== 'undefined' ? new AbortController() : null;
     resolveApplicationApplicability(identity, { signal: controller?.signal })
       .then((result) => {
+        const staleSessionFailure = result?.state === 'request-failure'
+          && result?.errors?.[0]?.code === 'STALE_APPLICATION_APPLICABILITY_SESSION';
+        if (active && staleSessionFailure) {
+          if (staleRecoveryRef.current.identityKey !== identityKey) {
+            staleRecoveryRef.current = { identityKey, attempts: 1 };
+            setRetryNonce((value) => value + 1);
+            return;
+          }
+        } else if (active) {
+          staleRecoveryRef.current = { identityKey: '', attempts: 0 };
+        }
         if (active) setApplicability(result);
       })
       .catch((error) => {
