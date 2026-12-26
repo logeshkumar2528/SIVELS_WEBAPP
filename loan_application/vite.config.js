@@ -4,6 +4,7 @@ import tailwindcss from '@tailwindcss/vite';
 import fs from 'fs';
 import path from 'path';
 import { fileURLToPath } from 'url';
+import { loanAgreementPlugin } from './scripts/loanAgreementPlugin.mjs';
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 // URL prefix → module folder mapping
 const moduleMap = [
@@ -49,6 +50,7 @@ const multiModulePlugin = () => ({
         url.startsWith('/node_modules') ||
         url.startsWith('/Business_Modules') ||
         url.startsWith('/Core') ||
+        url.startsWith('/operations/api/') ||
         url.match(/\.(js|jsx|ts|tsx|css|png|jpg|jpeg|svg|gif|ico|woff|woff2|ttf|json|map)$/)
       ) {
         return next();
@@ -79,7 +81,7 @@ const multiModulePlugin = () => ({
 });
 
 export default defineConfig({
-  plugins: [react(), tailwindcss(), multiModulePlugin()],
+  plugins: [react(), tailwindcss(), loanAgreementPlugin(), multiModulePlugin()],
   server: {
     port: 5173,
   },
