@@ -22,7 +22,11 @@ function normalizeProductDetailsId(value) {
 
 export async function loadApplicationHeader(applicationId, applicationProductDetailsId = '') {
   const response = await apiFetch(`${API_BASE}/AgentAddCustomer/${encodeURIComponent(applicationId)}`);
-  if (!response.ok) throw new Error(`Failed to load application (${response.status})`);
+  if (!response.ok) {
+    const error = new Error(`Failed to load application (${response.status})`);
+    error.status = response.status;
+    throw error;
+  }
 
   const customer = unwrap(await response.json());
   if (!customer) throw new Error('Application was not found');

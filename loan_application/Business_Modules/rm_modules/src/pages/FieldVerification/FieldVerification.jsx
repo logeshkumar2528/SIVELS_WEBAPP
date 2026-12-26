@@ -45,9 +45,15 @@ export default function FieldVerification() {
   const hasValidProductId = /^\d+$/.test(String(appProdId).trim()) && Number(appProdId) > 0;
   const requiresApplicationSelection = !hasValidApplicationId || !hasValidProductId;
   const { can } = usePermissions();
+  const appData = appId ? getApplication(appId) : null;
   const [hasUnsavedGpsDrafts, setHasUnsavedGpsDrafts] = useState(false);
   const [isLoadingApplication, setIsLoadingApplication] = useState(true);
   const [applicationError, setApplicationError] = useState('');
+  const [fieldVerificationLoadState, setFieldVerificationLoadState] = useState({ loading: true, error: '' });
+
+  const hydratedProductId = appData?.applicationProductDetailsId ?? appData?.ApplicationProductDetailsId;
+  const hasHydratedSelectedProduct = appData?._isHydrated === true
+    && (!appProdId || Number(hydratedProductId) === Number(appProdId));
 
   useEffect(() => {
     let active = true;
@@ -58,34 +64,53 @@ export default function FieldVerification() {
         return;
       }
 
+      // ApplicationWizardProvider resolves and hydrates the selected product before an
+      // applicable wizard step mounts. Do not fetch the customer header again or mark the
+      // already-authoritative draft as unhydrated; either action restarts the shared
+      // hydration/applicability lifecycle and can remount Field Verification.
+      if (hasHydratedSelectedProduct) {
+        setApplicationError('');
+        setIsLoadingApplication(false);
+        return;
+      }
+
       try {
         const id = requireApplicationId(requestedApplicationId);
         const productId = requireApplicationProductDetailsId(appProdId);
         const header = await loadApplicationHeader(id, productId);
         if (!active) return;
         ensureApplication(String(id), header);
-        saveApplication(String(id), { ...header, _isHydrated: false });
+        saveApplication(String(id), header);
         setApplicationError('');
       } catch (error) {
-        if (active) setApplicationError(error.message || 'Unable to load application data');
+        if (active) {
+          const status = Number(error?.status || error?.response?.status);
+          setApplicationError(
+            status === 429
+              ? 'Too many requests while loading the application. Please wait and retry.'
+              : (error.message || 'Unable to load application data'),
+          );
+        }
       } finally {
         if (active) setIsLoadingApplication(false);
       }
     }
     loadHeader();
     return () => { active = false; };
-  }, [appProdId, ensureApplication, requestedApplicationId, requiresApplicationSelection, saveApplication]);
+  }, [appData?._isHydrated, appProdId, ensureApplication, hasHydratedSelectedProduct, requestedApplicationId, requiresApplicationSelection, saveApplication]);
 
   useEffect(() => {
     if (!appId || requiresApplicationSelection) return;
     ensureApplication(appId);
   }, [appId, ensureApplication, requiresApplicationSelection]);
 
-  const appData = appId ? getApplication(appId) : null;
   const canEditApplication = can('APPLICATIONS.EDIT');
   const applicationEditState = useApplicationEditState(appId, appProdId);
   const isReadOnly = isViewMode || !canEditApplication || !isApplicationEditAllowed(applicationEditState);
-  const controlsReadOnly = isReadOnly || isLoadingApplication || Boolean(applicationError);
+  const fieldVerificationLoadFailed = Boolean(fieldVerificationLoadState.error);
+  const fieldVerificationLoading = fieldVerificationLoadState.loading;
+  const controlsReadOnly = isReadOnly || isLoadingApplication || Boolean(applicationError) || fieldVerificationLoadFailed;
+  const continueBlocked = isLoadingApplication || Boolean(applicationError) || fieldVerificationLoading || fieldVerificationLoadFailed;
   const ArrowLeftIcon = iconMap['ArrowLeft'];
 
   const handleFinish = () => {
@@ -97,7 +122,7 @@ export default function FieldVerification() {
   };
 
   const handleContinue = () => {
-    if (requiresApplicationSelection || isLoadingApplication || (!isViewMode && isReadOnly)) return;
+    if (requiresApplicationSelection || continueBlocked || (!isViewMode && isReadOnly)) return;
     if (!isViewMode && hasUnsavedGpsDrafts && typeof window !== 'undefined' && !window.confirm('GPS verification changes are not saved. Continue without saving them?')) {
       return;
     }
@@ -164,10 +189,10 @@ export default function FieldVerification() {
       backLabel={isIntegratedWizard ? 'Back to Collateral' : 'Back to Dashboard'}
       continueLabel={isIntegratedWizard ? 'Continue to PDF' : 'Finish Verification'}
       onBack={handleBack}
-      onContinue={isLoadingApplication || (!isIntegratedWizard && controlsReadOnly) || (isIntegratedWizard && isReadOnly && !isViewMode)
+      onContinue={continueBlocked || (!isIntegratedWizard && controlsReadOnly) || (isIntegratedWizard && isReadOnly && !isViewMode)
         ? null
         : (isIntegratedWizard ? handleContinue : handleFinish)}
-      showContinue={!isLoadingApplication && (isIntegratedWizard ? (!isReadOnly || isViewMode) : !controlsReadOnly)}
+      showContinue={!continueBlocked && (isIntegratedWizard ? (!isReadOnly || isViewMode) : !controlsReadOnly)}
       onStepClick={isIntegratedWizard
         ? (step) => navigate(wizard.buildStepPath(step, { mode: isViewMode ? 'view' : '', flow: 'wizard' }))
         : undefined}
@@ -192,6 +217,7 @@ export default function FieldVerification() {
         readOnly={controlsReadOnly}
         editState={applicationEditState}
         onUnsavedChange={setHasUnsavedGpsDrafts}
+        onLoadStateChange={setFieldVerificationLoadState}
       />
     </WizardSectionLayout>
   );
