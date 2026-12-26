@@ -1,5 +1,4 @@
 import axiosInstance from '../../../../Core/src/api/axiosInstance';
-import { apiFetch } from '../../../../Core/src/api/apiFetch';
 import {
   downloadAgentCustomerDocument,
   downloadCustomerDocumentProof,
@@ -8,6 +7,13 @@ import {
   getProofs,
   loadCombinedCustomerDocuments,
 } from '../../../../Core/src/services/customerDocumentService';
+import { resolveApplicationApplicability } from '../../../../Core/src/services/applicationApplicabilityService';
+import {
+  getActiveApplicationGuarantor,
+  getGuarantorAadhaarDetails,
+  getGuarantorDetails,
+  getGuarantorDocuments,
+} from '../../../../Core/src/services/guarantorService';
 import backOfficeService from '../../../back_office/src/back-office/api/backOfficeService';
 import operationsApplicationService from './operationsApplicationService';
 
@@ -19,6 +25,16 @@ const CONFIRMED_VERIFICATION_TYPES = Object.freeze({
   TECHNICAL_VALUATION: 'Technical Valuation Report',
   CIBIL_REPORT: 'CIBIL Report',
 });
+
+let proofMasterRequest = null;
+
+function getSharedProofMaster() {
+  if (proofMasterRequest) return proofMasterRequest;
+  proofMasterRequest = getProofs().finally(() => {
+    proofMasterRequest = null;
+  });
+  return proofMasterRequest;
+}
 
 function readValue(record, ...keys) {
   for (const key of keys) {
@@ -50,6 +66,27 @@ function normalizePath(path) {
 function numericSequence(value) {
   const sequence = Number(value);
   return Number.isFinite(sequence) && sequence >= 0 ? sequence : 0;
+}
+
+function positiveId(value) {
+  const id = Number(value);
+  return Number.isInteger(id) && id > 0 ? id : null;
+}
+
+function readLoanProductId(application) {
+  const productDetails = application?.applicationProductDetails
+    || application?.ApplicationProductDetails
+    || application?.productDetails
+    || application?.ProductDetails
+    || null;
+  return readValue(
+    application,
+    'loanProductId',
+    'LoanProductId'
+  )
+    || readValue(productDetails, 'loanProductId', 'LoanProductId', 'id', 'Id')
+    || readValue(application?.loanProduct, 'loanProductId', 'LoanProductId', 'id', 'Id')
+    || readValue(application?.LoanProduct, 'loanProductId', 'LoanProductId', 'id', 'Id');
 }
 
 function normalizeKycDocument(row, applicationProductDetailsId) {
@@ -166,8 +203,13 @@ async function resolveApplicationContext(application) {
     'applicationProductDetailsId',
     'ApplicationProductDetailsId'
   );
-  if (existingProductDetailsId !== null) {
-    return { agentCustomerId, applicationProductDetailsId: existingProductDetailsId };
+  const existingLoanProductId = readLoanProductId(application);
+  if (existingProductDetailsId !== null && existingLoanProductId !== null) {
+    return {
+      agentCustomerId,
+      applicationProductDetailsId: existingProductDetailsId,
+      loanProductId: existingLoanProductId,
+    };
   }
 
   const response = await operationsApplicationService.getApplicationById(agentCustomerId);
@@ -184,6 +226,7 @@ async function resolveApplicationContext(application) {
       'applicationProductDetailsId',
       'ApplicationProductDetailsId'
     ),
+    loanProductId: readLoanProductId(resolvedApplication),
   };
 }
 
@@ -237,59 +280,216 @@ function normalizeVerificationDocument(row, applicationProductDetailsId) {
   };
 }
 
-function normalizeFieldVerificationDocuments(response, applicationProductDetailsId) {
-  return toList(response).flatMap((record) => {
-    const verificationType = String(readValue(
+function fieldVerificationId(record) {
+  return positiveId(readValue(record, 'fieldVerificationId', 'FieldVerificationId', 'id', 'Id'));
+}
+
+function normalizeFieldVerificationReport(raw, record, agentCustomerId, applicationProductDetailsId) {
+  const candidates = Array.isArray(raw) ? raw : [raw];
+  const expectedFieldVerificationId = fieldVerificationId(record);
+  const document = candidates.find((candidate) => (
+    positiveId(readValue(candidate, 'agentCustomerId', 'AgentCustomerId')) === positiveId(agentCustomerId)
+      && positiveId(readValue(candidate, 'applicationProductDetailsId', 'ApplicationProductDetailsId')) === positiveId(applicationProductDetailsId)
+      && positiveId(readValue(candidate, 'fieldVerificationId', 'FieldVerificationId')) === expectedFieldVerificationId
+  ));
+
+  if (!document) {
+    return { status: 'unavailable', message: 'The stored FI report metadata is unavailable.' };
+  }
+
+  const documentId = positiveId(readValue(document, 'documentId', 'DocumentId'));
+  const documentType = String(readValue(document, 'documentType', 'DocumentType') || '').trim().toUpperCase();
+  const contentType = String(readValue(document, 'contentType', 'ContentType') || '').trim().toLowerCase();
+  const isActive = readValue(document, 'isActive', 'IsActive');
+  const requiresRefresh = readValue(document, 'fiReportRequiresRefresh', 'FiReportRequiresRefresh');
+  if (!documentId || documentType !== 'FI_REPORT' || isActive !== true || !contentType.includes('pdf')) {
+    return { status: 'unavailable', message: 'The stored FI report metadata could not be validated for this application.' };
+  }
+  if (requiresRefresh === true) {
+    return { status: 'stale', message: 'This FI report requires regeneration in RM before it can be viewed here.' };
+  }
+  if (requiresRefresh !== false) {
+    return { status: 'unavailable', message: 'The FI report freshness state could not be validated.' };
+  }
+
+  const typeName = readValue(
+    record,
+    'fieldVerificationTypeName',
+    'FieldVerificationTypeName',
+    'fieldVerificationTypeCode',
+    'FieldVerificationTypeCode'
+  ) || 'Field Verification';
+  const fileName = readValue(document, 'fileName', 'FileName') || `${typeName} Report.pdf`;
+  return {
+    status: 'available',
+    document: {
+      source: 'FieldVerificationReport',
+      sourceLabel: `Field Verification · ${typeName}`,
+      id: documentId,
+      applicationProductDetailsId,
+      applicantSequence: 0,
+      fieldVerificationId: expectedFieldVerificationId,
+      documentType: `${typeName} Report`,
+      documentName: String(fileName),
+      fileName: String(fileName),
+      filePath: '',
+      contentType,
+      createdAt: readValue(document, 'createdAt', 'CreatedAt', 'uploadedAt', 'UploadedAt'),
+      verificationResult: readValue(record, 'fiStatus', 'FiStatus', 'result', 'Result', 'verificationResult', 'VerificationResult'),
+      remarks: readValue(record, 'remarks', 'Remarks') || '',
+      reportStatus: 'available',
+      canView: true,
+    },
+  };
+}
+
+async function loadFieldVerificationReports(context, applicability) {
+  if (applicability.state !== 'resolved') {
+    return {
+      documents: [],
+      warning: `Field Verification reports are unavailable because application applicability is ${applicability.state}.`,
+      errors: [],
+    };
+  }
+  if (applicability.fieldVerification?.applicable !== true) {
+    return { documents: [], warning: '', errors: [] };
+  }
+
+  let records;
+  try {
+    records = toList(await backOfficeService.getFieldVerificationByApplication(context.applicationProductDetailsId));
+  } catch (error) {
+    if (error?.response?.status === 404) return { documents: [], warning: '', errors: [] };
+    return { documents: [], warning: 'Field Verification records could not be loaded.', errors: [] };
+  }
+
+  const reportResults = await Promise.all(records.map(async (record) => {
+    const id = fieldVerificationId(record);
+    const typeName = readValue(
       record,
       'fieldVerificationTypeName',
       'FieldVerificationTypeName',
       'fieldVerificationTypeCode',
       'FieldVerificationTypeCode'
-    ) || 'Field Verification');
-    const remarks = readValue(record, 'remarks', 'Remarks') || '';
-    const images = toList(readValue(record, 'images', 'Images', 'fieldVerificationImages', 'FieldVerificationImages'));
-
-    return images.map((image) => {
-      const imageId = readValue(image, 'fieldVerificationImageId', 'FieldVerificationImageId', 'id', 'Id');
-      const imageType = readValue(image, 'imageType', 'ImageType') || 'Other';
-      const address = readValue(image, 'stampAddress', 'StampAddress') || '';
-      const latitude = readValue(image, 'stampLatitude', 'StampLatitude');
-      const longitude = readValue(image, 'stampLongitude', 'StampLongitude');
-      const capturedOn = readValue(image, 'stampDateTimeText', 'StampDateTimeText', 'stampCapturedOn', 'StampCapturedOn');
-      const fileName = readValue(image, 'originalFileName', 'OriginalFileName', 'fileName', 'FileName')
-        || `${verificationType.toLowerCase().replace(/\s+/g, '-')}-${imageType.toLowerCase()}-${imageId || 'image'}.jpg`;
-
+    ) || 'Field Verification';
+    if (!id) return { record, typeName, status: 'unavailable', message: 'A Field Verification record has no valid identity.' };
+    try {
+      const metadata = await backOfficeService.getFieldVerificationReportDocument(
+        context.applicationProductDetailsId,
+        id,
+      );
       return {
-        source: 'FieldVerification',
-        sourceLabel: `Field Verification · ${verificationType}`,
-        id: imageId,
-        applicationProductDetailsId,
-        applicantSequence: 0,
-        documentType: verificationType,
-        documentName: String(fileName),
-        fileName: String(fileName),
-        filePath: '',
-        contentType: readValue(image, 'contentType', 'ContentType') || 'image/jpeg',
-        createdAt: capturedOn,
-        remarks,
-        imageType,
-        stampAddress: address,
-        stampLatitude: latitude,
-        stampLongitude: longitude,
-        stampCapturedOn: capturedOn,
-        canView: imageId !== null,
+        record,
+        typeName,
+        ...normalizeFieldVerificationReport(
+        metadata,
+        record,
+        context.agentCustomerId,
+        context.applicationProductDetailsId,
+        ),
       };
-    }).filter((document) => document.id !== null);
+    } catch (error) {
+      if (error?.response?.status === 404) return { record, typeName, status: 'missing', message: 'Save the FI report in RM before viewing it here.' };
+      if (error?.response?.status === 401 || error?.response?.status === 403) {
+        return { record, typeName, status: 'unavailable', message: 'You do not have permission to view this FI report.' };
+      }
+      return { record, typeName, status: 'unavailable', message: 'This FI report could not be loaded.' };
+    }
+  }));
+
+  const documents = reportResults.map((result) => {
+    if (result.document) return result.document;
+    const id = fieldVerificationId(result.record);
+    return {
+      source: 'FieldVerificationReport',
+      sourceLabel: `Field Verification · ${result.typeName}`,
+      id: null,
+      applicationProductDetailsId: context.applicationProductDetailsId,
+      applicantSequence: 0,
+      fieldVerificationId: id,
+      documentType: `${result.typeName} Report`,
+      documentName: `${result.typeName} Report.pdf`,
+      fileName: `${result.typeName} Report.pdf`,
+      filePath: '',
+      createdAt: readValue(result.record, 'verifiedOn', 'VerifiedOn', 'updatedAt', 'UpdatedAt'),
+      verificationResult: readValue(result.record, 'fiStatus', 'FiStatus', 'result', 'Result', 'verificationResult', 'VerificationResult'),
+      remarks: readValue(result.record, 'remarks', 'Remarks') || '',
+      reportStatus: result.status,
+      reportMessage: result.message,
+      canView: false,
+    };
   });
+  const warnings = reportResults
+    .filter((result) => result.status !== 'available')
+    .map((result) => result.message)
+    .filter(Boolean);
+  return { documents, warning: [...new Set(warnings)].join(' '), errors: [] };
 }
 
-async function downloadFieldVerificationImage(imageId) {
-  const response = await apiFetch(`/field-verification/images/${encodeURIComponent(imageId)}/file`);
-  if (!response.ok) throw new Error(`Field Verification image download failed (${response.status})`);
-  return {
-    blob: await response.blob(),
-    contentType: response.headers.get('content-type') || 'image/jpeg',
-  };
+async function loadReadOnlyCollateral(context, applicability) {
+  if (applicability.state !== 'resolved') {
+    return { state: 'unavailable', records: [], message: `Collateral applicability is ${applicability.state}.` };
+  }
+  if (applicability.collateral?.isCollateralRequired !== true) {
+    return { state: 'not-applicable', records: [], message: '' };
+  }
+  try {
+    const response = await axiosInstance.get('/ApplicationCollateralDetails');
+    const records = toList(response.data).filter((row) => {
+      const rowCustomer = readValue(row, 'agentCustomerId', 'AgentCustomerId');
+      const rowProduct = readValue(row, 'applicationProductDetailsId', 'ApplicationProductDetailsId');
+      return (rowCustomer === null || String(rowCustomer) === String(context.agentCustomerId))
+        && String(rowProduct) === String(context.applicationProductDetailsId);
+    });
+    return { state: 'available', records, message: '' };
+  } catch (error) {
+    return { state: 'unavailable', records: [], message: 'Collateral details could not be loaded.' };
+  }
+}
+
+async function loadReadOnlyGuarantor(context) {
+  try {
+    const active = await getActiveApplicationGuarantor(context);
+    if (active.state === 'absent') return { state: 'absent', guarantor: null, documents: [], message: '' };
+    const guarantor = active.guarantor;
+    const [detailsResult, aadhaarResult, documentsResult, proofsResult] = await Promise.allSettled([
+      getGuarantorDetails(guarantor.guarantorId, context),
+      getGuarantorAadhaarDetails(guarantor.guarantorId, context),
+      getGuarantorDocuments({ guarantorId: guarantor.guarantorId, ...context }),
+      getSharedProofMaster(),
+    ]);
+    const failed = [detailsResult, aadhaarResult, documentsResult, proofsResult].find((result) => result.status === 'rejected');
+    if (failed) return { state: 'unavailable', guarantor: null, documents: [], message: failed.reason?.message || 'Guarantor details could not be loaded.' };
+    const proofNames = proofsResult.value || [];
+    const documents = documentsResult.value.map((document) => ({
+      source: 'GuarantorCustomerDocumentProof',
+      sourceLabel: 'Guarantor document',
+      ownerType: 'guarantor',
+      id: document.customerDocumentProofId,
+      applicationProductDetailsId: document.applicationProductDetailsId,
+      applicantSequence: 0,
+      documentType: document.documentTypeName || 'Guarantor document',
+      documentName: proofNames.find((proof) => String(proof.proofId) === String(document.proofId))?.proofName
+        || document.proofName
+        || document.originalFileName
+        || document.fileName
+        || 'Guarantor document',
+      fileName: document.originalFileName || document.fileName || 'Guarantor document',
+      filePath: document.filePath || '',
+      contentType: document.contentType || '',
+      createdAt: readValue(document, 'createdAt', 'CreatedAt', 'uploadedAt', 'UploadedAt'),
+      isVerified: document.isVerified === true,
+      canView: positiveId(document.customerDocumentProofId) !== null,
+    }));
+    return {
+      state: 'available',
+      guarantor: { ...detailsResult.value, aadhaar: aadhaarResult.value },
+      documents,
+      message: '',
+    };
+  } catch (error) {
+    return { state: 'unavailable', guarantor: null, documents: [], message: error?.message || 'Guarantor details could not be loaded.' };
+  }
 }
 
 export const operationsReadOnlyDocumentService = {
@@ -297,7 +497,7 @@ export const operationsReadOnlyDocumentService = {
     const context = await resolveApplicationContext(application);
     const [combinedResult, proofNamesResult, proofCategoriesResult, kycResult] = await Promise.allSettled([
       loadCombinedCustomerDocuments(context),
-      getProofs(),
+      getSharedProofMaster(),
       getProofCategories(),
       context.applicationProductDetailsId ? getApplicationKycDocuments(context.applicationProductDetailsId) : Promise.resolve([]),
     ]);
@@ -360,27 +560,33 @@ export const operationsReadOnlyDocumentService = {
     }
 
     try {
-      const [applicationDocumentsResult, fieldVerificationResult] = await Promise.allSettled([
+      const applicability = await resolveApplicationApplicability(context);
+      const [applicationDocumentsResult, fieldReportsResult] = await Promise.allSettled([
         backOfficeService.getApplicationDocuments(context.applicationProductDetailsId),
-        backOfficeService.getFieldVerificationByApplication(context.applicationProductDetailsId),
+        loadFieldVerificationReports(context, applicability),
       ]);
-      if (applicationDocumentsResult.status === 'rejected') throw applicationDocumentsResult.reason;
 
-      const documents = toList(applicationDocumentsResult.value)
+      const applicationDocuments = applicationDocumentsResult.status === 'fulfilled'
+        ? applicationDocumentsResult.value
+        : [];
+      const fieldReports = fieldReportsResult.status === 'fulfilled'
+        ? fieldReportsResult.value
+        : { documents: [], warning: 'Field Verification reports could not be loaded.' };
+      const documents = toList(applicationDocuments)
         .filter((row) => CONFIRMED_VERIFICATION_TYPES[String(
           readValue(row, 'documentType', 'DocumentType', 'documentTypeCode', 'DocumentTypeCode') || ''
         ).toUpperCase()])
         .map((row) => normalizeVerificationDocument(row, context.applicationProductDetailsId))
         .filter((document) => document.id !== null);
-      const fieldVerificationDocuments = fieldVerificationResult.status === 'fulfilled'
-        ? normalizeFieldVerificationDocuments(fieldVerificationResult.value, context.applicationProductDetailsId)
-        : [];
       return {
-        documents: dedupeDocuments([...documents, ...fieldVerificationDocuments], context.agentCustomerId, context.applicationProductDetailsId),
+        documents: dedupeDocuments([...documents, ...fieldReports.documents], context.agentCustomerId, context.applicationProductDetailsId),
         applicationProductDetailsId: context.applicationProductDetailsId,
-        warning: fieldVerificationResult.status === 'rejected' && fieldVerificationResult.reason?.response?.status !== 404
-          ? 'Field Verification documents could not be loaded.'
-          : '',
+        warning: [
+          applicationDocumentsResult.status === 'rejected' && applicationDocumentsResult.reason?.response?.status !== 404
+            ? 'Legal and Technical verification documents could not be loaded.'
+            : '',
+          fieldReports.warning || '',
+        ].filter(Boolean).join(' '),
         errors: [],
       };
     } catch (error) {
@@ -401,10 +607,35 @@ export const operationsReadOnlyDocumentService = {
     if (document.source === 'ApplicationKYCDocuments') {
       return downloadDocumentByPath(document.filePath);
     }
-    if (document.source === 'FieldVerification') {
-      return downloadFieldVerificationImage(document.id);
+    if (document.source === 'FieldVerificationReport') {
+      return backOfficeService.downloadFieldVerificationReport(document.id);
+    }
+    if (document.source === 'GuarantorCustomerDocumentProof') {
+      return downloadCustomerDocumentProof(document.id);
     }
     return backOfficeService.downloadApplicationDocument(document.id);
+  },
+
+  async loadReadOnlyApplicationInformation(application) {
+    const context = await resolveApplicationContext(application);
+    if (context.applicationProductDetailsId === null || context.loanProductId === null) {
+      return {
+        applicability: {
+          state: 'awaiting-product',
+          errors: [{ message: 'The application product identity is not available.' }],
+        },
+        collateral: { state: 'unavailable', records: [], message: 'The application product identity is not available.' },
+        guarantor: { state: 'unavailable', guarantor: null, documents: [], message: 'The application product identity is not available.' },
+        errors: [],
+      };
+    }
+
+    const applicability = await resolveApplicationApplicability(context);
+    const [collateral, guarantor] = await Promise.all([
+      loadReadOnlyCollateral(context, applicability),
+      loadReadOnlyGuarantor(context),
+    ]);
+    return { applicability, collateral, guarantor, errors: [] };
   },
 };
 

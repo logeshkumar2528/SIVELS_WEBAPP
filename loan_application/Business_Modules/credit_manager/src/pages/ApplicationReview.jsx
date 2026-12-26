@@ -270,6 +270,7 @@ export function CreditDecisionPanel({
   canStartReview = false,
   startingReview = false,
   onStartReview,
+  applicabilityResolved = false,
   canWork = isPending,
 }) {
   const { can } = usePermissions();
@@ -302,7 +303,8 @@ export function CreditDecisionPanel({
   const XIcon = iconMap['X'];
   const acceptedCount = latestReturnItems.filter((item) => item.itemStatus === RETURN_ITEM_STATUS.ACCEPTED).length;
   const awaitingReviewCount = awaitingReviewSections.reduce((sum, s) => sum + s.count, 0);
-  const allSectionsApproved = review.approvedCount === review.totalSections;
+  const allSectionsApproved = applicabilityResolved
+    && review.approvedCount === review.totalSections;
   const isWaitingForAnotherRole = Boolean(pendingEscalation?.isWaitingForAnotherRole);
   const canAct = canWork && canDecide && !isWaitingForAnotherRole;
   const limitReason = limitExceededReason(approvalCheck);
@@ -311,7 +313,9 @@ export function CreditDecisionPanel({
     approvalCheck.loading ||
     approvalCheck.amount == null ||
     Number(approvalCheck.amount) !== Number(sanctionedAmount);
-  const approveBlockedReason = approvalCheck?.loading
+  const approveBlockedReason = !applicabilityResolved
+    ? 'Application applicability is not resolved. Review actions remain locked.'
+    : approvalCheck?.loading
     ? 'Checking your approval limit…'
     : approvalCheckUnavailable
     ? 'Approval limit confirmation is not available for the current sanctioned amount.'
@@ -657,6 +661,7 @@ export default function ApplicationReview() {
   const [decisionLock, setDecisionLock] = useState(false);
   const [synchronizationWarning, setSynchronizationWarning] = useState('');
   const [loanClassification, setLoanClassification] = useState(null);
+  const [applicableFieldSectionIds, setApplicableFieldSectionIds] = useState([]);
   const isUnsecured =
     loanClassification?.status === 'RESOLVED' && loanClassification?.typeCode === 'UNSEC';
 
@@ -664,14 +669,29 @@ export default function ApplicationReview() {
     setLoanClassification(classification);
   }, []);
 
+  const handleApplicabilityChange = useCallback((applicability) => {
+    if (applicability?.state !== 'resolved') {
+      setApplicableFieldSectionIds([]);
+      return;
+    }
+    setApplicableFieldSectionIds(
+      (Array.isArray(applicability.sections) ? applicability.sections : [])
+        .filter((section) => Number(section?.stepNo) === 3
+          && String(section?.sectionType || '').toUpperCase() === 'FI_FORM')
+        .map((section) => Number(section?.verificationSectionId))
+        .filter((id) => Number.isInteger(id)),
+    );
+  }, []);
+
   useEffect(() => {
     setLoanClassification(null);
+    setApplicableFieldSectionIds([]);
     setConfirmedWorkflow(null);
     setDecisionLock(false);
     setSynchronizationWarning('');
   }, [customerId]);
 
-  const review = useReviewSections(customerId, isUnsecured);
+  const review = useReviewSections(customerId, isUnsecured, applicableFieldSectionIds);
   const { flags: pendingFlags, setFlags: setPendingFlags, addFlag } = review;
 
   const { verificationData } = useVerificationWorkspace(
@@ -1141,6 +1161,7 @@ export default function ApplicationReview() {
         sectionReview={sectionReview}
         creditReturn={creditReturn}
         onClassificationChange={handleClassificationChange}
+        onApplicabilityChange={handleApplicabilityChange}
         finalActionsSlot={
           <CreditDecisionPanel
             isPending={isPending}
@@ -1171,6 +1192,7 @@ export default function ApplicationReview() {
             canStartReview={canStartReview}
             startingReview={startingReview}
             onStartReview={handleStartReview}
+            applicabilityResolved={loanClassification?.status === 'RESOLVED'}
             canWork={canWork}
           />
         }

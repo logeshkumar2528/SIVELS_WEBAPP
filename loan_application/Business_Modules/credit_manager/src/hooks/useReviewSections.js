@@ -72,7 +72,7 @@ function clearLegacyStorage(customerId) {
   }
 }
 
-export function useReviewSections(customerId, isUnsecured = false) {
+export function useReviewSections(customerId, isUnsecured = false, applicableFieldSectionIds = []) {
   // sectionId -> { isApproved, flags }
   const [sections, setSections] = useState({});
   const [loading, setLoading] = useState(false);
@@ -233,10 +233,13 @@ export function useReviewSections(customerId, isUnsecured = false) {
     [save]
   );
 
-  const applicableSections = useMemo(
-    () => getApplicableCreditSections(Boolean(isUnsecured)),
-    [isUnsecured]
-  );
+  const applicableSections = useMemo(() => {
+    const baseSections = getApplicableCreditSections(Boolean(isUnsecured));
+    const fieldIds = new Set((Array.isArray(applicableFieldSectionIds) ? applicableFieldSectionIds : [])
+      .map((id) => Number(id))
+      .filter((id) => Number.isInteger(id)));
+    return baseSections.filter((section) => ![8, 9, 10].includes(Number(section.id)) || fieldIds.has(Number(section.id)));
+  }, [isUnsecured, applicableFieldSectionIds]);
 
   const approvedCount = applicableSections.filter((s) => getStatus(s.id) === 'APPROVED').length;
 

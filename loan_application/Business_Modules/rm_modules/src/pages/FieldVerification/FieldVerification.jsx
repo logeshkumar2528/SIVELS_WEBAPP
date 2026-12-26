@@ -10,6 +10,7 @@ import {
   useApplicationEditState,
   isApplicationEditAllowed,
 } from '../../state/ApplicationDraftContext';
+import { useApplicationWizard } from '../../state/ApplicationWizardContext';
 import WizardSectionLayout from '../../components/WizardSectionLayout/WizardSectionLayout';
 import { usePermissions } from '../../../../../Core/src/auth/permissions';
 import {
@@ -26,6 +27,7 @@ export default function FieldVerification() {
   const searchParams = new URLSearchParams(location.search);
   const queryApplicationId = searchParams.get('applicationId');
   const { getApplication, ensureApplication, saveApplication } = useApplicationDraftStore();
+  const wizard = useApplicationWizard();
   const requestedApplicationId = applicationId || queryApplicationId || location.state?.applicationId || '';
   const storedApplication = requestedApplicationId ? getApplication(String(requestedApplicationId)) : null;
   const requestedApplicationProductDetailsId =
@@ -99,6 +101,8 @@ export default function FieldVerification() {
     if (!isViewMode && hasUnsavedGpsDrafts && typeof window !== 'undefined' && !window.confirm('GPS verification changes are not saved. Continue without saving them?')) {
       return;
     }
+    const nextStep = wizard.getNextStep('field-verification');
+    if (!nextStep) return;
     const fieldRoute = buildApplicationRoute(
       ROUTES.FIELD_VERIFICATION_FOR_APPLICATION,
       appId,
@@ -111,10 +115,7 @@ export default function FieldVerification() {
     }), {
       state: {
         returnTo: fieldRoute,
-        closeTo: buildApplicationRoute(ROUTES.SCHEDULE_CHARGES, appId, appProdId, {
-          mode: isViewMode ? 'view' : '',
-          flow: 'wizard',
-        }),
+        closeTo: wizard.buildStepPath(nextStep, { mode: isViewMode ? 'view' : '', flow: 'wizard' }),
         reviewMode: true,
       },
     });
@@ -124,14 +125,12 @@ export default function FieldVerification() {
     if (hasUnsavedGpsDrafts && typeof window !== 'undefined' && !window.confirm('GPS verification changes are not saved. Leave this page and discard them?')) {
       return;
     }
-    navigate(isIntegratedWizard
-      ? buildApplicationRoute(
-        ROUTES.COLLATERAL,
-        appId,
-        appProdId,
-        { mode: isViewMode ? 'view' : '', flow: 'wizard' },
-      )
-      : ROUTES.DASHBOARD);
+    if (isIntegratedWizard) {
+      const previousStep = wizard.getPreviousStep('field-verification');
+      if (previousStep) navigate(wizard.buildStepPath(previousStep, { mode: isViewMode ? 'view' : '', flow: 'wizard' }));
+      return;
+    }
+    navigate(ROUTES.DASHBOARD);
   };
 
   if (requiresApplicationSelection) {
@@ -170,12 +169,7 @@ export default function FieldVerification() {
         : (isIntegratedWizard ? handleContinue : handleFinish)}
       showContinue={!isLoadingApplication && (isIntegratedWizard ? (!isReadOnly || isViewMode) : !controlsReadOnly)}
       onStepClick={isIntegratedWizard
-        ? (step) => navigate(buildApplicationRoute(
-          step.route,
-          appId,
-          appProdId,
-          { mode: isViewMode ? 'view' : '', flow: 'wizard' },
-        ))
+        ? (step) => navigate(wizard.buildStepPath(step, { mode: isViewMode ? 'view' : '', flow: 'wizard' }))
         : undefined}
       headerAction={
         <Button

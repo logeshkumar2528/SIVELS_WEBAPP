@@ -73,6 +73,10 @@ import { FolderOpen } from 'lucide-react';
 import PdfView from '../../../../../rm_modules/src/pages/PdfView/PdfView';
 import { ApplicationDraftProvider } from '../../../../../rm_modules/src/state/ApplicationDraftContext';
 import { resolveDocumentTypeId, getDocumentApplicability } from '../../../../../../Core/src/utils/documentTypeHelper';
+import {
+  createApplicationApplicabilityLoadingState,
+  resolveApplicationApplicability,
+} from '../../../../../../Core/src/services/applicationApplicabilityService';
 import { EMPTY_READINESS, describeFailedChecks, summarizeReadiness } from '../../utils/readinessHelper';
 import { buildNormalIncomeSummary } from '../../utils/normalIncomeSheetParser';
 import { extractApiErrorMessage } from '../../../../../../Core/src/utils/apiErrorHandler';
@@ -164,7 +168,7 @@ function getFieldVerificationRecords(records, label) {
   });
 }
 
-function FieldVerificationPanel({ records, label }) {
+function FieldVerificationPhotoPanel({ records, label }) {
   const [selectedImage, setSelectedImage] = useState(null);
   const [downloadingImageId, setDownloadingImageId] = useState(null);
   const matchedRecords = getFieldVerificationRecords(records, label);
@@ -253,6 +257,362 @@ function FieldVerificationPanel({ records, label }) {
     </div>
   );
 }
+
+// FI report metadata is intentionally shared only while a request is in flight.
+// Completed metadata is not retained here, so a replacement report cannot be
+// confused with the current report on a later action.
+const fieldVerificationReportRequests = new Map();
+
+function positiveReportId(value) {
+  const id = Number(value);
+  return Number.isInteger(id) && id > 0 ? id : null;
+}
+
+function fieldVerificationReportKey(customerId, applicationProductDetailsId, fieldVerificationId) {
+  return [
+    getAccessToken() || '',
+    positiveReportId(customerId) || '',
+    positiveReportId(applicationProductDetailsId) || '',
+    positiveReportId(fieldVerificationId) || '',
+  ].join(':');
+}
+
+function getFieldVerificationReportDocumentShared(customerId, applicationProductDetailsId, fieldVerificationId) {
+  const key = fieldVerificationReportKey(customerId, applicationProductDetailsId, fieldVerificationId);
+  const existing = fieldVerificationReportRequests.get(key);
+  if (existing) return existing;
+
+  let request;
+  request = backOfficeService
+    .getFieldVerificationReportDocument(applicationProductDetailsId, fieldVerificationId)
+    .finally(() => {
+      if (fieldVerificationReportRequests.get(key) === request) {
+        fieldVerificationReportRequests.delete(key);
+      }
+    });
+  fieldVerificationReportRequests.set(key, request);
+  return request;
+}
+
+function reportFieldValue(record, ...keys) {
+  return getFieldVerificationValue(record, ...keys);
+}
+
+function reportFieldId(record, ...keys) {
+  return positiveReportId(reportFieldValue(record, ...keys));
+}
+
+function reportErrorStatus(error) {
+  return Number(error?.response?.status ?? error?.status ?? 0);
+}
+
+function classifyFieldVerificationReportError(error) {
+  const status = reportErrorStatus(error);
+  if (status === 404) return { status: 'missing', message: 'FI report has not been saved yet.' };
+  if (status === 403) return { status: 'forbidden', message: 'You are not authorized to access this FI report.' };
+  if (status === 400) return { status: 'invalid', message: 'The stored FI report identity is invalid.' };
+  return { status: 'failed', message: error?.message || 'FI report could not be loaded.' };
+}
+
+function normalizeFieldVerificationReport(raw, record, customerId, applicationProductDetailsId) {
+  const candidates = Array.isArray(raw) ? raw : [raw];
+  const expectedCustomerId = positiveReportId(customerId);
+  const expectedProductId = positiveReportId(applicationProductDetailsId);
+  const expectedFieldVerificationId = reportFieldId(record, 'fieldVerificationId', 'FieldVerificationId');
+  const document = candidates.find((candidate) => (
+    reportFieldId(candidate, 'agentCustomerId', 'AgentCustomerId') === expectedCustomerId
+    && reportFieldId(candidate, 'applicationProductDetailsId', 'ApplicationProductDetailsId') === expectedProductId
+    && reportFieldId(candidate, 'fieldVerificationId', 'FieldVerificationId') === expectedFieldVerificationId
+  )) || candidates[0];
+
+  if (!document || typeof document !== 'object' || Array.isArray(document)) {
+    return { status: 'invalid', message: 'The FI report metadata is unavailable.' };
+  }
+
+  const documentId = reportFieldId(document, 'documentId', 'DocumentId');
+  const returnedCustomerId = reportFieldId(document, 'agentCustomerId', 'AgentCustomerId');
+  const returnedProductId = reportFieldId(document, 'applicationProductDetailsId', 'ApplicationProductDetailsId');
+  const returnedFieldVerificationId = reportFieldId(document, 'fieldVerificationId', 'FieldVerificationId');
+  const documentType = String(reportFieldValue(document, 'documentType', 'DocumentType') || '').trim().toUpperCase();
+  const contentType = String(reportFieldValue(document, 'contentType', 'ContentType') || '').trim().toLowerCase();
+  const isActive = reportFieldValue(document, 'isActive', 'IsActive');
+  const requiresRefresh = reportFieldValue(document, 'fiReportRequiresRefresh', 'FiReportRequiresRefresh');
+
+  if (!documentId || !expectedCustomerId || !expectedProductId || !expectedFieldVerificationId
+    || returnedCustomerId !== expectedCustomerId
+    || returnedProductId !== expectedProductId
+    || returnedFieldVerificationId !== expectedFieldVerificationId
+    || documentType !== 'FI_REPORT'
+    || isActive !== true
+    || !contentType.includes('pdf')
+    || requiresRefresh !== false) {
+    return {
+      status: requiresRefresh === true ? 'stale' : 'invalid',
+      message: requiresRefresh === true
+        ? 'This FI report requires regeneration before it can be viewed.'
+        : 'The FI report metadata failed customer, product, type or freshness validation.',
+    };
+  }
+
+  return {
+    status: 'available',
+    metadata: {
+      documentId,
+      customerId: returnedCustomerId,
+      applicationProductDetailsId: returnedProductId,
+      fieldVerificationId: returnedFieldVerificationId,
+      fileName: reportFieldValue(document, 'fileName', 'FileName') || 'FI_Report.pdf',
+      contentType,
+    },
+  };
+}
+
+function formatFieldVerificationReportDate(value) {
+  if (!value) return '';
+  const date = new Date(value);
+  if (Number.isNaN(date.getTime())) return String(value);
+  return date.toLocaleString('en-IN', {
+    year: 'numeric', month: 'short', day: '2-digit', hour: '2-digit', minute: '2-digit',
+  });
+}
+
+function fieldVerificationReportType(record, fallbackLabel) {
+  return reportFieldValue(
+    record,
+    'fieldVerificationTypeName',
+    'FieldVerificationTypeName',
+    'fieldVerificationTypeCode',
+    'FieldVerificationTypeCode',
+  ) || `${fallbackLabel} FI`;
+}
+
+function fieldVerificationReportVerifier(record) {
+  const verifier = reportFieldValue(record, 'verifiedBy', 'VerifiedBy');
+  if (verifier && typeof verifier === 'object') {
+    const name = reportFieldValue(verifier, 'displayName', 'fullName', 'name', 'userName', 'rmName');
+    const code = reportFieldValue(verifier, 'rmCode', 'RMCode', 'employeeCode', 'EmployeeCode', 'code');
+    const role = reportFieldValue(verifier, 'roleName', 'RoleName', 'role', 'Role');
+    if (name || code || role) return [name, code, role].filter(Boolean).join(' · ');
+  }
+  const name = reportFieldValue(record, 'verifiedByName', 'VerifiedByName');
+  const code = reportFieldValue(record, 'verifiedByCode', 'VerifiedByCode');
+  const role = reportFieldValue(record, 'verifiedByRole', 'VerifiedByRole');
+  return [name, code, role].filter(Boolean).join(' · ');
+}
+
+function FieldVerificationReportPanel({
+  records,
+  label,
+  applicationProductDetailsId,
+  agentCustomerId,
+  sessionRevision,
+}) {
+  const matchedRecords = useMemo(() => getFieldVerificationRecords(records, label), [records, label]);
+  const [reportStates, setReportStates] = useState({});
+  const [preview, setPreview] = useState({ open: false, status: 'idle', title: '', url: '', error: '', record: null });
+  const [busyAction, setBusyAction] = useState(null);
+  const generationRef = useRef(0);
+  const actionRef = useRef(0);
+  const previewUrlRef = useRef('');
+
+  const revokePreviewUrl = useCallback(() => {
+    if (previewUrlRef.current) {
+      URL.revokeObjectURL(previewUrlRef.current);
+      previewUrlRef.current = '';
+    }
+  }, []);
+
+  useEffect(() => () => revokePreviewUrl(), [revokePreviewUrl]);
+
+  useEffect(() => {
+    actionRef.current += 1;
+    setBusyAction(null);
+    revokePreviewUrl();
+    setPreview({ open: false, status: 'idle', title: '', url: '', error: '', record: null });
+  }, [agentCustomerId, applicationProductDetailsId, label, revokePreviewUrl, sessionRevision]);
+
+  useEffect(() => {
+    const generation = generationRef.current + 1;
+    generationRef.current = generation;
+    let active = true;
+    const requestToken = getAccessToken() || '';
+    const initialStates = {};
+    const validCustomerId = positiveReportId(agentCustomerId);
+    const validProductId = positiveReportId(applicationProductDetailsId);
+    matchedRecords.forEach((record) => {
+      const fieldVerificationId = reportFieldId(record, 'fieldVerificationId', 'FieldVerificationId');
+      if (fieldVerificationId) {
+        initialStates[fieldVerificationId] = validCustomerId && validProductId
+          ? { status: 'loading' }
+          : { status: 'invalid', message: 'The customer or application product identity is not available.' };
+      }
+    });
+    setReportStates(initialStates);
+
+    if (!validCustomerId || !validProductId) {
+      return () => {
+        active = false;
+        if (generationRef.current === generation) generationRef.current += 1;
+      };
+    }
+
+    Promise.all(matchedRecords.map(async (record, recordIndex) => {
+      const fieldVerificationId = reportFieldId(record, 'fieldVerificationId', 'FieldVerificationId');
+      if (!fieldVerificationId) return [`invalid-${recordIndex}`, { status: 'invalid', message: 'The FI verification record has no valid identity.' }];
+      try {
+        const raw = await getFieldVerificationReportDocumentShared(agentCustomerId, applicationProductDetailsId, fieldVerificationId);
+        return [fieldVerificationId, normalizeFieldVerificationReport(raw, record, agentCustomerId, applicationProductDetailsId)];
+      } catch (error) {
+        return [fieldVerificationId, classifyFieldVerificationReportError(error)];
+      }
+    })).then((entries) => {
+      if (!active || generationRef.current !== generation || getAccessToken() !== requestToken) return;
+      setReportStates(Object.fromEntries(entries));
+    });
+
+    return () => {
+      active = false;
+      if (generationRef.current === generation) generationRef.current += 1;
+    };
+  }, [agentCustomerId, applicationProductDetailsId, matchedRecords, sessionRevision]);
+
+  const setReportState = useCallback((fieldVerificationId, state) => {
+    setReportStates((previous) => ({ ...previous, [fieldVerificationId]: state }));
+  }, []);
+
+  const handleReportAction = useCallback(async (record, mode) => {
+    const fieldVerificationId = reportFieldId(record, 'fieldVerificationId', 'FieldVerificationId');
+    if (!fieldVerificationId || busyAction) return;
+    const actionId = `${fieldVerificationId}:${mode}`;
+    const actionGeneration = actionRef.current + 1;
+    actionRef.current = actionGeneration;
+    const requestToken = getAccessToken() || '';
+    setBusyAction(actionId);
+    setReportState(fieldVerificationId, { status: 'loading' });
+    if (mode === 'view') {
+      revokePreviewUrl();
+      setPreview({ open: true, status: 'loading', title: `${fieldVerificationReportType(record, label)} Report`, url: '', error: '', record });
+    }
+
+    try {
+      const raw = await getFieldVerificationReportDocumentShared(agentCustomerId, applicationProductDetailsId, fieldVerificationId);
+      const state = normalizeFieldVerificationReport(raw, record, agentCustomerId, applicationProductDetailsId);
+      if (actionRef.current !== actionGeneration || getAccessToken() !== requestToken) return;
+      setReportState(fieldVerificationId, state);
+      if (state.status !== 'available') {
+        if (mode === 'view') setPreview((previous) => ({ ...previous, status: 'error', error: state.message }));
+        return;
+      }
+
+      if (mode === 'refresh') return;
+
+      const { blob } = await backOfficeService.downloadFieldVerificationReport(state.metadata.documentId);
+      if (actionRef.current !== actionGeneration || getAccessToken() !== requestToken) return;
+      if (mode === 'download') {
+        const objectUrl = URL.createObjectURL(blob);
+        const anchor = document.createElement('a');
+        anchor.href = objectUrl;
+        anchor.download = state.metadata.fileName;
+        document.body.appendChild(anchor);
+        anchor.click();
+        anchor.remove();
+        URL.revokeObjectURL(objectUrl);
+      } else {
+        const objectUrl = URL.createObjectURL(blob);
+        previewUrlRef.current = objectUrl;
+        setPreview({ open: true, status: 'ready', title: `${fieldVerificationReportType(record, label)} Report`, url: objectUrl, error: '', record });
+      }
+    } catch (error) {
+      if (actionRef.current !== actionGeneration || getAccessToken() !== requestToken) return;
+      const state = classifyFieldVerificationReportError(error);
+      setReportState(fieldVerificationId, state);
+      if (mode === 'view') setPreview({ open: true, status: 'error', title: `${fieldVerificationReportType(record, label)} Report`, url: '', error: state.message, record });
+    } finally {
+      if (actionRef.current === actionGeneration) setBusyAction(null);
+    }
+  }, [agentCustomerId, applicationProductDetailsId, busyAction, label, revokePreviewUrl, setReportState]);
+
+  const closePreview = useCallback(() => {
+    actionRef.current += 1;
+    setBusyAction(null);
+    revokePreviewUrl();
+    setPreview({ open: false, status: 'idle', title: '', url: '', error: '', record: null });
+  }, [revokePreviewUrl]);
+
+  return (
+    <div className="bo-cv-fi-report-panel">
+      <div className="bo-cv-field-verification-heading">
+        <h3>{label} FI</h3>
+        <span>{matchedRecords.length ? `${matchedRecords.length} verification record${matchedRecords.length === 1 ? '' : 's'}` : 'No records found'}</span>
+      </div>
+
+      {!matchedRecords.length ? (
+        <p className="bo-cv-field-verification-empty">No {label.toLowerCase()} field verification has been submitted by the RM.</p>
+      ) : matchedRecords.map((record, recordIndex) => {
+        const fieldVerificationId = reportFieldId(record, 'fieldVerificationId', 'FieldVerificationId');
+        const state = fieldVerificationId
+          ? (reportStates[fieldVerificationId] || { status: 'loading' })
+          : { status: 'invalid', message: 'The FI verification record has no valid identity.' };
+        const remarks = reportFieldValue(record, 'remarks', 'Remarks');
+        const result = reportFieldValue(record, 'fiStatus', 'FiStatus', 'result', 'Result', 'verificationResult', 'VerificationResult') || '—';
+        const verifier = fieldVerificationReportVerifier(record);
+        const verifiedDate = formatFieldVerificationReportDate(reportFieldValue(record, 'verifiedOn', 'VerifiedOn', 'updatedAt', 'UpdatedAt'));
+        const title = fieldVerificationReportType(record, label);
+        return (
+          <article className="bo-cv-fi-report-card" key={String(fieldVerificationId || recordIndex)}>
+            <div className="bo-cv-fi-report-card-header">
+              <div>
+                <h4>{title} Report</h4>
+                <span>{verifiedDate || 'Date not available'}{verifier ? ` · ${verifier}` : ''}</span>
+              </div>
+              <span className={`bo-cv-fi-report-status bo-cv-fi-report-status--${state.status}`}>{state.status === 'available' ? 'Available' : state.status}</span>
+            </div>
+            <div className="bo-cv-fi-report-meta">
+              <div><span>FI Result</span><strong>{result}</strong></div>
+              <div><span>Remarks</span><strong className="bo-cv-fi-report-remarks">{remarks || 'Not provided'}</strong></div>
+            </div>
+            {state.status !== 'available' && state.message && <p className="bo-cv-fi-report-message">{state.message}</p>}
+            <div className="bo-cv-fi-report-actions">
+              <button type="button" className="bo-cv-fi-report-action" onClick={() => handleReportAction(record, 'view')} disabled={Boolean(busyAction) || state.status !== 'available'}>{EyeIcon && <EyeIcon size={14} />} View PDF</button>
+              <button type="button" className="bo-cv-fi-report-action" onClick={() => handleReportAction(record, 'download')} disabled={Boolean(busyAction) || state.status !== 'available'}>{DownloadIcon && <DownloadIcon size={14} />} Download PDF</button>
+              {fieldVerificationId && ['failed', 'invalid'].includes(state.status) && <button type="button" className="bo-cv-fi-report-action bo-cv-fi-report-action--retry" onClick={() => handleReportAction(record, 'refresh')} disabled={Boolean(busyAction)}>{RefreshCwIcon && <RefreshCwIcon size={14} />} Retry</button>}
+            </div>
+          </article>
+        );
+      })}
+
+      {preview.open && (
+        <div className="bo-cv-fi-report-preview-backdrop" role="dialog" aria-modal="true" aria-label={preview.title}>
+          <div className="bo-cv-fi-report-preview-dialog">
+            <div className="bo-cv-fi-report-preview-header">
+              <h3>{preview.title}</h3>
+              <button type="button" className="bo-cv-fi-report-preview-close" onClick={closePreview} aria-label="Close PDF preview">{XIcon ? <XIcon size={16} /> : '×'}</button>
+            </div>
+            <div className="bo-cv-fi-report-preview-body">
+              {preview.status === 'loading' && <p>Loading FI report…</p>}
+              {preview.status === 'error' && <p className="bo-cv-fi-report-message">{preview.error || 'FI report preview is unavailable.'}</p>}
+              {preview.status === 'ready' && <iframe title={preview.title} src={`${preview.url}#toolbar=1`} />}
+            </div>
+            <div className="bo-cv-fi-report-preview-footer">
+              {preview.status === 'ready' && preview.record && (
+                <button type="button" className="bo-cv-fi-report-action" onClick={() => handleReportAction(preview.record, 'download')} disabled={Boolean(busyAction)}>{DownloadIcon && <DownloadIcon size={14} />} Download PDF</button>
+              )}
+              <button type="button" className="bo-cv-fi-report-action" onClick={closePreview}>Close</button>
+            </div>
+          </div>
+        </div>
+      )}
+    </div>
+  );
+}
+
+function FieldVerificationPanel(props) {
+  // The stored RM-generated FI report is the shared read-only representation
+  // for both Back Office and Credit Manager. The photo panel remains available
+  // for legacy callers, but is not used by either application review surface.
+  return <FieldVerificationReportPanel {...props} />;
+}
+
 const RefreshCwIcon = iconMap['RefreshCw'];
 const SaveIcon = iconMap['Save'];
 const BadgeIndianRupeeIcon = iconMap['BadgeIndianRupee'];
@@ -271,50 +631,6 @@ const CalculatorIcon = iconMap['Calculator'] || iconMap['BadgeIndianRupee'];
 const ZapIcon = iconMap['Zap'];
 const Trash2Icon = iconMap['Trash2'] || iconMap['X'];
 const ExternalLinkIcon = iconMap['ExternalLink'];
-
-// Step 03 Unified Verification Sections configuration
-const UNIFIED_VERIFICATION_SECTIONS = [
-  { id: 8, label: 'Property FI', requiresSecured: true },
-  { id: 9, label: 'Office FI', requiresSecured: true },
-  { id: 10, label: 'Residence FI', requiresSecured: true },
-  { id: 11, label: 'Legal Report', requiresSecured: false },
-  { id: 12, label: 'Technical Report', requiresSecured: false },
-];
-
-// Module-level cache for Loan Master data to avoid redundant network requests across customers
-let cachedLoanProducts = null;
-let cachedLoanTypes = null;
-let loanMastersFetchPromise = null;
-
-async function fetchLoanMastersCached(headers) {
-  if (cachedLoanProducts && cachedLoanTypes) {
-    return { products: cachedLoanProducts, types: cachedLoanTypes };
-  }
-  if (!loanMastersFetchPromise) {
-    loanMastersFetchPromise = Promise.all([
-      apiFetch(`${API_BASE}/LoanProductMaster`, { headers }).then(async (r) => {
-        if (!r.ok) throw new Error(`LoanProductMaster failed: ${r.status}`);
-        const data = await r.json();
-        return Array.isArray(data) ? data : (data?.value || data?.data || []);
-      }),
-      apiFetch(`${API_BASE}/LoanTypeMaster`, { headers }).then(async (r) => {
-        if (!r.ok) throw new Error(`LoanTypeMaster failed: ${r.status}`);
-        const data = await r.json();
-        return Array.isArray(data) ? data : (data?.value || data?.data || []);
-      }),
-    ])
-      .then(([products, types]) => {
-        cachedLoanProducts = products;
-        cachedLoanTypes = types;
-        return { products, types };
-      })
-      .catch((err) => {
-        loanMastersFetchPromise = null; // Reset to allow retry on error
-        throw err;
-      });
-  }
-  return loanMastersFetchPromise;
-}
 
 function formatCurrency(amount) {
   if (amount === null || amount === undefined || isNaN(amount) || amount === 0) return '₹0';
@@ -618,7 +934,10 @@ function buildVisibleWorkflowSteps(sections, loaded = false) {
   if (!loaded) return [];
   const applicableSections = (Array.isArray(sections) ? sections : [])
     .filter((section) => section && section.isActive !== false && section.IsActive !== false);
-  const allowedUnifiedSteps = applicableSections.filter((section) => Number(section?.stepNo) === 3);
+  const allowedUnifiedSteps = applicableSections.filter(
+    (section) => Number(section?.stepNo) === 3
+      && String(section?.sectionType || '').toUpperCase() === 'FI_FORM'
+  );
   const unifiedDisplayStepNo = allowedUnifiedSteps[0]?.displayStepNo ?? 3;
   const allowedIds = new Set(applicableSections.map((section) => Number(section?.verificationSectionId)));
   const sectionsById = new Map(
@@ -627,7 +946,9 @@ function buildVisibleWorkflowSteps(sections, loaded = false) {
 
   return VERIFICATION_WORKFLOW_STEPS
     .filter((step) => {
-      if ([9, 10, 11, 12].includes(step.id)) return false;
+      // Property/Office/Residence FI are represented by the unified selector.
+      // Legal and Technical are independent master-driven workflow steps.
+      if ([9, 10].includes(step.id)) return false;
       if (!SHOW_CAM_STEP && step.id === CAM_STEP_ID) return false;
       if (step.id === 8) return allowedUnifiedSteps.length > 0;
       return allowedIds.has(step.id);
@@ -1690,6 +2011,7 @@ export default function CustomerVerification({
   sectionReview = null,
   creditReturn = null,
   onClassificationChange,
+  onApplicabilityChange,
 } = {}) {
   const isCreditManagerView = viewerRole === 'CreditManager';
   const { customerId } = useParams();
@@ -1749,153 +2071,6 @@ export default function CustomerVerification({
     return () => window.removeEventListener(PERMISSIONS_CHANGED_EVENT, handleSessionChange);
   }, []);
 
-  // ── Step 03 Loan Type Dynamic Classification ──
-  const [loanClassification, setLoanClassification] = useState({
-    status: 'IDLE', // 'IDLE' | 'LOADING' | 'RESOLVED' | 'FAILED'
-    loanProductId: null,
-    loanTypeId: null,
-    typeCode: null,
-    error: null,
-  });
-
-  useEffect(() => {
-    let isMounted = true;
-    const rawProd = verificationData?.applicationDetails?.raw || verificationData?.application || {};
-    const rawCust = verificationData?.customer || verificationData?.raw?.customer || {};
-    const custItem = Array.isArray(rawCust) ? rawCust[0] : rawCust;
-
-    const currentLoanProductId =
-      rawProd.loanProductId ??
-      rawProd.LoanProductId ??
-      custItem?.loanProductId ??
-      custItem?.LoanProductId ??
-      null;
-
-    if (!verificationData && loading) {
-      return;
-    }
-
-    if (!currentLoanProductId && !verificationData) {
-      return;
-    }
-
-    async function resolveLoanClassification() {
-      if (isMounted) {
-        setLoanClassification((prev) => ({
-          ...prev,
-          status: 'LOADING',
-          loanProductId: currentLoanProductId,
-          error: null,
-        }));
-      }
-
-      try {
-        const token = getAccessToken();
-        const headers = {};
-        if (token) headers['Authorization'] = `Bearer ${token}`;
-
-        // 1. Check direct backend projection if already present on product details
-        const directCode =
-          rawProd.loanTypeCode ??
-          rawProd.LoanTypeCode ??
-          rawProd.typeCode ??
-          rawProd.TypeCode ??
-          null;
-
-        if (directCode && typeof directCode === 'string') {
-          const cleanDirect = directCode.toUpperCase().trim();
-          if (cleanDirect === 'SEC' || cleanDirect === 'SECHOUS' || cleanDirect === 'UNSEC') {
-            if (isMounted) {
-              setLoanClassification({
-                status: 'RESOLVED',
-                loanProductId: currentLoanProductId,
-                loanTypeId: rawProd.loanTypeId ?? rawProd.LoanTypeId ?? null,
-                typeCode: cleanDirect,
-                error: null,
-              });
-            }
-            return;
-          }
-        }
-
-        // 2. Fetch or retrieve cached master data
-        const { products, types } = await fetchLoanMastersCached(headers);
-
-        // 3. Resolve product -> loanTypeId
-        const matchedProduct = currentLoanProductId != null
-          ? products.find((p) => String(p.loanProductId ?? p.LoanProductId) === String(currentLoanProductId))
-          : null;
-
-        const resolvedTypeId =
-          matchedProduct?.loanTypeId ??
-          matchedProduct?.LoanTypeId ??
-          rawProd.loanTypeId ??
-          rawProd.LoanTypeId ??
-          null;
-
-        // 4. Resolve loanTypeId -> typeCode
-        let resolvedCode = matchedProduct?.typeCode ?? matchedProduct?.TypeCode ?? null;
-        if (!resolvedCode && resolvedTypeId != null) {
-          const matchedType = types.find(
-            (t) => String(t.loanTypeId ?? t.LoanTypeId) === String(resolvedTypeId)
-          );
-          if (matchedType) {
-            resolvedCode = matchedType.typeCode ?? matchedType.TypeCode ?? null;
-          }
-        }
-
-        const finalCode = resolvedCode ? String(resolvedCode).toUpperCase().trim() : null;
-
-        if (finalCode === 'SEC' || finalCode === 'SECHOUS' || finalCode === 'UNSEC') {
-          if (isMounted) {
-            setLoanClassification({
-              status: 'RESOLVED',
-              loanProductId: currentLoanProductId,
-              loanTypeId: resolvedTypeId,
-              typeCode: finalCode,
-              error: null,
-            });
-          }
-        } else {
-          if (isMounted) {
-            setLoanClassification({
-              status: 'FAILED',
-              loanProductId: currentLoanProductId,
-              loanTypeId: resolvedTypeId,
-              typeCode: finalCode,
-              error: finalCode
-                ? `Unknown loan type code: ${finalCode}`
-                : `Could not resolve loan type for product #${currentLoanProductId || 'N/A'}`,
-            });
-          }
-        }
-      } catch (err) {
-        if (isMounted) {
-          console.warn('[CustomerVerification] Failed to resolve loan classification:', err);
-          setLoanClassification({
-            status: 'FAILED',
-            loanProductId: currentLoanProductId,
-            loanTypeId: null,
-            typeCode: null,
-            error: err?.message || 'Loan master fetch failed',
-          });
-        }
-      }
-    }
-
-    resolveLoanClassification();
-
-    return () => {
-      isMounted = false;
-    };
-  }, [verificationData, loading]);
-
-  useEffect(() => {
-    if (typeof onClassificationChange === 'function' && loanClassification) {
-      onClassificationChange(loanClassification);
-    }
-  }, [loanClassification, onClassificationChange]);
-
   const [applicableSectionsState, setApplicableSectionsState] = useState({
     status: 'IDLE',
     data: null,
@@ -1912,37 +2087,160 @@ export default function CustomerVerification({
     searchParams.get('applicationProductDetailsId') ??
     null;
 
+  // Back Office and Credit Manager share the same authoritative applicability
+  // resolver. Keep the identity inputs scalar so unrelated workspace updates do
+  // not restart this request or invalidate already-resolved sections.
+  const applicabilityRawProduct = verificationData?.applicationDetails?.raw
+    || verificationData?.application?.product
+    || verificationData?.application
+    || verificationData?.raw?.productDetails?.[0]
+    || verificationData?.raw?.ProductDetails?.[0]
+    || {};
+  const applicabilityRawCustomer = verificationData?.customer || verificationData?.raw?.customer || {};
+  const applicabilityCustomerItem = Array.isArray(applicabilityRawCustomer)
+    ? applicabilityRawCustomer[0]
+    : applicabilityRawCustomer;
+  const applicabilityCustomerId = Number(
+    customerId
+    || verificationData?.customerId
+    || verificationData?.agentCustomerId
+    || verificationData?.raw?.customer?.agentCustomerId
+    || verificationData?.raw?.customer?.customerId
+    || 0
+  );
+  const applicabilityProductId = Number(applicableAppProdId || 0);
+  const applicabilityLoanProductId = Number(
+    applicabilityRawProduct?.loanProductId
+    ?? applicabilityRawProduct?.LoanProductId
+    ?? verificationData?.loanProductId
+    ?? verificationData?.LoanProductId
+    ?? applicabilityCustomerItem?.loanProductId
+    ?? applicabilityCustomerItem?.LoanProductId
+    ?? 0
+  );
+  const applicabilityProductIdentityAmbiguous = Boolean(
+    verificationData?.applicationProductDetailsIdAmbiguous
+    || verificationData?.isApplicationProductDetailsIdAmbiguous
+    || verificationData?.productIdentityAmbiguous
+    || verificationData?.isProductIdentityAmbiguous
+  );
+  const applicabilityIdentity = useMemo(() => ({
+    agentCustomerId: applicabilityCustomerId,
+    applicationProductDetailsId: applicabilityProductId,
+    loanProductId: applicabilityLoanProductId,
+    productIdentityAmbiguous: applicabilityProductIdentityAmbiguous,
+  }), [
+    applicabilityCustomerId,
+    applicabilityProductId,
+    applicabilityLoanProductId,
+    applicabilityProductIdentityAmbiguous,
+  ]);
+  const [sharedApplicability, setSharedApplicability] = useState(() => (
+    createApplicationApplicabilityLoadingState(applicabilityIdentity)
+  ));
+  const applicabilityRequestRef = useRef(0);
+
   useEffect(() => {
-    const id = Number(applicableAppProdId);
-    if (!id || Number.isNaN(id)) return;
-    let active = true;
-    setApplicableSectionsState((prev) => ({ ...prev, status: 'LOADING', error: null }));
-    backOfficeService
-      .getApplicableVerificationSections(id)
-      .then((res) => {
-        if (!active) return;
-        const sections = Array.isArray(res?.sections) ? res.sections : [];
-        setApplicableSectionsState({
-          status: 'LOADED',
-          data: res || null,
-          sections,
-          error: null,
-        });
+    const requestId = ++applicabilityRequestRef.current;
+    const controller = typeof AbortController !== 'undefined' ? new AbortController() : null;
+
+    if (!applicabilityIdentity.agentCustomerId || !applicabilityIdentity.applicationProductDetailsId
+      || !applicabilityIdentity.loanProductId || applicabilityIdentity.productIdentityAmbiguous) {
+      const state = !applicabilityIdentity.agentCustomerId || applicabilityIdentity.productIdentityAmbiguous
+        ? 'invalid'
+        : 'awaiting-product';
+      setSharedApplicability({
+        ...createApplicationApplicabilityLoadingState(applicabilityIdentity),
+        state,
+        overallState: state,
+        errors: [{ message: state === 'invalid'
+          ? 'The selected application identity is invalid or ambiguous.'
+          : 'The selected application product is still being resolved.' }],
+      });
+      return () => {
+        if (controller) controller.abort();
+        applicabilityRequestRef.current += 1;
+      };
+    }
+
+    setSharedApplicability(createApplicationApplicabilityLoadingState(applicabilityIdentity));
+    resolveApplicationApplicability(applicabilityIdentity, controller ? { signal: controller.signal } : {})
+      .then((result) => {
+        if (applicabilityRequestRef.current !== requestId) return;
+        setSharedApplicability(result);
       })
       .catch((err) => {
-        if (!active) return;
-        console.warn('[CustomerVerification] Failed to load VerificationSectionMaster applicable sections:', err);
-        setApplicableSectionsState({
-          status: 'FAILED',
-          data: null,
-          sections: [],
-          error: err?.response?.data?.message || err?.message || 'Unable to load verification sections',
+        if (applicabilityRequestRef.current !== requestId) return;
+        setSharedApplicability({
+          ...createApplicationApplicabilityLoadingState(applicabilityIdentity),
+          state: 'request-failure',
+          overallState: 'request-failure',
+          errors: [{ message: err?.message || 'Unable to resolve application applicability.' }],
         });
       });
+
     return () => {
-      active = false;
+      if (controller) controller.abort();
+      applicabilityRequestRef.current += 1;
     };
-  }, [applicableAppProdId]);
+  }, [applicabilityIdentity, authSessionRevision]);
+
+  useEffect(() => {
+    if (sharedApplicability.state === 'resolved') {
+      setApplicableSectionsState({
+        status: 'LOADED',
+        data: {
+          loanTypeCode: sharedApplicability.classification?.loanTypeCode || null,
+          loanTypeId: sharedApplicability.classification?.loanTypeId || null,
+          applicationProductDetailsId: sharedApplicability.identity?.applicationProductDetailsId || null,
+        },
+        sections: Array.isArray(sharedApplicability.sections) ? sharedApplicability.sections : [],
+        error: null,
+      });
+      return;
+    }
+    setApplicableSectionsState({
+      status: sharedApplicability.state === 'loading' || sharedApplicability.state === 'awaiting-product'
+        ? 'LOADING'
+        : 'FAILED',
+      data: null,
+      sections: [],
+      error: sharedApplicability.errors?.[0]?.message || null,
+    });
+  }, [sharedApplicability]);
+
+  // Credit Manager's review-section filter consumes this callback. Publish the
+  // shared resolver state so a previous product's classification cannot remain
+  // active while the new product is still loading or has failed resolution.
+  useEffect(() => {
+    if (typeof onClassificationChange !== 'function') return;
+    const classification = sharedApplicability.classification;
+    if (sharedApplicability.state === 'resolved' && classification) {
+      onClassificationChange({
+        status: 'RESOLVED',
+        loanProductId: classification.loanProductId,
+        loanTypeId: classification.loanTypeId,
+        typeCode: classification.loanTypeCode,
+        error: null,
+      });
+      return;
+    }
+    onClassificationChange({
+      status: sharedApplicability.state === 'loading' || sharedApplicability.state === 'awaiting-product'
+        ? 'LOADING'
+        : 'FAILED',
+      loanProductId: sharedApplicability.identity?.loanProductId || null,
+      loanTypeId: null,
+      typeCode: null,
+      error: sharedApplicability.errors?.[0]?.message || null,
+    });
+  }, [sharedApplicability, onClassificationChange]);
+
+  useEffect(() => {
+    if (typeof onApplicabilityChange === 'function') {
+      onApplicabilityChange(sharedApplicability);
+    }
+  }, [sharedApplicability, onApplicabilityChange]);
 
   const applicableSectionsById = useMemo(() => {
     const map = new Map();
@@ -1954,11 +2252,8 @@ export default function CustomerVerification({
     return map;
   }, [applicableSectionsState.sections]);
 
-  const isUnsecured =
-    applicableSectionsState.status === 'LOADED' && applicableSectionsState.data?.loanTypeCode
-      ? String(applicableSectionsState.data.loanTypeCode).toUpperCase() === 'UNSEC'
-      : (loanClassification.status === 'RESOLVED' && loanClassification.typeCode === 'UNSEC');
-  const isLoanClassificationLoading = loanClassification.status === 'LOADING' || loanClassification.status === 'IDLE';
+  const isUnsecured = sharedApplicability.state === 'resolved'
+    && String(sharedApplicability.classification?.loanTypeCode || '').toUpperCase() === 'UNSEC';
 
   const allowedUnifiedSteps = useMemo(() => {
     if (applicableSectionsState.status === 'LOADED') {
@@ -1974,11 +2269,10 @@ export default function CustomerVerification({
           displayStepNo: s.displayStepNo,
         }));
     }
-    if (isUnsecured || isLoanClassificationLoading) {
-      return UNIFIED_VERIFICATION_SECTIONS.filter((s) => !s.requiresSecured);
-    }
-    return UNIFIED_VERIFICATION_SECTIONS;
-  }, [applicableSectionsState.status, applicableSectionsState.sections, isUnsecured, isLoanClassificationLoading]);
+    // Applicability is unresolved or failed: do not expose or authorize a
+    // guessed verification section set.
+    return [];
+  }, [applicableSectionsState.status, applicableSectionsState.sections]);
 
   const unifiedStepIds = useMemo(
     () => (allowedUnifiedSteps.length > 0 ? allowedUnifiedSteps.map((s) => s.id) : []),
@@ -1989,9 +2283,7 @@ export default function CustomerVerification({
     if (applicableSectionsState.status === 'LOADED') {
       return buildVisibleWorkflowSteps(applicableSectionsState.sections, true);
     }
-    return VERIFICATION_WORKFLOW_STEPS.filter(
-      (step) => ![9, 10, 11, 12].includes(step.id) && (SHOW_CAM_STEP || step.id !== CAM_STEP_ID)
-    );
+    return [];
   }, [applicableSectionsState.status, applicableSectionsState.sections]);
 
   // 2. Active 16-Step Workflow State (Initialized from URL ?step= query parameter)
@@ -2001,7 +2293,7 @@ export default function CustomerVerification({
   const isActiveStepUnified =
     applicableSectionsState.status === 'LOADED'
       ? unifiedStepIds.includes(activeStep)
-      : [8, 9, 10, 11, 12].includes(activeStep);
+      : false;
 
   const activeUnifiedSection = useMemo(
     () => allowedUnifiedSteps.find((s) => s.id === activeStep) || null,
@@ -2010,26 +2302,21 @@ export default function CustomerVerification({
 
   const effectiveActiveStep = useMemo(() => {
     if (applicableSectionsState.status === 'LOADED') {
-      if ([8, 9, 10, 11, 12].includes(activeStep) && !unifiedStepIds.includes(activeStep)) {
+      if ([8, 9, 10].includes(activeStep) && !unifiedStepIds.includes(activeStep)) {
         return unifiedStepIds[0] ?? 13;
       }
       return activeStep;
     }
-    return isUnsecured && (activeStep === 8 || activeStep === 9 || activeStep === 10)
-      ? 11
-      : activeStep;
+    return activeStep;
   }, [applicableSectionsState.status, activeStep, unifiedStepIds, isUnsecured]);
 
   // Auto-correct activeStep if application lands on a Step 03 section that doesn't apply to this loan
   useEffect(() => {
     if (applicableSectionsState.status === 'LOADED') {
-      if ([8, 9, 10, 11, 12].includes(activeStep) && !unifiedStepIds.includes(activeStep)) {
+      if ([8, 9, 10].includes(activeStep) && !unifiedStepIds.includes(activeStep)) {
         setActiveStep(unifiedStepIds[0] ?? 13);
       }
       return;
-    }
-    if (isUnsecured && (activeStep === 8 || activeStep === 9 || activeStep === 10)) {
-      setActiveStep(11);
     }
   }, [applicableSectionsState.status, unifiedStepIds, isUnsecured, activeStep]);
 
@@ -2037,9 +2324,10 @@ export default function CustomerVerification({
   useEffect(() => {
     const stepParam = searchParams.get('step');
     let targetInternal = resolveInternalStepFromQuery(stepParam);
-    if (isUnsecured && (targetInternal === 8 || targetInternal === 9 || targetInternal === 10)) {
-      targetInternal = 11;
-    }
+    if (applicableSectionsState.status === 'LOADED'
+      && isUnsecured
+      && (targetInternal === 8 || targetInternal === 9 || targetInternal === 10)
+      && !unifiedStepIds.includes(targetInternal)) targetInternal = 13;
     const targetVisible = resolveVisibleStepFromInternal(targetInternal);
 
     setActiveStep((currentInternal) => {
@@ -2048,12 +2336,13 @@ export default function CustomerVerification({
       if (currentVisible !== targetVisible) {
         nextInternal = targetInternal;
       }
-      if (isUnsecured && (nextInternal === 8 || nextInternal === 9 || nextInternal === 10)) {
-        return 11;
-      }
+      if (applicableSectionsState.status === 'LOADED'
+        && isUnsecured
+        && (nextInternal === 8 || nextInternal === 9 || nextInternal === 10)
+        && !unifiedStepIds.includes(nextInternal)) return 13;
       return nextInternal;
     });
-  }, [searchParams, isUnsecured]);
+  }, [searchParams, isUnsecured, applicableSectionsState.status, unifiedStepIds]);
 
   // Credit Manager must review the CAM before any other section unlocks (remembered per application)
   const camReviewedKey = `cm-cam-reviewed:${customerId}`;
@@ -2079,9 +2368,10 @@ export default function CustomerVerification({
   const navigateToStep = useCallback((internalStepNum) => {
     if (camGateLocked && internalStepNum !== CAM_STEP_ID) return;
     let targetNum = internalStepNum;
-    if (isUnsecured && (targetNum === 8 || targetNum === 9 || targetNum === 10)) {
-      targetNum = 11;
-    }
+    if (applicableSectionsState.status === 'LOADED'
+      && isUnsecured
+      && (targetNum === 8 || targetNum === 9 || targetNum === 10)
+      && !unifiedStepIds.includes(targetNum)) targetNum = 13;
     const visibleStep = resolveVisibleStepFromInternal(targetNum);
     setActiveStep(targetNum);
     setSearchParams((prev) => {
@@ -2092,7 +2382,7 @@ export default function CustomerVerification({
       next.set('step', String(visibleStep));
       return next;
     }, { replace: false });
-  }, [setSearchParams, camGateLocked, isUnsecured]);
+  }, [setSearchParams, camGateLocked, isUnsecured, applicableSectionsState.status, unifiedStepIds]);
 
   useEffect(() => {
     if (!camGateLocked || activeStep === CAM_STEP_ID) return;
@@ -8629,7 +8919,18 @@ export default function CustomerVerification({
   const evaluateStep13Readiness = useCallback(async ({ force = false } = {}) => {
     const custId = Number(resolvedTargetCustomerId);
     const appProdId = Number(resolvedAppProdId);
-    if (!custId || custId <= 0 || !appProdId || appProdId <= 0) return;
+    if (!custId || custId <= 0 || !appProdId || appProdId <= 0) {
+      setStep13Readiness((prev) => ({
+        ...prev,
+        isReady: false,
+        allStepsComplete: false,
+        productScopeValid: false,
+        isEvaluating: false,
+        completionLoading: true,
+        evaluated: false,
+      }));
+      return;
+    }
 
     const contextKey = [
       custId,
@@ -8638,6 +8939,10 @@ export default function CustomerVerification({
       step13InputRevision,
       documentMetadataState.revision,
       documentMetadataState.status,
+      sharedApplicability.state,
+      sharedApplicability.identity?.applicationProductDetailsId,
+      sharedApplicability.classification?.loanTypeCode,
+      sharedApplicability.sections.map((section) => `${section.verificationSectionId}:${section.sectionCode}:${section.isActive}`).join(','),
       Boolean(verificationData),
       isSupplementaryKycLoading,
       isCustomerDocsLoading,
@@ -8711,7 +9016,8 @@ export default function CustomerVerification({
       // Unavailable result. The dependency-aware context key above causes this
       // evaluation to be replaced when these authoritative inputs settle.
       const applicantEvidenceResolved = applicantDocumentEvidenceRef.current.signature !== null;
-      if (!verificationData
+      if (sharedApplicability.state !== 'resolved'
+        || !verificationData
         || isSupplementaryKycLoading
         || isCustomerDocsLoading
         || documentMetadataState.status === 'loading'
@@ -8725,6 +9031,9 @@ export default function CustomerVerification({
         step13EvaluationRef.current = { key: contextKey, revision: loadingRevision, promise: null };
         setStep13Readiness((prev) => ({
           ...prev,
+          isReady: false,
+          allStepsComplete: false,
+          productScopeValid: false,
           isEvaluating: false,
           completionLoading: true,
           evaluated: false,
@@ -8736,8 +9045,10 @@ export default function CustomerVerification({
       const requests = await Promise.allSettled([
         backOfficeService.getApplicationReadiness(custId),
         backOfficeService.getStepVerificationsByApplication(appProdId),
-        backOfficeService.getApplicableVerificationSections(appProdId),
-        backOfficeService.getFieldVerificationByApplication(appProdId),
+        Promise.resolve({ sections: sharedApplicability.sections }),
+        sharedApplicability.fieldVerification?.applicable === true
+          ? backOfficeService.getFieldVerificationByApplication(appProdId)
+          : Promise.resolve([]),
         allApplicationDocs.length ? Promise.resolve(allApplicationDocs) : backOfficeService.getApplicationDocuments(appProdId),
         backOfficeService.getHealthCheckTypes(),
         backOfficeService.getHealthChecksByApplication(appProdId),
@@ -8834,7 +9145,10 @@ export default function CustomerVerification({
 
       const rawApplicableSections = sectionsRes.status === 'fulfilled' ? listValue(sectionsRes) : [];
       const applicableSections = rawApplicableSections.filter(
-        (section) => section && section.isActive !== false && section.IsActive !== false
+        (section) => section
+          && Number(section.stepNo ?? section.StepNo) === 3
+          && section.isActive !== false
+          && section.IsActive !== false
       );
       const authoritativeVisibleSteps = sectionsRes.status === 'fulfilled'
         ? buildVisibleWorkflowSteps(rawApplicableSections, true)
@@ -9012,9 +9326,24 @@ export default function CustomerVerification({
           : unavailable(),
         RECOMMENDATION_SHEET: isAvailableOrEmpty(recommendationRes) ? complete(recommendationComplete) : unavailable(),
       };
-      const finalActionRequirements = authoritativeVisibleSteps
+      const finalActionRequirements = [];
+      let hasUnifiedVerificationRequirement = false;
+      authoritativeVisibleSteps
         .filter((step) => Number(step.id) !== FINAL_ACTION_STEP_ID)
-        .map((step) => getFinalActionCompletionDefinition(step));
+        .forEach((step) => {
+          if ([8, 9, 10, 11, 12].includes(Number(step.id))) {
+            hasUnifiedVerificationRequirement = true;
+            return;
+          }
+          const definition = getFinalActionCompletionDefinition(step);
+          if (definition) finalActionRequirements.push(definition);
+        });
+      if (hasUnifiedVerificationRequirement) {
+        finalActionRequirements.push({
+          code: 'UNIFIED_VERIFICATIONS',
+          name: FINAL_ACTION_COMPLETION_NAME_BY_CODE.UNIFIED_VERIFICATIONS,
+        });
+      }
       const workflowApplicabilityResolved = sectionsRes.status === 'fulfilled'
         && authoritativeVisibleSteps.some((step) => Number(step.id) === FINAL_ACTION_STEP_ID)
         && finalActionRequirements.length > 0
@@ -9066,6 +9395,7 @@ export default function CustomerVerification({
     authSessionRevision,
     step13InputRevision,
     documentMetadataState,
+    sharedApplicability,
     allApplicationDocs,
     coApplicants,
     Boolean(verificationData),
@@ -11496,10 +11826,18 @@ export default function CustomerVerification({
     || (isBackOffice && backOfficeEditState.loading);
   const readinessIsLoading = step13Readiness.isEvaluating || step13Readiness.completionLoading || !step13Readiness.evaluated;
   const step13CompletionCards = applicableSectionsState.status === 'LOADED'
-    ? visibleSidebarSteps
-      .map((step, index) => {
-        const definition = getFinalActionCompletionDefinition(step);
-        if (!definition || Number(step.id) === FINAL_ACTION_STEP_ID) return null;
+    ? (() => {
+      const cards = [];
+      let unifiedAdded = false;
+      visibleSidebarSteps.forEach((step, index) => {
+        if (Number(step.id) === FINAL_ACTION_STEP_ID) return;
+        const isUnifiedRequirement = [8, 9, 10, 11, 12].includes(Number(step.id));
+        if (isUnifiedRequirement && unifiedAdded) return;
+        const definition = isUnifiedRequirement
+          ? { code: 'UNIFIED_VERIFICATIONS', name: FINAL_ACTION_COMPLETION_NAME_BY_CODE.UNIFIED_VERIFICATIONS }
+          : getFinalActionCompletionDefinition(step);
+        if (!definition) return;
+        if (isUnifiedRequirement) unifiedAdded = true;
         const status = readinessIsLoading
           ? { key: 'loading', label: 'Loading' }
           : (step13Readiness.completion?.[definition.code]?.status === 'completed'
@@ -11507,18 +11845,19 @@ export default function CustomerVerification({
             : step13Readiness.completion?.[definition.code]?.status === 'unavailable'
               ? { key: 'unavailable', label: 'Unavailable' }
               : { key: 'pending', label: 'Pending' });
-        return {
+        cards.push({
           ...definition,
           number: step.apiDisplayStepNo ?? (index + 1),
           status,
-        };
-      })
-      .filter(Boolean)
+        });
+      });
+      return cards;
+    })()
     : [];
 
   const resolveDisplayedStepId = (internalStep) => {
     if (Number(internalStep) >= 2 && Number(internalStep) <= 7) return 2;
-    if (unifiedStepIds.includes(Number(internalStep))) return 8;
+    if ([8, 9, 10].includes(Number(internalStep)) && unifiedStepIds.includes(Number(internalStep))) return 8;
     return Number(internalStep);
   };
 
@@ -14495,6 +14834,13 @@ export default function CustomerVerification({
                 );
               })}
             </ul>
+            {applicableSectionsState.status !== 'LOADED' && (
+              <div className="bo-cv-applicability-state" role="status">
+                {applicableSectionsState.status === 'LOADING'
+                  ? 'Loading applicable verification sections...'
+                  : (applicableSectionsState.error || 'Applicable verification sections could not be confirmed.')}
+              </div>
+            )}
           </nav>
         </aside>
 
@@ -14556,7 +14902,10 @@ export default function CustomerVerification({
 
               <div className="bo-cv-view-form-embed-wrapper">
                 <ApplicationDraftProvider key={`app-draft-provider-${viewFormRefreshKey}`}>
-                  <PdfView key={`pdf-view-${viewFormRefreshKey}`} />
+                  <PdfView
+                    key={`pdf-view-${viewFormRefreshKey}`}
+                    applicationApplicability={sharedApplicability}
+                  />
                 </ApplicationDraftProvider>
               </div>
             </div>
@@ -15060,30 +15409,6 @@ export default function CustomerVerification({
 
               {/* 2. Section Selector Dropdown */}
               <div className="bo-cv-unified-selector-row">
-                {loanClassification.status === 'FAILED' && (
-                  <div
-                    className="bo-cv-unified-alert bo-cv-unified-alert-warning"
-                    role="alert"
-                    style={{
-                      display: 'flex',
-                      alignItems: 'center',
-                      gap: 8,
-                      width: '100%',
-                      marginBottom: 10,
-                      padding: '8px 12px',
-                      borderRadius: 6,
-                      background: '#fffbe6',
-                      border: '1px solid #ffe58f',
-                      color: '#ad6800',
-                      fontSize: 13,
-                    }}
-                  >
-                    {AlertTriangleIcon && <AlertTriangleIcon size={16} />}
-                    <span>
-                      Unable to verify loan classification from master data ({loanClassification.error || 'Unknown'}). Displaying all verification sections for review.
-                    </span>
-                  </div>
-                )}
                 <label htmlFor="bo-cv-unified-step-select" className="bo-cv-unified-selector-label">
                   Select Section:
                 </label>
@@ -15120,17 +15445,38 @@ export default function CustomerVerification({
               <div className="bo-cv-unified-section-content">
                 {/* ── STEP 03: PROPERTY FI ── */}
                 {effectiveActiveStep === 8 && (
-                  <FieldVerificationPanel records={verificationData?.fieldVerification} label="Property" />
+                  <FieldVerificationPanel
+                    records={verificationData?.fieldVerification}
+                    label="Property"
+                    viewerRole={viewerRole}
+                    applicationProductDetailsId={applicableAppProdId}
+                    agentCustomerId={customerId}
+                    sessionRevision={authSessionRevision}
+                  />
                 )}
 
                 {/* ── STEP 04: OFFICE FI ── */}
                 {effectiveActiveStep === 9 && (
-                  <FieldVerificationPanel records={verificationData?.fieldVerification} label="Office" />
+                  <FieldVerificationPanel
+                    records={verificationData?.fieldVerification}
+                    label="Office"
+                    viewerRole={viewerRole}
+                    applicationProductDetailsId={applicableAppProdId}
+                    agentCustomerId={customerId}
+                    sessionRevision={authSessionRevision}
+                  />
                 )}
 
                 {/* ── STEP 05: RESIDENCE FI ── */}
                 {effectiveActiveStep === 10 && (
-                  <FieldVerificationPanel records={verificationData?.fieldVerification} label="Residence" />
+                  <FieldVerificationPanel
+                    records={verificationData?.fieldVerification}
+                    label="Residence"
+                    viewerRole={viewerRole}
+                    applicationProductDetailsId={applicableAppProdId}
+                    agentCustomerId={customerId}
+                    sessionRevision={authSessionRevision}
+                  />
                 )}
 
                 {/* ── STEP 03: LEGAL REPORT (INTERNAL STEP 11) & TECHNICAL REPORT (INTERNAL STEP 12) ── */}

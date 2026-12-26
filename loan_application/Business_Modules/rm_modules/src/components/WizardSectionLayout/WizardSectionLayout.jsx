@@ -6,6 +6,7 @@ import { useLocation, matchPath, useSearchParams } from 'react-router-dom';
 import { useMemo, useEffect, useState } from 'react';
 import { buildApplicationDisplayId, resolveApplicantName } from '../../pages/applicationWizard/flowUtils';
 import { useApplicationDraftStore, useApplicationEditState } from '../../state/ApplicationDraftContext';
+import { useApplicationWizard } from '../../state/ApplicationWizardContext';
 import { formatDateTime } from '../../utils/dateHelper';
 import ApplicationTopSummary from '../ApplicationTopSummary/ApplicationTopSummary';
 import ApplicationLockBanner from '../ApplicationLockBanner/ApplicationLockBanner';
@@ -52,8 +53,14 @@ export default function WizardSectionLayout({
   const ClockIcon = iconMap['Clock'];
   const location = useLocation();
   const [searchParams] = useSearchParams();
+  const wizard = useApplicationWizard();
   const isViewMode = searchParams.get('mode') === 'view';
   const { saveApplication, loadApplicationFromBackend } = useApplicationDraftStore();
+  const effectiveSteps = wizard.isApplicationWizard ? wizard.steps : steps;
+  const wizardStepId = effectiveSteps.find((step) => matchPath({ path: step.route, end: true }, location.pathname))?.id || '';
+  const wizardApplicabilityBlocked = wizard.isApplicationWizard
+    && wizardStepId !== 'application-details'
+    && wizard.applicability.state !== 'resolved';
   const resolvedApplicationProductDetailsId = applicationProductDetailsId
     || searchParams.get('applicationProductDetailsId')
     || appData?.applicationProductDetailsId
@@ -94,6 +101,7 @@ export default function WizardSectionLayout({
   const guardedContinue = async (...args) => {
     if (!onContinue) return;
     if (!isViewMode && mutationPermissionPending) return;
+    if (wizardApplicabilityBlocked) return;
     return onContinue(...args);
   };
 
@@ -135,9 +143,10 @@ export default function WizardSectionLayout({
   }, [appId, applicationProductDetailsId, appData?._isHydrated, appData?.applicationProductDetailsId, appData?.ApplicationProductDetailsId, applicantName, loadApplicationFromBackend]);
 
   const resolvedActiveStep = useMemo(() => {
-    const matchedIndex = steps.findIndex((step) => matchPath({ path: step.route, end: true }, location.pathname));
+    const matchedIndex = effectiveSteps.findIndex((step) => matchPath({ path: step.route, end: true }, location.pathname));
     return matchedIndex >= 0 ? matchedIndex + 1 : (activeStep || 1);
-  }, [activeStep, location.pathname, steps]);
+  }, [activeStep, effectiveSteps, location.pathname]);
+  const displayedTitle = title.replace(/^Step\s+\d+\s*:/i, `Step ${resolvedActiveStep}:`);
 
   return (
     <div className="page-container aw-page-root compact-mode">
@@ -149,9 +158,9 @@ export default function WizardSectionLayout({
                 {iconMap['FileText'] && (() => { const FileText = iconMap['FileText']; return <FileText size={20} strokeWidth={2.5} />; })()}
               </div>
               <div>
-                <div className="ad-title-row">
-                  <h1 className="ad-page-title">{title}</h1>
-                  {showStepBadge && <span className="ad-step-badge">Step {resolvedActiveStep} of {steps.length}</span>}
+              <div className="ad-title-row">
+                <h1 className="ad-page-title">{displayedTitle}</h1>
+                {showStepBadge && <span className="ad-step-badge">Step {resolvedActiveStep} of {effectiveSteps.length}</span>}
                 </div>
               </div>
             </div>
@@ -174,6 +183,16 @@ export default function WizardSectionLayout({
               area={lockArea}
               editState={editState}
             />
+            {wizardApplicabilityBlocked && (
+              <div className="aw-inline-alert aw-inline-alert--amber" role="status">
+                <span>
+                  {wizard.applicability.state === 'loading'
+                    ? 'Resolving the applicable application sections…'
+                    : (wizard.applicability.errors?.[0]?.message || 'The applicable application sections could not be confirmed safely.')}
+                </span>
+                <Button variant="secondary" size="sm" onClick={wizard.retry}>Retry</Button>
+              </div>
+            )}
             {children}
           </div>
 
@@ -201,7 +220,7 @@ export default function WizardSectionLayout({
                 icon={continueIcon && ArrowRightIcon ? <ArrowRightIcon size={14} /> : null}
                 iconPosition="right"
                  onClick={guardedContinue}
-                 disabled={mutationPermissionPending}
+                 disabled={mutationPermissionPending || wizardApplicabilityBlocked}
               >
                 {(isViewMode && continueLabel === 'Save & Continue') ? 'Next' : continueLabel}
               </Button>

@@ -395,6 +395,30 @@ export const backOfficeService = {
   getFieldVerificationImageUrl: (fieldVerificationImageId) =>
     BACK_OFFICE_ENDPOINTS.FIELD_VERIFICATION_IMAGE_FILE(fieldVerificationImageId),
 
+  /** Retrieve the stored RM-generated FI report for one exact verification record. */
+  getFieldVerificationReportDocument: async (applicationProductDetailsId, fieldVerificationId) => {
+    const response = await axiosInstance.get(
+      BACK_OFFICE_ENDPOINTS.FIELD_VERIFICATION_REPORT(applicationProductDetailsId, fieldVerificationId),
+    );
+    return unwrapResponse(response);
+  },
+
+  /** Download an existing FI report as an authenticated blob. */
+  downloadFieldVerificationReport: async (documentId) => {
+    const response = await axiosInstance.get(
+      BACK_OFFICE_ENDPOINTS.APPLICATION_PDF_DOWNLOAD(documentId),
+      { responseType: 'blob' },
+    );
+    const contentType = response.headers?.['content-type'] || response.data?.type || '';
+    if (!response.data || !response.data.size) {
+      throw new Error('The stored FI report response was empty.');
+    }
+    if (!String(contentType).toLowerCase().includes('pdf')) {
+      throw new Error('The stored FI report response was not a PDF.');
+    }
+    return { blob: response.data, contentType };
+  },
+
   /**
    * Download a specific document file by document ID (Blob stream).
    * @param {string|number} documentId - Document ID

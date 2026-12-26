@@ -8,7 +8,7 @@ import { User, Users, Phone, MapPin } from 'lucide-react';
 import iconMap from '../../config/iconMap';
 import Button from '../../components/Button/Button';
 import Select from '../../components/Select/Select';
-import { ROUTES, buildApplicationRoute } from '../../config/routeConfig';
+import { ROUTES } from '../../config/routeConfig';
 import { APPLICATION_WIZARD_STEPS } from '../../config/applicationWizard';
 import {
   useApplicationDraftStore,
@@ -16,6 +16,7 @@ import {
   isApplicationEditAllowed,
   getApplicationEditDeniedMessage,
 } from '../../state/ApplicationDraftContext';
+import { useApplicationWizard } from '../../state/ApplicationWizardContext';
 import WizardSectionLayout from '../../components/WizardSectionLayout/WizardSectionLayout';
 import ErrorPopup from '../../components/ErrorPopup/ErrorPopup';
 import { buildSectionUpdate, getSectionState } from '../applicationWizard/flowUtils';
@@ -235,6 +236,7 @@ export default function ReferenceDetails() {
   const isViewMode = searchParams.get('mode') === 'view';
   const appId = applicationId;
   const { applications, getApplication, ensureApplication, saveApplication } = useApplicationDraftStore();
+  const wizard = useApplicationWizard();
   const hydratedAt = applications?.[appId]?._hydratedAt || 0;
   const [form, setForm] = useState(() => buildReferenceState(getApplication(appId)));
   const [errors, setErrors] = useState({});
@@ -331,8 +333,17 @@ export default function ReferenceDetails() {
   };
 
   const handleContinue = async () => {
+    const nextStep = wizard.getNextStep('references');
+    if (!nextStep) {
+      setErrorPopup({
+        title: 'Application configuration is still loading',
+        message: wizard.applicability.errors?.[0]?.message || 'Applicable wizard sections could not be confirmed. Please retry and try again.',
+        variant: 'error',
+      });
+      return;
+    }
     if (isViewMode) {
-      navigate(buildApplicationRoute(ROUTES.COLLATERAL, appId, productId, { mode: 'view' }));
+      navigate(wizard.buildStepPath(nextStep, { mode: 'view' }));
       return;
     }
     if (saveInFlightRef.current) return;
@@ -511,11 +522,14 @@ export default function ReferenceDetails() {
     }
 
     commit();
-    navigate(buildApplicationRoute(ROUTES.COLLATERAL, appId, productId));
+    navigate(wizard.buildStepPath(nextStep));
   };
 
   const handleBack = () => {
-    navigate(isViewMode ? `${ROUTES.BANK_EXISTING_LOANS.replace(':applicationId', appId)}?mode=view` : ROUTES.BANK_EXISTING_LOANS.replace(':applicationId', appId));
+    const previousStep = wizard.getPreviousStep('references');
+    if (previousStep) {
+      navigate(wizard.buildStepPath(previousStep, { mode: isViewMode ? 'view' : '' }));
+    }
   };
 
   return (
@@ -540,7 +554,7 @@ export default function ReferenceDetails() {
       continueLabel={isViewMode ? 'Next' : 'Save & Continue'}
       onBack={handleBack}
       onContinue={handleContinue}
-      onStepClick={(step) => navigate(isViewMode ? `${step.route.replace(':applicationId', appId)}?mode=view` : step.route.replace(':applicationId', appId))}
+      onStepClick={(step) => navigate(wizard.buildStepPath(step, { mode: isViewMode ? 'view' : '' }))}
       headerAction={
         <Button
           variant="secondary"

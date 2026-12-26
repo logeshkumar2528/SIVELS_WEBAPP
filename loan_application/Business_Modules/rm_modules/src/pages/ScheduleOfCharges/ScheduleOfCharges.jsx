@@ -7,6 +7,7 @@ import Modal from '../../components/Modal/Modal';
 import { ROUTES, buildApplicationRoute } from '../../config/routeConfig';
 import { APPLICATION_WIZARD_STEPS } from '../../config/applicationWizard';
 import { useApplicationDraftStore } from '../../state/ApplicationDraftContext';
+import { useApplicationWizard } from '../../state/ApplicationWizardContext';
 import WizardSectionLayout from '../../components/WizardSectionLayout/WizardSectionLayout';
 import { buildSectionUpdate, getSectionState } from '../applicationWizard/flowUtils';
 
@@ -42,6 +43,7 @@ export default function ScheduleOfCharges() {
   const isViewMode = searchParams.get('mode') === 'view';
   const appId = applicationId;
   const { getApplication, ensureApplication, saveApplication } = useApplicationDraftStore();
+  const wizard = useApplicationWizard();
   const appData = getApplication(appId);
   const applicationProductDetailsId = String(
     searchParams.get('applicationProductDetailsId') ||
@@ -116,31 +118,22 @@ export default function ScheduleOfCharges() {
   };
 
   const handleBack = () => {
+    const previousStep = wizard.getPreviousStep('schedule-charges');
     if (isViewMode) {
-      navigate(buildApplicationRoute(
-        ROUTES.COLLATERAL,
-        appId,
-        applicationProductDetailsId,
-        { mode: 'view', flow: 'wizard' },
-      ));
+      if (previousStep) navigate(wizard.buildStepPath(previousStep, { mode: 'view', flow: 'wizard' }));
       return;
     }
     if (location.state?.fromReview || location.state?.returnTo) {
       navigate(buildApplicationRoute(ROUTES.APPLICATION_PDF_VIEW, appId, applicationProductDetailsId, { flow: 'wizard' }), {
         state: {
-          returnTo: location.state?.collateralRoute || buildApplicationRoute(ROUTES.COLLATERAL, appId, applicationProductDetailsId, { flow: 'wizard' }),
+          returnTo: location.state?.collateralRoute || (previousStep ? wizard.buildStepPath(previousStep, { flow: 'wizard' }) : buildApplicationRoute(ROUTES.REFERENCES, appId, applicationProductDetailsId, { flow: 'wizard' })),
           closeTo: buildApplicationRoute(ROUTES.SCHEDULE_CHARGES, appId, applicationProductDetailsId, { flow: 'wizard' }),
           reviewMode: true,
         },
       });
       return;
     }
-    navigate(buildApplicationRoute(
-      ROUTES.COLLATERAL,
-      appId,
-      applicationProductDetailsId,
-      { flow: 'wizard' },
-    ));
+    if (previousStep) navigate(wizard.buildStepPath(previousStep, { flow: 'wizard' }));
   };
 
   return (
@@ -155,12 +148,7 @@ export default function ScheduleOfCharges() {
       continueLabel={isViewMode ? 'Next' : 'Save & Continue'}
       onBack={handleBack}
       onContinue={handleContinue}
-       onStepClick={(step) => navigate(buildApplicationRoute(
-         step.route,
-         appId,
-         applicationProductDetailsId,
-         { mode: isViewMode ? 'view' : '', flow: 'wizard' },
-       ))}
+       onStepClick={(step) => navigate(wizard.buildStepPath(step, { mode: isViewMode ? 'view' : '', flow: 'wizard' }))}
       headerAction={
         <Button
           variant="secondary"

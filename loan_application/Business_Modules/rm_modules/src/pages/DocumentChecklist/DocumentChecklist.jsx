@@ -5,9 +5,10 @@ import { useNavigate, useParams, useSearchParams } from 'react-router-dom';
 import { FileText, IndianRupee, IdCard, Briefcase, Landmark, Home, CheckCircle2, RefreshCw } from 'lucide-react';
 import iconMap from '../../config/iconMap';
 import Button from '../../components/Button/Button';
-import { ROUTES, buildApplicationRoute } from '../../config/routeConfig';
+import { ROUTES } from '../../config/routeConfig';
 import { APPLICATION_WIZARD_STEPS } from '../../config/applicationWizard';
 import { useApplicationDraftStore } from '../../state/ApplicationDraftContext';
+import { useApplicationWizard } from '../../state/ApplicationWizardContext';
 import WizardSectionLayout from '../../components/WizardSectionLayout/WizardSectionLayout';
 import { buildSectionUpdate, getSectionState } from '../applicationWizard/flowUtils';
 
@@ -43,24 +44,6 @@ const CHECKLIST_ITEMS = [
     icon: Home,
   },
 ];
-
-function extractLoanTypeText(loanType) {
-  if (!loanType) return '';
-  if (typeof loanType === 'string') return loanType;
-  if (typeof loanType === 'number') return String(loanType);
-  if (typeof loanType === 'object') {
-    return (
-      loanType.name ||
-      loanType.label ||
-      loanType.loanType ||
-      loanType.loanTypeName ||
-      loanType.productName ||
-      loanType.value ||
-      ''
-    );
-  }
-  return String(loanType || '');
-}
 
 function checkItemFilled(itemName, appData = {}, apiData = {}) {
   switch (itemName) {
@@ -119,20 +102,14 @@ function checkItemFilled(itemName, appData = {}, apiData = {}) {
       );
 
     case 'Property Title Documents': {
-      const rawLoanType = extractLoanTypeText(appData?.loanType) || extractLoanTypeText(appData?.loanProduct) || '';
-      const normalizedLoanType = typeof rawLoanType === 'string' ? rawLoanType.toLowerCase() : '';
+      if (apiData.collateralApplicable === false) return true;
       return Boolean(
         apiData.hasCollateral ||
         appData.collateralDetails?.propertyType ||
         appData.collateralDetails?.propertyValue ||
         appData.collateralDetails?.propertyAddress ||
         appData.collateralDetails?.ownerName ||
-        (Array.isArray(appData.collateralDetails?.properties) && appData.collateralDetails.properties.length > 0) ||
-        appData.loanProduct === 'PL' ||
-        appData.loanProduct === 'ML' ||
-        normalizedLoanType.includes('personal') ||
-        normalizedLoanType.includes('micro') ||
-        true
+        (Array.isArray(appData.collateralDetails?.properties) && appData.collateralDetails.properties.length > 0)
       );
     }
 
@@ -187,7 +164,12 @@ export default function DocumentChecklist() {
   const isViewMode = searchParams.get('mode') === 'view';
   const appId = applicationId;
   const { getApplication, ensureApplication, saveApplication } = useApplicationDraftStore();
+  const wizard = useApplicationWizard();
   const appData = getApplication(appId);
+  const isDynamicWizard = wizard.isApplicationWizard;
+  const applicabilityResolved = !isDynamicWizard || wizard.applicability.state === 'resolved';
+  const collateralApplicable = !isDynamicWizard
+    || (wizard.applicability.state === 'resolved' && wizard.applicability.collateral?.isCollateralRequired === true);
   const applicationProductDetailsId = String(
     searchParams.get('applicationProductDetailsId') ||
     appData?.applicationProductDetailsId ||
@@ -206,10 +188,14 @@ export default function DocumentChecklist() {
 
   // Fetch API GET methods ONCE to verify filled details and auto-tick checklist items
   useEffect(() => {
-    if (!appId || checkedAppIdRef.current === appId) {
+    if (!appId || !applicabilityResolved) {
       return;
     }
-    checkedAppIdRef.current = appId;
+    const requestKey = `${appId}:${applicationProductDetailsId}:${collateralApplicable ? 'collateral' : 'no-collateral'}`;
+    if (checkedAppIdRef.current === requestKey) {
+      return;
+    }
+    checkedAppIdRef.current = requestKey;
 
     let isMounted = true;
 
@@ -235,10 +221,9 @@ export default function DocumentChecklist() {
       try {
         // Only this application's records count towards the checklist.
         const products = await fetchList(`${baseUrl}/ApplicationProductDetails/bycustomer/${encodeURIComponent(appId)}`);
-        const prodId =
-          getApplication(appId)?.applicationProductDetailsId ??
-          products[0]?.applicationProductDetailsId ??
-          products[0]?.ApplicationProductDetailsId;
+        const prodId = applicationProductDetailsId ||
+          getApplication(appId)?.applicationProductDetailsId ||
+          getApplication(appId)?.ApplicationProductDetailsId;
 
         let apiData = { hasProduct: products.length > 0 };
         if (prodId) {
@@ -246,7 +231,9 @@ export default function DocumentChecklist() {
             fetchList(`${baseUrl}/ApplicationPersonalInformation/by-application/${prodId}`),
             fetchList(`${baseUrl}/ApplicationKYCDocuments/by-application/${prodId}`),
             fetchList(`${baseUrl}/ApplicationBankExistingLoanDetails`),
-            fetchList(`${baseUrl}/ApplicationCollateralDetails/by-application-product-details/${prodId}`),
+            collateralApplicable
+              ? fetchList(`${baseUrl}/ApplicationCollateralDetails/by-application-product-details/${prodId}`)
+              : Promise.resolve([]),
             fetchList(`${baseUrl}/ApplicationAddressDetails`),
             fetchList(`${baseUrl}/ApplicationEmploymentIncomeDetails`),
           ]);
@@ -269,6 +256,7 @@ export default function DocumentChecklist() {
               (b) => idOf(b, 'applicationProductDetailsId', 'ApplicationProductDetailsId') === String(prodId)
             ),
             hasCollateral: collateral.length > 0,
+            collateralApplicable,
           };
         }
 
@@ -292,7 +280,7 @@ export default function DocumentChecklist() {
     return () => {
       isMounted = false;
     };
-  }, [appId]);
+  }, [appId, applicationProductDetailsId, applicabilityResolved, collateralApplicable]);
 
   const persist = (nextForm) => {
     setForm(nextForm);
@@ -310,21 +298,13 @@ export default function DocumentChecklist() {
     if (!isViewMode) {
       saveApplication(appId, buildSectionUpdate(appData, 'documentChecklist', form));
     }
-    navigate(buildApplicationRoute(
-      ROUTES.DECLARATION,
-      appId,
-      applicationProductDetailsId,
-      { mode: isViewMode ? 'view' : '', flow: 'wizard' },
-    ));
+    const nextStep = wizard.getNextStep('document-checklist');
+    if (nextStep) navigate(wizard.buildStepPath(nextStep, { mode: isViewMode ? 'view' : '', flow: 'wizard' }));
   };
 
   const handleBack = () => {
-    navigate(buildApplicationRoute(
-      ROUTES.SCHEDULE_CHARGES,
-      appId,
-      applicationProductDetailsId,
-      { mode: isViewMode ? 'view' : '', flow: 'wizard' },
-    ));
+    const previousStep = wizard.getPreviousStep('document-checklist');
+    if (previousStep) navigate(wizard.buildStepPath(previousStep, { mode: isViewMode ? 'view' : '', flow: 'wizard' }));
   };
 
   return (
@@ -340,12 +320,7 @@ export default function DocumentChecklist() {
       continueLabel={isViewMode ? 'Next' : 'Save & Continue'}
       onBack={handleBack}
       onContinue={handleContinue}
-       onStepClick={(step) => navigate(buildApplicationRoute(
-         step.route,
-         appId,
-         applicationProductDetailsId,
-         { mode: isViewMode ? 'view' : '', flow: 'wizard' },
-       ))}
+       onStepClick={(step) => navigate(wizard.buildStepPath(step, { mode: isViewMode ? 'view' : '', flow: 'wizard' }))}
       headerAction={
         <Button
           variant="secondary"

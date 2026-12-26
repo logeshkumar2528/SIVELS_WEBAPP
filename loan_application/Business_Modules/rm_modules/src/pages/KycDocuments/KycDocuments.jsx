@@ -46,6 +46,7 @@ import {
   invalidateApplicationEditState,
   revalidateApplicationEditState,
 } from '../../state/ApplicationDraftContext';
+import { useApplicationWizard } from '../../state/ApplicationWizardContext';
 import WizardSectionLayout from '../../components/WizardSectionLayout/WizardSectionLayout';
 import {
   buildSectionUpdate,
@@ -1196,6 +1197,8 @@ export default function KycDocuments() {
   const isViewMode = searchParams.get('mode') === 'view';
   const appId = applicationId;
   const { getApplication, ensureApplication, saveApplication, loadApplicationFromBackend } = useApplicationDraftStore();
+  const wizard = useApplicationWizard();
+  const nextWizardStep = wizard.getNextStep('kyc-documents');
   const [form, setForm] = useState(() => buildKycState(getApplication(appId)));
   const [errors, setErrors] = useState({});
   const [errorPopup, setErrorPopup] = useState(null);
@@ -4449,8 +4452,9 @@ export default function KycDocuments() {
   };
 
   const handleContinue = async () => {
+    if (!nextWizardStep) return;
     if (isViewMode) {
-      navigate(`${ROUTES.PERSONAL_INFORMATION.replace(':applicationId', appId)}?mode=view`);
+      navigate(wizard.buildStepPath(nextWizardStep, { mode: 'view' }));
       return;
     }
     if (savingRef.current) return;
@@ -5481,7 +5485,7 @@ export default function KycDocuments() {
       saveApplication(appId, buildSectionUpdate(appData, 'kycDocuments', updatedForm));
       invalidateApplicationDocumentHistory(resolvedProductDetailsId);
 
-      navigate(ROUTES.PERSONAL_INFORMATION.replace(':applicationId', appId));
+      navigate(wizard.buildStepPath(nextWizardStep));
     } catch (err) {
       if (err?.applicationLocked) return;
       if (err?.manualUploadUncertain) return;
@@ -5495,12 +5499,10 @@ export default function KycDocuments() {
   };
 
   const handleBack = () => {
-    navigate(
-      isViewMode
-        ? `${ROUTES.APPLICATION_DETAILS.replace(':applicationId', appId)}?mode=view`
-        : ROUTES.APPLICATION_DETAILS.replace(':applicationId', appId),
-      { state: location.state }
-    );
+    const previousWizardStep = wizard.getPreviousStep('kyc-documents');
+    if (previousWizardStep) {
+      navigate(wizard.buildStepPath(previousWizardStep, { mode: isViewMode ? 'view' : '' }), { state: location.state });
+    }
   };
 
   const buildGuarantorRoute = (mode = '') => {
@@ -5549,7 +5551,7 @@ export default function KycDocuments() {
         continueLabel={isViewMode ? 'Next' : isSaving ? 'Saving documents…' : 'Save & Continue'}
         onBack={handleBack}
         onContinue={handleContinue}
-        onStepClick={(step) => navigate(isViewMode ? `${step.route.replace(':applicationId', appId)}?mode=view` : step.route.replace(':applicationId', appId))}
+        onStepClick={(step) => navigate(wizard.buildStepPath(step, { mode: isViewMode ? 'view' : '' }))}
         headerAction={
           <Button
             variant="secondary"

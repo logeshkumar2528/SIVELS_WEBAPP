@@ -11,8 +11,8 @@ import Button from '../../components/Button/Button';
 import Select from '../../components/Select/Select';
 import DatePicker from '../../components/DatePicker/DatePicker';
 import { ROUTES } from '../../config/routeConfig';
-import { APPLICATION_WIZARD_STEPS } from '../../config/applicationWizard';
 import { useApplicationDraftStore, useApplicationEditState } from '../../state/ApplicationDraftContext';
+import { useApplicationWizard } from '../../state/ApplicationWizardContext';
 import {
   getApplicantCount,
   buildApplicationDisplayId,
@@ -692,7 +692,8 @@ export default function CustomerRegistration() {
   // getApplication is stable, so the store's applications map is what signals re-hydration.
   const appData = useMemo(() => getApplication(appId), [getApplication, appId, applications]);
   const coApplicantCount = getApplicantCount(appData);
-  const applicationSteps = useMemo(() => APPLICATION_WIZARD_STEPS, []);
+  const { steps: applicationSteps, activeStep, getNextStep, getPreviousStep, buildStepPath } = useApplicationWizard();
+  const nextWizardStep = getNextStep('personal-information');
 
   useEffect(() => {
     const kyc = appData?.sections?.kycDocuments?.applicant || appData?.kycDocuments?.applicant || {};
@@ -953,8 +954,9 @@ export default function CustomerRegistration() {
   };
 
   const handleSaveAndContinue = async () => {
+    if (!nextWizardStep) return;
     if (isViewMode) {
-      navigate(`${ROUTES.ADDRESS_DETAILS.replace(':applicationId', appId)}?mode=view`);
+      navigate(wizard.buildStepPath(nextWizardStep, { mode: 'view' }));
       return;
     }
     if (applicationEditState.applicable && (
@@ -1203,7 +1205,7 @@ export default function CustomerRegistration() {
         },
       });
 
-      navigate(ROUTES.ADDRESS_DETAILS.replace(':applicationId', appId));
+      navigate(buildStepPath(nextWizardStep));
     } catch (err) {
       console.error('Error saving Personal Information:', err);
       setErrorPopup({
@@ -1215,7 +1217,8 @@ export default function CustomerRegistration() {
   };
 
   const handleBack = () => {
-    navigate(isViewMode ? `${ROUTES.KYC_DOCUMENTS.replace(':applicationId', appId)}?mode=view` : ROUTES.KYC_DOCUMENTS.replace(':applicationId', appId));
+    const previousWizardStep = getPreviousStep('personal-information');
+    if (previousWizardStep) navigate(buildStepPath(previousWizardStep, { mode: isViewMode ? 'view' : '' }));
   };
 
   const applicant = form.applicant;
@@ -1245,8 +1248,8 @@ export default function CustomerRegistration() {
             </div>
             <div>
               <div className="ad-title-row">
-                <h1 className="ad-page-title">Step 3: Personal Information</h1>
-                <span className="ad-step-badge">Step 3 of {applicationSteps.length}</span>
+                <h1 className="ad-page-title">Step {activeStep}: Personal Information</h1>
+                <span className="ad-step-badge">Step {activeStep} of {applicationSteps.length}</span>
               </div>
             </div>
           </div>

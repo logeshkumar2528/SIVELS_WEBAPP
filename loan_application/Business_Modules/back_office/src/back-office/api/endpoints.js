@@ -76,6 +76,10 @@ export const BACK_OFFICE_ENDPOINTS = {
     `/field-verification/${encodeURIComponent(applicationProductDetailsId)}`,
   FIELD_VERIFICATION_IMAGE_FILE: (fieldVerificationImageId) =>
     `/field-verification/images/${encodeURIComponent(fieldVerificationImageId)}/file`,
+  FIELD_VERIFICATION_REPORT: (applicationProductDetailsId, fieldVerificationId) =>
+    `/ApplicationDocuments/application/${encodeURIComponent(applicationProductDetailsId)}/application-pdf?documentType=FI_REPORT&fieldVerificationId=${encodeURIComponent(fieldVerificationId)}`,
+  APPLICATION_PDF_DOWNLOAD: (documentId) =>
+    `/ApplicationDocuments/${encodeURIComponent(documentId)}/download`,
 
   // Back Office Operator Master & Profile
   BACK_OFFICE_MASTER: '/BackOfficeMaster',
