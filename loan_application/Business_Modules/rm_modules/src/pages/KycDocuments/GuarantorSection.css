@@ -77,18 +77,41 @@
 }
 
 .rm-guarantor-icon-button {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
   width: 32px;
   min-width: 32px;
   height: 32px;
+  flex: 0 0 32px;
   padding: 0 !important;
+  border-width: 1px;
+  border-radius: var(--radius-md, 8px);
+  line-height: 1;
 }
 
 .rm-guarantor-icon-button .btn-icon {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 16px;
+  height: 16px;
   margin: 0;
 }
 
-.rm-guarantor-icon-button--danger {
+.rm-guarantor-icon-button .btn-icon svg {
+  display: block;
+  width: 16px;
+  height: 16px;
+}
+
+.rm-guarantor-icon-button > span:not(.btn-icon) {
+  display: none;
+}
+
+.rm-guarantor-summary-actions .rm-guarantor-icon-button--danger {
   color: #b91c1c;
+  border-color: #b91c1c;
 }
 
 .rm-guarantor-add-bar {

@@ -52,15 +52,11 @@ function formatAddress(address) {
   return parts.length ? parts.join(', ') : 'Not available';
 }
 
-function isProfileDocument(document, proofs, categories) {
+function isProfileDocument(document, proofs) {
   const proof = proofs.find((row) => String(firstValue(row, 'proofId', 'ProofId')) === String(document.proofId));
-  const category = categories.find((row) => String(firstValue(row, 'documentTypeId', 'DocumentTypeId')) === String(document.documentTypeId));
-  const text = [
-    document.proofName,
-    proof && firstValue(proof, 'proofName', 'ProofName'),
-    document.documentTypeName,
-    category && firstValue(category, 'documentTypeName', 'DocumentTypeName'),
-  ].filter(Boolean).join(' ').toLowerCase();
+  const text = String(firstValue(proof, 'proofName', 'ProofName', 'proofCode', 'ProofCode') || '')
+    .trim()
+    .toLowerCase();
   return /profile|photo/.test(text);
 }
 
@@ -176,8 +172,8 @@ export default function GuarantorDetailsPage({ viewerRole = 'BackOffice' }) {
   }, [customerId, productId, viewerRole]);
 
   const profileDocument = useMemo(
-    () => state.documents.find((document) => isProfileDocument(document, proofs, categories)) || null,
-    [categories, proofs, state.documents],
+    () => state.documents.find((document) => isProfileDocument(document, proofs)) || null,
+    [proofs, state.documents],
   );
 
   useEffect(() => {
@@ -197,7 +193,9 @@ export default function GuarantorDetailsPage({ viewerRole = 'BackOffice' }) {
       .then(async (response) => {
         if (!response.ok) throw new Error(`Profile photo unavailable (HTTP ${response.status}).`);
         const blob = await response.blob();
-        if (!blob.size) throw new Error('Profile photo is empty.');
+        if (!blob.size || !String(blob.type || '').toLowerCase().startsWith('image/')) {
+          throw new Error('Profile photo is unavailable.');
+        }
         const url = URL.createObjectURL(blob);
         if (!active) {
           URL.revokeObjectURL(url);
