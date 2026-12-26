@@ -336,14 +336,20 @@ export function invalidateGuarantorCache({ agentCustomerId, applicationProductDe
   const id = hasValue(guarantorId) ? String(guarantorId) : null;
   invalidateMatching((key) => {
     // Cache keys end with the exact context tuple. The product ID is the final
-    // segment, so delimiter-wrapped substring checks cannot match it reliably.
+    // segment and the customer ID is the preceding segment. Active records do
+    // not contain a guarantor ID; details, Aadhaar and document records do.
     const segments = key.split('|');
     const keyProductId = segments[segments.length - 1];
     const keyCustomerId = segments[segments.length - 2];
-    const keyGuarantorId = segments[segments.length - 3];
+    const candidateKind = segments[segments.length - 3];
+    const knownKinds = ['active', 'details', 'aadhaar', 'documents'];
+    const keyKind = knownKinds.includes(candidateKind)
+      ? candidateKind
+      : segments[segments.length - 4];
+    const keyGuarantorId = keyKind === 'active' ? null : candidateKind;
     if (customerId && keyCustomerId !== customerId) return false;
     if (productId && keyProductId !== productId) return false;
-    if (id && keyGuarantorId !== id) return false;
+    if (id && keyGuarantorId && keyGuarantorId !== id) return false;
     return true;
   });
 }

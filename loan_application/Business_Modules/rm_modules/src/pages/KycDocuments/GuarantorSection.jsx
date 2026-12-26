@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useRef, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
   AlertCircle,
   CheckCircle2,
@@ -23,6 +23,7 @@ import {
   validateGuarantorRecord,
 } from '../../../../../Core/src/services/guarantorService';
 import Button from '../../components/Button/Button';
+import Modal from '../../components/Modal/Modal';
 import { parseApiErrorBody } from '../../utils/formatUserFacingError';
 import '../NewApplications/NewApplications.css';
 import './GuarantorSection.css';
@@ -89,21 +90,73 @@ function isWithinGuarantorFileSize(file) {
   return Boolean(file && Number(file.size) <= MAX_GUARANTOR_FILE_SIZE);
 }
 
+function normalizeBoolean(value) {
+  if (value === true || value === 1) return true;
+  if (value === false || value === 0) return false;
+  if (value === null || value === undefined) return null;
+  const normalized = String(value).trim().toLowerCase();
+  if (normalized === 'true' || normalized === '1' || normalized === 'yes') return true;
+  if (normalized === 'false' || normalized === '0' || normalized === 'no') return false;
+  return null;
+}
+
+function firstNonEmpty(...values) {
+  return values.find((value) => value !== undefined && value !== null && value !== '') ?? null;
+}
+
+function normalizeGuarantorAddress(value) {
+  if (!value || typeof value !== 'object') return null;
+  const read = (...keys) => keys.reduce(
+    (resolved, key) => (resolved !== undefined && resolved !== null && resolved !== ''
+      ? resolved
+      : value[key]),
+    undefined,
+  );
+  const address = {
+    addressLine1: read('addressLine1', 'AddressLine1', 'line1', 'Line1') || '',
+    addressLine2: read('addressLine2', 'AddressLine2', 'line2', 'Line2') || '',
+    landmark: read('landmark', 'Landmark') || '',
+    city: read('city', 'City') || '',
+    state: read('state', 'State') || '',
+    pincode: read('pincode', 'Pincode', 'pinCode', 'PinCode') || '',
+  };
+  return Object.values(address).some(Boolean) ? address : null;
+}
+
 function mergePersistedAadhaarDetails(guarantorDto, aadhaarPayload) {
   const aadhaar = responseRecord(aadhaarPayload);
+  const aadhaarAddressSource = aadhaar.aadhaarAddress
+    ?? aadhaar.AadhaarAddress
+    ?? aadhaar.address
+    ?? aadhaar.Address
+    ?? aadhaar;
+  const normalizedAadhaarAddress = normalizeGuarantorAddress(aadhaarAddressSource);
+  const aadhaarVerified = normalizeBoolean(
+    aadhaar.aadhaarVerified
+      ?? aadhaar.AadhaarVerified
+      ?? guarantorDto?.aadhaarVerified
+      ?? guarantorDto?.AadhaarVerified,
+  );
   return {
     ...guarantorDto,
-    ...aadhaar,
-    aadhaarVerified: aadhaar.aadhaarVerified ?? aadhaar.AadhaarVerified ?? guarantorDto?.aadhaarVerified,
-    fullName: aadhaar.fullName ?? aadhaar.FullName ?? guarantorDto?.fullName,
-    dateOfBirth: aadhaar.dateOfBirth ?? aadhaar.DateOfBirth ?? guarantorDto?.dateOfBirth,
-    gender: aadhaar.gender ?? aadhaar.Gender ?? guarantorDto?.gender,
-    maskedAadhaar: aadhaar.maskedAadhaar ?? aadhaar.MaskedAadhaar ?? guarantorDto?.maskedAadhaar,
-    aadhaarAddress: aadhaar.aadhaarAddress
-      ?? aadhaar.AadhaarAddress
-      ?? aadhaar.address
-      ?? aadhaar.Address
-      ?? guarantorDto?.aadhaarAddress,
+    aadhaarVerified: aadhaarVerified === null ? guarantorDto?.aadhaarVerified : aadhaarVerified,
+    fullName: firstNonEmpty(aadhaar.fullName, aadhaar.FullName, guarantorDto?.fullName),
+    dateOfBirth: firstNonEmpty(
+      aadhaar.dateOfBirth,
+      aadhaar.DateOfBirth,
+      aadhaar.dob,
+      aadhaar.Dob,
+      guarantorDto?.dateOfBirth,
+    ),
+    gender: firstNonEmpty(aadhaar.gender, aadhaar.Gender, guarantorDto?.gender),
+    maskedAadhaar: firstNonEmpty(
+      aadhaar.maskedAadhaar,
+      aadhaar.MaskedAadhaar,
+      aadhaar.aadhaarNumber,
+      aadhaar.AadhaarNumber,
+      guarantorDto?.maskedAadhaar,
+    ),
+    aadhaarAddress: normalizedAadhaarAddress || guarantorDto?.aadhaarAddress,
   };
 }
 
@@ -127,6 +180,7 @@ function GuarantorSection({
   onView,
   onEdit,
   onMutationStateChange,
+  onDirtyStateChange,
 }) {
   const appProdId = Number(applicationProductDetailsId) || 0;
   const custId = Number(agentCustomerId) || 0;
@@ -155,6 +209,7 @@ function GuarantorSection({
   const [otpBusy, setOtpBusy] = useState(false);
   const [otpCooldownSeconds, setOtpCooldownSeconds] = useState(0);
   const [aadhaarRefreshError, setAadhaarRefreshError] = useState('');
+  const [aadhaarDetailsState, setAadhaarDetailsState] = useState('not-requested');
 
   // Current / Mailing address state
   const [mailingAsCurrent, setMailingAsCurrent] = useState(true);
@@ -182,6 +237,8 @@ function GuarantorSection({
   const guarantorRequestRef = useRef(0);
   const documentsRequestRef = useRef(0);
   const guarantorContextRef = useRef('');
+  const [hydrationReady, setHydrationReady] = useState(false);
+  const dirtyBaselineRef = useRef(null);
 
   const allowDetailsEdit = !readOnly && canEditApplication;
   const allowDocEdit = !readOnly && canReplaceDocuments;
@@ -191,21 +248,58 @@ function GuarantorSection({
     onMutationStateChange?.(savingDetails || savingAddress || docBusy || deleting || otpBusy);
   }, [deleting, docBusy, onMutationStateChange, otpBusy, savingAddress, savingDetails]);
 
+  const dirtySnapshot = useMemo(() => JSON.stringify({
+    detailsForm,
+    aadhaarNumber,
+    otp,
+    mailingAsCurrent,
+    mailingForm,
+    selectedDocTypeId,
+    selectedProofId,
+    selectedFile: selectedFile
+      ? {
+          name: selectedFile.name || '',
+          size: selectedFile.size || 0,
+          type: selectedFile.type || '',
+          lastModified: selectedFile.lastModified || 0,
+        }
+      : null,
+  }), [aadhaarNumber, detailsForm, mailingAsCurrent, mailingForm, otp, selectedDocTypeId, selectedFile, selectedProofId]);
+
+  useEffect(() => {
+    if (!hydrationReady) {
+      onDirtyStateChange?.(false);
+      return;
+    }
+    if (dirtyBaselineRef.current === null) dirtyBaselineRef.current = dirtySnapshot;
+    onDirtyStateChange?.(dirtyBaselineRef.current !== dirtySnapshot);
+  }, [dirtySnapshot, hydrationReady, onDirtyStateChange]);
+
   const syncFromDto = useCallback((dto, { preserveLocalForms = false } = {}) => {
-    setGuarantor(dto);
-    if (!dto) return;
+    if (!dto) {
+      setGuarantor(null);
+      return;
+    }
+    const normalizedAadhaarVerified = normalizeBoolean(dto.aadhaarVerified ?? dto.AadhaarVerified);
+    const normalizedDto = normalizedAadhaarVerified === null
+      ? dto
+      : { ...dto, aadhaarVerified: normalizedAadhaarVerified };
+    setGuarantor(normalizedDto);
     if (!summaryOnly) setShowForm(true);
     if (preserveLocalForms) return;
+    dirtyBaselineRef.current = null;
+    setHydrationReady(false);
     setDetailsForm({
-      panCardNo: dto.panCardNo || '',
-      mobileNumber: dto.mobileNumber || '',
-      email: dto.email || '',
-      relationshipToApplicant: dto.relationshipToApplicant || '',
+      panCardNo: normalizedDto.panCardNo || '',
+      mobileNumber: normalizedDto.mobileNumber || '',
+      email: normalizedDto.email || '',
+      relationshipToApplicant: normalizedDto.relationshipToApplicant || '',
     });
-    const sameAsAadhaar = dto.mailingAsCurrent !== false;
+    const mailingSelection = normalizeBoolean(normalizedDto.mailingAsCurrent ?? normalizedDto.MailingAsCurrent);
+    const sameAsAadhaar = mailingSelection;
     setMailingAsCurrent(sameAsAadhaar);
-    const cur = dto.currentAddress || {};
-    if (!sameAsAadhaar && cur) {
+    const cur = normalizedDto.currentAddress || {};
+    if (sameAsAadhaar === false && cur) {
       setMailingForm({
         addressLine1: cur.addressLine1 || '',
         addressLine2: cur.addressLine2 || '',
@@ -263,7 +357,7 @@ function GuarantorSection({
     } finally {
       if (requestId === documentsRequestRef.current) setDocsLoading(false);
     }
-  }, []);
+  }, [appProdId, custId]);
 
   const loadGuarantor = useCallback(async ({ preserveLocalForms = false } = {}) => {
     if (!appProdId) {
@@ -281,6 +375,11 @@ function GuarantorSection({
     documentsRequestRef.current += 1;
     setDocs([]);
     setDocsLoading(false);
+    setAadhaarDetailsState('not-requested');
+    if (!preserveLocalForms) {
+      dirtyBaselineRef.current = null;
+      setHydrationReady(false);
+    }
     setLoading(true);
     setGuarantorLookupState('loading');
     if (!preserveLocalForms) setDuplicateConflict(null);
@@ -295,17 +394,39 @@ function GuarantorSection({
         setShowForm(false);
         setDocs([]);
         setGuarantorLookupState('confirmed-absent');
+        dirtyBaselineRef.current = null;
+        setHydrationReady(true);
         return;
       }
       const dto = result.guarantor;
       if (requestId !== guarantorRequestRef.current) return;
       setGuarantorLookupState('ready');
-      syncFromDto(dto, { preserveLocalForms });
-      if (preserveLocalForms) setDuplicateConflict(dto);
-      if (dto?.guarantorId && !summaryOnly) {
-        loadDocuments(dto.guarantorId);
+      const aadhaarIsVerified = normalizeBoolean(dto?.aadhaarVerified ?? dto?.AadhaarVerified) === true;
+      setAadhaarDetailsState(aadhaarIsVerified ? 'loading' : 'not-applicable');
+      let hydratedDto = dto;
+      if (aadhaarIsVerified) {
+        try {
+          const aadhaarPayload = await getGuarantorAadhaarDetails(dto.guarantorId, {
+            agentCustomerId: custId,
+            applicationProductDetailsId: appProdId,
+          });
+          if (requestId !== guarantorRequestRef.current) return;
+          hydratedDto = mergePersistedAadhaarDetails(dto, aadhaarPayload);
+          setAadhaarDetailsState('loaded');
+          setAadhaarRefreshError('');
+        } catch (err) {
+          if (requestId !== guarantorRequestRef.current) return;
+          setAadhaarDetailsState('failed');
+          setAadhaarRefreshError(err?.message || 'Unable to load persisted Aadhaar details.');
+        }
       }
-      return dto;
+      syncFromDto(hydratedDto, { preserveLocalForms });
+      if (!preserveLocalForms) setHydrationReady(true);
+      if (preserveLocalForms) setDuplicateConflict(dto);
+      if (hydratedDto?.guarantorId && !summaryOnly) {
+        loadDocuments(hydratedDto.guarantorId);
+      }
+      return hydratedDto;
     } catch (err) {
       if (requestId !== guarantorRequestRef.current) return;
       setGuarantorLookupState('error');
@@ -337,11 +458,13 @@ function GuarantorSection({
         if (requestId !== guarantorRequestRef.current) return false;
         const merged = mergePersistedAadhaarDetails(guarantorDto, aadhaarPayload);
         syncFromDto(merged, { preserveLocalForms: true });
+        setAadhaarDetailsState('loaded');
         setGuarantorLookupState('ready');
         setAadhaarRefreshError('');
         return true;
       } catch (err) {
         if (requestId !== guarantorRequestRef.current) return false;
+        setAadhaarDetailsState('failed');
         setAadhaarRefreshError(err?.message || 'Unable to refresh persisted Aadhaar details.');
         return false;
       }
@@ -352,6 +475,7 @@ function GuarantorSection({
   const handleUseExistingGuarantor = () => {
     if (!duplicateConflict) return;
     syncFromDto(duplicateConflict);
+    setHydrationReady(true);
     setDuplicateConflict(null);
     setBanner({ type: 'success', text: 'Existing guarantor details loaded.' });
   };
@@ -453,6 +577,7 @@ function GuarantorSection({
         applicationProductDetailsId: appProdId,
       });
       syncFromDto(dto);
+      setHydrationReady(true);
       setGuarantorLookupState('ready');
       setDuplicateConflict(null);
       invalidateGuarantorCache({
@@ -508,6 +633,8 @@ function GuarantorSection({
       setAadhaarRefreshError('');
       setGuarantorLookupState('confirmed-absent');
       setDuplicateConflict(null);
+      dirtyBaselineRef.current = null;
+      setHydrationReady(true);
       setDetailsForm({ panCardNo: '', mobileNumber: '', email: '', relationshipToApplicant: '' });
       setBanner(null);
     } catch (err) {
@@ -660,8 +787,12 @@ function GuarantorSection({
 
   const handleSaveCurrentAddress = async () => {
     if (!allowDetailsEdit || !guarantor?.guarantorId || !guarantor?.aadhaarVerified) return;
+    if (mailingAsCurrent !== true && mailingAsCurrent !== false) {
+      setBanner({ type: 'error', text: 'Select whether the current address matches the Aadhaar address.' });
+      return;
+    }
     setBanner(null);
-    if (!mailingAsCurrent) {
+    if (mailingAsCurrent === false) {
       if (
         !mailingForm.addressLine1.trim() ||
         !mailingForm.city.trim() ||
@@ -677,7 +808,7 @@ function GuarantorSection({
     }
     setSavingAddress(true);
     try {
-      const body = mailingAsCurrent
+      const body = mailingAsCurrent === true
         ? { mailingAsCurrent: true }
         : {
             mailingAsCurrent: false,
@@ -713,6 +844,7 @@ function GuarantorSection({
         guarantorId: guarantor.guarantorId,
       });
       syncFromDto(dto);
+      setHydrationReady(true);
       setBanner({ type: 'success', text: 'Guarantor current address saved.' });
     } catch (err) {
       setBanner({ type: 'error', text: err?.message || 'Failed to save current address.' });
@@ -1356,6 +1488,7 @@ function GuarantorSection({
                   />
                 </div>
               </div>
+
             </div>
           )}
 
@@ -1401,7 +1534,7 @@ function GuarantorSection({
                 <div className="rm-guarantor-toggle-btns">
                   <button
                     type="button"
-                    className={`rm-guarantor-toggle-btn ${mailingAsCurrent ? 'is-active' : ''}`}
+                     className={`rm-guarantor-toggle-btn ${mailingAsCurrent === true ? 'is-active' : ''}`}
                     disabled={!allowDetailsEdit || !guarantor?.aadhaarVerified || savingAddress}
                     onClick={() => setMailingAsCurrent(true)}
                   >
@@ -1409,7 +1542,7 @@ function GuarantorSection({
                   </button>
                   <button
                     type="button"
-                    className={`rm-guarantor-toggle-btn ${!mailingAsCurrent ? 'is-active' : ''}`}
+                     className={`rm-guarantor-toggle-btn ${mailingAsCurrent === false ? 'is-active' : ''}`}
                     disabled={!allowDetailsEdit || !guarantor?.aadhaarVerified || savingAddress}
                     onClick={() => setMailingAsCurrent(false)}
                   >
@@ -1418,7 +1551,7 @@ function GuarantorSection({
                 </div>
               </div>
 
-              {!mailingAsCurrent && (
+              {mailingAsCurrent === false && (
                 <div className="rm-guarantor-grid rm-guarantor-grid--4">
                   <div className="rm-guarantor-field">
                     <label className="rm-guarantor-label">

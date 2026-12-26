@@ -1,4 +1,4 @@
-import { ArrowLeft, Save } from 'lucide-react';
+import { AlertTriangle, ArrowLeft, Save } from 'lucide-react';
 import { useCallback, useContext, useEffect, useMemo, useState } from 'react';
 import { useNavigate, useParams, useSearchParams } from 'react-router-dom';
 import { useApplicationDraftStore, useApplicationEditState } from '../../state/ApplicationDraftContext';
@@ -7,6 +7,7 @@ import { ROUTES } from '../../config/routeConfig';
 import GuarantorSection from '../KycDocuments/GuarantorSection';
 import { resolveApplicantName } from '../applicationWizard/flowUtils';
 import Button from '../../components/Button/Button';
+import Modal from '../../components/Modal/Modal';
 import rmCustomerService from '../../services/rmCustomerService';
 import './GuarantorPage.css';
 
@@ -26,6 +27,8 @@ export default function GuarantorPage() {
   const { getApplication } = useApplicationDraftStore();
   const [documentTypeOptions, setDocumentTypeOptions] = useState([]);
   const [mutationBusy, setMutationBusy] = useState(false);
+  const [hasUnsavedChanges, setHasUnsavedChanges] = useState(false);
+  const [discardModalOpen, setDiscardModalOpen] = useState(false);
   const appData = getApplication(applicationId);
   const isViewMode = searchParams.get('mode') === 'view';
   const productDetailsId = Number(
@@ -88,9 +91,36 @@ export default function GuarantorPage() {
   }, [applicationId, navigate, productDetailsId]);
 
   const handleCancel = useCallback(() => {
-    if (!isViewMode && !window.confirm('Discard unsaved Guarantor changes?')) return;
+    if (applicationFieldsReadOnly || !hasUnsavedChanges) {
+      returnToKyc();
+      return;
+    }
+    setDiscardModalOpen(true);
+  }, [applicationFieldsReadOnly, hasUnsavedChanges, returnToKyc]);
+
+  const handleDiscardChanges = useCallback(() => {
+    setDiscardModalOpen(false);
     returnToKyc();
-  }, [isViewMode, returnToKyc]);
+  }, [returnToKyc]);
+
+  useEffect(() => {
+    if (!discardModalOpen) return undefined;
+    const handleEscape = (event) => {
+      if (event.key === 'Escape') setDiscardModalOpen(false);
+    };
+    window.addEventListener('keydown', handleEscape);
+    return () => window.removeEventListener('keydown', handleEscape);
+  }, [discardModalOpen]);
+
+  useEffect(() => {
+    if (applicationFieldsReadOnly || !hasUnsavedChanges) return undefined;
+    const handleBeforeUnload = (event) => {
+      event.preventDefault();
+      event.returnValue = '';
+    };
+    window.addEventListener('beforeunload', handleBeforeUnload);
+    return () => window.removeEventListener('beforeunload', handleBeforeUnload);
+  }, [applicationFieldsReadOnly, hasUnsavedChanges]);
 
   const headerContent = useMemo(() => (
     <div className="rm-guarantor-main-header-content">
@@ -130,6 +160,7 @@ export default function GuarantorPage() {
         forceForm={!isViewMode}
         dedicatedPage
         onMutationStateChange={setMutationBusy}
+        onDirtyStateChange={setHasUnsavedChanges}
       />
 
       <div className="rm-guarantor-page-footer">
@@ -137,11 +168,38 @@ export default function GuarantorPage() {
           Cancel
         </Button>
         {!isViewMode && (
-          <Button type="button" variant="primary" disabled={mutationBusy} icon={<Save size={14} />} onClick={returnToKyc}>
+          <Button type="button" variant="primary" disabled={mutationBusy} icon={<Save size={14} />} onClick={handleCancel}>
             Save &amp; Return
           </Button>
         )}
       </div>
+
+      <Modal
+        show={discardModalOpen}
+        onHide={() => setDiscardModalOpen(false)}
+        title="Discard unsaved changes?"
+        size="sm"
+        className="rm-guarantor-discard-modal"
+        footer={(
+          <div className="rm-guarantor-discard-actions">
+            <Button type="button" variant="outline" onClick={() => setDiscardModalOpen(false)}>
+              Continue Editing
+            </Button>
+            <Button type="button" variant="danger" onClick={handleDiscardChanges}>
+              Discard Changes
+            </Button>
+          </div>
+        )}
+      >
+        <div className="rm-guarantor-discard-content">
+          <div className="rm-guarantor-discard-icon" aria-hidden="true">
+            <AlertTriangle size={20} />
+          </div>
+          <p>
+            You have unsaved changes to the guarantor details. If you leave this page, your unsaved changes will be lost.
+          </p>
+        </div>
+      </Modal>
     </div>
   );
 }
