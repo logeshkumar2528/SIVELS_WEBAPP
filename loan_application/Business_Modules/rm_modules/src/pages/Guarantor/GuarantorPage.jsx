@@ -84,11 +84,15 @@ export default function GuarantorPage() {
   }, []);
   const returnToKyc = useCallback(() => {
     const path = ROUTES.KYC_DOCUMENTS.replace(':applicationId', encodeURIComponent(applicationId));
-    const query = productDetailsId
-      ? `?applicationProductDetailsId=${encodeURIComponent(productDetailsId)}`
-      : '';
-    navigate(`${path}${query}`);
-  }, [applicationId, navigate, productDetailsId]);
+    const params = new URLSearchParams();
+    if (productDetailsId) params.set('applicationProductDetailsId', String(productDetailsId));
+    const mode = searchParams.get('mode');
+    const flow = searchParams.get('flow');
+    if (mode) params.set('mode', mode);
+    if (flow) params.set('flow', flow);
+    const query = params.toString();
+    navigate(`${path}${query ? `?${query}` : ''}`);
+  }, [applicationId, navigate, productDetailsId, searchParams]);
 
   const handleCancel = useCallback(() => {
     if (applicationFieldsReadOnly || !hasUnsavedChanges) {

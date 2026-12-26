@@ -1,19 +1,22 @@
 import axiosInstance from '../../../../Core/src/api/axiosInstance';
+import { getAccessToken } from '../../../../Core/src/auth/tokenStore';
 import {
+  agentDocumentCategory,
   downloadAgentCustomerDocument,
   downloadCustomerDocumentProof,
   downloadDocumentByPath,
+  findCurrentAgentDocument,
   getProofCategories,
   getProofs,
   loadCombinedCustomerDocuments,
 } from '../../../../Core/src/services/customerDocumentService';
-import { resolveApplicationApplicability } from '../../../../Core/src/services/applicationApplicabilityService';
 import {
   getActiveApplicationGuarantor,
   getGuarantorAadhaarDetails,
   getGuarantorDetails,
   getGuarantorDocuments,
 } from '../../../../Core/src/services/guarantorService';
+import { resolveApplicationApplicability } from '../../../../Core/src/services/applicationApplicabilityService';
 import backOfficeService from '../../../back_office/src/back-office/api/backOfficeService';
 import operationsApplicationService from './operationsApplicationService';
 
@@ -26,14 +29,14 @@ const CONFIRMED_VERIFICATION_TYPES = Object.freeze({
   CIBIL_REPORT: 'CIBIL Report',
 });
 
-let proofMasterRequest = null;
+const readOnlyDocumentRequests = new Map();
 
 function getSharedProofMaster() {
-  if (proofMasterRequest) return proofMasterRequest;
-  proofMasterRequest = getProofs().finally(() => {
-    proofMasterRequest = null;
-  });
-  return proofMasterRequest;
+  return shareReadOnlyRequest(`proof-master|${getAccessToken() || ''}`, () => getProofs());
+}
+
+function getSharedProofCategories() {
+  return shareReadOnlyRequest(`document-type-master|${getAccessToken() || ''}`, () => getProofCategories());
 }
 
 function readValue(record, ...keys) {
@@ -63,9 +66,80 @@ function normalizePath(path) {
   return String(path || '').replace(/\\/g, '/').replace(/^\/+/, '').toLowerCase();
 }
 
+function validStoredPath(path) {
+  const normalized = String(path || '').trim().replace(/\\/g, '/').replace(/^\/+/, '');
+  if (!normalized || normalized.endsWith('/')) return '';
+  if (normalized.toLowerCase() === 'uploadedfiles') return '';
+  return normalized;
+}
+
+function requestIdentity(application, mode) {
+  const productDetails = application?.applicationProductDetails
+    || application?.ApplicationProductDetails
+    || application?.productDetails
+    || application?.ProductDetails
+    || null;
+  return [
+    getAccessToken() || '',
+    mode,
+    readValue(application, 'agentCustomerId', 'AgentCustomerId') || '',
+    readValue(application, 'applicationProductDetailsId', 'ApplicationProductDetailsId')
+      || readValue(productDetails, 'applicationProductDetailsId', 'ApplicationProductDetailsId', 'id', 'Id')
+      || '',
+    readLoanProductId(application) || '',
+  ].join('|');
+}
+
+function shareReadOnlyRequest(key, loader) {
+  const existing = readOnlyDocumentRequests.get(key);
+  if (existing) return existing;
+  let request;
+  request = Promise.resolve().then(loader).finally(() => {
+    if (readOnlyDocumentRequests.get(key) === request) readOnlyDocumentRequests.delete(key);
+  });
+  readOnlyDocumentRequests.set(key, request);
+  return request;
+}
+
+// Keep request-sharing callbacks independent of the caller's `this` binding.
+// These wrappers are resolved only when a public service method is invoked,
+// after the service object has been initialized.
+function loadAllDocumentsInternal(application) {
+  return operationsReadOnlyDocumentService._loadAllDocuments(application);
+}
+
+function loadVerificationDocumentsInternal(application) {
+  return operationsReadOnlyDocumentService._loadVerificationDocuments(application);
+}
+
+function loadReadOnlyApplicationInformationInternal(application) {
+  return operationsReadOnlyDocumentService._loadReadOnlyApplicationInformation(application);
+}
+
+function categoryFromText(...values) {
+  const text = values.filter((value) => value !== null && value !== undefined && value !== '').join(' ');
+  return agentDocumentCategory({ documentTypeName: text }) || null;
+}
+
+function kycCategoryFromRow(row, proofCategories) {
+  const profilePath = readValue(row, 'profileImagePath', 'ProfileImagePath');
+  const aadhaarPath = readValue(row, 'aadharDocumentPath', 'AadharDocumentPath', 'aadhaarDocumentPath', 'AadhaarDocumentPath');
+  const panPath = readValue(row, 'panCardPath', 'PanCardPath', 'PANCardPath');
+  if (profilePath) return 'PROFILE';
+  if (aadhaarPath) return 'AADHAAR';
+  if (panPath) return 'PAN';
+  const typeId = readValue(row, 'documentTypeId', 'DocumentTypeId');
+  const category = proofCategories.find((item) => String(readValue(item, 'documentTypeId', 'DocumentTypeId')) === String(typeId));
+  return categoryFromText(
+    readValue(category, 'documentTypeName', 'DocumentTypeName'),
+    readValue(row, 'documentTypeName', 'DocumentTypeName', 'documentTypeCode', 'DocumentTypeCode', 'documentType', 'DocumentType'),
+  );
+}
+
 function numericSequence(value) {
+  if (value === null || value === undefined || value === '') return null;
   const sequence = Number(value);
-  return Number.isFinite(sequence) && sequence >= 0 ? sequence : 0;
+  return Number.isFinite(sequence) && sequence >= 0 ? sequence : null;
 }
 
 function positiveId(value) {
@@ -89,7 +163,7 @@ function readLoanProductId(application) {
     || readValue(application?.LoanProduct, 'loanProductId', 'LoanProductId', 'id', 'Id');
 }
 
-function normalizeKycDocument(row, applicationProductDetailsId) {
+function normalizeKycDocument(row, applicationProductDetailsId, proofCategories = []) {
   const documentId = readValue(
     row,
     'applicationKYCDocumentId',
@@ -99,7 +173,15 @@ function normalizeKycDocument(row, applicationProductDetailsId) {
     'id',
     'Id'
   );
-  const path = readValue(row, 'filePath', 'FilePath', 'documentPath', 'DocumentPath', 'path', 'Path') || '';
+  const category = kycCategoryFromRow(row, proofCategories);
+  const canonicalPath = category === 'PROFILE'
+    ? readValue(row, 'profileImagePath', 'ProfileImagePath')
+    : category === 'AADHAAR'
+      ? readValue(row, 'aadharDocumentPath', 'AadharDocumentPath', 'aadhaarDocumentPath', 'AadhaarDocumentPath')
+      : category === 'PAN'
+        ? readValue(row, 'panCardPath', 'PanCardPath', 'PANCardPath')
+        : null;
+  const path = validStoredPath(canonicalPath || readValue(row, 'filePath', 'FilePath', 'documentPath', 'DocumentPath', 'path', 'Path'));
   const fileName = readValue(row, 'originalFileName', 'OriginalFileName', 'fileName', 'FileName') || fileNameFromPath(path);
   const documentType = readValue(
     row,
@@ -111,7 +193,7 @@ function normalizeKycDocument(row, applicationProductDetailsId) {
     'DocumentType'
   ) || 'KYC Document';
 
-  return {
+  const normalized = {
     source: 'ApplicationKYCDocuments',
     sourceLabel: 'Application KYC',
     id: documentId,
@@ -123,8 +205,51 @@ function normalizeKycDocument(row, applicationProductDetailsId) {
     filePath: path,
     documentTypeId: readValue(row, 'documentTypeId', 'DocumentTypeId'),
     createdAt: readValue(row, 'createdAt', 'CreatedAt'),
-    canView: documentId !== null || Boolean(path),
+    logicalCategory: category,
+    canView: Boolean(path),
+    unavailableMessage: path ? '' : 'No downloadable file is available for this document.',
   };
+  return normalized;
+}
+
+function normalizeKycDocuments(row, applicationProductDetailsId, proofCategories = []) {
+  const identityPaths = [
+    {
+      category: 'PROFILE',
+      label: 'Profile Image',
+      path: validStoredPath(readValue(row, 'profileImagePath', 'ProfileImagePath')),
+    },
+    {
+      category: 'AADHAAR',
+      label: 'Aadhaar Card',
+      path: validStoredPath(readValue(row, 'aadharDocumentPath', 'AadharDocumentPath', 'aadhaarDocumentPath', 'AadhaarDocumentPath')),
+    },
+    {
+      category: 'PAN',
+      label: 'PAN Card',
+      path: validStoredPath(readValue(row, 'panCardPath', 'PanCardPath', 'PANCardPath')),
+    },
+  ].filter((entry) => entry.path);
+
+  if (identityPaths.length === 0) return [normalizeKycDocument(row, applicationProductDetailsId, proofCategories)];
+
+  const base = normalizeKycDocument(row, applicationProductDetailsId, proofCategories);
+  return identityPaths.map((entry) => {
+    const fileName = readValue(row, 'originalFileName', 'OriginalFileName', 'fileName', 'FileName')
+      || fileNameFromPath(entry.path)
+      || entry.label;
+    return {
+      ...base,
+      documentKey: `${base.id ?? 'row'}|${entry.category}`,
+      documentType: entry.label,
+      documentName: String(fileName),
+      fileName: String(fileName),
+      filePath: entry.path,
+      logicalCategory: entry.category,
+      canView: true,
+      unavailableMessage: '',
+    };
+  });
 }
 
 function normalizeAllDocument(document, applicationProductDetailsId, proofNames, proofCategories) {
@@ -140,7 +265,9 @@ function normalizeAllDocument(document, applicationProductDetailsId, proofNames,
       fileName: document.fileName || fileNameFromPath(document.filePath),
       filePath: document.filePath || '',
       createdAt: document.createdAt,
-      canView: document.agentCustomerDocumentId !== null,
+      logicalCategory: agentDocumentCategory(document),
+      canView: positiveId(document.agentCustomerDocumentId) !== null,
+      unavailableMessage: document.filePath ? '' : 'No downloadable file is available for this document.',
     };
   }
 
@@ -160,8 +287,51 @@ function normalizeAllDocument(document, applicationProductDetailsId, proofNames,
     filePath: document.filePath || '',
     createdAt: document.createdAt,
     contentType: document.contentType || '',
-    canView: document.customerDocumentProofId !== null,
+    logicalCategory: categoryFromText(
+      readValue(category, 'documentTypeName', 'DocumentTypeName'),
+      proofName?.proofName,
+      document.verificationTypeCode,
+    ),
+    canView: positiveId(document.customerDocumentProofId) !== null,
+    unavailableMessage: positiveId(document.customerDocumentProofId) ? '' : 'This document has no valid document identity.',
   };
+}
+
+function currentAgentDocuments(documents, applicationProductDetailsId) {
+  const active = (documents || []).filter((document) => document?.isActive !== false);
+  const current = new Map();
+  active.forEach((document) => {
+    const id = positiveId(document.agentCustomerDocumentId);
+    if (!id) return;
+    const resolved = findCurrentAgentDocument(documents, id, { applicationProductDetailsId });
+    if (resolved?.agentCustomerDocumentId) {
+      current.set(String(resolved.agentCustomerDocumentId), resolved);
+      return;
+    }
+    // A product-scoped original (with no lineage root) is already the current
+    // record. Keep it rather than replacing it with an older shared row.
+    const directProduct = document.applicationProductDetailsId !== null
+      && document.applicationProductDetailsId !== undefined
+      && String(document.applicationProductDetailsId) === String(applicationProductDetailsId)
+      && !positiveId(document.originalAgentCustomerDocumentId);
+    if (directProduct) current.set(String(id), document);
+  });
+  return [...current.values()];
+}
+
+function reconcileCanonicalDocuments(documents, agentCustomerId, applicationProductDetailsId) {
+  const kycCoverage = new Set(
+    documents
+      .filter((document) => document.source === 'ApplicationKYCDocuments' && document.logicalCategory && document.canView)
+      .map((document) => `${agentCustomerId}|${applicationProductDetailsId}|${document.applicantSequence}|${document.logicalCategory}`),
+  );
+  return documents.filter((document) => {
+    if (document.source !== 'AgentCustomerDocument') return true;
+    const category = document.logicalCategory;
+    if (!category) return true;
+    const key = `${agentCustomerId}|${applicationProductDetailsId}|${document.applicantSequence}|${category}`;
+    return !kycCoverage.has(key);
+  });
 }
 
 function dedupeDocuments(documents, agentCustomerId, applicationProductDetailsId) {
@@ -171,7 +341,7 @@ function dedupeDocuments(documents, agentCustomerId, applicationProductDetailsId
       ? `customer:${agentCustomerId}`
       : `application:${applicationProductDetailsId || 'unknown'}`;
     const identity = document.id !== null && document.id !== undefined
-      ? `${scope}|${document.source}|id:${document.id}`
+      ? `${scope}|${document.source}|id:${document.documentKey || document.id}`
       : `${scope}|${document.source}|path:${normalizePath(document.filePath)}|sequence:${document.applicantSequence}|type:${document.documentType}`;
     if (seen.has(identity)) return false;
     seen.add(identity);
@@ -195,6 +365,22 @@ function unwrapApplicationRecord(response) {
 }
 
 async function resolveApplicationContext(application) {
+  const customerId = readValue(application, 'agentCustomerId', 'AgentCustomerId') || '';
+  const productDetails = application?.applicationProductDetails
+    || application?.ApplicationProductDetails
+    || application?.productDetails
+    || application?.ProductDetails
+    || null;
+  const productId = readValue(application, 'applicationProductDetailsId', 'ApplicationProductDetailsId')
+    || readValue(productDetails, 'applicationProductDetailsId', 'ApplicationProductDetailsId', 'id', 'Id')
+    || '';
+  return shareReadOnlyRequest(
+    `context|${getAccessToken() || ''}|${customerId}|${productId}|${readLoanProductId(application) || ''}`,
+    () => resolveApplicationContextUnshared(application),
+  );
+}
+
+async function resolveApplicationContextUnshared(application) {
   const agentCustomerId = readValue(application, 'agentCustomerId', 'AgentCustomerId');
   if (agentCustomerId === null) throw new Error('The selected application does not contain a valid customer ID.');
 
@@ -230,10 +416,23 @@ async function resolveApplicationContext(application) {
   };
 }
 
-async function getApplicationKycDocuments(applicationProductDetailsId) {
+async function getApplicationKycDocuments(applicationProductDetailsId, agentCustomerId) {
   try {
     const response = await axiosInstance.get(APPLICATION_KYC_ENDPOINT(applicationProductDetailsId));
-    return toList(response.data).map((row) => normalizeKycDocument(row, applicationProductDetailsId));
+    return toList(response.data)
+      .filter((row) => {
+        const rowProduct = readValue(row, 'applicationProductDetailsId', 'ApplicationProductDetailsId');
+        const rowCustomer = readValue(row, 'agentCustomerId', 'AgentCustomerId');
+        const sequence = readValue(row, 'applicantSequence', 'ApplicantSequence');
+        const active = readValue(row, 'isActive', 'IsActive');
+        return rowProduct !== null
+          && String(rowProduct) === String(applicationProductDetailsId)
+          && (rowCustomer === null || String(rowCustomer) === String(agentCustomerId))
+          && sequence !== null
+          && Number.isInteger(Number(sequence))
+          && Number(sequence) >= 0
+          && active !== false;
+      });
   } catch (error) {
     if (error?.response?.status === 404) return [];
     throw error;
@@ -277,6 +476,7 @@ function normalizeVerificationDocument(row, applicationProductDetailsId) {
     filePath: '',
     createdAt: readValue(row, 'uploadedAt', 'UploadedAt', 'createdAt', 'CreatedAt'),
     canView: documentId !== null,
+    unavailableMessage: documentId !== null ? '' : 'This verification document has no valid document identity.',
   };
 }
 
@@ -426,27 +626,6 @@ async function loadFieldVerificationReports(context, applicability) {
   return { documents, warning: [...new Set(warnings)].join(' '), errors: [] };
 }
 
-async function loadReadOnlyCollateral(context, applicability) {
-  if (applicability.state !== 'resolved') {
-    return { state: 'unavailable', records: [], message: `Collateral applicability is ${applicability.state}.` };
-  }
-  if (applicability.collateral?.isCollateralRequired !== true) {
-    return { state: 'not-applicable', records: [], message: '' };
-  }
-  try {
-    const response = await axiosInstance.get('/ApplicationCollateralDetails');
-    const records = toList(response.data).filter((row) => {
-      const rowCustomer = readValue(row, 'agentCustomerId', 'AgentCustomerId');
-      const rowProduct = readValue(row, 'applicationProductDetailsId', 'ApplicationProductDetailsId');
-      return (rowCustomer === null || String(rowCustomer) === String(context.agentCustomerId))
-        && String(rowProduct) === String(context.applicationProductDetailsId);
-    });
-    return { state: 'available', records, message: '' };
-  } catch (error) {
-    return { state: 'unavailable', records: [], message: 'Collateral details could not be loaded.' };
-  }
-}
-
 async function loadReadOnlyGuarantor(context) {
   try {
     const active = await getActiveApplicationGuarantor(context);
@@ -461,26 +640,35 @@ async function loadReadOnlyGuarantor(context) {
     const failed = [detailsResult, aadhaarResult, documentsResult, proofsResult].find((result) => result.status === 'rejected');
     if (failed) return { state: 'unavailable', guarantor: null, documents: [], message: failed.reason?.message || 'Guarantor details could not be loaded.' };
     const proofNames = proofsResult.value || [];
-    const documents = documentsResult.value.map((document) => ({
-      source: 'GuarantorCustomerDocumentProof',
-      sourceLabel: 'Guarantor document',
-      ownerType: 'guarantor',
-      id: document.customerDocumentProofId,
-      applicationProductDetailsId: document.applicationProductDetailsId,
-      applicantSequence: 0,
-      documentType: document.documentTypeName || 'Guarantor document',
-      documentName: proofNames.find((proof) => String(proof.proofId) === String(document.proofId))?.proofName
+    const documents = documentsResult.value.map((document) => {
+      const proofName = proofNames.find((proof) => String(proof.proofId) === String(document.proofId))?.proofName
         || document.proofName
+        || '';
+      const displayName = proofName
         || document.originalFileName
         || document.fileName
-        || 'Guarantor document',
-      fileName: document.originalFileName || document.fileName || 'Guarantor document',
-      filePath: document.filePath || '',
-      contentType: document.contentType || '',
-      createdAt: readValue(document, 'createdAt', 'CreatedAt', 'uploadedAt', 'UploadedAt'),
-      isVerified: document.isVerified === true,
-      canView: positiveId(document.customerDocumentProofId) !== null,
-    }));
+        || document.documentTypeName
+        || 'Guarantor document';
+      return {
+        source: 'GuarantorCustomerDocumentProof',
+        sourceLabel: 'Guarantor document',
+        ownerType: 'guarantor',
+        id: document.customerDocumentProofId,
+        applicationProductDetailsId: document.applicationProductDetailsId,
+        applicantSequence: 0,
+        documentType: displayName,
+        documentName: displayName,
+        fileName: document.originalFileName || document.fileName || 'Guarantor document',
+        filePath: document.filePath || '',
+        contentType: document.contentType || '',
+        createdAt: readValue(document, 'createdAt', 'CreatedAt', 'uploadedAt', 'UploadedAt'),
+        isVerified: document.isVerified === true,
+        canView: positiveId(document.customerDocumentProofId) !== null,
+        unavailableMessage: positiveId(document.customerDocumentProofId)
+          ? ''
+          : 'This guarantor document has no valid document identity.',
+      };
+    });
     return {
       state: 'available',
       guarantor: { ...detailsResult.value, aadhaar: aadhaarResult.value },
@@ -492,14 +680,52 @@ async function loadReadOnlyGuarantor(context) {
   }
 }
 
+async function loadReadOnlyGuarantorAvailabilityInternal(application) {
+  try {
+    const context = await resolveApplicationContext(application);
+    if (context.applicationProductDetailsId === null || context.loanProductId === null) {
+      return {
+        state: 'unavailable',
+        message: 'The application product identity is not available.',
+      };
+    }
+    const active = await getActiveApplicationGuarantor(context);
+    if (active.state === 'absent') return { state: 'absent', guarantorId: null, message: '' };
+    return {
+      state: 'available',
+      guarantorId: active.guarantor.guarantorId,
+      message: '',
+    };
+  } catch (error) {
+    return {
+      state: 'unavailable',
+      guarantorId: null,
+      status: error?.response?.status || error?.status || null,
+      message: error?.message || 'Guarantor availability could not be determined.',
+    };
+  }
+}
+
 export const operationsReadOnlyDocumentService = {
   async loadAllDocuments(application) {
+    const key = `all|${requestIdentity(application, 'all')}`;
+    return shareReadOnlyRequest(key, () => loadAllDocumentsInternal(application));
+  },
+
+  async loadReadOnlyGuarantorAvailability(application) {
+    const key = `guarantor-availability|${requestIdentity(application, 'guarantor-availability')}`;
+    return shareReadOnlyRequest(key, () => loadReadOnlyGuarantorAvailabilityInternal(application));
+  },
+
+  async _loadAllDocuments(application) {
     const context = await resolveApplicationContext(application);
     const [combinedResult, proofNamesResult, proofCategoriesResult, kycResult] = await Promise.allSettled([
       loadCombinedCustomerDocuments(context),
       getSharedProofMaster(),
-      getProofCategories(),
-      context.applicationProductDetailsId ? getApplicationKycDocuments(context.applicationProductDetailsId) : Promise.resolve([]),
+      getSharedProofCategories(),
+      context.applicationProductDetailsId
+        ? getApplicationKycDocuments(context.applicationProductDetailsId, context.agentCustomerId)
+        : Promise.resolve([]),
     ]);
 
     const errors = [];
@@ -516,9 +742,13 @@ export const operationsReadOnlyDocumentService = {
       : { customerPageDocs: [], proofDocs: [] };
     const proofNames = proofNamesResult.status === 'fulfilled' ? proofNamesResult.value : [];
     const proofCategories = proofCategoriesResult.status === 'fulfilled' ? proofCategoriesResult.value : [];
-    const kycDocuments = kycResult.status === 'fulfilled' ? kycResult.value : [];
+    const kycRows = kycResult.status === 'fulfilled' ? kycResult.value : [];
+    const currentCustomerPageDocs = currentAgentDocuments(
+      combined.customerPageDocs || [],
+      context.applicationProductDetailsId,
+    );
     const documents = [
-      ...(combined.customerPageDocs || []).map((document) => normalizeAllDocument(
+      ...currentCustomerPageDocs.map((document) => normalizeAllDocument(
         document,
         context.applicationProductDetailsId,
         proofNames,
@@ -535,11 +765,21 @@ export const operationsReadOnlyDocumentService = {
         proofNames,
         proofCategories
       )),
-      ...kycDocuments,
+      ...kycRows
+        .flatMap((row) => normalizeKycDocuments(row, context.applicationProductDetailsId, proofCategories))
+        // KYC rows are path-based. An empty or directory-only path is metadata
+        // without an uploaded file and must not become an uploaded-document row.
+        .filter((document) => document.source !== 'ApplicationKYCDocuments' || document.canView),
     ];
 
+    const reconciledDocuments = reconcileCanonicalDocuments(
+      documents,
+      context.agentCustomerId,
+      context.applicationProductDetailsId,
+    );
+
     return {
-      documents: dedupeDocuments(documents, context.agentCustomerId, context.applicationProductDetailsId),
+      documents: dedupeDocuments(reconciledDocuments, context.agentCustomerId, context.applicationProductDetailsId),
       applicationProductDetailsId: context.applicationProductDetailsId,
       warning: context.applicationProductDetailsId
         ? ''
@@ -549,6 +789,11 @@ export const operationsReadOnlyDocumentService = {
   },
 
   async loadVerificationDocuments(application) {
+    const key = `verification|${requestIdentity(application, 'verification')}`;
+    return shareReadOnlyRequest(key, () => loadVerificationDocumentsInternal(application));
+  },
+
+  async _loadVerificationDocuments(application) {
     const context = await resolveApplicationContext(application);
     if (context.applicationProductDetailsId === null) {
       return {
@@ -598,6 +843,9 @@ export const operationsReadOnlyDocumentService = {
   },
 
   async downloadDocument(document) {
+    if (!document || !document.canView) {
+      throw new Error(document?.unavailableMessage || 'This document has no valid downloadable file.');
+    }
     if (document.source === 'AgentCustomerDocument') {
       return downloadAgentCustomerDocument(document.id);
     }
@@ -605,6 +853,9 @@ export const operationsReadOnlyDocumentService = {
       return downloadCustomerDocumentProof(document.id);
     }
     if (document.source === 'ApplicationKYCDocuments') {
+      if (!validStoredPath(document.filePath)) {
+        throw new Error(document.unavailableMessage || 'This KYC document has no valid downloadable file.');
+      }
       return downloadDocumentByPath(document.filePath);
     }
     if (document.source === 'FieldVerificationReport') {
@@ -617,25 +868,21 @@ export const operationsReadOnlyDocumentService = {
   },
 
   async loadReadOnlyApplicationInformation(application) {
+    const key = `information|${requestIdentity(application, 'information')}`;
+    return shareReadOnlyRequest(key, () => loadReadOnlyApplicationInformationInternal(application));
+  },
+
+  async _loadReadOnlyApplicationInformation(application) {
     const context = await resolveApplicationContext(application);
     if (context.applicationProductDetailsId === null || context.loanProductId === null) {
       return {
-        applicability: {
-          state: 'awaiting-product',
-          errors: [{ message: 'The application product identity is not available.' }],
-        },
-        collateral: { state: 'unavailable', records: [], message: 'The application product identity is not available.' },
         guarantor: { state: 'unavailable', guarantor: null, documents: [], message: 'The application product identity is not available.' },
         errors: [],
       };
     }
 
-    const applicability = await resolveApplicationApplicability(context);
-    const [collateral, guarantor] = await Promise.all([
-      loadReadOnlyCollateral(context, applicability),
-      loadReadOnlyGuarantor(context),
-    ]);
-    return { applicability, collateral, guarantor, errors: [] };
+    const guarantor = await loadReadOnlyGuarantor(context);
+    return { guarantor, errors: [] };
   },
 };
 

@@ -67,10 +67,10 @@ function ProfileImage({ application }) {
   return <img className="operations-new-applications-avatar" src={authenticatedImageUrl} alt="" onError={() => setHasError(true)} />;
 }
 
-function DocumentAction({ onClick }) {
+function DocumentAction({ label = 'View', onClick }) {
   return (
-    <button type="button" className="operations-new-applications-document-button" onClick={onClick} aria-label="View document">
-      <Eye size={13} aria-hidden="true" /> View
+    <button type="button" className="operations-new-applications-document-button" onClick={onClick} aria-label={`${label} document`} title={`${label} document`}>
+      <Eye size={13} aria-hidden="true" /> {label}
     </button>
   );
 }
@@ -246,7 +246,7 @@ export default function SubmittedToCheckerApplications() {
           )}
         </section>
       </div>
-      {document && (document.type === 'all' || document.type === 'verification' ? (
+      {document && (document.type === 'all' || document.type === 'verification' || document.type === 'guarantor' ? (
         <OperationsReadOnlyDocumentViewer application={document.application} mode={document.type} onClose={() => setDocument(null)} />
       ) : (
         <OperationsDocumentViewer application={document.application} type={document.type} onClose={() => setDocument(null)} />

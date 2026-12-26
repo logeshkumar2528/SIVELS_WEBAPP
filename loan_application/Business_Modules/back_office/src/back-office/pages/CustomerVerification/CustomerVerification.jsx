@@ -930,14 +930,58 @@ function getFinalActionCompletionDefinition(step) {
     : null;
 }
 
+const UNIFIED_VERIFICATION_SECTION_ID_TO_CODE = Object.freeze({
+  8: 'PROPERTY_FI',
+  9: 'OFFICE_FI',
+  10: 'RESIDENCE_FI',
+  11: 'LEGAL_OPINION',
+  12: 'TECHNICAL_VALUATION',
+});
+
+const UNIFIED_VERIFICATION_SECTION_CODES = new Set([
+  ...Object.values(UNIFIED_VERIFICATION_SECTION_ID_TO_CODE),
+  'LEGAL_REPORT',
+  'TECHNICAL_REPORT',
+]);
+
+const UNIFIED_VERIFICATION_INTERNAL_IDS = new Set(
+  Object.keys(UNIFIED_VERIFICATION_SECTION_ID_TO_CODE).map(Number)
+);
+
+function isUnifiedVerificationSection(section) {
+  if (!section) return false;
+  const id = Number(section.verificationSectionId ?? section.VerificationSectionId ?? section.id ?? section.Id);
+  const code = String(section.sectionCode ?? section.SectionCode ?? '').trim().toUpperCase();
+  const name = String(section.sectionName ?? section.SectionName ?? '').trim().toUpperCase();
+  if (id === 13 || code.includes('CIBIL') || name.includes('CIBIL')) return false;
+  if (UNIFIED_VERIFICATION_SECTION_CODES.has(code)) return true;
+  // Preserve the existing FI master identity when older rows use the generic
+  // FIELD_INVESTIGATION code; the stable section ID still distinguishes it.
+  return code === 'FIELD_INVESTIGATION' && UNIFIED_VERIFICATION_INTERNAL_IDS.has(id);
+}
+
+function getUnifiedVerificationSections(sections) {
+  return (Array.isArray(sections) ? sections : [])
+    .filter((section) => section && section.isActive !== false && section.IsActive !== false)
+    .filter(isUnifiedVerificationSection);
+}
+
+function isUnifiedVerificationInternalStepId(stepId) {
+  return UNIFIED_VERIFICATION_INTERNAL_IDS.has(Number(stepId));
+}
+
+function getSectionDisplayStepNo(section) {
+  const value = section?.displayStepNo ?? section?.DisplayStepNo ?? section?.stepNo ?? section?.StepNo;
+  const number = Number(value);
+  return Number.isInteger(number) && number > 0 ? number : null;
+}
+
 function buildVisibleWorkflowSteps(sections, loaded = false) {
   if (!loaded) return [];
   const applicableSections = (Array.isArray(sections) ? sections : [])
     .filter((section) => section && section.isActive !== false && section.IsActive !== false);
-  const allowedUnifiedSteps = applicableSections.filter(
-    (section) => Number(section?.stepNo) === 3
-  );
-  const unifiedDisplayStepNo = allowedUnifiedSteps[0]?.displayStepNo ?? 3;
+  const allowedUnifiedSteps = getUnifiedVerificationSections(applicableSections);
+  const unifiedDisplayStepNo = getSectionDisplayStepNo(allowedUnifiedSteps[0]);
   const allowedIds = new Set(applicableSections.map((section) => Number(section?.verificationSectionId)));
   const sectionsById = new Map(
     applicableSections.map((section) => [Number(section?.verificationSectionId), section])
@@ -947,7 +991,7 @@ function buildVisibleWorkflowSteps(sections, loaded = false) {
     .filter((step) => {
       // All supported Step 3 children are represented by the unified selector.
       // Their internal IDs remain available to the selector and readiness logic.
-      if ([9, 10, 11, 12].includes(step.id)) return false;
+      if (isUnifiedVerificationInternalStepId(step.id) && step.id !== 8) return false;
       if (!SHOW_CAM_STEP && step.id === CAM_STEP_ID) return false;
       if (step.id === 8) return allowedUnifiedSteps.length > 0;
       return allowedIds.has(step.id);
@@ -955,8 +999,9 @@ function buildVisibleWorkflowSteps(sections, loaded = false) {
     .map((step) => {
       if (step.id === 8) return { ...step, apiDisplayStepNo: unifiedDisplayStepNo };
       const meta = sectionsById.get(step.id);
-      return meta?.displayStepNo !== undefined && meta?.displayStepNo !== null
-        ? { ...step, apiDisplayStepNo: meta.displayStepNo }
+      const displayStepNo = getSectionDisplayStepNo(meta);
+      return displayStepNo !== null
+        ? { ...step, apiDisplayStepNo: displayStepNo }
         : step;
     });
 }
@@ -2251,13 +2296,9 @@ export default function CustomerVerification({
     return map;
   }, [applicableSectionsState.sections]);
 
-  const isUnsecured = sharedApplicability.state === 'resolved'
-    && String(sharedApplicability.classification?.loanTypeCode || '').toUpperCase() === 'UNSEC';
-
   const allowedUnifiedSteps = useMemo(() => {
     if (applicableSectionsState.status === 'LOADED') {
-      return applicableSectionsState.sections
-        .filter((s) => Number(s.stepNo) === 3)
+      return getUnifiedVerificationSections(applicableSectionsState.sections)
         .map((s) => ({
           id: Number(s.verificationSectionId),
           label: s.sectionName || s.sectionCode || `Section ${s.verificationSectionId}`,
@@ -2265,7 +2306,7 @@ export default function CustomerVerification({
           sectionType: s.sectionType,
           documentTypeCode: s.documentTypeCode || null,
           isMandatory: Boolean(s.isMandatory),
-          displayStepNo: s.displayStepNo,
+          displayStepNo: getSectionDisplayStepNo(s),
         }));
     }
     // Applicability is unresolved or failed: do not expose or authorize a
@@ -2285,8 +2326,40 @@ export default function CustomerVerification({
     return [];
   }, [applicableSectionsState.status, applicableSectionsState.sections]);
 
+  const getDynamicVisibleStepNumber = useCallback((internalStep) => {
+    let displayStepId = Number(internalStep);
+    if (displayStepId >= 2 && displayStepId <= 7) displayStepId = 2;
+    if (isUnifiedVerificationInternalStepId(displayStepId) && unifiedStepIds.includes(displayStepId)) {
+      displayStepId = 8;
+    }
+    const index = visibleSidebarSteps.findIndex((step) => Number(step.id) === displayStepId);
+    return index >= 0
+      ? (visibleSidebarSteps[index].apiDisplayStepNo ?? (index + 1))
+      : resolveVisibleStepFromInternal(Number(internalStep));
+  }, [unifiedStepIds, visibleSidebarSteps]);
+
+  const getDynamicInternalStepFromQuery = useCallback((stepParam) => {
+    const parsed = Number(stepParam);
+    if (!Number.isInteger(parsed) || parsed < 1) return null;
+    const matchingStep = visibleSidebarSteps.find((step, index) => (
+      Number(step.apiDisplayStepNo ?? (index + 1)) === parsed
+    ));
+    return matchingStep ? Number(matchingStep.id) : null;
+  }, [visibleSidebarSteps]);
+
+  const isApplicableInternalStep = useCallback((internalStep) => {
+    const numericStep = Number(internalStep);
+    if (numericStep >= 2 && numericStep <= 7) {
+      return visibleSidebarSteps.some((step) => Number(step.id) === 2);
+    }
+    if (isUnifiedVerificationInternalStepId(numericStep)) {
+      return unifiedStepIds.includes(numericStep);
+    }
+    return visibleSidebarSteps.some((step) => Number(step.id) === numericStep);
+  }, [unifiedStepIds, visibleSidebarSteps]);
+
   // 2. Active 16-Step Workflow State (Initialized from URL ?step= query parameter)
-  const [activeStep, setActiveStep] = useState(() => resolveInternalStepFromQuery(searchParams.get('step')));
+  const [activeStep, setActiveStep] = useState(1);
   const [viewFormRefreshKey, setViewFormRefreshKey] = useState(0);
 
   const isActiveStepUnified =
@@ -2301,47 +2374,61 @@ export default function CustomerVerification({
 
   const effectiveActiveStep = useMemo(() => {
     if (applicableSectionsState.status === 'LOADED') {
-      if ([8, 9, 10].includes(activeStep) && !unifiedStepIds.includes(activeStep)) {
+      if (isUnifiedVerificationInternalStepId(activeStep) && !unifiedStepIds.includes(activeStep)) {
         return unifiedStepIds[0] ?? 13;
       }
       return activeStep;
     }
     return activeStep;
-  }, [applicableSectionsState.status, activeStep, unifiedStepIds, isUnsecured]);
+  }, [applicableSectionsState.status, activeStep, unifiedStepIds]);
 
   // Auto-correct activeStep if application lands on a Step 03 section that doesn't apply to this loan
   useEffect(() => {
     if (applicableSectionsState.status === 'LOADED') {
-      if ([8, 9, 10].includes(activeStep) && !unifiedStepIds.includes(activeStep)) {
+      if (isUnifiedVerificationInternalStepId(activeStep) && !unifiedStepIds.includes(activeStep)) {
         setActiveStep(unifiedStepIds[0] ?? 13);
       }
       return;
     }
-  }, [applicableSectionsState.status, unifiedStepIds, isUnsecured, activeStep]);
+  }, [applicableSectionsState.status, unifiedStepIds, activeStep]);
 
   // Sync activeStep when searchParams changes (e.g. browser Back/Forward or direct URL change)
   useEffect(() => {
+    if (applicableSectionsState.status !== 'LOADED') return;
     const stepParam = searchParams.get('step');
-    let targetInternal = resolveInternalStepFromQuery(stepParam);
-    if (applicableSectionsState.status === 'LOADED'
-      && isUnsecured
-      && (targetInternal === 8 || targetInternal === 9 || targetInternal === 10)
-      && !unifiedStepIds.includes(targetInternal)) targetInternal = 13;
-    const targetVisible = resolveVisibleStepFromInternal(targetInternal);
+    let targetInternal = getDynamicInternalStepFromQuery(stepParam);
+    if (targetInternal === null) {
+      const legacyTarget = resolveInternalStepFromQuery(stepParam);
+      const hasLegacyShape = stepParam === null
+        || stepParam === ''
+        || Object.prototype.hasOwnProperty.call(VISIBLE_TO_INTERNAL_STEP, Number(stepParam))
+        || Object.prototype.hasOwnProperty.call(INTERNAL_TO_VISIBLE_STEP, Number(stepParam))
+        || [KFS_STEP_ID, SANCTION_LETTER_STEP_ID].includes(Number(stepParam));
+      if (!hasLegacyShape || !isApplicableInternalStep(legacyTarget)) return;
+      targetInternal = legacyTarget;
+    }
+    if (isUnifiedVerificationInternalStepId(targetInternal)
+      && !unifiedStepIds.includes(targetInternal)) return;
+    const targetVisible = getDynamicVisibleStepNumber(targetInternal);
 
     setActiveStep((currentInternal) => {
       let nextInternal = currentInternal;
-      const currentVisible = resolveVisibleStepFromInternal(currentInternal);
+      const currentVisible = getDynamicVisibleStepNumber(currentInternal);
       if (currentVisible !== targetVisible) {
         nextInternal = targetInternal;
       }
-      if (applicableSectionsState.status === 'LOADED'
-        && isUnsecured
-        && (nextInternal === 8 || nextInternal === 9 || nextInternal === 10)
-        && !unifiedStepIds.includes(nextInternal)) return 13;
+      if (isUnifiedVerificationInternalStepId(nextInternal)
+        && !unifiedStepIds.includes(nextInternal)) return currentInternal;
       return nextInternal;
     });
-  }, [searchParams, isUnsecured, applicableSectionsState.status, unifiedStepIds]);
+  }, [
+    searchParams,
+    applicableSectionsState.status,
+    getDynamicInternalStepFromQuery,
+    getDynamicVisibleStepNumber,
+    isApplicableInternalStep,
+    unifiedStepIds,
+  ]);
 
   // Credit Manager must review the CAM before any other section unlocks (remembered per application)
   const camReviewedKey = `cm-cam-reviewed:${customerId}`;
@@ -2368,10 +2455,9 @@ export default function CustomerVerification({
     if (camGateLocked && internalStepNum !== CAM_STEP_ID) return;
     let targetNum = internalStepNum;
     if (applicableSectionsState.status === 'LOADED'
-      && isUnsecured
-      && (targetNum === 8 || targetNum === 9 || targetNum === 10)
+      && isUnifiedVerificationInternalStepId(targetNum)
       && !unifiedStepIds.includes(targetNum)) targetNum = 13;
-    const visibleStep = resolveVisibleStepFromInternal(targetNum);
+    const visibleStep = getDynamicVisibleStepNumber(targetNum);
     setActiveStep(targetNum);
     setSearchParams((prev) => {
       const next = new URLSearchParams(prev);
@@ -2381,17 +2467,17 @@ export default function CustomerVerification({
       next.set('step', String(visibleStep));
       return next;
     }, { replace: false });
-  }, [setSearchParams, camGateLocked, isUnsecured, applicableSectionsState.status, unifiedStepIds]);
+  }, [setSearchParams, camGateLocked, applicableSectionsState.status, getDynamicVisibleStepNumber, unifiedStepIds]);
 
   useEffect(() => {
     if (!camGateLocked || activeStep === CAM_STEP_ID) return;
     setActiveStep(CAM_STEP_ID);
     setSearchParams((prev) => {
       const next = new URLSearchParams(prev);
-      next.set('step', String(resolveVisibleStepFromInternal(CAM_STEP_ID)));
+      next.set('step', String(getDynamicVisibleStepNumber(CAM_STEP_ID)));
       return next;
     }, { replace: true });
-  }, [camGateLocked, activeStep, setSearchParams]);
+  }, [camGateLocked, activeStep, setSearchParams, getDynamicVisibleStepNumber]);
 
   const handleCamLoaded = useCallback(() => setCamLoaded(true), []);
 
@@ -9143,12 +9229,7 @@ export default function CustomerVerification({
         && guarantorDocumentsComplete;
 
       const rawApplicableSections = sectionsRes.status === 'fulfilled' ? listValue(sectionsRes) : [];
-      const applicableSections = rawApplicableSections.filter(
-        (section) => section
-          && Number(section.stepNo ?? section.StepNo) === 3
-          && section.isActive !== false
-          && section.IsActive !== false
-      );
+      const applicableSections = getUnifiedVerificationSections(rawApplicableSections);
       const authoritativeVisibleSteps = sectionsRes.status === 'fulfilled'
         ? buildVisibleWorkflowSteps(rawApplicableSections, true)
         : [];
@@ -9330,7 +9411,7 @@ export default function CustomerVerification({
       authoritativeVisibleSteps
         .filter((step) => Number(step.id) !== FINAL_ACTION_STEP_ID)
         .forEach((step) => {
-          if ([8, 9, 10, 11, 12].includes(Number(step.id))) {
+          if (isUnifiedVerificationInternalStepId(step.id)) {
             hasUnifiedVerificationRequirement = true;
             return;
           }
@@ -11830,7 +11911,7 @@ export default function CustomerVerification({
       let unifiedAdded = false;
       visibleSidebarSteps.forEach((step, index) => {
         if (Number(step.id) === FINAL_ACTION_STEP_ID) return;
-        const isUnifiedRequirement = [8, 9, 10, 11, 12].includes(Number(step.id));
+        const isUnifiedRequirement = Number(step.id) === 8 && unifiedStepIds.length > 0;
         if (isUnifiedRequirement && unifiedAdded) return;
         const definition = isUnifiedRequirement
           ? { code: 'UNIFIED_VERIFICATIONS', name: FINAL_ACTION_COMPLETION_NAME_BY_CODE.UNIFIED_VERIFICATIONS }
@@ -11856,16 +11937,12 @@ export default function CustomerVerification({
 
   const resolveDisplayedStepId = (internalStep) => {
     if (Number(internalStep) >= 2 && Number(internalStep) <= 7) return 2;
-    if ([8, 9, 10].includes(Number(internalStep)) && unifiedStepIds.includes(Number(internalStep))) return 8;
+    if (isUnifiedVerificationInternalStepId(internalStep) && unifiedStepIds.includes(Number(internalStep))) return 8;
     return Number(internalStep);
   };
 
   const getStepDisplayNumber = (internalStep) => {
-    const displayStepId = resolveDisplayedStepId(internalStep);
-    const index = visibleSidebarSteps.findIndex((step) => Number(step.id) === displayStepId);
-    return index >= 0
-      ? (visibleSidebarSteps[index].apiDisplayStepNo ?? (index + 1))
-      : resolveVisibleStepFromInternal(Number(internalStep));
+    return getDynamicVisibleStepNumber(resolveDisplayedStepId(internalStep));
   };
 
   const getStepDisplayTag = (internalStep) => {
@@ -14770,7 +14847,7 @@ export default function CustomerVerification({
                       onClick={() => {
                         if (isLocked) return;
                         if (isUnifiedVerif) {
-                          navigateToStep(allowedUnifiedSteps[0]?.id ?? (isUnsecured ? 11 : 8));
+                          navigateToStep(allowedUnifiedSteps[0]?.id ?? 8);
                         } else if (isDocStep) {
                           if (activeStep < 2 || activeStep > 7) {
                             navigateToStep(2);
@@ -14865,7 +14942,7 @@ export default function CustomerVerification({
             />
           </div>
 
-          {![8, 9, 10, 11, 12].includes(activeStep) && (
+          {!isUnifiedVerificationInternalStepId(activeStep) && (
             <CreditReturnSectionPanel
               key={activeReturnStepId}
               sectionTitle={activeReturnStepTitle}
