@@ -71,6 +71,7 @@ import {
 import KfsReport from '../../../../../../Core/src/features/approval-documents/components/KfsReport/KfsReport';
 import OperationsSubmissionValidationModal from '../../../components/OperationsSubmissionValidationModal';
 import { getManualRowsSignature, mapFeesResponse } from '../Fees/feesPayload';
+import { buildLoanAgreementPayload, generateLoanAgreementPdf } from './loanAgreementData';
 import './RepaymentSchedule.css';
 
 const SUMMARY_FIELDS = [
@@ -570,6 +571,11 @@ export function InitialRepaymentSchedule({ requestMode = false } = {}) {
   const [soaViewerOpen, setSoaViewerOpen] = useState(false);
   const [soaPreviewUrl, setSoaPreviewUrl] = useState('');
   const [soaPreviewFileName, setSoaPreviewFileName] = useState('Statement_Of_Account.pdf');
+  const [agreementState, setAgreementState] = useState({ status: 'idle', error: '', kind: '' });
+  const [agreementViewerOpen, setAgreementViewerOpen] = useState(false);
+  const [agreementPreviewUrl, setAgreementPreviewUrl] = useState('');
+  const [agreementPreviewFileName, setAgreementPreviewFileName] = useState('Loan_Agreement.pdf');
+  const agreementInFlightRef = useRef(false);
   const [soaSavedDocumentId, setSoaSavedDocumentId] = useState(null);
   const [soaDocumentBinding, setSoaDocumentBinding] = useState({ status: 'unknown', scheduleId: null, scheduleVersion: null });
   const [submissionValidationError, setSubmissionValidationError] = useState(null);
@@ -2112,6 +2118,48 @@ export function InitialRepaymentSchedule({ requestMode = false } = {}) {
     setSoaViewerOpen(true);
   }, []);
 
+  const closeAgreementViewer = useCallback(() => {
+    setAgreementViewerOpen(false);
+  }, []);
+
+  const openAgreementBlob = useCallback((blob, fileName) => {
+    const nextUrl = URL.createObjectURL(blob);
+    setAgreementPreviewUrl((current) => {
+      if (current) URL.revokeObjectURL(current);
+      return nextUrl;
+    });
+    if (fileName) setAgreementPreviewFileName(fileName);
+    setAgreementViewerOpen(true);
+  }, []);
+
+  const handleGenerateLoanAgreement = useCallback(async () => {
+    if (agreementInFlightRef.current) return;
+    if (!kfsState.existingDocument) {
+      setAgreementState({ status: 'error', error: 'Generate and save the KFS before generating the loan agreement.', kind: '' });
+      return;
+    }
+    agreementInFlightRef.current = true;
+    setAgreementState({ status: 'loading', error: '', kind: '' });
+    try {
+      const payload = await buildLoanAgreementPayload({
+        application,
+        agentCustomerId: requestPayload.agentCustomerId,
+        applicationProductDetailsId: requestPayload.applicationProductDetailsId,
+        schedule: savedState.schedule,
+      });
+      const blob = await generateLoanAgreementPdf(payload);
+      openAgreementBlob(blob, payload.fileName);
+      setAgreementState({ status: 'ready', error: '', kind: payload.kind });
+      toast.success(`${payload.kind === 'secured' ? 'Secured' : 'Unsecured'} loan agreement generated.`);
+    } catch (error) {
+      const message = error?.message || 'Unable to generate the loan agreement.';
+      setAgreementState({ status: 'error', error: message, kind: '' });
+      toast.error(message);
+    } finally {
+      agreementInFlightRef.current = false;
+    }
+  }, [application, kfsState.existingDocument, openAgreementBlob, requestPayload.agentCustomerId, requestPayload.applicationProductDetailsId, savedState.schedule]);
+
   // Enable View SOA when a saved SOA document already exists for this application.
   useEffect(() => {
     const productId = ids.applicationProductDetailsId || contextProductId;
@@ -2433,6 +2481,25 @@ export function InitialRepaymentSchedule({ requestMode = false } = {}) {
               </button>
               <button
                 type="button"
+                className="operations-repayment-button operations-repayment-button--secondary operations-repayment-button--kfs"
+                onClick={handleGenerateLoanAgreement}
+                disabled={!kfsState.existingDocument || agreementState.status === 'loading' || busy}
+                title={!kfsState.existingDocument ? 'Generate and save the KFS before generating the loan agreement.' : 'Generate the loan agreement from the saved Word master'}
+              >
+                <FileText size={15} aria-hidden="true" />
+                {agreementState.status === 'loading' ? 'Generating Agreement…' : 'Generate Loan Agreement'}
+              </button>
+              <button
+                type="button"
+                className="operations-repayment-button operations-repayment-button--secondary operations-repayment-button--kfs"
+                onClick={() => setAgreementViewerOpen(true)}
+                disabled={!agreementPreviewUrl}
+                title={!agreementPreviewUrl ? 'Generate the loan agreement first.' : 'View the generated loan agreement PDF'}
+              >
+                <Eye size={15} aria-hidden="true" /> View Loan Agreement
+              </button>
+              <button
+                type="button"
                 className="operations-repayment-button operations-repayment-button--secondary"
                 onClick={() => handleExport('share')}
                 disabled={exportDisabled}
@@ -2491,6 +2558,12 @@ export function InitialRepaymentSchedule({ requestMode = false } = {}) {
             </p>
           )}
           {kfsState.error && <p className="operations-repayment-kfs-status operations-repayment-kfs-status--error" role="alert">{kfsState.error}</p>}
+          {agreementState.error && <p className="operations-repayment-kfs-status operations-repayment-kfs-status--error" role="alert">{agreementState.error}</p>}
+          {agreementState.status === 'ready' && (
+            <p className="operations-repayment-kfs-status" role="status">
+              {agreementState.kind === 'secured' ? 'Secured' : 'Unsecured'} loan agreement is ready to view.
+            </p>
+          )}
           {savedState.status === 'ready' && kfsData.validationError && (
             <p className="operations-repayment-kfs-status operations-repayment-kfs-status--error" role="alert">{kfsData.validationError}</p>
           )}
@@ -2678,6 +2751,41 @@ export function InitialRepaymentSchedule({ requestMode = false } = {}) {
             type="kfs"
             onClose={() => setKfsViewerOpen(false)}
           />
+        )}
+
+        {agreementViewerOpen && (
+          <div className="operations-repayment-kfs-modal" role="dialog" aria-modal="true" aria-labelledby="operations-repayment-agreement-title">
+            <div className="operations-repayment-kfs-modal__window operations-repayment-soa-viewer">
+              <header className="operations-repayment-kfs-modal__header">
+                <div>
+                  <h2 id="operations-repayment-agreement-title">Loan Agreement</h2>
+                  <p>{agreementPreviewFileName}</p>
+                </div>
+                <div className="operations-repayment-soa-viewer__actions">
+                  <button
+                    type="button"
+                    onClick={() => {
+                      if (!agreementPreviewUrl) return;
+                      const link = document.createElement('a');
+                      link.href = agreementPreviewUrl;
+                      link.download = agreementPreviewFileName;
+                      link.click();
+                    }}
+                  >
+                    Download
+                  </button>
+                  <button type="button" onClick={closeAgreementViewer} aria-label="Close loan agreement viewer">Close</button>
+                </div>
+              </header>
+              <div className="operations-repayment-kfs-modal__body operations-repayment-soa-viewer__body">
+                {agreementPreviewUrl ? (
+                  <iframe title="Loan Agreement PDF" src={agreementPreviewUrl} className="operations-repayment-soa-viewer__frame" />
+                ) : (
+                  <p className="operations-repayment-kfs-status" role="status">Preparing Loan Agreement…</p>
+                )}
+              </div>
+            </div>
+          </div>
         )}
 
         {soaViewerOpen && (
