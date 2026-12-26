@@ -152,6 +152,13 @@ function validateReference(ref = {}) {
   return errors;
 }
 
+function sameReferenceValues(left = {}, right = {}) {
+  return String(left.fullName || '').trim() === String(right.fullName || '').trim()
+    && Number(left.relationship || 0) === Number(right.relationship || 0)
+    && String(left.mobileNo || '').trim() === String(right.mobileNo || '').trim()
+    && String(left.address || '').trim() === String(right.address || '').trim();
+}
+
 function ReferenceCard({ 
   title, 
   reference, 
@@ -343,7 +350,16 @@ export default function ReferenceDetails() {
       return;
     }
     if (isViewMode) {
-      navigate(wizard.buildStepPath(nextStep, { mode: 'view' }));
+      const nextPath = wizard.buildStepPath(nextStep, { mode: 'view' });
+      if (!nextPath) {
+        setErrorPopup({
+          title: 'Unable to continue',
+          message: 'The next applicable wizard route could not be built for this application product. Please retry applicability resolution.',
+          variant: 'error',
+        });
+        return;
+      }
+      navigate(nextPath);
       return;
     }
     if (saveInFlightRef.current) return;
@@ -503,9 +519,46 @@ export default function ReferenceDetails() {
         const index = savedReferences.findIndex((saved) => saved.applicationReferenceDetailsId === referenceId);
         savedReferences[index] = createReference(nextForm[slot]);
       } else {
-        const created = await response.json().catch(() => null);
-        const createdId = positiveId(created?.applicationReferenceDetailsId);
+        const createdPayload = response.status === 204
+          ? null
+          : await response.json().catch(() => null);
+        const created = createdPayload?.data ?? createdPayload?.value ?? createdPayload?.result ?? createdPayload;
+        let createdId = positiveId(created?.applicationReferenceDetailsId);
+        let confirmedReference = null;
+
+        // Some deployments correctly return 204 after creating the row. Re-read the exact
+        // application product so the saved ID is known before allowing a retry or navigation.
+        if (!createdId && response.status === 204) {
+          try {
+            const refreshedReferences = await loadProductReferences(productId);
+            confirmedReference = refreshedReferences.find((saved) => (
+              sameReferenceValues(saved, reference)
+                && !knownIds.has(saved.applicationReferenceDetailsId)
+            )) || refreshedReferences.find((saved) => sameReferenceValues(saved, reference));
+            createdId = positiveId(confirmedReference?.applicationReferenceDetailsId);
+          } catch (error) {
+            commit();
+            reloadReferences();
+            setErrorPopup({
+              title: 'Reference could not be confirmed',
+              message: 'The reference was saved, but its product-scoped record could not be reloaded. Saved references are being reloaded; please review them before saving again.',
+              variant: 'error',
+            });
+            return;
+          }
+        }
+
         if (!createdId || positiveId(created?.applicationProductDetailsId) !== Number(productId)) {
+          if (confirmedReference && createdId) {
+            // A 204 confirmation has no response product field; the scoped reload above is
+            // authoritative for both the product and the created reference identity.
+            nextForm = { ...nextForm, [slot]: { ...reference, applicationReferenceDetailsId: createdId, dirty: false } };
+            const existingIndex = savedReferences.findIndex((saved) => saved.applicationReferenceDetailsId === createdId);
+            if (existingIndex >= 0) savedReferences[existingIndex] = createReference(nextForm[slot]);
+            else savedReferences.push(createReference(nextForm[slot]));
+            knownIds.add(createdId);
+            continue;
+          }
           commit();
           reloadReferences();
           setErrorPopup({
@@ -522,7 +575,29 @@ export default function ReferenceDetails() {
     }
 
     commit();
-    navigate(wizard.buildStepPath(nextStep));
+    // Resolve the dynamic destination after persistence from the current wizard context.
+    // This keeps applicability-driven routing in scope and avoids using a handler-local
+    // step value from handleContinue inside this separate save function.
+    const savedNextStep = wizard.getNextStep('references');
+    if (!savedNextStep) {
+      setErrorPopup({
+        title: 'Unable to continue',
+        message: wizard.applicability.errors?.[0]?.message
+          || 'The next applicable wizard step could not be confirmed. Please retry applicability resolution.',
+        variant: 'error',
+      });
+      return;
+    }
+    const nextPath = wizard.buildStepPath(savedNextStep);
+    if (!nextPath) {
+      setErrorPopup({
+        title: 'Unable to continue',
+        message: 'The next applicable wizard route could not be built for this application product. Please retry applicability resolution.',
+        variant: 'error',
+      });
+      return;
+    }
+    navigate(nextPath);
   };
 
   const handleBack = () => {

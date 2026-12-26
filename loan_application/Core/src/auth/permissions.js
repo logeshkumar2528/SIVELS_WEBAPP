@@ -74,7 +74,7 @@ export function filterNavItems(items, user = readUser()) {
 }
 
 /** Copies roleId, roleName and permissions from a login, /auth/me or refresh response into the stored user. */
-export function storeRoleDetails(response) {
+export function storeRoleDetails(response, { notify = true } = {}) {
   if (!response || !Array.isArray(response.permissions)) return false;
   const user = readUser();
   if (!user) return false;
@@ -92,7 +92,7 @@ export function storeRoleDetails(response) {
   } catch {
     return false;
   }
-  window.dispatchEvent(new CustomEvent(PERMISSIONS_CHANGED_EVENT));
+  if (notify) window.dispatchEvent(new CustomEvent(PERMISSIONS_CHANGED_EVENT));
   return true;
 }
 
