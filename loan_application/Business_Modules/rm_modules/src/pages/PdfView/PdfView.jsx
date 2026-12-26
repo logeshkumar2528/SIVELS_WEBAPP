@@ -1200,6 +1200,7 @@ export default function PdfView({ applicationApplicability = null } = {}) {
           };
 
           const claimedPdfAddrIds = new Set();
+          const claimedPdfMailingAddrIds = new Set();
           const getPdfAddrId = (a) =>
             a?.applicationAddressDetailsId ??
             a?.ApplicationAddressDetailsId ??
@@ -1209,12 +1210,23 @@ export default function PdfView({ applicationApplicability = null } = {}) {
             a?.Id ??
             null;
 
+          const addressBelongsToSelectedApplication = (address) => {
+            const rowProductId = address?.applicationProductDetailsId ?? address?.ApplicationProductDetailsId;
+            const rowCustomerId = address?.agentCustomerId ?? address?.AgentCustomerId ?? address?.customerId ?? address?.CustomerId;
+            if (rowProductId !== undefined && rowProductId !== null && rowProductId !== ''
+              && selectedProductId && Number(rowProductId) !== Number(selectedProductId)) return false;
+            if (rowCustomerId !== undefined && rowCustomerId !== null && rowCustomerId !== ''
+              && resolvedCustomerId && Number(rowCustomerId) !== Number(resolvedCustomerId)) return false;
+            return true;
+          };
+
           const findAddrRow = (targetSeq, resolvedPers, resolvedKyc) => {
             if (!Array.isArray(addrList) || addrList.length === 0) return null;
             const persId = resolvedPers?.personalInformationId ?? resolvedPers?.PersonalInformationId;
             const kycId = resolvedKyc?.applicationKYCDocumentId ?? resolvedKyc?.ApplicationKYCDocumentId ?? resolvedKyc?.kycDocumentId;
 
             const unclaimedList = addrList.filter((a) => {
+              if (!addressBelongsToSelectedApplication(a)) return false;
               // addressType MAILING rows are the separate mailing address; the PDF shows the Aadhaar/current address.
               if (String(a?.addressType ?? a?.AddressType ?? '').trim().toUpperCase() === 'MAILING') return false;
               const id = getPdfAddrId(a);
@@ -1289,6 +1301,66 @@ export default function PdfView({ applicationApplicability = null } = {}) {
               }
             }
 
+            return null;
+          };
+
+          const findMailingAddrRow = (targetSeq, resolvedPers, resolvedKyc) => {
+            if (!Array.isArray(addrList) || addrList.length === 0) return null;
+            const persId = resolvedPers?.personalInformationId ?? resolvedPers?.PersonalInformationId;
+            const kycId = resolvedKyc?.applicationKYCDocumentId ?? resolvedKyc?.ApplicationKYCDocumentId ?? resolvedKyc?.kycDocumentId;
+            const mailingRows = addrList.filter((a) => {
+              if (!addressBelongsToSelectedApplication(a)) return false;
+              if (String(a?.addressType ?? a?.AddressType ?? '').trim().toUpperCase() !== 'MAILING') return false;
+              const id = getPdfAddrId(a);
+              return !id || !claimedPdfMailingAddrIds.has(Number(id));
+            });
+            if (mailingRows.length === 0) return null;
+
+            if (persId) {
+              const matchedByPers = mailingRows.filter((a) => {
+                const aPersId = a.personalInformationId ?? a.PersonalInformationId;
+                return aPersId !== undefined && aPersId !== null && aPersId !== '' && Number(aPersId) === Number(persId);
+              });
+              if (matchedByPers.length === 1) {
+                const id = getPdfAddrId(matchedByPers[0]);
+                if (id) claimedPdfMailingAddrIds.add(Number(id));
+                return matchedByPers[0];
+              }
+              if (matchedByPers.length > 1) {
+                const matchedBySeq = matchedByPers.filter((a) => {
+                  const rawSeq = a.applicantSequence ?? a.ApplicantSequence;
+                  return rawSeq !== undefined && rawSeq !== null && rawSeq !== '' && Number(rawSeq) === Number(targetSeq);
+                });
+                if (matchedBySeq.length === 1) {
+                  const id = getPdfAddrId(matchedBySeq[0]);
+                  if (id) claimedPdfMailingAddrIds.add(Number(id));
+                  return matchedBySeq[0];
+                }
+                return null;
+              }
+            }
+
+            if (kycId) {
+              const matchedByKyc = mailingRows.filter((a) => {
+                const aKycId = a.applicationKYCDocumentId ?? a.ApplicationKYCDocumentId;
+                return aKycId !== undefined && aKycId !== null && aKycId !== '' && Number(aKycId) === Number(kycId);
+              });
+              if (matchedByKyc.length === 1) {
+                const id = getPdfAddrId(matchedByKyc[0]);
+                if (id) claimedPdfMailingAddrIds.add(Number(id));
+                return matchedByKyc[0];
+              }
+            }
+
+            const matchedBySeq = mailingRows.filter((a) => {
+              const rawSeq = a.applicantSequence ?? a.ApplicantSequence;
+              return rawSeq !== undefined && rawSeq !== null && rawSeq !== '' && Number(rawSeq) === Number(targetSeq);
+            });
+            if (matchedBySeq.length === 1) {
+              const id = getPdfAddrId(matchedBySeq[0]);
+              if (id) claimedPdfMailingAddrIds.add(Number(id));
+              return matchedBySeq[0];
+            }
             return null;
           };
 
@@ -1514,9 +1586,10 @@ export default function PdfView({ applicationApplicability = null } = {}) {
             const pincode = a.pincode ?? a.Pincode ?? a.postalCode ?? a.PostalCode ?? a.pinCode ?? a.PinCode ?? '';
             const rawMailing = a.mailingAsCurrent ?? a.MailingAsCurrent ?? a.mailingSameAsCurrent ?? a.MailingSameAsCurrent;
             const mailingSameAsCurrent = rawMailing !== undefined && rawMailing !== null && rawMailing !== ''
-              ? (rawMailing === true || rawMailing === 1 || String(rawMailing).toLowerCase() === 'yes' ? 'Yes' : 'No')
-              : 'No';
+              ? (rawMailing === true || rawMailing === 1 || ['yes', 'true', '1'].includes(String(rawMailing).toLowerCase()) ? 'Yes' : 'No')
+              : '';
             return {
+              __currentAddressResolved: true,
               addressLine1,
               addressLine2,
               landmark,
@@ -1541,6 +1614,44 @@ export default function PdfView({ applicationApplicability = null } = {}) {
                 pincode,
               },
             };
+          };
+
+          const emptyResolvedAddress = () => ({
+            __currentAddressResolved: true,
+            addressLine1: '',
+            addressLine2: '',
+            landmark: '',
+            city: '',
+            cityName: '',
+            state: '',
+            stateName: '',
+            pincode: '',
+            current: {
+              addressLine1: '',
+              addressLine2: '',
+              landmark: '',
+              city: '',
+              cityName: '',
+              state: '',
+              stateName: '',
+              pincode: '',
+            },
+          });
+
+          const resolveCurrentAddress = (aadhaarRow, mailingRow) => {
+            const rawMailing = aadhaarRow?.mailingAsCurrent
+              ?? aadhaarRow?.MailingAsCurrent
+              ?? aadhaarRow?.mailingSameAsCurrent
+              ?? aadhaarRow?.MailingSameAsCurrent;
+            const normalized = String(rawMailing ?? '').trim().toLowerCase();
+            const communicationAddress = rawMailing === true || rawMailing === 1 || ['yes', 'true', '1'].includes(normalized)
+              ? 'Yes'
+              : (rawMailing === false || rawMailing === 0 || ['no', 'false', '0'].includes(normalized)
+                ? 'No'
+                : '');
+            if (communicationAddress === 'Yes') return transformAddr(aadhaarRow) || emptyResolvedAddress();
+            if (communicationAddress === 'No') return transformAddr(mailingRow) || emptyResolvedAddress();
+            return emptyResolvedAddress();
           };
 
           const transformEmp = (e) => {
@@ -1598,7 +1709,9 @@ export default function PdfView({ applicationApplicability = null } = {}) {
           };
 
           const liveApplicantPers = findPersRow(0, applicantKyc);
-          const liveApplicantAddr = findAddrRow(0, liveApplicantPers, applicantKyc);
+          const liveApplicantAadhaarAddr = findAddrRow(0, liveApplicantPers, applicantKyc);
+          const liveApplicantMailingAddr = findMailingAddrRow(0, liveApplicantPers, applicantKyc);
+          const liveApplicantAddr = resolveCurrentAddress(liveApplicantAadhaarAddr, liveApplicantMailingAddr);
           const applicantName = composeFullName(liveApplicantPers) || liveCustomer?.customerName || '';
           const liveApplicantEmp = findEmpRow(0, liveApplicantAddr, liveApplicantPers, applicantName);
           const liveApplicantBanks = findBankRowsForEmp(liveApplicantEmp, 0);
@@ -1625,7 +1738,9 @@ export default function PdfView({ applicationApplicability = null } = {}) {
               ? Number(rawCoSequence)
               : null;
             const coPers = findPersRow(coSequence, coKyc);
-            const coAddr = findAddrRow(coSequence, coPers, coKyc);
+            const coAadhaarAddr = findAddrRow(coSequence, coPers, coKyc);
+            const coMailingAddr = findMailingAddrRow(coSequence, coPers, coKyc);
+            const coAddr = resolveCurrentAddress(coAadhaarAddr, coMailingAddr);
             const coName = composeFullName(coPers);
             const coEmp = findEmpRow(coSequence, coAddr, coPers, coName);
             const coBanks = findBankRowsForEmp(coEmp, coSequence);
@@ -1657,7 +1772,8 @@ export default function PdfView({ applicationApplicability = null } = {}) {
             });
           }
 
-          if (liveApplicantAddr || liveCoAddrList.length > 0) {
+          if (addrDetailsRes.status === 'fulfilled' && addrDetailsRes.value !== null
+            && (liveApplicantAddr || liveCoAddrList.length > 0)) {
             setLiveAddress({
               applicant: transformAddr(liveApplicantAddr) || {},
               coApplicants: liveCoAddrList,
@@ -2972,14 +3088,17 @@ export default function PdfView({ applicationApplicability = null } = {}) {
   const rawAddress = appData.addressDetails || appData.sections?.addressDetails || {};
   const rawAddressApplicant = rawAddress.applicant || {};
   const liveAddressApplicant = liveAddress?.applicant || {};
-  const mergedAddressApplicant = mergeNonEmpty(liveAddressApplicant, rawAddressApplicant);
+  const mergeResolvedAddress = (live, draft) => live?.__currentAddressResolved
+    ? live
+    : mergeNonEmpty(live, draft);
+  const mergedAddressApplicant = mergeResolvedAddress(liveAddressApplicant, rawAddressApplicant);
 
   const addressData = {
     applicant: mergedAddressApplicant,
     coApplicants: Array.from({ length: applicantCount }, (_, i) => {
       const draftAddrCo = rawAddress.coApplicants?.[i] || {};
       const liveAddrCo = liveAddress?.coApplicants?.[i] || {};
-      return mergeNonEmpty(liveAddrCo, draftAddrCo);
+      return mergeResolvedAddress(liveAddrCo, draftAddrCo);
     }),
   };
   
