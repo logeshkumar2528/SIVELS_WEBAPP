@@ -936,7 +936,6 @@ function buildVisibleWorkflowSteps(sections, loaded = false) {
     .filter((section) => section && section.isActive !== false && section.IsActive !== false);
   const allowedUnifiedSteps = applicableSections.filter(
     (section) => Number(section?.stepNo) === 3
-      && String(section?.sectionType || '').toUpperCase() === 'FI_FORM'
   );
   const unifiedDisplayStepNo = allowedUnifiedSteps[0]?.displayStepNo ?? 3;
   const allowedIds = new Set(applicableSections.map((section) => Number(section?.verificationSectionId)));
@@ -946,9 +945,9 @@ function buildVisibleWorkflowSteps(sections, loaded = false) {
 
   return VERIFICATION_WORKFLOW_STEPS
     .filter((step) => {
-      // Property/Office/Residence FI are represented by the unified selector.
-      // Legal and Technical are independent master-driven workflow steps.
-      if ([9, 10].includes(step.id)) return false;
+      // All supported Step 3 children are represented by the unified selector.
+      // Their internal IDs remain available to the selector and readiness logic.
+      if ([9, 10, 11, 12].includes(step.id)) return false;
       if (!SHOW_CAM_STEP && step.id === CAM_STEP_ID) return false;
       if (step.id === 8) return allowedUnifiedSteps.length > 0;
       return allowedIds.has(step.id);

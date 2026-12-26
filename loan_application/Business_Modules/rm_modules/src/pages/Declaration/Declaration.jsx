@@ -536,11 +536,18 @@ export default function Declaration() {
         const confirmedStatus = extractWorkflowStatus(
           Array.isArray(confirmedData) ? confirmedData[0] : (confirmedData?.value?.[0] || confirmedData?.data?.[0] || confirmedData)
         );
-        if (
-          (confirmedStatus.workflowStatusCode && confirmedStatus.workflowStatusCode !== RM_WORKFLOW_CODES.BO_PENDING) ||
-          (!confirmedStatus.workflowStatusCode && Number(confirmedStatus.legacyStatus) !== 2) ||
-          (confirmedStatus.legacyStatus !== null && Number(confirmedStatus.legacyStatus) !== 2)
-        ) {
+        // The normalized workflow code is authoritative when supplied. Legacy numeric
+        // status is only a compatibility fallback for responses without a workflow code;
+        // requiring both fields made a valid BO transition fail when the legacy value was
+        // stale or omitted.
+        const hasWorkflowStatusCode = Boolean(String(confirmedStatus.workflowStatusCode || '').trim());
+        const hasLegacyStatus = confirmedStatus.legacyStatus !== null
+          && confirmedStatus.legacyStatus !== undefined
+          && String(confirmedStatus.legacyStatus).trim() !== '';
+        const submissionConfirmed = hasWorkflowStatusCode
+          ? confirmedStatus.workflowStatusCode === RM_WORKFLOW_CODES.BO_PENDING
+          : (hasLegacyStatus && Number(confirmedStatus.legacyStatus) === 2);
+        if (!submissionConfirmed) {
           throw new Error('Application submission could not be confirmed by the server. Please refresh and try again.');
         }
 
