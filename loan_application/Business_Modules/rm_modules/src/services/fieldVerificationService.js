@@ -18,9 +18,16 @@ async function readResponse(response) {
     : await response.text().catch(() => '');
 
   if (!response.ok) {
-    const error = new Error(extractErrorMessage(payload, `Field Verification request failed (${response.status})`));
+    const retryAfter = response.headers.get('retry-after') || '';
+    const error = new Error(
+      response.status === 429
+        ? (extractErrorMessage(payload, 'Too many Field Verification requests. Please wait before retrying.')
+          || 'Too many Field Verification requests. Please wait before retrying.')
+        : extractErrorMessage(payload, `Field Verification request failed (${response.status})`),
+    );
     error.status = response.status;
     error.data = payload;
+    error.retryAfter = retryAfter;
     throw error;
   }
 

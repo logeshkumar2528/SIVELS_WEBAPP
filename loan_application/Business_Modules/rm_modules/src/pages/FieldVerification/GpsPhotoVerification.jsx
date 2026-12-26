@@ -1426,6 +1426,7 @@ export default function GpsPhotoVerification({
   readOnly = false,
   editState,
   onUnsavedChange,
+  onLoadStateChange,
 }) {
   // Field verification images are application data, not KYC documents covered by
   // documentReplacementScope, so every write requires confirmed canEditApplication.
@@ -1484,6 +1485,13 @@ export default function GpsPhotoVerification({
   const correctionDraftRef = useRef(null);
   const tempCleanupRef = useRef(new Set());
   const promotedTempIdsRef = useRef(new Set());
+
+  useEffect(() => {
+    onLoadStateChange?.({
+      loading: isLoadingSaved || isLoadingVerificationTypes,
+      error: savedError || verificationTypeError,
+    });
+  }, [isLoadingSaved, isLoadingVerificationTypes, onLoadStateChange, savedError, verificationTypeError]);
 
   useEffect(() => {
     correctionDraftRef.current = correctionDraft;
