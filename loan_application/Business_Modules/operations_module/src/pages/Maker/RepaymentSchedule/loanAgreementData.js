@@ -407,22 +407,3 @@ export async function buildLoanAgreementPayload({
     fileName: `${secured ? 'Secured' : 'Unsecured'}_Loan_Agreement_${loanAccountNumber}.pdf`,
   };
 }
-
-export async function generateLoanAgreementPdf(payload) {
-  const response = await fetch('/operations/api/loan-agreement', {
-    method: 'POST',
-    headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify({ kind: payload.kind, fields: payload.fields }),
-  });
-  if (!response.ok) {
-    let message = 'Unable to generate the loan agreement PDF.';
-    try {
-      const body = await response.json();
-      if (body?.message) message = body.message;
-    } catch {
-      // keep fallback
-    }
-    throw new Error(message);
-  }
-  return response.blob();
-}
