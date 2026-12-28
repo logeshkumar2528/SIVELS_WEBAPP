@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { forwardRef, useCallback, useEffect, useImperativeHandle, useMemo, useRef, useState } from 'react';
 import {
   AlertCircle,
   CheckCircle2,
@@ -106,21 +106,33 @@ function firstNonEmpty(...values) {
 
 function normalizeGuarantorAddress(value) {
   if (!value || typeof value !== 'object') return null;
-  const read = (...keys) => keys.reduce(
-    (resolved, key) => (resolved !== undefined && resolved !== null && resolved !== ''
-      ? resolved
-      : value[key]),
-    undefined,
-  );
-  const address = {
-    addressLine1: read('addressLine1', 'AddressLine1', 'line1', 'Line1') || '',
-    addressLine2: read('addressLine2', 'AddressLine2', 'line2', 'Line2') || '',
-    landmark: read('landmark', 'Landmark') || '',
-    city: read('city', 'City') || '',
-    state: read('state', 'State') || '',
-    pincode: read('pincode', 'Pincode', 'pinCode', 'PinCode') || '',
+  const fields = {
+    addressLine1: ['addressLine1', 'AddressLine1', 'line1', 'Line1'],
+    addressLine2: ['addressLine2', 'AddressLine2', 'line2', 'Line2'],
+    landmark: ['landmark', 'Landmark'],
+    city: ['city', 'City'],
+    state: ['state', 'State'],
+    pincode: ['pincode', 'Pincode', 'pinCode', 'PinCode'],
   };
-  return Object.values(address).some(Boolean) ? address : null;
+  const address = {};
+  let hasAddressField = false;
+  Object.entries(fields).forEach(([name, keys]) => {
+    const key = keys.find((candidate) => Object.prototype.hasOwnProperty.call(value, candidate));
+    if (key) {
+      hasAddressField = true;
+      address[name] = value[key] ?? '';
+    }
+  });
+  return hasAddressField ? address : null;
+}
+
+function mergeGuarantorAddress(existing, incoming) {
+  const normalizedIncoming = normalizeGuarantorAddress(incoming);
+  if (!normalizedIncoming) return existing || null;
+  return {
+    ...(normalizeGuarantorAddress(existing) || {}),
+    ...normalizedIncoming,
+  };
 }
 
 function mergePersistedAadhaarDetails(guarantorDto, aadhaarPayload) {
@@ -156,7 +168,7 @@ function mergePersistedAadhaarDetails(guarantorDto, aadhaarPayload) {
       aadhaar.AadhaarNumber,
       guarantorDto?.maskedAadhaar,
     ),
-    aadhaarAddress: normalizedAadhaarAddress || guarantorDto?.aadhaarAddress,
+    aadhaarAddress: mergeGuarantorAddress(guarantorDto?.aadhaarAddress, normalizedAadhaarAddress),
   };
 }
 
@@ -166,7 +178,7 @@ async function isApplicationLockedResponse(response) {
   return body?.code === APPLICATION_LOCKED_CODE;
 }
 
-function GuarantorSection({
+const GuarantorSection = forwardRef(function GuarantorSection({
   applicationProductDetailsId,
   agentCustomerId,
   canEditApplication = true,
@@ -181,7 +193,7 @@ function GuarantorSection({
   onEdit,
   onMutationStateChange,
   onDirtyStateChange,
-}) {
+}, ref) {
   const appProdId = Number(applicationProductDetailsId) || 0;
   const custId = Number(agentCustomerId) || 0;
 
@@ -239,6 +251,7 @@ function GuarantorSection({
   const guarantorContextRef = useRef('');
   const [hydrationReady, setHydrationReady] = useState(false);
   const dirtyBaselineRef = useRef(null);
+  const saveAndReturnInFlightRef = useRef(false);
 
   const allowDetailsEdit = !readOnly && canEditApplication;
   const allowDocEdit = !readOnly && canReplaceDocuments;
@@ -254,8 +267,6 @@ function GuarantorSection({
     otp,
     mailingAsCurrent,
     mailingForm,
-    selectedDocTypeId,
-    selectedProofId,
     selectedFile: selectedFile
       ? {
           name: selectedFile.name || '',
@@ -264,7 +275,7 @@ function GuarantorSection({
           lastModified: selectedFile.lastModified || 0,
         }
       : null,
-  }), [aadhaarNumber, detailsForm, mailingAsCurrent, mailingForm, otp, selectedDocTypeId, selectedFile, selectedProofId]);
+  }), [aadhaarNumber, detailsForm, mailingAsCurrent, mailingForm, otp, selectedFile]);
 
   useEffect(() => {
     if (!hydrationReady) {
@@ -519,7 +530,7 @@ function GuarantorSection({
   }, [forceForm, showForm, proofOptions.length, summaryOnly]);
 
   const handleSaveDetails = async () => {
-    if (!allowDetailsEdit || !appProdId) return;
+    if (!allowDetailsEdit || !appProdId) return false;
     const isUpdate = Boolean(guarantor?.guarantorId);
     if (!isUpdate && guarantorLookupState !== 'confirmed-absent') {
       setBanner({
@@ -528,14 +539,14 @@ function GuarantorSection({
           ? 'Guarantor details are still loading. Please wait before creating a guarantor.'
           : 'The existing guarantor could not be confirmed. Refresh before trying again.',
       });
-      return;
+      return false;
     }
     if (duplicateConflict) {
       setBanner({
         type: 'error',
         text: 'An existing guarantor was found. Review and explicitly load those details before saving changes.',
       });
-      return;
+      return false;
     }
     setBanner(null);
     setSavingDetails(true);
@@ -560,23 +571,31 @@ function GuarantorSection({
       });
       if (await isApplicationLockedResponse(res)) {
         setBanner({ type: 'error', text: 'This application is locked and can no longer be changed.' });
-        return;
+        return false;
       }
       if (!res.ok) {
         const msg = await readErrorMessage(res, 'Failed to save guarantor details.');
         if (res.status === 409 && !isUpdate) {
           setBanner({ type: 'error', text: msg || 'This application already has a guarantor. Reloading the existing record.' });
           await loadGuarantor({ preserveLocalForms: true });
-          return;
+          return false;
         }
         setBanner({ type: 'error', text: msg });
-        return;
+        return false;
       }
       const dto = validateGuarantorRecord(responseRecord(await res.json()), {
         agentCustomerId: custId,
         applicationProductDetailsId: appProdId,
       });
-      syncFromDto(dto);
+      const responseContainsAadhaarAddress = Object.prototype.hasOwnProperty.call(dto, 'aadhaarAddress')
+        || Object.prototype.hasOwnProperty.call(dto, 'AadhaarAddress');
+      syncFromDto({
+        ...guarantor,
+        ...dto,
+        ...(!responseContainsAadhaarAddress && guarantor?.aadhaarAddress
+          ? { aadhaarAddress: guarantor.aadhaarAddress }
+          : {}),
+      });
       setHydrationReady(true);
       setGuarantorLookupState('ready');
       setDuplicateConflict(null);
@@ -592,8 +611,10 @@ function GuarantorSection({
       if (dto?.guarantorId) {
         loadDocuments(dto.guarantorId);
       }
+      return true;
     } catch (err) {
       setBanner({ type: 'error', text: err?.message || 'Failed to save guarantor details.' });
+      return false;
     } finally {
       setSavingDetails(false);
     }
@@ -786,10 +807,10 @@ function GuarantorSection({
   };
 
   const handleSaveCurrentAddress = async () => {
-    if (!allowDetailsEdit || !guarantor?.guarantorId || !guarantor?.aadhaarVerified) return;
+    if (!allowDetailsEdit || !guarantor?.guarantorId || !guarantor?.aadhaarVerified) return false;
     if (mailingAsCurrent !== true && mailingAsCurrent !== false) {
       setBanner({ type: 'error', text: 'Select whether the current address matches the Aadhaar address.' });
-      return;
+      return false;
     }
     setBanner(null);
     if (mailingAsCurrent === false) {
@@ -803,7 +824,7 @@ function GuarantorSection({
           type: 'error',
           text: 'Address Line 1, City, State, and a valid 6-digit Pincode are required.',
         });
-        return;
+        return false;
       }
     }
     setSavingAddress(true);
@@ -830,12 +851,12 @@ function GuarantorSection({
       );
       if (await isApplicationLockedResponse(res)) {
         setBanner({ type: 'error', text: 'This application is locked and can no longer be changed.' });
-        return;
+        return false;
       }
       if (!res.ok) {
         const msg = await readErrorMessage(res, 'Failed to save current address.');
         setBanner({ type: 'error', text: msg });
-        return;
+        return false;
       }
       const dto = responseRecord(await res.json());
       invalidateGuarantorCache({
@@ -843,11 +864,17 @@ function GuarantorSection({
         applicationProductDetailsId: appProdId,
         guarantorId: guarantor.guarantorId,
       });
-      syncFromDto(dto);
+      syncFromDto({
+        ...guarantor,
+        ...dto,
+        ...(guarantor?.aadhaarAddress ? { aadhaarAddress: guarantor.aadhaarAddress } : {}),
+      });
       setHydrationReady(true);
       setBanner({ type: 'success', text: 'Guarantor current address saved.' });
+      return true;
     } catch (err) {
       setBanner({ type: 'error', text: err?.message || 'Failed to save current address.' });
+      return false;
     } finally {
       setSavingAddress(false);
     }
@@ -922,6 +949,8 @@ function GuarantorSection({
         guarantorId: guarantor.guarantorId,
       });
       setSelectedFile(null);
+      setSelectedDocTypeId('');
+      setSelectedProofId('');
       if (fileInputRef.current) fileInputRef.current.value = '';
       await loadDocuments(guarantor.guarantorId);
       setBanner({ type: 'success', text: 'Guarantor document uploaded.' });
@@ -1095,6 +1124,53 @@ function GuarantorSection({
       || master?.ProofCode
       || 'Proof unavailable';
   };
+
+  const handleSaveAndReturn = async () => {
+    if (!allowDetailsEdit || !hydrationReady || documentMutationBusy || saveAndReturnInFlightRef.current) return false;
+    saveAndReturnInFlightRef.current = true;
+
+    try {
+      let baseline;
+      let current;
+      try {
+        baseline = dirtyBaselineRef.current ? JSON.parse(dirtyBaselineRef.current) : null;
+        current = JSON.parse(dirtySnapshot);
+      } catch {
+        setBanner({ type: 'error', text: 'Unable to confirm the saved guarantor state. Please refresh and try again.' });
+        return false;
+      }
+      if (!baseline) {
+        setBanner({ type: 'error', text: 'Guarantor details are still being loaded. Please wait and try again.' });
+        return false;
+      }
+
+      if (current.selectedFile) {
+        setBanner({ type: 'error', text: 'Upload or remove the selected document before leaving this page.' });
+        return false;
+      }
+      if (current.aadhaarNumber || current.otp) {
+        setBanner({ type: 'error', text: 'Complete or cancel the pending Aadhaar verification before leaving this page.' });
+        return false;
+      }
+
+      const detailsDirty = JSON.stringify(current.detailsForm) !== JSON.stringify(baseline.detailsForm);
+      const addressDirty = current.mailingAsCurrent !== baseline.mailingAsCurrent
+        || JSON.stringify(current.mailingForm) !== JSON.stringify(baseline.mailingForm);
+
+      if (detailsDirty && !(await handleSaveDetails())) return false;
+      if (addressDirty && !(await handleSaveCurrentAddress())) return false;
+
+      // The values above were the values actually submitted (or already persisted),
+      // so mark this exact state saved before allowing the parent to navigate.
+      dirtyBaselineRef.current = dirtySnapshot;
+      onDirtyStateChange?.(false);
+      return true;
+    } finally {
+      saveAndReturnInFlightRef.current = false;
+    }
+  };
+
+  useImperativeHandle(ref, () => ({ saveAndReturn: handleSaveAndReturn }), [handleSaveAndReturn]);
 
   if (!appProdId) return null;
   if (loading && !guarantor && !showForm && !forceForm && !dedicatedPage) return null;
@@ -1899,6 +1975,6 @@ function GuarantorSection({
       </div>
     </div>
   );
-}
+});
 
 export default GuarantorSection;
