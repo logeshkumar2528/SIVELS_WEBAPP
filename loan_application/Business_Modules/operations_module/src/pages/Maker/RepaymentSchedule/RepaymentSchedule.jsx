@@ -1199,12 +1199,15 @@ export function InitialRepaymentSchedule({ requestMode = false } = {}) {
   }), [historyState.items, historyState.status, requestMode, savedState.rateChange, savedState.schedule]);
 
   const loanAgreementDependencyKey = useMemo(() => [
+    readValue(application, 'loanProductId', 'LoanProductId', 'loanTypeCode', 'LoanTypeCode') || '',
     readValue(savedState.schedule, 'modifiedAt', 'ModifiedAt', 'updatedAt', 'UpdatedAt') || '',
+    readValue(savedState.rateChange, 'modifiedAt', 'ModifiedAt', 'updatedAt', 'UpdatedAt', 'newInterestRatePercent', 'NewInterestRatePercent', 'resultScheduleVersion', 'ResultScheduleVersion', 'effectiveFromDate', 'EffectiveFromDate') || '',
     readValue(loanBasicState.record, 'modifiedAt', 'ModifiedAt', 'updatedAt', 'UpdatedAt') || '',
+    readValue(kfsState.decision, 'modifiedAt', 'ModifiedAt', 'updatedAt', 'UpdatedAt', 'sanctionedLoanAmount', 'SanctionedLoanAmount', 'sanctionedROI', 'SanctionedROI', 'sanctionedTenureMonths', 'SanctionedTenureMonths') || '',
     kfsState.existingDocument?.documentId ?? kfsState.existingDocument?.DocumentId ?? '',
     readValue(kfsRefreshState.value, 'modifiedAt', 'ModifiedAt', 'updatedAt', 'UpdatedAt', 'kfsRequiresRefresh', 'KfsRequiresRefresh') || '',
     kfsState.feesSignature || '',
-  ].join('|'), [kfsRefreshState.value, kfsState.existingDocument, kfsState.feesSignature, loanBasicState.record, savedState.schedule]);
+  ].join('|'), [application, kfsRefreshState.value, kfsState.decision, kfsState.existingDocument, kfsState.feesSignature, loanBasicState.record, savedState.rateChange, savedState.schedule]);
 
   const requestPayload = useMemo(() => ({
     agentCustomerId: ids.agentCustomerId == null ? null : Number(ids.agentCustomerId),
@@ -2492,8 +2495,16 @@ export function InitialRepaymentSchedule({ requestMode = false } = {}) {
               agentCustomerId={requestPayload.agentCustomerId}
               applicationProductDetailsId={requestPayload.applicationProductDetailsId}
               schedule={savedState.schedule}
+              scheduleRevision={savedState.rateChange}
+              scheduleFreshnessContext={{
+                loanBasic: loanBasicState.record,
+                scheduleMethods: scheduleMethodState.options,
+                paymentFrequencyOptions: frequencyState.options,
+                feesSignature: kfsState.feesSignature,
+              }}
               kfsStatus={kfsRefreshState.value}
               kfsDocument={kfsState.existingDocument}
+              uploadedBy={makerStaffId}
               dependencyKey={loanAgreementDependencyKey}
               canGenerate={Boolean(makerCanEdit && savedState.status === 'ready' && requestPayload.agentCustomerId && requestPayload.applicationProductDetailsId)}
             />
