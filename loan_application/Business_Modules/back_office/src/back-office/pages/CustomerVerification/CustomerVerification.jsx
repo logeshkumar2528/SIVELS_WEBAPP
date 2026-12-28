@@ -3433,30 +3433,20 @@ export default function CustomerVerification({
     const requestCustomerId = Number(customerId);
     const requestProductId = Number(editStateProductId);
     const previousIdentity = backOfficeEditStateIdentityRef.current;
-    const sameApplicationContext = previousIdentity.customerId === requestCustomerId
-      && previousIdentity.productId === requestProductId;
-    const sessionChanged = Boolean(previousIdentity.token)
-      && previousIdentity.token !== currentAccessToken;
-    const roleChanged = Boolean(previousIdentity.roleCode)
-      && Boolean(currentRoleCode)
-      && previousIdentity.roleCode !== currentRoleCode;
-    const isTransientRoleHydrationGap = !isBackOffice
-      && Boolean(currentAccessToken)
-      && !currentRoleCode
-      && previousIdentity.roleCode === 'BACK_OFFICE'
-      && sameApplicationContext
-      && previousIdentity.token === currentAccessToken;
-
-    if (
+    const shouldAwaitBackOfficeIdentity = !isCreditManagerView && (
       !customerId
       || !editStateProductId
       || !currentAccessToken
-      || sessionChanged
-      || roleChanged
-      || (!isBackOffice && !isTransientRoleHydrationGap)
+      || !currentRoleCode
+    );
+
+    if (
+      shouldAwaitBackOfficeIdentity
+      || (!isBackOffice && !isCreditManagerView)
+      || isCreditManagerView
     ) {
       setBackOfficeEditState({
-        loading: false,
+        loading: shouldAwaitBackOfficeIdentity,
         error: null,
         status: null,
         workflowStatusCode: null,
@@ -3498,15 +3488,16 @@ export default function CustomerVerification({
       })
       .catch((editStateError) => {
         if (active && getAccessToken() === requestToken) {
-          setBackOfficeEditState((previous) => ({
-            ...previous,
+          setBackOfficeEditState({
             loading: false,
             error: editStateError?.message || 'Unable to verify Back Office edit permissions.',
-            enforced: false,
+            status: null,
+            workflowStatusCode: null,
             canEdit: false,
             canEditApplication: false,
             canReplaceDocuments: false,
-          }));
+            enforced: false,
+          });
         }
       });
 
@@ -3515,6 +3506,7 @@ export default function CustomerVerification({
     };
   }, [
     isBackOffice,
+    isCreditManagerView,
     currentRoleCode,
     currentAccessToken,
     customerId,
@@ -3539,6 +3531,28 @@ export default function CustomerVerification({
     && isBackOfficeEditStateConfirmed
     && backOfficeEditState.canEditApplication === true
     && canPermission('VERIFICATION.EDIT');
+  const isBackOfficeRoute = !isCreditManagerView;
+  const isBackOfficeSessionInitializing = isBackOfficeRoute
+    && !isReadOnlyView
+    && (!authenticatedUser || !currentRoleCode || !currentAccessToken || !editStateProductId);
+  const isBackOfficeEditStateLoading = isBackOffice
+    && !isReadOnlyView
+    && backOfficeEditState.loading;
+  const isBackOfficeAuthorizationPending = isBackOfficeSessionInitializing || isBackOfficeEditStateLoading;
+  const isBackOfficeAuthorizationUnavailable = isBackOffice
+    && !isReadOnlyView
+    && !backOfficeEditState.loading
+    && Boolean(backOfficeEditState.error);
+  const shouldShowBackOfficeReadOnlyBanner = isBackOfficeRoute
+    && (
+      isReadOnlyView
+      || (
+        isBackOffice
+        && !isBackOfficeAuthorizationPending
+        && !isBackOfficeAuthorizationUnavailable
+        && !isBackOfficeEditable
+      )
+    );
   const canActOnBackOfficeWorkflow = !isReadOnlyView
     && isBackOffice
     && isBackOfficeEditStateConfirmed;
@@ -14749,8 +14763,62 @@ export default function CustomerVerification({
         </div>
       </header>
 
-      {/* ── Read-Only Feedback Banner for Back Office ──────────────────── */}
-      {isBackOffice && !isBackOfficeEditable && (
+      {/* ── Back Office authorization state ─────────────────────────────── */}
+      {isBackOfficeAuthorizationPending && (
+        <div
+          role="status"
+          aria-live="polite"
+          style={{
+            margin: '0 24px 12px 24px',
+            padding: '8px 16px',
+            borderRadius: '8px',
+            display: 'flex',
+            alignItems: 'center',
+            gap: '10px',
+            fontSize: '0.84rem',
+            fontWeight: 500,
+            backgroundColor: '#f8fafc',
+            border: '1px solid #cbd5e1',
+            color: '#475569',
+          }}
+        >
+          <span aria-hidden="true">⏳</span>
+          <span>Checking edit permissions…</span>
+        </div>
+      )}
+
+      {isBackOfficeAuthorizationUnavailable && (
+        <div
+          role="alert"
+          style={{
+            margin: '0 24px 12px 24px',
+            padding: '10px 16px',
+            borderRadius: '8px',
+            display: 'flex',
+            alignItems: 'center',
+            gap: '10px',
+            fontSize: '0.86rem',
+            fontWeight: 500,
+            backgroundColor: '#fff7ed',
+            border: '1px solid #fed7aa',
+            color: '#9a3412',
+          }}
+        >
+          <span aria-hidden="true" style={{ fontSize: '1.1rem' }}>⚠</span>
+          <span style={{ flex: 1 }}>{backOfficeEditStateUnavailableMessage}</span>
+          <button
+            type="button"
+            className="bo-cv-btn-action bo-cv-btn-action--send-active"
+            onClick={() => setBackOfficeEditStateRetry((value) => value + 1)}
+            disabled={backOfficeEditState.loading}
+          >
+            Retry
+          </button>
+        </div>
+      )}
+
+      {/* ── Confirmed read-only feedback for Back Office ────────────────── */}
+      {shouldShowBackOfficeReadOnlyBanner && (
         <div
           role="status"
           style={{

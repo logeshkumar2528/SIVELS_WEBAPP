@@ -137,13 +137,9 @@ function Lines({ values }) {
 }
 
 function SheetPage({ children, cover = false }) {
+  const className = cover ? 'rs-flow-cover rs-cover' : 'rs-flow-section';
   return (
-    <section className={`cam-page rs-page${cover ? ' rs-cover' : ''}`}>
-      {!cover && (
-        <div className="rs-page-header">
-          <img src={LogoImage} alt={BRAND_NAME} className="rs-header-logo" />
-        </div>
-      )}
+    <section className={className}>
       <div className="rs-page-body">{children}</div>
     </section>
   );
@@ -247,6 +243,9 @@ export default function RecommendationSheet({
     title: 'Recommendation Sheet',
     fileName: `Recommendation_Sheet_${exportRef}.pdf`,
     onPdfGenerated: saveRecommendationSheet,
+    paginateFlow: true,
+    flowBrandSrc: LogoImage,
+    printFlow: true,
   });
 
   /*
@@ -901,7 +900,8 @@ export default function RecommendationSheet({
       </div>
 
       <div className="cam-print-root" ref={reportRef}>
-        {/* Page 1: Cover */}
+        <div className="rs-flow-document" data-rs-flow-root>
+        {/* Cover */}
         <SheetPage cover>
           <div className="rs-cover-logo-wrap">
             <img src={LogoImage} alt={BRAND_NAME} className="rs-cover-logo" />
@@ -918,7 +918,7 @@ export default function RecommendationSheet({
           </table>
         </SheetPage>
 
-        {/* Page 2: Sourcing and key loan terms */}
+        {/* Sourcing and key loan terms */}
         <SheetPage>
           <table className="rs-table rs-kv">
             <colgroup>
@@ -1038,7 +1038,7 @@ export default function RecommendationSheet({
           </table>
         </SheetPage>
 
-        {/* Page 3: Profile, eligibility, RTR */}
+        {/* Profile, eligibility and RTR */}
         <SheetPage>
 
           <SubHeading>Applicant&apos;s Profile –</SubHeading>
@@ -1083,7 +1083,7 @@ export default function RecommendationSheet({
           />
         </SheetPage>
 
-        {/* Page 4: Banking, health checks, asset base */}
+        {/* Banking, health checks and asset base */}
         <SheetPage>
           {rtrComments.length > 0 && (
             <p className="rs-paragraph"><strong>Note –</strong> {rtrComments.join(' ')}</p>
@@ -1091,6 +1091,7 @@ export default function RecommendationSheet({
 
           <SubHeading>Banking Details:</SubHeading>
           <GridTable
+            className="rs-banking-table"
             headers={['S.No.', 'Bank Name', 'Type of Account', 'Annualised Business Credit summation', 'ABB', '% I/w returns', '% O/w returns', 'ABB / EMI']}
             rows={bankingRows}
             footerRow={bankingTotal ? [
@@ -1115,13 +1116,14 @@ export default function RecommendationSheet({
 
           <SubHeading>Asset Base-</SubHeading>
           <GridTable
+            className="rs-asset-table"
             headers={['Sr no.', 'Type of Property', 'Property Address', 'Property Owner', 'Market value', 'Mortgaged / Debt free', 'Mortgaged to whom']}
             rows={assetRows}
             footerRow={activeAssets.length > 0 ? ['', '', '', 'Total', fmtAmount(assetTotal), '', ''] : null}
           />
         </SheetPage>
 
-        {/* Page 5: Deviation and recommendation */}
+        {/* Deviation and recommendation */}
         <SheetPage>
           {pdConditions.length > 0 && (
             <div className="rs-pd-conditions" style={{ display: 'flex', flexDirection: 'column', gap: '6px' }}>
@@ -1138,7 +1140,11 @@ export default function RecommendationSheet({
           )}
 
           <SubHeading>Deviation:</SubHeading>
-          <GridTable headers={['Nature of Deviation', 'Deviation Description', 'Level', 'Mitigate']} rows={deviationRows} />
+          <GridTable
+            className="rs-deviation-table"
+            headers={['Nature of Deviation', 'Deviation Description', 'Level', 'Mitigate']}
+            rows={deviationRows}
+          />
 
           <div className="rs-recommendation">
             <SubHeading>Recommendation &amp; approval –</SubHeading>
@@ -1147,7 +1153,7 @@ export default function RecommendationSheet({
           </div>
         </SheetPage>
 
-        {/* Page 6: Back Office review remarks */}
+        {/* Back Office review remarks */}
         <SheetPage>
           <table className="rs-table rs-signoff rs-backoffice-review">
             <colgroup>
@@ -1174,6 +1180,7 @@ export default function RecommendationSheet({
             </tbody>
           </table>
         </SheetPage>
+        </div>
       </div>
     </div>
   );

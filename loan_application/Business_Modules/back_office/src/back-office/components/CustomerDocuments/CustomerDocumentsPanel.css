@@ -226,17 +226,6 @@
   font-size: 11px;
 }
 
-.bo-cdp-source {
-  display: inline-flex;
-  align-items: center;
-  border-radius: 999px;
-  padding: 1px 8px;
-  font-size: 11px;
-  font-weight: 600;
-}
-
-.bo-cdp-source.is-customer { background: #e0f2fe; color: #075985; }
-
 .bo-cdp-reject {
   margin: 10px 0 0 46px;
   display: flex;
