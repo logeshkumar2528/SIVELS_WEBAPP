@@ -70,6 +70,7 @@ import {
 } from './operationsKfsVerification';
 import KfsReport from '../../../../../../Core/src/features/approval-documents/components/KfsReport/KfsReport';
 import OperationsSubmissionValidationModal from '../../../components/OperationsSubmissionValidationModal';
+import LoanAgreementActions from '../../../features/loan-agreement/components/LoanAgreementActions';
 import { getManualRowsSignature, mapFeesResponse } from '../Fees/feesPayload';
 import './RepaymentSchedule.css';
 
@@ -1196,6 +1197,14 @@ export function InitialRepaymentSchedule({ requestMode = false } = {}) {
     history: historyState.items,
     historyStatus: requestMode ? 'ready' : historyState.status,
   }), [historyState.items, historyState.status, requestMode, savedState.rateChange, savedState.schedule]);
+
+  const loanAgreementDependencyKey = useMemo(() => [
+    readValue(savedState.schedule, 'modifiedAt', 'ModifiedAt', 'updatedAt', 'UpdatedAt') || '',
+    readValue(loanBasicState.record, 'modifiedAt', 'ModifiedAt', 'updatedAt', 'UpdatedAt') || '',
+    kfsState.existingDocument?.documentId ?? kfsState.existingDocument?.DocumentId ?? '',
+    readValue(kfsRefreshState.value, 'modifiedAt', 'ModifiedAt', 'updatedAt', 'UpdatedAt', 'kfsRequiresRefresh', 'KfsRequiresRefresh') || '',
+    kfsState.feesSignature || '',
+  ].join('|'), [kfsRefreshState.value, kfsState.existingDocument, kfsState.feesSignature, loanBasicState.record, savedState.schedule]);
 
   const requestPayload = useMemo(() => ({
     agentCustomerId: ids.agentCustomerId == null ? null : Number(ids.agentCustomerId),
@@ -2477,6 +2486,18 @@ export function InitialRepaymentSchedule({ requestMode = false } = {}) {
               </button>
             </div>
           </div>
+          {!requestMode && !isCheckerMode && (
+            <LoanAgreementActions
+              application={application}
+              agentCustomerId={requestPayload.agentCustomerId}
+              applicationProductDetailsId={requestPayload.applicationProductDetailsId}
+              schedule={savedState.schedule}
+              kfsStatus={kfsRefreshState.value}
+              kfsDocument={kfsState.existingDocument}
+              dependencyKey={loanAgreementDependencyKey}
+              canGenerate={Boolean(makerCanEdit && savedState.status === 'ready' && requestPayload.agentCustomerId && requestPayload.applicationProductDetailsId)}
+            />
+          )}
           {exportValidationMessage && <p className="operations-repayment-kfs-status operations-repayment-kfs-status--error" role="alert">{exportValidationMessage}</p>}
           {exportState.error && <p className="operations-repayment-kfs-status operations-repayment-kfs-status--error" role="alert">{exportState.error}</p>}
           {soaState.error && <p className="operations-repayment-kfs-status operations-repayment-kfs-status--error" role="alert">{soaState.error}</p>}

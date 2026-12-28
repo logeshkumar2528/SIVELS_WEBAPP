@@ -28,6 +28,9 @@ export default function FieldVerification() {
   const queryApplicationId = searchParams.get('applicationId');
   const { getApplication, ensureApplication, saveApplication } = useApplicationDraftStore();
   const wizard = useApplicationWizard();
+  const resolvedClassification = wizard.applicability?.state === 'resolved'
+    ? wizard.applicability.classification
+    : null;
   const requestedApplicationId = applicationId || queryApplicationId || location.state?.applicationId || '';
   const storedApplication = requestedApplicationId ? getApplication(String(requestedApplicationId)) : null;
   const requestedApplicationProductDetailsId =
@@ -212,7 +215,14 @@ export default function FieldVerification() {
 
       <GpsPhotoVerification
         applicationProductDetailsId={appProdId}
-        agentCustomerId={isLoadingApplication ? '' : appData?.fieldVerificationAgentCustomerId || ''}
+        agentCustomerId={isLoadingApplication
+          ? ''
+          : (appData?.agentCustomerId
+            ?? appData?.AgentCustomerId
+            ?? appData?.fieldVerificationAgentCustomerId
+            ?? '')}
+        loanTypeName={resolvedClassification?.loanTypeName || ''}
+        loanProductName={resolvedClassification?.loanProductName || ''}
         appData={appData}
         readOnly={controlsReadOnly}
         editState={applicationEditState}
