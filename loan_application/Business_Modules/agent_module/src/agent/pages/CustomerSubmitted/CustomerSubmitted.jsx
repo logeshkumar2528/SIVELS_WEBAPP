@@ -5,7 +5,6 @@ import {
   User,
   Phone,
   Calendar,
-  FileText,
   Clock,
   Info,
   List,
@@ -14,10 +13,9 @@ import {
 import './CustomerSubmitted.css'
 
 function CustomerSubmitted({
-  customerName = 'Ramesh Kumar',
-  mobileNumber = '98765 43210',
-  submissionDate = '05 Jun 2025, 10:45 AM',
-  referenceId = 'REF2506051045',
+  customerName = '',
+  mobileNumber = '',
+  submissionDate = '',
   onAddAnother,
   onGoToHistory,
   workflowStatus,
@@ -122,30 +120,18 @@ function CustomerSubmitted({
                 <Calendar size={18} strokeWidth={2} />
               </div>
               <div className="details-item-content">
-                <span className="details-label">Submission Date & Time</span>
+                <span className="details-label">Created Date & Time</span>
                 <span className="details-value">{submissionDate}</span>
               </div>
             </div>
-          </div>
 
-          <div className="details-row-bottom">
-            <div className="reference-id-col">
-              <div className="ref-icon-badge">
-                <FileText size={22} strokeWidth={2} />
-              </div>
-              <div>
-                <div className="details-label">Reference ID</div>
-                <div className="reference-id-value">{referenceId}</div>
-              </div>
-            </div>
-
-            <div className="status-col">
-              <div className="status-icon-badge">
+            <div className="details-item">
+              <div className="details-item-icon details-item-icon--status">
                 <Clock size={20} strokeWidth={2} />
               </div>
-              <div>
+              <div className="details-item-content">
                 <div className="details-label">Status</div>
-                <div className="status-text-value">{workflowStatusName}</div>
+                <div className="details-status-value">{workflowStatusName}</div>
               </div>
             </div>
           </div>
@@ -197,7 +183,7 @@ function CustomerSubmitted({
           {!isSubmittedToRm && (
             <button
               type="button"
-              className="btn-history"
+              className="btn-submit-rm"
               onClick={onSubmitToRm}
               disabled={submitting}
             >
@@ -206,14 +192,14 @@ function CustomerSubmitted({
           )}
           <button
             type="button"
-            className="btn-history"
+            className="btn-secondary-action"
             onClick={handleHistoryClick}
           >
             <List size={16} strokeWidth={2} /> Go to Submission History
           </button>
           <button
             type="button"
-            className="btn-new-customer"
+            className="btn-secondary-action"
             onClick={handleAddAnotherClick}
           >
             <Plus size={16} strokeWidth={2.2} /> Add New Customer

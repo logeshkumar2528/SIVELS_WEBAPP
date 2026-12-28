@@ -612,6 +612,7 @@ function AddCustomer() {
     try {
       await withLoading(async () => {
         let agentCustomerId = isEditMode ? editCustomerId : createdCustomerId
+        let savedCustomerResponse = null
 
         // 1. Create or Update Customer
         if (isEditMode) {
@@ -627,7 +628,7 @@ function AddCustomer() {
             modifiedBy: Number(agentId)
           }
 
-          await agentCustomerService.updateCustomer(editCustomerId, updatePayload)
+          savedCustomerResponse = await agentCustomerService.updateCustomer(editCustomerId, updatePayload)
         } else {
           // Create Customer (only if not already created)
           if (!agentCustomerId) {
@@ -646,6 +647,7 @@ function AddCustomer() {
             }
 
             const createResponse = await agentCustomerService.createCustomer(customerPayload)
+            savedCustomerResponse = createResponse
             setWorkflowStatus(extractWorkflowStatus(createResponse))
             agentCustomerId =
               createResponse?.agentCustomerId ||
@@ -728,8 +730,15 @@ function AddCustomer() {
         if (isEditMode) {
           navigate('/Agent/submission-history')
         } else {
-          const now = new Date()
-          const formattedDateTime = now.toLocaleString('en-IN', {
+          const savedCustomerRecord = savedCustomerResponse?.data || savedCustomerResponse || {}
+          const savedTimestamp = savedCustomerRecord.createdAt
+            || savedCustomerRecord.CreatedAt
+            || savedCustomerRecord.createdDate
+            || savedCustomerRecord.CreatedDate
+            || savedCustomerRecord.createdOn
+            || savedCustomerRecord.CreatedOn
+          const parsedSavedDate = savedTimestamp ? new Date(savedTimestamp) : new Date()
+          const formattedDateTime = (Number.isNaN(parsedSavedDate.getTime()) ? new Date() : parsedSavedDate).toLocaleString('en-IN', {
             day: '2-digit',
             month: 'short',
             year: 'numeric',
@@ -739,10 +748,9 @@ function AddCustomer() {
           })
 
           setSubmittedData({
-            customerName: formData.fullName,
-            mobileNumber: formData.mobileNumber,
+            customerName: savedCustomerRecord.fullName || savedCustomerRecord.FullName || formData.fullName,
+            mobileNumber: savedCustomerRecord.mobileNumber || savedCustomerRecord.MobileNumber || formData.mobileNumber,
             submissionDate: formattedDateTime,
-            referenceId: `REF${agentCustomerId}`,
           })
           setSubmissionConfirmed(false)
         }
@@ -1376,7 +1384,6 @@ function AddCustomer() {
           customerName={submittedData.customerName}
           mobileNumber={submittedData.mobileNumber}
           submissionDate={submittedData.submissionDate}
-          referenceId={submittedData.referenceId}
           workflowStatus={workflowStatus}
           isSubmittedToRm={submissionConfirmed}
           submitting={submitting}
