@@ -159,7 +159,194 @@ export function TextBlock({ value }) {
 
 /* ── Export ────────────────────────────────────────────────────────── */
 
-export function usePrintAndPdf(ref, { title, fileName, onPdfGenerated }) {
+const A4_WIDTH_MM = 210;
+const A4_HEIGHT_MM = 297;
+
+const FLOW_MARGIN_MM = 12;
+
+function getFlowTableHeader(root, start, rootRect, scale) {
+  const tables = Array.from(root.querySelectorAll('table'));
+  for (const table of tables) {
+    const header = table.tHead;
+    if (!header) continue;
+    const tableRect = table.getBoundingClientRect();
+    const headerRect = header.getBoundingClientRect();
+    const tableBottom = (tableRect.bottom - rootRect.top) * scale;
+    const headerBottom = (headerRect.bottom - rootRect.top) * scale;
+    if (start > headerBottom + 1 && start < tableBottom - 1) {
+      return {
+        left: (tableRect.left - rootRect.left) * scale,
+        top: (headerRect.top - rootRect.top) * scale,
+        width: headerRect.width * scale,
+        height: headerRect.height * scale,
+      };
+    }
+  }
+  return null;
+}
+
+function buildFlowPdfCanvas(canvas, root) {
+  const rootRect = root.getBoundingClientRect();
+  const pageHeightPx = Math.round(canvas.width * (A4_HEIGHT_MM / A4_WIDTH_MM));
+  const marginPx = Math.round(canvas.width * (FLOW_MARGIN_MM / A4_WIDTH_MM));
+  const contentPageHeightPx = pageHeightPx - (marginPx * 2);
+  const scale = rootRect.width > 0 ? canvas.width / rootRect.width : 1;
+  const safeCuts = Array.from(root.querySelectorAll('tr, p, .rs-sub-heading, .rs-flow-section, .rs-flow-cover'))
+    .map((node) => {
+      const rect = node.getBoundingClientRect();
+      const edge = node.matches('.rs-sub-heading') ? rect.top : rect.bottom;
+      return (edge - rootRect.top) * scale;
+    })
+    .filter((value) => Number.isFinite(value) && value > 0 && value < canvas.height)
+    .sort((a, b) => a - b);
+
+  const pages = [];
+  const cover = root.querySelector('.rs-flow-cover');
+  const coverEnd = cover
+    ? (cover.getBoundingClientRect().bottom - rootRect.top) * scale
+    : 0;
+  let start = 0;
+  if (coverEnd > 0) {
+    pages.push({ start: 0, height: Math.min(coverEnd, pageHeightPx), cover: true });
+    start = Math.min(coverEnd, canvas.height);
+  }
+
+  while (start < canvas.height - 1) {
+    const repeatedHeader = getFlowTableHeader(root, start, rootRect, scale);
+    const availableHeight = Math.max(1, contentPageHeightPx - (repeatedHeader?.height || 0));
+    const idealEnd = Math.min(start + availableHeight, canvas.height);
+    if (idealEnd >= canvas.height - 1) {
+      pages.push({ start, height: canvas.height - start, repeatedHeader });
+      break;
+    }
+
+    let safeEnd = 0;
+    for (const value of safeCuts) {
+      if (value > idealEnd) break;
+      if (value > start + 8) safeEnd = value;
+    }
+    const end = safeEnd || idealEnd;
+    pages.push({ start, height: end - start, repeatedHeader });
+    start = end;
+  }
+  return pages;
+}
+
+function loadImage(src) {
+  if (!src) return Promise.resolve(null);
+  return new Promise((resolve) => {
+    const image = new Image();
+    image.crossOrigin = 'anonymous';
+    image.onload = () => resolve(image);
+    image.onerror = () => resolve(null);
+    image.src = src;
+  });
+}
+
+async function buildFlowPages(root, brandSrc = null) {
+  const flowRoot = root.querySelector('[data-rs-flow-root]') || root;
+  const canvas = await html2canvas(flowRoot, {
+    scale: 2,
+    useCORS: true,
+    logging: false,
+    backgroundColor: '#ffffff',
+  });
+  const slices = buildFlowPdfCanvas(canvas, flowRoot);
+  const brand = await loadImage(brandSrc);
+  const pageHeightPx = Math.round(canvas.width * (A4_HEIGHT_MM / A4_WIDTH_MM));
+  const marginPx = Math.round(canvas.width * (FLOW_MARGIN_MM / A4_WIDTH_MM));
+  const contentWidthPx = canvas.width - (marginPx * 2);
+
+  return slices.map(({ start, height, cover, repeatedHeader }) => {
+    const pageCanvas = document.createElement('canvas');
+    pageCanvas.width = canvas.width;
+    pageCanvas.height = pageHeightPx;
+    const context = pageCanvas.getContext('2d');
+    context.fillStyle = '#ffffff';
+    context.fillRect(0, 0, pageCanvas.width, pageCanvas.height);
+
+    if (cover) {
+      context.drawImage(canvas, 0, start, canvas.width, height, 0, 0, canvas.width, height);
+    } else {
+      const contentTop = marginPx + (repeatedHeader?.height || 0);
+      context.drawImage(
+        canvas,
+        marginPx,
+        start,
+        contentWidthPx,
+        height,
+        marginPx,
+        contentTop,
+        contentWidthPx,
+        height
+      );
+
+      if (repeatedHeader) {
+        const destinationLeft = marginPx + Math.max(0, repeatedHeader.left - marginPx);
+        context.drawImage(
+          canvas,
+          repeatedHeader.left,
+          repeatedHeader.top,
+          repeatedHeader.width,
+          repeatedHeader.height,
+          destinationLeft,
+          marginPx,
+          repeatedHeader.width,
+          repeatedHeader.height
+        );
+      }
+
+      if (brand) {
+        const brandHeight = Math.min(Math.round(marginPx * 0.55), 56);
+        const brandWidth = brandHeight * (brand.naturalWidth / Math.max(1, brand.naturalHeight));
+        context.drawImage(
+          brand,
+          pageCanvas.width - marginPx - brandWidth,
+          Math.max(0, Math.round((marginPx - brandHeight) / 2)),
+          brandWidth,
+          brandHeight
+        );
+      }
+    }
+    return pageCanvas;
+  });
+}
+
+async function buildFlowPdf(root, brandSrc) {
+  const pages = await buildFlowPages(root, brandSrc);
+  let pdf = null;
+  pages.forEach((pageCanvas) => {
+    if (!pdf) {
+      pdf = new jsPDF({ orientation: 'portrait', unit: 'mm', format: 'a4', compress: true });
+    } else {
+      pdf.addPage('a4', 'portrait');
+    }
+    pdf.addImage(pageCanvas.toDataURL('image/jpeg', 0.95), 'JPEG', 0, 0, A4_WIDTH_MM, A4_HEIGHT_MM, undefined, 'FAST');
+  });
+  return pdf;
+}
+
+async function printFlowDocument(root, title, brandSrc) {
+  const pages = await buildFlowPages(root, brandSrc);
+  const iframe = document.createElement('iframe');
+  iframe.setAttribute('aria-hidden', 'true');
+  Object.assign(iframe.style, { position: 'fixed', right: '0', bottom: '0', width: '0', height: '0', border: '0' });
+  document.body.appendChild(iframe);
+  const doc = iframe.contentDocument;
+  const images = pages
+    .map((page) => `<img src="${page.toDataURL('image/jpeg', 0.95)}" alt="" />`)
+    .join('');
+  doc.open();
+  doc.write(`<!doctype html><html><head><title>${title}</title><style>@page{size:A4;margin:0}html,body{margin:0;padding:0;background:#fff}img{display:block;width:210mm;height:297mm;page-break-after:always}img:last-child{page-break-after:auto}</style></head><body>${images}</body></html>`);
+  doc.close();
+  setTimeout(() => {
+    iframe.contentWindow.focus();
+    iframe.contentWindow.print();
+    setTimeout(() => iframe.remove(), 500);
+  }, 400);
+}
+
+export function usePrintAndPdf(ref, { title, fileName, onPdfGenerated, paginateFlow = false, flowBrandSrc = null, printFlow = false }) {
   const [isExporting, setIsExporting] = useState(false);
   const [exportAction, setExportAction] = useState(null);
   const [exportError, setExportError] = useState(null);
@@ -168,6 +355,12 @@ export function usePrintAndPdf(ref, { title, fileName, onPdfGenerated }) {
   const handlePrint = useCallback(() => {
     const root = ref.current;
     if (!root) return;
+    if (printFlow) {
+      printFlowDocument(root, title, flowBrandSrc).catch((err) => {
+        console.error(`[${title}] Failed to prepare print document:`, err);
+      });
+      return;
+    }
     const iframe = document.createElement('iframe');
     iframe.setAttribute('aria-hidden', 'true');
     Object.assign(iframe.style, { position: 'fixed', right: '0', bottom: '0', width: '0', height: '0', border: '0' });
@@ -186,11 +379,12 @@ export function usePrintAndPdf(ref, { title, fileName, onPdfGenerated }) {
       iframe.contentWindow.print();
       setTimeout(() => iframe.remove(), 500);
     }, 400);
-  }, [ref, title]);
+  }, [flowBrandSrc, printFlow, ref, title]);
 
   const buildPdf = useCallback(async () => {
     const root = ref.current;
     if (!root) return null;
+    if (paginateFlow) return buildFlowPdf(root, flowBrandSrc);
     const pages = Array.from(root.querySelectorAll('.cam-page'));
     let pdf = null;
     for (const page of pages) {
@@ -206,7 +400,7 @@ export function usePrintAndPdf(ref, { title, fileName, onPdfGenerated }) {
       pdf.addImage(canvas.toDataURL('image/jpeg', 0.95), 'JPEG', 0, 0, width, imgHeight, undefined, 'FAST');
     }
     return pdf;
-  }, [ref]);
+  }, [flowBrandSrc, paginateFlow, ref]);
 
   const runExport = useCallback(async (action) => {
     setIsExporting(true);

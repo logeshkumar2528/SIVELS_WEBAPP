@@ -363,9 +363,10 @@ export default function CustomerDocumentsPanel({
           sequence: 'guarantor',
           current: document,
           rejections: [],
-          title: document.documentTypeName
+          title: proofName(document.proofId)
+            || document.proofName
+            || document.documentTypeName
             || proofCategoryName(document.documentTypeId)
-            || proofName(document.proofId)
             || 'Guarantor Document',
           subtitle: proofName(document.proofId) || 'Guarantor document',
         })),
@@ -416,9 +417,6 @@ export default function CustomerDocumentsPanel({
           <div className="bo-cdp-doc-info">
             <div className="bo-cdp-doc-title-row">
               <span className="bo-cdp-doc-title">{group.title}</span>
-              {group.kind === 'customer' && (
-                <span className="bo-cdp-source is-customer">Customer Page</span>
-              )}
             </div>
             {current.createdAt && (
               <span className="bo-cdp-doc-uploaded">Uploaded {formatDateTime(current.createdAt)}</span>
