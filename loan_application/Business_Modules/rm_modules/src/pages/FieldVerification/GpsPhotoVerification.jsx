@@ -571,7 +571,7 @@ function buildIndividualImagePayload(photo) {
   };
 }
 
-function VisitDetailsCard({ verificationType, appData }) {
+function VisitDetailsCard({ verificationType, appData, loanTypeName = '', loanProductName = '' }) {
   if (!verificationType && !appData) return null;
   const typeKey = `${verificationType?.code || ''} ${verificationType?.name || ''}`.toLowerCase();
   const isResidence = /res|residence/.test(typeKey);
@@ -579,7 +579,11 @@ function VisitDetailsCard({ verificationType, appData }) {
 
   const applicationNumber = firstValue(appData, ['applicationNumber', 'ApplicationNumber', 'applicationId', 'ApplicationId'], '');
   const applicantName = firstValue(appData, ['applicantName', 'ApplicantName', 'customerName', 'CustomerName', 'fullName', 'FullName'], '');
-  const loanType = firstValue(appData, ['loanTypeName', 'LoanTypeName', 'productName', 'ProductName', 'loanProductName', 'LoanProductName'], '');
+  const resolvedClassificationLabel = [loanTypeName, loanProductName]
+    .map((value) => String(value || '').trim())
+    .filter(Boolean)
+    .join(' / ');
+  const loanType = resolvedClassificationLabel || firstValue(appData, ['loanTypeName', 'LoanTypeName', 'productName', 'ProductName', 'loanProductName', 'LoanProductName'], '');
   const loanAmount = firstValue(appData, ['loanAmount', 'LoanAmount', 'requestedLoanAmount', 'RequestedLoanAmount'], '');
   const propertyOwner = firstValue(appData, ['propertyOwner', 'PropertyOwner', 'ownerName', 'OwnerName', 'applicantName', 'ApplicantName', 'customerName'], '');
   const personMet = firstValue(appData, ['personMet', 'PersonMet', 'contactPerson', 'ContactPerson'], '');
@@ -754,6 +758,8 @@ function SavedVerification({
   applicationProductDetailsId,
   agentCustomerId,
   appData,
+  loanTypeName = '',
+  loanProductName = '',
   photoTypesForType = [],
   fieldsForType = [],
   onSaveFields,
@@ -1186,7 +1192,12 @@ function SavedVerification({
 
       {isDetailsExpanded && (
         <div className="fv-gps-details-panel">
-          <VisitDetailsCard verificationType={verificationTypeMeta} appData={appData} />
+          <VisitDetailsCard
+            verificationType={verificationTypeMeta}
+            appData={appData}
+            loanTypeName={loanTypeName}
+            loanProductName={loanProductName}
+          />
 
           <div className="fv-gps-saved-questions">
             <div className="fv-gps-saved-questions__header">
@@ -1423,6 +1434,8 @@ export default function GpsPhotoVerification({
   applicationProductDetailsId,
   agentCustomerId,
   appData = null,
+  loanTypeName = '',
+  loanProductName = '',
   readOnly = false,
   editState,
   onUnsavedChange,
@@ -2585,6 +2598,8 @@ export default function GpsPhotoVerification({
             applicationProductDetailsId={applicationProductDetailsId}
             agentCustomerId={agentCustomerId}
             appData={appData}
+            loanTypeName={loanTypeName}
+            loanProductName={loanProductName}
             photoTypesForType={photoTypesByTypeId[verification.fieldVerificationTypeId] || []}
             fieldsForType={fieldsByTypeId[verification.fieldVerificationTypeId] || []}
             onSaveFields={handleSaveFields}
@@ -2647,7 +2662,12 @@ export default function GpsPhotoVerification({
             )}
 
             {hasSelectedVerificationType && (
-              <VisitDetailsCard verificationType={selectedVerificationType} appData={appData} />
+              <VisitDetailsCard
+                verificationType={selectedVerificationType}
+                appData={appData}
+                loanTypeName={loanTypeName}
+                loanProductName={loanProductName}
+              />
             )}
 
             {isLoadingTypeConfig && (

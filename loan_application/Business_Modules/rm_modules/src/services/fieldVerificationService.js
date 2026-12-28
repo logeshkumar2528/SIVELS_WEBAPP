@@ -1,7 +1,52 @@
 import { apiFetch } from '../../../../Core/src/api/apiFetch';
 import { API_BASE_URL, resolveApiUrl } from '../../../../Core/src/api/apiConfig';
+import { PERMISSIONS_CHANGED_EVENT } from '../../../../Core/src/auth/permissions';
+import { getStoredUser } from '../../../../Core/src/auth/session';
+import { getAccessToken, getTabRole, LOGOUT_EVENT_KEY, TAB_USER_KEY } from '../../../../Core/src/auth/tokenStore';
 
 const API_BASE = API_BASE_URL;
+const inFlightVerificationRequests = new Map();
+let requestListenersAttached = false;
+
+function fieldVerificationSessionKey() {
+  const user = getStoredUser(['RM']) || {};
+  const role = user.roleCode || user.RoleCode || user.role || user.Role || 'RM';
+  const identity = user.userId
+    ?? user.UserId
+    ?? user.id
+    ?? user.Id
+    ?? user.staffId
+    ?? user.StaffId
+    ?? user.email
+    ?? user.Email
+    ?? '';
+  return [role, identity, getTabRole() || '', getAccessToken() || '']
+    .map((value) => String(value ?? '').trim())
+    .join(':');
+}
+
+function clearInFlightVerificationRequests() {
+  inFlightVerificationRequests.clear();
+}
+
+function attachRequestInvalidationListeners() {
+  if (requestListenersAttached || typeof window === 'undefined') return;
+  requestListenersAttached = true;
+  window.addEventListener(PERMISSIONS_CHANGED_EVENT, clearInFlightVerificationRequests);
+  window.addEventListener(LOGOUT_EVENT_KEY, clearInFlightVerificationRequests);
+  window.addEventListener('storage', (event) => {
+    if (
+      event.key === null
+      || event.key === TAB_USER_KEY
+      || event.key === 'sivels_currentUser'
+      || event.key === 'sivels_logout_event'
+      || event.key?.startsWith('authToken')
+      || event.key?.startsWith('refreshToken')
+    ) {
+      clearInFlightVerificationRequests();
+    }
+  });
+}
 
 function extractErrorMessage(payload, fallback) {
   if (!payload) return fallback;
@@ -104,8 +149,24 @@ const fieldVerificationService = {
   },
 
   async getVerification(applicationProductDetailsId) {
-    const response = await apiFetch(`${API_BASE}/field-verification/${encoded(applicationProductDetailsId)}`);
-    return readResponse(response);
+    attachRequestInvalidationListeners();
+    const productId = String(applicationProductDetailsId ?? '').trim();
+    const requestKey = `${fieldVerificationSessionKey()}:${productId}`;
+    const existingRequest = inFlightVerificationRequests.get(requestKey);
+    if (existingRequest) return existingRequest;
+
+    let request;
+    request = (async () => {
+      const response = await apiFetch(`${API_BASE}/field-verification/${encoded(productId)}`);
+      return readResponse(response);
+    })().finally(() => {
+      if (inFlightVerificationRequests.get(requestKey) === request) {
+        inFlightVerificationRequests.delete(requestKey);
+      }
+    });
+
+    inFlightVerificationRequests.set(requestKey, request);
+    return request;
   },
 
   getImageFileUrl(fieldVerificationImageId) {
