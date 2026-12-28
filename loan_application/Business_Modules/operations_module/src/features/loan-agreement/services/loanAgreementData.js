@@ -4,14 +4,18 @@ import approvalDocumentService from '../../../../../../Core/src/features/approva
 import { formatIndianAmount } from '../../../../../../Core/src/utils/amountHelper';
 import { getActiveApplicationGuarantor, getGuarantorDetails } from '../../../../../../Core/src/services/guarantorService';
 import { resolveApplicationApplicability } from '../../../../../../Core/src/services/applicationApplicabilityService';
+import { isFinalOperationsStatus } from '../../../../../../Core/src/utils/applicationWorkflowStatus';
 import backOfficeService from '../../../../../back_office/src/back-office/api/backOfficeService';
 import { mapFeesResponse } from '../../../pages/Maker/Fees/feesPayload';
 import operationsChequeDetailsService from '../../../services/operationsChequeDetailsService';
 import operationsFeesService from '../../../services/operationsFeesService';
 import operationsLoanBasicDetailsService from '../../../services/operationsLoanBasicDetailsService';
+import { getKfsScheduleBindingState } from '../../../services/operationsInitialSubmissionValidation';
 import { mastersLookupService } from '../../../services/mastersLookupService';
 import {
+  buildCanonicalScheduleBasisRecord,
   getApprovedKfsScheduleFreshness,
+  getPersistedScheduleRevisionState,
   getScheduleFreshness,
 } from '../../../services/operationsScheduleFreshness';
 
@@ -37,6 +41,11 @@ function readValue(record, ...keys) {
     }
   }
   return null;
+}
+
+function readDisplayValue(record, ...keys) {
+  const value = readValue(record, ...keys);
+  return hasValue(value) && !/^\d+(?:\.\d+)?$/.test(String(value).trim()) ? value : null;
 }
 
 function unwrap(payload) {
@@ -135,14 +144,19 @@ function identityIssue(record, context, label, { requireCustomer = true, require
 function formatAddress(record) {
   if (!record) return '';
   if (typeof record === 'string') return record.trim();
-  return [
-    readValue(record, 'addressLine1', 'AddressLine1', 'line1', 'Line1', 'currentAddress', 'CurrentAddress'),
+  const directParts = [
+    readValue(record, 'addressLine1', 'AddressLine1', 'line1', 'Line1'),
     readValue(record, 'addressLine2', 'AddressLine2', 'line2', 'Line2'),
     readValue(record, 'landmark', 'Landmark'),
     readValue(record, 'city', 'City', 'cityName', 'CityName'),
     readValue(record, 'state', 'State', 'stateName', 'StateName'),
     readValue(record, 'pincode', 'Pincode', 'pinCode', 'PinCode'),
-  ].map((part) => String(part || '').trim()).filter(Boolean).join(', ');
+  ].map((part) => (part && typeof part === 'object' ? '' : String(part || '').trim())).filter(Boolean);
+  if (directParts.length) return directParts.join(', ');
+  const nestedAddress = readValue(record, 'currentAddress', 'CurrentAddress', 'address', 'Address');
+  return nestedAddress && typeof nestedAddress === 'object'
+    ? formatAddress(nestedAddress)
+    : String(nestedAddress || '').trim();
 }
 
 function formatAmount(value) {
@@ -216,7 +230,7 @@ function collectApplicantRows(fullDetails) {
   ];
 }
 
-function collectApplicants(fullDetails, customer, context, issues) {
+function collectApplicants(fullDetails, customer, application, context, issues) {
   const rows = collectApplicantRows(fullDetails);
   const applicants = [];
   for (const row of rows) {
@@ -235,13 +249,21 @@ function collectApplicants(fullDetails, customer, context, issues) {
       issues.push(`Applicant sequence ${sequence} is ambiguous.`);
       continue;
     }
-    applicants.push({ ...person, sequence, record: row });
+    applicants.push({ ...person, sequence, primary: sequence === 0, record: row });
   }
 
-  const customerSequence = sequenceOf(customer);
-  if (customerSequence !== null && customerSequence === 0 && !applicants.some((item) => item.sequence === 0)) {
-    const person = personFrom(customer, '');
-    if (person) applicants.push({ ...person, sequence: 0, record: customer });
+  if (!applicants.some((item) => item.primary)) {
+    const primarySource = [customer, application].find((record) => (
+      record
+      && !identityIssue(record, context, 'Primary applicant record', { requireCustomer: false, requireProduct: false })
+      && personFrom(record, '')
+    ));
+    const person = personFrom(primarySource, '');
+    if (person) {
+      applicants.push({ ...person, sequence: null, primary: true, record: primarySource });
+    } else {
+      issues.push('Primary applicant identity is unavailable.');
+    }
   }
   return applicants.sort((left, right) => left.sequence - right.sequence);
 }
@@ -293,8 +315,43 @@ function processingFeeAmount(fees) {
 function resolveConsistentField(label, candidates, conflicts) {
   const present = candidates.filter((candidate) => hasValue(candidate.value));
   if (present.length === 0) return null;
-  const first = String(present[0].value).trim();
-  if (present.some((candidate) => String(candidate.value).trim() !== first)) {
+  const normalizeText = (value) => String(value).trim().replace(/\s+/g, ' ').toLowerCase();
+  const first = normalizeText(present[0].value);
+  if (present.some((candidate) => normalizeText(candidate.value) !== first)) {
+    conflicts.push(`${label} has conflicting persisted values.`);
+    return null;
+  }
+  return present[0].value;
+}
+
+function numericValue(value) {
+  if (!hasValue(value)) return null;
+  const number = Number(String(value).replace(/,/g, '').trim());
+  return Number.isFinite(number) ? number : null;
+}
+
+function formatDisplayNumber(value, decimals = 2) {
+  const number = numericValue(value);
+  if (number === null) return '';
+  return number.toFixed(decimals).replace(/\.?0+$/, '');
+}
+
+function formatRatePercent(value) {
+  const number = numericValue(value);
+  return number === null ? '' : `${number.toFixed(2)}%`;
+}
+
+function resolveConsistentNumericField(label, candidates, conflicts) {
+  const present = candidates
+    .filter((candidate) => hasValue(candidate.value))
+    .map((candidate) => ({ ...candidate, normalized: numericValue(candidate.value) }));
+  if (present.length === 0) return null;
+  if (present.some((candidate) => candidate.normalized === null)) {
+    conflicts.push(`${label} contains an invalid persisted value.`);
+    return null;
+  }
+  const first = present[0].normalized;
+  if (present.some((candidate) => Math.abs(candidate.normalized - first) > 1e-9)) {
     conflicts.push(`${label} has conflicting persisted values.`);
     return null;
   }
@@ -310,7 +367,7 @@ function classifySourceFailure(source, label, missingFields, errors) {
   if (source.state === 'failed') errors.push(source.error || sourceError(`Unable to load ${label}.`));
 }
 
-function validateSourceOwnership(source, label, context, missingFields, conflicts) {
+function validateProductScopedSourceOwnership(source, label, context, missingFields, conflicts) {
   if (source.state !== 'available') return;
   const rows = unwrapList(source.data);
   if (rows.length === 0) {
@@ -318,9 +375,39 @@ function validateSourceOwnership(source, label, context, missingFields, conflict
     return;
   }
   rows.forEach((row) => {
-    const issue = identityIssue(row, context, label, { requireCustomer: true, requireProduct: true });
+    const issue = identityIssue(row, context, label, { requireCustomer: false, requireProduct: false });
     if (issue) conflicts.push(issue);
+    const nestedHeader = row?.header || row?.Header;
+    if (nestedHeader) {
+      const headerIssue = identityIssue(nestedHeader, context, label, { requireCustomer: false, requireProduct: false });
+      if (headerIssue) conflicts.push(headerIssue);
+    }
   });
+}
+
+function resolveProductScopedLoanAccount(application, product, loanBasicSource, context) {
+  const candidates = [application, product, ...unwrapList(loanBasicSource?.data)]
+    .filter((record) => !identityIssue(record, context, 'Loan account source', { requireCustomer: false, requireProduct: false }))
+    .map((record) => readValue(record, 'loanAccountNumber', 'LoanAccountNumber', 'accountNumber', 'AccountNumber'))
+    .filter(hasValue);
+  return candidates.length > 0 ? available({ loanAccountNumber: candidates[0] }) : absent();
+}
+
+function resolveApprovedRevisionRate(scheduleRevision, schedule, conflicts) {
+  if (!scheduleRevision) return null;
+  const revisionState = getPersistedScheduleRevisionState({
+    schedule,
+    rateChange: scheduleRevision,
+    history: [],
+    historyStatus: 'ready',
+  });
+  if (revisionState.status !== 'revised') {
+    conflicts.push('The approved interest-rate revision cannot be tied to the active repayment schedule.');
+    return null;
+  }
+  const rate = numericValue(readValue(scheduleRevision, 'newInterestRatePercent', 'NewInterestRatePercent'));
+  if (rate === null) conflicts.push('The approved interest-rate revision has no valid effective rate.');
+  return rate;
 }
 
 function applicabilityFailure(applicability, missingFields, conflicts, errors) {
@@ -333,7 +420,7 @@ function applicabilityFailure(applicability, missingFields, conflicts, errors) {
   }
 }
 
-function validateSchedule(schedule, context, missingFields, conflicts) {
+function validateSchedule(schedule, context, missingFields, conflicts, scheduleFreshnessContext = null) {
   if (!schedule || typeof schedule !== 'object') {
     missingFields.push('active repayment schedule');
     return { state: 'missing', id: null, version: null };
@@ -349,12 +436,35 @@ function validateSchedule(schedule, context, missingFields, conflicts) {
     missingFields.push('repayment schedule identity and version');
     return { state: 'unresolved', id, version };
   }
-  const freshness = getScheduleFreshness(context.agentCustomerId, context.applicationProductDetailsId, schedule);
-  if (freshness.status !== 'fresh') missingFields.push('fresh active repayment schedule');
+  const canonicalSchedule = scheduleFreshnessContext
+    ? buildCanonicalScheduleBasisRecord(
+      { ...(scheduleFreshnessContext.loanBasic || {}), ...schedule },
+      scheduleFreshnessContext.scheduleMethods || [],
+      scheduleFreshnessContext.feesSignature,
+    )
+    : schedule;
+  const freshness = getScheduleFreshness(context.agentCustomerId, context.applicationProductDetailsId, canonicalSchedule);
+  if (freshness.status === 'unverified') {
+    missingFields.push('verified active repayment schedule; verify the saved schedule before generating the agreement');
+  } else if (freshness.status === 'stale') {
+    missingFields.push('fresh active repayment schedule; regenerate the schedule before generating the agreement');
+  }
   return { state: freshness.status === 'fresh' ? 'resolved' : 'stale', id, version, freshness };
 }
 
-function resolveKfsPrerequisite({ schedule, kfsStatus, kfsDocument, context }, missingFields, conflicts) {
+function resolveKfsPrerequisite({ schedule, kfsStatus, kfsDocument, context, activatedLoan }, missingFields, conflicts) {
+  if (!activatedLoan) {
+    const binding = getKfsScheduleBindingState(kfsDocument, schedule);
+    if (binding.status === 'missing') missingFields.push('KFS schedule binding');
+    if (binding.status === 'unverified') {
+      missingFields.push('verifiable KFS schedule binding; regenerate KFS before generating the agreement');
+    }
+    if (binding.status === 'stale') {
+      missingFields.push('current KFS linked to the active schedule; regenerate KFS before generating the agreement');
+      conflicts.push(binding.message);
+    }
+    return { state: binding.status, freshness: binding };
+  }
   if (!kfsStatus || !kfsDocument) {
     missingFields.push('KFS schedule binding');
     return { state: 'unresolved', freshness: null };
@@ -367,34 +477,47 @@ function resolveKfsPrerequisite({ schedule, kfsStatus, kfsDocument, context }, m
   return { state: freshness.status, freshness };
 }
 
-function resolveSecurity({ applicability, collateralSource, context }, missingFields, conflicts, errors) {
+function collectAvailablePropertyRows(records, context, conflicts) {
+  const rows = [];
+  const seen = new Set();
+  records.forEach((record) => {
+    if (identityIssue(record, context, 'Property source', { requireCustomer: true, requireProduct: true })) return;
+    pickSection(
+      record,
+      'collateralDetails', 'CollateralDetails',
+      'applicationCollateralDetails', 'ApplicationCollateralDetails',
+      'propertyDetails', 'PropertyDetails',
+      'collateral', 'Collateral',
+    ).forEach((row) => {
+      const issue = identityIssue(row, context, 'Property record', { requireCustomer: false, requireProduct: false });
+      if (issue) {
+        conflicts.push(issue);
+        return;
+      }
+      const key = String(readValue(
+        row,
+        'applicationCollateralDetailsId', 'ApplicationCollateralDetailsId',
+        'collateralId', 'CollateralId',
+        'propertyId', 'PropertyId',
+      ) || JSON.stringify(row));
+      if (!seen.has(key)) {
+        seen.add(key);
+        rows.push(row);
+      }
+    });
+  });
+  return rows;
+}
+
+function resolveSecurity({ applicability, propertyRows }) {
   const required = applicability?.collateral?.isCollateralRequired === true;
   if (!required) return { state: 'not-applicable', isRequired: false, rows: [] };
-  if (collateralSource.state !== 'available') {
-    classifySourceFailure(collateralSource, 'saved property collateral', missingFields, errors);
-    return { state: collateralSource.state === 'absent' ? 'missing' : 'unresolved', isRequired: true, rows: [] };
-  }
-  const rows = unwrapList(collateralSource.data);
-  const matchingRows = [];
-  for (const row of rows) {
-    const issue = identityIssue(row, context, 'Collateral record', { requireCustomer: true, requireProduct: true });
-    if (issue) conflicts.push(issue);
-    else matchingRows.push(row);
-  }
-  if (matchingRows.length === 0) {
-    missingFields.push('saved property-backed collateral');
-    return { state: 'missing', isRequired: true, rows: [] };
-  }
-  const rowsWithPropertyData = matchingRows.filter((row) => Boolean(
+  const rowsWithPropertyData = (propertyRows || []).filter((row) => Boolean(
     readValue(row, 'typeOfProperty', 'TypeOfProperty', 'propertyId', 'PropertyId', 'propertyType', 'PropertyType')
       || readValue(row, 'locationAddress', 'LocationAddress', 'propertyAddress', 'PropertyAddress')
       || readValue(row, 'surveyNumber', 'SurveyNumber', 'surveyNo', 'SurveyNo')
       || readValue(row, 'plotNumber', 'PlotNumber', 'plotNo', 'PlotNo'),
   ));
-  if (rowsWithPropertyData.length === 0) {
-    missingFields.push('completed immovable-property collateral details');
-    return { state: 'incomplete', isRequired: true, rows: matchingRows };
-  }
   return { state: 'resolved', isRequired: true, rows: rowsWithPropertyData };
 }
 
@@ -422,11 +545,21 @@ function buildBlockedResult(context, details) {
   };
 }
 
+function hasLoanPurpose(record) {
+  return hasValue(readValue(
+    record,
+    'loanPurposeName', 'LoanPurposeName',
+    'purposeName', 'PurposeName',
+    'loanPurpose', 'LoanPurpose',
+    'purposeOfLoan', 'PurposeOfLoan',
+  ));
+}
+
 function productCandidateFromApplication(application, context) {
   if (!application || !sameId(readValue(application, 'applicationProductDetailsId', 'ApplicationProductDetailsId'), context.applicationProductDetailsId)) return null;
   if (identityIssue(application, context, 'Application product', { requireCustomer: true, requireProduct: true })) return null;
   const loanProductId = readValue(application, 'loanProductId', 'LoanProductId');
-  return hasValue(loanProductId) ? application : null;
+  return hasValue(loanProductId) && hasLoanPurpose(application) ? application : null;
 }
 
 async function resolveProduct({ application, context, missingFields, conflicts, errors, sourceStates }) {
@@ -457,13 +590,24 @@ async function resolveProduct({ application, context, missingFields, conflicts, 
   return matches[0];
 }
 
-export async function buildLoanAgreementPayload({
+function agreementKindFromApplicability(applicability) {
+  const loanTypeCode = applicability?.classification?.loanTypeCode;
+  if (!applicability || applicability.state !== 'resolved' || !SUPPORTED_LOAN_TYPE_CODES.has(loanTypeCode)) return null;
+  return ['SEC', 'SECHOUS'].includes(loanTypeCode) ? 'secured' : 'unsecured';
+}
+
+function classificationBlockers(missingFields, conflicts, errors) {
+  return [...new Set([
+    ...missingFields,
+    ...conflicts,
+    ...errors.map((error) => error?.message || String(error)).filter(Boolean),
+  ])];
+}
+
+export async function resolveLoanAgreementClassification({
   application,
   agentCustomerId,
   applicationProductDetailsId,
-  schedule,
-  kfsStatus = null,
-  kfsDocument = null,
 }) {
   const context = normalizeContext(application, agentCustomerId, applicationProductDetailsId);
   const missingFields = [];
@@ -473,7 +617,18 @@ export async function buildLoanAgreementPayload({
 
   if (!context.agentCustomerId) missingFields.push('customer identity');
   if (!context.applicationProductDetailsId) missingFields.push('application product identity');
-  if (missingFields.length > 0) return buildBlockedResult(context, { missingFields, conflicts, errors, sourceStates });
+  if (missingFields.length > 0) {
+    return {
+      status: 'unavailable',
+      context,
+      product: null,
+      applicability: null,
+      classification: null,
+      kind: null,
+      blockers: classificationBlockers(missingFields, conflicts, errors),
+      sourceStates,
+    };
+  }
 
   const product = await resolveProduct({ application, context, missingFields, conflicts, errors, sourceStates });
   const loanProductId = readValue(product, 'loanProductId', 'LoanProductId');
@@ -487,11 +642,73 @@ export async function buildLoanAgreementPayload({
     })
     : null;
   sourceStates.applicability = applicability?.state || 'unresolved';
+
   if (!applicability || applicability.state !== 'resolved') {
     if (applicability) applicabilityFailure(applicability, missingFields, conflicts, errors);
   }
 
-  const [customerSource, fullDetailsSource, guarantorSource, chequesSource, loanBasicSource, penaltySource, decisionSource, feesSource, identifierSource, interestRatesSource] = await Promise.all([
+  const kind = agreementKindFromApplicability(applicability);
+  if (applicability?.state === 'resolved' && !kind) {
+    conflicts.push('The resolved loan type is not supported for Loan Agreement generation.');
+  }
+
+  return {
+    status: kind ? 'ready' : 'unavailable',
+    context,
+    product,
+    applicability,
+    classification: applicability?.classification || null,
+    kind,
+    blockers: classificationBlockers(missingFields, conflicts, errors),
+    sourceStates,
+  };
+}
+
+export async function buildLoanAgreementPayload({
+  application,
+  agentCustomerId,
+  applicationProductDetailsId,
+  schedule,
+  scheduleRevision = null,
+  kfsStatus = null,
+  kfsDocument = null,
+  classificationSnapshot = null,
+  scheduleFreshnessContext = null,
+}) {
+  const context = normalizeContext(application, agentCustomerId, applicationProductDetailsId);
+  const missingFields = [];
+  const conflicts = [];
+  const errors = [];
+  const sourceStates = {};
+
+  if (!context.agentCustomerId) missingFields.push('customer identity');
+  if (!context.applicationProductDetailsId) missingFields.push('application product identity');
+  if (missingFields.length > 0) return buildBlockedResult(context, { missingFields, conflicts, errors, sourceStates });
+
+  const reusableClassification = classificationSnapshot?.kind
+    && sameId(classificationSnapshot.context?.agentCustomerId, context.agentCustomerId)
+    && sameId(classificationSnapshot.context?.applicationProductDetailsId, context.applicationProductDetailsId)
+    && classificationSnapshot.applicability?.state === 'resolved'
+    ? classificationSnapshot
+    : null;
+  const product = reusableClassification?.product
+    || await resolveProduct({ application, context, missingFields, conflicts, errors, sourceStates });
+  const loanProductId = readValue(product, 'loanProductId', 'LoanProductId');
+  if (!loanProductId) missingFields.push('loan product identity');
+
+  const applicability = reusableClassification?.applicability || (loanProductId
+    ? await resolveApplicationApplicability({
+      agentCustomerId: context.agentCustomerId,
+      applicationProductDetailsId: context.applicationProductDetailsId,
+      loanProductId,
+    })
+    : null);
+  sourceStates.applicability = applicability?.state || 'unresolved';
+  if (!applicability || applicability.state !== 'resolved') {
+    if (applicability) applicabilityFailure(applicability, missingFields, conflicts, errors);
+  }
+
+  const [customerSource, fullDetailsSource, guarantorSource, chequesSource, loanBasicSource, penaltySource, decisionSource, feesSource, interestRatesSource] = await Promise.all([
     getSource(`/AgentAddCustomer/${encodeURIComponent(context.agentCustomerId)}`, 'customer'),
     getSource(`/ApplicationFullDetails/${encodeURIComponent(context.agentCustomerId)}`, 'application details'),
     callSource(
@@ -503,20 +720,18 @@ export async function buildLoanAgreementPayload({
     callSource(() => operationsLoanBasicDetailsService.getPenaltyByCustomer(context.agentCustomerId, context.applicationProductDetailsId), 'penalty details'),
     callSource(() => approvalDocumentService.getLatestCreditDecision(context.agentCustomerId), 'approved application decision'),
     callSource(() => operationsFeesService.getByCustomer(context.agentCustomerId, context.applicationProductDetailsId), 'saved fees'),
-    callSource(() => approvalDocumentService.getLoanIdentifierByCustomer(context.agentCustomerId), 'loan identifier'),
     callSource(() => mastersLookupService.getOperationsInterestRates(), 'interest-rate master'),
   ]);
-  const collateralSource = applicability?.state === 'resolved'
-    && applicability.collateral?.isCollateralRequired === true
-    ? await getSource(
-      `/ApplicationCollateralDetails/by-application-product-details/${encodeURIComponent(context.applicationProductDetailsId)}`,
-      'application collateral',
-    )
-    : { state: 'not-requested', data: null, error: null };
+  const identifierSource = resolveProductScopedLoanAccount(application, product, loanBasicSource, context);
+  const availablePropertyRows = collectAvailablePropertyRows(
+    [application, product, ...unwrapList(fullDetailsSource.data)],
+    context,
+    conflicts,
+  );
   Object.assign(sourceStates, {
     customer: customerSource.state,
     applicationDetails: fullDetailsSource.state,
-    collateral: collateralSource.state,
+    collateral: 'not-requested',
     guarantor: guarantorSource.state,
     cheques: chequesSource.state,
     loanBasic: loanBasicSource.state,
@@ -533,7 +748,7 @@ export async function buildLoanAgreementPayload({
     [loanBasicSource, 'Loan Basic Details'],
     [decisionSource, 'approved application decision'],
     [feesSource, 'saved fees'],
-    [identifierSource, 'loan identifier'],
+    [identifierSource, 'product-scoped loan account number'],
   ];
   requiredSources.forEach(([source, label]) => {
     if (source.state !== 'available') classifySourceFailure(source, label, missingFields, errors);
@@ -544,32 +759,39 @@ export async function buildLoanAgreementPayload({
     [penaltySource, 'penalty details'],
     [decisionSource, 'approved application decision'],
     [feesSource, 'saved fees'],
-    [identifierSource, 'loan identifier'],
-  ].forEach(([source, label]) => validateSourceOwnership(source, label, context, missingFields, conflicts));
+    [identifierSource, 'product-scoped loan account number'],
+  ].forEach(([source, label]) => validateProductScopedSourceOwnership(source, label, context, missingFields, conflicts));
 
   const customer = customerSource.data;
   if (customer && identityIssue(customer, context, 'Customer', { requireCustomer: true })) conflicts.push(identityIssue(customer, context, 'Customer', { requireCustomer: true }));
 
-  const schedulePrerequisite = validateSchedule(schedule, context, missingFields, conflicts);
+  const schedulePrerequisite = validateSchedule(schedule, context, missingFields, conflicts, scheduleFreshnessContext);
   const kfsPrerequisite = resolveKfsPrerequisite({
     schedule,
     kfsStatus,
     kfsDocument,
     context,
+    activatedLoan: isFinalOperationsStatus(readValue(application, 'operationsStatus', 'OperationsStatus')),
   }, missingFields, conflicts);
 
   const details = fullDetailsSource.data;
   const applicantIssues = [];
   const addressIssues = [];
-  const applicants = collectApplicants(details, customer, context, applicantIssues);
+  const applicants = collectApplicants(details, customer, application, context, applicantIssues);
   const addresses = collectAddresses(details, context, addressIssues);
   conflicts.push(...applicantIssues, ...addressIssues);
-  const borrower = applicants.find((person) => person.sequence === 0) || null;
-  const coBorrowers = applicants.filter((person) => person.sequence !== 0).map((person) => ({
+  const borrowerRecord = applicants.find((person) => person.primary || person.sequence === 0) || null;
+  const borrower = borrowerRecord
+    ? {
+      ...borrowerRecord,
+      address: addressForSequence(addresses, borrowerRecord.sequence ?? 0) || borrowerRecord.address,
+    }
+    : null;
+  const coBorrowers = applicants.filter((person) => !person.primary && person.sequence !== 0).map((person) => ({
     ...person,
-    address: person.address || addressForSequence(addresses, person.sequence),
+    address: addressForSequence(addresses, person.sequence) || person.address,
   }));
-  if (!borrower) missingFields.push('primary applicant with persisted sequence 0');
+  if (!borrower) missingFields.push('primary applicant identity');
 
   let guarantor = null;
   let guarantorDetailsState = guarantorSource.state;
@@ -599,49 +821,120 @@ export async function buildLoanAgreementPayload({
   };
 
   const security = applicability?.state === 'resolved'
-    ? resolveSecurity({ applicability, collateralSource, context }, missingFields, conflicts, errors)
+    ? resolveSecurity({ applicability, propertyRows: availablePropertyRows })
     : { state: 'unresolved', isRequired: null, rows: [] };
 
   const decision = decisionSource.data;
   const loanBasic = loanBasicSource.data;
+  const customerCode = String(
+    readValue(customer, 'customerCode', 'CustomerCode')
+      || readValue(application, 'customerCode', 'CustomerCode')
+      || '',
+  ).trim();
   const scheduleAmount = readValue(schedule, 'loanAmount', 'LoanAmount');
   const decisionAmount = readValue(decision, 'sanctionedLoanAmount', 'SanctionedLoanAmount');
   const basicAmount = readValue(loanBasic, 'loanAmount', 'LoanAmount');
-  const loanAmountValue = resolveConsistentField('loan amount', [
+  const loanAmountValue = resolveConsistentNumericField('loan amount', [
     { source: 'decision', value: decisionAmount },
     { source: 'schedule', value: scheduleAmount },
     { source: 'loanBasic', value: basicAmount },
   ], conflicts);
-  const interestRate = resolveConsistentField('interest rate', [
-    { source: 'schedule', value: readValue(schedule, 'interestRatePa', 'InterestRatePa') },
-    { source: 'loanBasic', value: readValue(loanBasic, 'interestRatePercent', 'InterestRatePercent') },
-    { source: 'decision', value: readValue(decision, 'sanctionedROI', 'SanctionedROI', 'sanctionedRoi') },
-  ], conflicts);
-  const tenure = resolveConsistentField('tenure', [
+  const effectiveRevisionRate = resolveApprovedRevisionRate(scheduleRevision, schedule, conflicts);
+  const scheduleRate = numericValue(readValue(schedule, 'interestRatePa', 'InterestRatePa'));
+  const interestRate = resolveConsistentNumericField('interest rate', effectiveRevisionRate !== null
+    ? [
+      { source: 'schedule', value: scheduleRate === null ? null : scheduleRate * 100 },
+      { source: 'approved revision', value: effectiveRevisionRate },
+    ]
+    : [
+      { source: 'schedule', value: scheduleRate === null ? null : scheduleRate * 100 },
+      { source: 'loanBasic', value: readValue(loanBasic, 'interestRatePercent', 'InterestRatePercent') },
+    ], conflicts);
+  const tenure = resolveConsistentNumericField('tenure', [
     { source: 'schedule', value: readValue(schedule, 'tenureMonths', 'TenureMonths') },
     { source: 'decision', value: readValue(decision, 'sanctionedTenureMonths', 'SanctionedTenureMonths') },
   ], conflicts);
   const emi = readValue(schedule, 'monthlyEmi', 'MonthlyEmi', 'emiAmount', 'EmiAmount');
-  const emiDay = resolveConsistentField('EMI day', [
+  const emiDay = resolveConsistentNumericField('EMI day', [
     { source: 'schedule', value: readValue(schedule, 'emiDayOfMonth', 'EmiDayOfMonth') },
     { source: 'loanBasic', value: readValue(loanBasic, 'emiDayOfMonth', 'EmiDayOfMonth') },
   ], conflicts);
-  const penaltyRate = resolveConsistentField('penalty rate', [
-    { source: 'penalty', value: readValue(penaltySource.data, 'penaltyRate', 'PenaltyRate', 'chargeAmount', 'ChargeAmount') },
+  const penaltyRate = resolveConsistentNumericField('penalty rate', [
+    { source: 'penalty', value: readValue(penaltySource.data, 'penaltyRate', 'PenaltyRate', 'chargePercentage', 'ChargePercentage', 'chargeAmount', 'ChargeAmount') },
     { source: 'loanBasic', value: readValue(loanBasic, 'penaltyRate', 'PenaltyRate') },
   ], conflicts);
   const purpose = resolveConsistentField('loan purpose', [
-    { source: 'product', value: readValue(product, 'loanPurposeName', 'LoanPurposeName') },
-    { source: 'loanBasic', value: readValue(loanBasic, 'loanPurpose', 'LoanPurpose') },
+    { source: 'selected product', value: readValue(product, 'loanPurposeName', 'LoanPurposeName', 'purposeName', 'PurposeName', 'loanPurpose', 'LoanPurpose') },
+    { source: 'classified product master', value: readValue(applicability?.classification?.product, 'loanPurposeName', 'LoanPurposeName', 'purposeName', 'PurposeName', 'loanPurpose', 'LoanPurpose') },
+    { source: 'loanBasic', value: readValue(loanBasic, 'loanPurpose', 'LoanPurpose', 'loanPurposeName', 'LoanPurposeName', 'purposeName', 'PurposeName') },
+    { source: 'application', value: readValue(application, 'loanPurposeName', 'LoanPurposeName', 'purposeName', 'PurposeName', 'loanPurpose', 'LoanPurpose') },
   ], conflicts);
-  const disbursementCount = readValue(loanBasic, 'totalDisbursements', 'TotalDisbursements', 'proposedTotalDisbursements', 'ProposedTotalDisbursements');
+  const repaymentMode = readDisplayValue(
+    schedule,
+    'repaymentModeName', 'RepaymentModeName', 'paymentMethodName', 'PaymentMethodName',
+    'paymentMethodLabel', 'PaymentMethodLabel', 'repaymentMode', 'RepaymentMode', 'paymentMode', 'PaymentMode',
+  ) || readDisplayValue(
+    loanBasic,
+    'repaymentModeName', 'RepaymentModeName', 'paymentMethodName', 'PaymentMethodName',
+    'paymentMethodLabel', 'PaymentMethodLabel', 'repaymentMode', 'RepaymentMode', 'paymentMode', 'PaymentMode',
+  );
+  const paymentFrequencyId = readValue(
+    schedule,
+    'paymentFrequencyId', 'PaymentFrequencyId',
+  ) || readValue(
+    loanBasic,
+    'paymentFrequencyId', 'PaymentFrequencyId',
+  );
+  const paymentFrequencyOption = (scheduleFreshnessContext?.paymentFrequencyOptions || []).find((option) => (
+    sameId(option?.value ?? option?.paymentFrequencyId ?? option?.PaymentFrequencyId, paymentFrequencyId)
+  ));
+  const paymentFrequency = readValue(
+    schedule,
+    'paymentFrequency', 'PaymentFrequency', 'paymentFrequencyName', 'PaymentFrequencyName',
+    'frequency', 'Frequency', 'frequencyName', 'FrequencyName',
+  ) || readValue(
+    loanBasic,
+    'paymentFrequency', 'PaymentFrequency', 'paymentFrequencyName', 'PaymentFrequencyName',
+    'frequency', 'Frequency', 'frequencyName', 'FrequencyName',
+  ) || readValue(
+    paymentFrequencyOption,
+    'label', 'name', 'frequencyName', 'paymentFrequencyName', 'description',
+  );
+  const loanProductName = String(
+    applicability?.classification?.loanProductName
+      || readValue(product, 'productName', 'ProductName')
+      || '',
+  ).trim();
+  const loanTypeName = String(applicability?.classification?.loanTypeName || '').trim();
+  const disbursementAmount = readValue(
+    schedule,
+    'firstDisbursementAmount', 'FirstDisbursementAmount', 'disbursementAmount', 'DisbursementAmount',
+  ) || readValue(
+    loanBasic,
+    'firstDisbursementAmount', 'FirstDisbursementAmount', 'disbursementAmount', 'DisbursementAmount',
+  );
+  const disbursementCount = readValue(
+    schedule,
+    'disbursementCount', 'DisbursementCount', 'numberOfDisbursements', 'NumberOfDisbursements',
+    'totalDisbursementCount', 'TotalDisbursementCount', 'proposedDisbursementCount', 'ProposedDisbursementCount',
+  ) || readValue(
+    loanBasic,
+    'disbursementCount', 'DisbursementCount', 'numberOfDisbursements', 'NumberOfDisbursements',
+    'totalDisbursementCount', 'TotalDisbursementCount', 'proposedDisbursementCount', 'ProposedDisbursementCount',
+  );
   const loanAccountNumber = String(readValue(identifierSource.data, 'loanAccountNumber', 'LoanAccountNumber') || '').trim();
+  const penaltyPercentage = readValue(penaltySource.data, 'chargePercentage', 'ChargePercentage');
+  const penaltyAmount = readValue(penaltySource.data, 'chargeAmount', 'ChargeAmount');
+  const penaltyDisplay = hasValue(penaltyPercentage)
+    ? formatRatePercent(penaltyPercentage)
+    : hasValue(penaltyAmount)
+      ? `₹${formatAmount(penaltyAmount)}`
+      : formatDisplayNumber(penaltyRate);
   if (!loanAccountNumber) missingFields.push('loan account number');
   if (!hasValue(loanAmountValue) || !formatAmount(loanAmountValue)) missingFields.push('sanctioned loan amount');
   if (!hasValue(interestRate)) missingFields.push('interest rate');
   if (!hasValue(tenure)) missingFields.push('tenure');
   if (!hasValue(emi)) missingFields.push('EMI amount');
-  if (!hasValue(disbursementCount)) missingFields.push('disbursement count');
   if (!hasValue(penaltyRate)) missingFields.push('penalty rate');
   if (!hasValue(purpose)) missingFields.push('loan purpose');
   if (!hasValue(emiDay)) missingFields.push('EMI day');
@@ -657,15 +950,14 @@ export async function buildLoanAgreementPayload({
     };
   });
 
-  const kind = applicability?.state === 'resolved'
-    ? (SUPPORTED_LOAN_TYPE_CODES.has(applicability.classification?.loanTypeCode)
-      ? (['SEC', 'SECHOUS'].includes(applicability.classification.loanTypeCode) ? 'secured' : 'unsecured')
-      : null)
-    : null;
+  const kind = agreementKindFromApplicability(applicability);
   if (!kind && applicability?.state === 'resolved') conflicts.push('The resolved loan type is not supported for Loan Agreement generation.');
-  if (kind === 'secured' && security.state !== 'resolved') missingFields.push('completed property-backed security details');
 
   const fields = {
+    customerCode: customerCode || null,
+    loanProductName: loanProductName || null,
+    loanTypeName: loanTypeName || null,
+    loanTypeCode: applicability?.classification?.loanTypeCode || null,
     loanAccountNumber,
     executionDate: null,
     borrowerNameAddress: borrower ? joinNameAddress(borrower.name, borrower.address || addressForSequence(addresses, 0)) : '',
@@ -675,13 +967,16 @@ export async function buildLoanAgreementPayload({
     loanAmountWords: wordsForAmount(loanAmountValue),
     specifiedPurpose: String(purpose || '').trim(),
     disbursementCount: disbursementCount == null ? null : String(disbursementCount),
-    tenureMonths: tenure == null ? null : String(tenure),
-    interestRate: interestRate == null ? null : String(interestRate),
+    disbursementAmount: disbursementAmount == null ? null : formatAmount(disbursementAmount),
+    tenureMonths: tenure == null ? null : `${formatDisplayNumber(tenure)} Months`,
+    interestRate: interestRate == null ? null : formatRatePercent(interestRate),
     interestKind: interestKindFrom(loanBasic, unwrapList(interestRatesSource.data)),
     processingFee: processingFeeAmount(feesSource.data),
-    penalCharge: penaltyRate == null ? null : String(penaltyRate),
+    penalCharge: penaltyDisplay || null,
     emiAmount: formatAmount(emi),
     emiDay: emiDay == null ? null : String(emiDay),
+    paymentFrequency: paymentFrequency == null ? null : String(paymentFrequency),
+    repaymentMode: repaymentMode == null ? null : String(repaymentMode),
     repayableOnDemand: null,
     hasPromissoryNote: null,
     hasCheques: chequeRows.length > 0,

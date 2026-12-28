@@ -7,7 +7,6 @@
 }
 
 .operations-loan-agreement-actions__heading,
-.operations-loan-agreement-actions__buttons,
 .operations-loan-agreement-preview__header,
 .operations-loan-agreement-preview__footer {
   display: flex;
@@ -15,9 +14,17 @@
   gap: 10px;
 }
 
+.operations-loan-agreement-actions__top {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 16px;
+}
+
 .operations-loan-agreement-actions__heading {
   justify-content: space-between;
   flex-wrap: wrap;
+  min-width: 0;
 }
 
 .operations-loan-agreement-actions h3,
@@ -39,9 +46,36 @@
   font-size: 11px;
 }
 
+.operations-loan-agreement-actions__type strong {
+  color: #0f7a4c;
+  font-weight: 700;
+}
+
+.operations-loan-agreement-actions__status {
+  display: inline-flex;
+  align-items: center;
+  width: fit-content;
+  margin-top: 5px !important;
+  padding: 3px 7px;
+  color: #0f7a4c !important;
+  background: #eaf5ee;
+  border: 1px solid #b9d9c1;
+  border-radius: 999px;
+  font-size: 10px !important;
+  font-weight: 700;
+}
+
 .operations-loan-agreement-actions__buttons {
+  display: flex;
+  align-items: center;
+  justify-content: flex-end;
   flex-wrap: wrap;
-  margin-top: 10px;
+  flex: 0 0 auto;
+  gap: 8px;
+}
+
+.operations-loan-agreement-actions__buttons > button {
+  min-height: 32px;
 }
 
 .operations-loan-agreement-actions__draft-badge {
@@ -71,10 +105,25 @@
   border: 1px solid #e6bcbc;
 }
 
-.operations-loan-agreement-actions__message--warning {
-  color: #805000;
-  background: #fff8e8;
+.operations-loan-agreement-actions__validation-summary {
+  display: grid;
+  gap: 8px;
+  margin-top: 10px;
+  padding: 8px 10px;
+  color: #5f3f00;
+  background: #fffaf0;
   border: 1px solid #ead39d;
+  border-radius: 6px;
+  font-size: 11px;
+}
+
+.operations-loan-agreement-actions__validation-summary strong {
+  color: #164b2d;
+}
+
+.operations-loan-agreement-actions__validation-summary ul {
+  margin: 3px 0 0 16px;
+  padding: 0;
 }
 
 .operations-loan-agreement-actions__message button,
@@ -157,6 +206,17 @@
 }
 
 @media (max-width: 700px) {
+  .operations-loan-agreement-actions__top {
+    align-items: stretch;
+    flex-direction: column;
+    gap: 10px;
+  }
+
+  .operations-loan-agreement-actions__buttons {
+    justify-content: flex-start;
+    width: 100%;
+  }
+
   .operations-loan-agreement-actions__message {
     align-items: flex-start;
     flex-direction: column;
