@@ -1,5 +1,5 @@
 import React, { useMemo, useState, useEffect } from 'react';
-import { resolveApplicantName } from '../../pages/applicationWizard/flowUtils';
+import { resolveApplicantName, resolveCustomerCode } from '../../pages/applicationWizard/flowUtils';
 import { resolveApplicationOwnership } from '../../utils/ownershipHelper';
 import { formatDate } from '../../utils/dateHelper';
 import rmCustomerService from '../../services/rmCustomerService';
@@ -18,16 +18,7 @@ export default function ApplicationTopSummary({
 
   // 2. Customer Code Display
   const customerCodeDisplay = useMemo(() => {
-    const rawCode =
-      appData?.customer?.customerCode ||
-      appData?.customer?.CustomerCode ||
-      appData?.customerCode ||
-      appData?.CustomerCode ||
-      appData?.raw?.customer?.customerCode ||
-      appData?.raw?.customer?.CustomerCode ||
-      '';
-    const trimmed = String(rawCode).trim();
-    return trimmed || '—';
+    return resolveCustomerCode(appData) || '—';
   }, [appData]);
 
   // 3. Branch
