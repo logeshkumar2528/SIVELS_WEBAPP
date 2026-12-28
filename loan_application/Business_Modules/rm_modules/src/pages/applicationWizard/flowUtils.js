@@ -20,6 +20,33 @@ import {
 } from '../../../../../Core/src/services/customerDocumentService';
 import rmCustomerService from '../../services/rmCustomerService';
 import { isExactApplicantDocumentTuple } from '../KycDocuments/kycDocumentState';
+
+/**
+ * Resolve the customer code for the selected application from the same
+ * authoritative customer containers used by application hydration and the
+ * application header. Conflicting non-empty values are ambiguous and must
+ * fail closed instead of selecting stale application data.
+ */
+export function resolveCustomerCode(appData = {}) {
+  const candidates = [
+    appData?.customer?.customerCode,
+    appData?.customer?.CustomerCode,
+    appData?.Customer?.customerCode,
+    appData?.Customer?.CustomerCode,
+    appData?.customerCode,
+    appData?.CustomerCode,
+    appData?.raw?.customer?.customerCode,
+    appData?.raw?.customer?.CustomerCode,
+    appData?.raw?.Customer?.customerCode,
+    appData?.raw?.Customer?.CustomerCode,
+  ]
+    .map((value) => String(value ?? '').trim())
+    .filter(Boolean);
+
+  const distinctCodes = [...new Set(candidates.map((value) => value.toUpperCase()))];
+  return distinctCodes.length === 1 ? candidates[0] : '';
+}
+
 export const KNOWN_DB_ID_FIELDS = [
   'personalInformationId',
   'PersonalInformationId',

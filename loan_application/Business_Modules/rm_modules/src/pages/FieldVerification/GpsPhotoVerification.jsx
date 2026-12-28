@@ -18,8 +18,10 @@ import fieldVerificationService, {
   isFieldVerificationNotFound,
 } from '../../services/fieldVerificationService';
 import { APPLICATION_LOCKED_CODE } from '../../../../../Core/src/auth/authEvents';
+import { getStoredUser } from '../../../../../Core/src/auth/session';
 import { isApplicationEditAllowed, getApplicationEditDeniedMessage } from '../../state/ApplicationDraftContext';
 import { generateFieldVerificationPdf } from './generateFieldVerificationPdf';
+import { resolveCustomerCode } from '../applicationWizard/flowUtils';
 import './GpsPhotoVerification.css';
 
 const MAX_IMAGES = 10;
@@ -798,7 +800,7 @@ function SavedVerification({
 
   const resolvedAppProdId = verification.applicationProductDetailsId || applicationProductDetailsId;
   const resolvedAgentCustomerId = verification.agentCustomerId || agentCustomerId || firstValue(appData, ['agentCustomerId', 'AgentCustomerId', 'fieldVerificationAgentCustomerId'], '');
-  const resolvedCustomerCode = firstValue(appData, ['customerCode', 'CustomerCode', 'applicantCode', 'ApplicantCode'], '');
+  const resolvedCustomerCode = resolveCustomerCode(appData);
   const verificationImageRevision = useMemo(
     () => (verification.images || [])
       .map((image) => [
@@ -875,6 +877,13 @@ function SavedVerification({
 
   const handleSaveOrRegeneratePdf = async () => {
     if (isSavingPdf) return;
+    if (!resolvedCustomerCode) {
+      setPdfFeedback({
+        type: 'error',
+        message: 'The customer code for this application could not be confirmed. Reload the application before saving the FI Report PDF.',
+      });
+      return;
+    }
     reportRequestRef.current += 1;
     pdfPreviewRequestRef.current += 1;
     releasePdfPreviewUrl();
@@ -891,7 +900,12 @@ function SavedVerification({
       });
       if (!generated?.blob) throw new Error('Unable to generate FI Report PDF.');
 
-      const uploadedBy = (typeof window !== 'undefined' && (localStorage.getItem('userId') || localStorage.getItem('rmId'))) || '';
+      const authenticatedRm = getStoredUser(['RM']);
+      const uploadedBy = authenticatedRm?.userId
+        ?? authenticatedRm?.UserId
+        ?? authenticatedRm?.rmId
+        ?? authenticatedRm?.RMId
+        ?? '';
       const pdfFile = new File([generated.blob], generated.fileName, { type: 'application/pdf' });
       const formData = new FormData();
       formData.append('file', pdfFile);

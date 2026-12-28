@@ -2,6 +2,7 @@ import jsPDF from 'jspdf';
 import html2canvas from 'html2canvas';
 import { apiFetch } from '../../../../../Core/src/api/apiFetch';
 import fieldVerificationService from '../../services/fieldVerificationService';
+import { resolveCustomerCode } from '../applicationWizard/flowUtils';
 
 function escapeHtml(value) {
   return String(value ?? '')
@@ -63,14 +64,6 @@ function resolvePersonIdentity(value) {
     name: nonNumericIdentityName(firstNonEmptyAcross([value, ...nested], PERSON_NAME_KEYS, '')),
     code: nonNumericIdentityCode(firstNonEmptyAcross([value, ...nested], PERSON_CODE_KEYS, '')),
   };
-}
-
-function resolveCustomerCode(appData) {
-  return firstNonEmptyAcross(
-    [appData, appData?.customer, appData?.Customer, appData?.raw?.customer, appData?.raw?.Customer],
-    ['customerCode', 'CustomerCode', 'applicantCode', 'ApplicantCode'],
-    '',
-  );
 }
 
 function resolveRmIdentity(verification, appData) {
