@@ -1,5 +1,5 @@
 import { AlertTriangle, ArrowLeft, Save } from 'lucide-react';
-import { useCallback, useContext, useEffect, useMemo, useState } from 'react';
+import { useCallback, useContext, useEffect, useMemo, useRef, useState } from 'react';
 import { useNavigate, useParams, useSearchParams } from 'react-router-dom';
 import { useApplicationDraftStore, useApplicationEditState } from '../../state/ApplicationDraftContext';
 import { MainLayoutMetadataContext } from '../../layouts/MainLayout/MainLayout';
@@ -29,6 +29,7 @@ export default function GuarantorPage() {
   const [mutationBusy, setMutationBusy] = useState(false);
   const [hasUnsavedChanges, setHasUnsavedChanges] = useState(false);
   const [discardModalOpen, setDiscardModalOpen] = useState(false);
+  const guarantorSectionRef = useRef(null);
   const appData = getApplication(applicationId);
   const isViewMode = searchParams.get('mode') === 'view';
   const productDetailsId = Number(
@@ -86,7 +87,12 @@ export default function GuarantorPage() {
     const path = ROUTES.KYC_DOCUMENTS.replace(':applicationId', encodeURIComponent(applicationId));
     const params = new URLSearchParams();
     if (productDetailsId) params.set('applicationProductDetailsId', String(productDetailsId));
-    const mode = searchParams.get('mode');
+    const returnMode = searchParams.get('returnMode');
+    const mode = returnMode === 'view'
+      ? 'view'
+      : returnMode === 'edit'
+      ? ''
+      : searchParams.get('mode');
     const flow = searchParams.get('flow');
     if (mode) params.set('mode', mode);
     if (flow) params.set('flow', flow);
@@ -106,6 +112,12 @@ export default function GuarantorPage() {
     setDiscardModalOpen(false);
     returnToKyc();
   }, [returnToKyc]);
+
+  const handleSaveAndReturn = useCallback(async () => {
+    if (mutationBusy || applicationFieldsReadOnly) return;
+    const saved = await guarantorSectionRef.current?.saveAndReturn?.();
+    if (saved) returnToKyc();
+  }, [applicationFieldsReadOnly, mutationBusy, returnToKyc]);
 
   useEffect(() => {
     if (!discardModalOpen) return undefined;
@@ -155,6 +167,7 @@ export default function GuarantorPage() {
   return (
     <div className="rm-guarantor-page">
       <GuarantorSection
+        ref={guarantorSectionRef}
         applicationProductDetailsId={productDetailsId}
         agentCustomerId={appData?.agentCustomerId || appData?.AgentCustomerId || applicationId}
         canEditApplication={!applicationFieldsReadOnly}
@@ -172,7 +185,7 @@ export default function GuarantorPage() {
           Cancel
         </Button>
         {!isViewMode && (
-          <Button type="button" variant="primary" disabled={mutationBusy} icon={<Save size={14} />} onClick={handleCancel}>
+          <Button type="button" variant="primary" disabled={mutationBusy} icon={<Save size={14} />} onClick={handleSaveAndReturn}>
             Save &amp; Return
           </Button>
         )}

@@ -5512,6 +5512,7 @@ export default function KycDocuments() {
     const targetMode = mode || (isViewMode ? 'view' : '');
     const flow = searchParams.get('flow');
     if (targetMode) params.set('mode', targetMode);
+    if (targetMode === 'view') params.set('returnMode', applicationFieldsReadOnly ? 'view' : 'edit');
     if (flow) params.set('flow', flow);
     return `${path}?${params.toString()}`;
   };
