@@ -1,7 +1,7 @@
 import { apiFetch } from '../../../../../../Core/src/api/apiFetch';
 import { API_BASE_URL } from '../../../../../../Core/src/api/apiConfig';
 import { getAccessToken } from '../../../../../../Core/src/auth/tokenStore';
-import { useState, useEffect, useMemo } from 'react'
+import { useState, useEffect, useMemo, useRef } from 'react'
 import {
   X,
   User,
@@ -20,6 +20,8 @@ import './ViewCustomerModal.css'
 
 function ViewCustomerModal({ customer, onClose, profileImageUrl, onProfileImageError }) {
   const [modalImage, setModalImage] = useState(null)
+  const previewRequestRef = useRef(0)
+  const previewUrlRef = useRef('')
   const [documents, setDocuments] = useState([])
   const [activeDocTab, setActiveDocTab] = useState('original')
   const [loadingDocs, setLoadingDocs] = useState(true)
@@ -30,6 +32,19 @@ function ViewCustomerModal({ customer, onClose, profileImageUrl, onProfileImageE
   const [documentTypes, setDocumentTypes] = useState([])
   const [loanProducts, setLoanProducts] = useState([])
   const [loanTypes, setLoanTypes] = useState([])
+
+  const releasePreviewUrl = () => {
+    if (!previewUrlRef.current) return
+    try {
+      window.URL.revokeObjectURL(previewUrlRef.current)
+    } catch {}
+    previewUrlRef.current = ''
+  }
+
+  useEffect(() => () => {
+    previewRequestRef.current += 1
+    releasePreviewUrl()
+  }, [])
 
   // Group and sort documents chronologically into Original (V1) and Updated (V2+)
   const { originalDocs, updatedDocs } = useMemo(() => {
@@ -320,6 +335,9 @@ function ViewCustomerModal({ customer, onClose, profileImageUrl, onProfileImageE
 
   const handleViewDocument = async (doc) => {
     setViewError('')
+    const requestId = ++previewRequestRef.current
+    releasePreviewUrl()
+    setModalImage(null)
     try {
       const API_BASE = API_BASE_URL;
       const token = getAccessToken();
@@ -414,19 +432,18 @@ function ViewCustomerModal({ customer, onClose, profileImageUrl, onProfileImageE
       const typedBlob = new Blob([blob], { type: mimeType });
       const url = window.URL.createObjectURL(typedBlob);
       
-      const isImage = mimeType.startsWith('image/') || (!isPdf && !mimeType.includes('pdf'));
-      
-      if (isImage) {
-        setModalImage({
-          src: url,
-          title: getDocumentName(doc.documentTypeId, doc.documentName || doc.documentTypeName || doc.customerDocumentTypeName || fileName)
-        });
-      } else {
-        window.open(url, '_blank');
-        // Automatically revoke the URL after the new tab has had time to load it
-        setTimeout(() => window.URL.revokeObjectURL(url), 10000);
+      if (requestId !== previewRequestRef.current) {
+        window.URL.revokeObjectURL(url)
+        return
       }
+      previewUrlRef.current = url
+      setModalImage({
+        src: url,
+        kind: isPdf ? 'pdf' : 'image',
+        title: getDocumentName(doc.documentTypeId, doc.documentName || doc.documentTypeName || doc.customerDocumentTypeName || fileName),
+      })
     } catch (err) {
+      if (requestId !== previewRequestRef.current) return
       console.error('Failed to view document', err);
       const status = err.response?.status || err.status;
       if (status === 404) {
@@ -681,27 +698,49 @@ function ViewCustomerModal({ customer, onClose, profileImageUrl, onProfileImageE
         </div>
       </div>
 
-      {/* FULL DOCUMENT IMAGE MODAL PREVIEW */}
+      {/* FULL DOCUMENT PREVIEW */}
       {modalImage && (
-        <div className="image-modal-backdrop" onClick={() => {
-          URL.revokeObjectURL(modalImage.src)
+        <div className="agent-document-preview-backdrop" onClick={() => {
+          previewRequestRef.current += 1
+          releasePreviewUrl()
           setModalImage(null)
         }}>
-          <div className="image-modal-content" onClick={(e) => e.stopPropagation()}>
-            <div className="image-modal-header">
-              <span className="image-modal-title">{modalImage.title}</span>
+          <div className="agent-document-preview-content" onClick={(e) => e.stopPropagation()} role="dialog" aria-modal="true" aria-label={`${modalImage.title} preview`}>
+            <div className="agent-document-preview-header">
+              <span className="agent-document-preview-title">{modalImage.title}</span>
               <button
                 type="button"
-                className="image-modal-close"
+                className="agent-document-preview-close"
+                aria-label="Close document preview"
                 onClick={() => {
-                  URL.revokeObjectURL(modalImage.src)
+                  previewRequestRef.current += 1
+                  releasePreviewUrl()
                   setModalImage(null)
                 }}
               >
                 <X size={18} />
               </button>
             </div>
-            <img src={modalImage.src} alt="Document Preview" className="image-modal-img" />
+            <div className="agent-document-preview-body">
+              {modalImage.kind === 'pdf' ? (
+                <iframe title={modalImage.title} src={modalImage.src} className="agent-document-preview-frame" />
+              ) : (
+                <img src={modalImage.src} alt={`${modalImage.title} preview`} className="agent-document-preview-image" />
+              )}
+            </div>
+            <div className="agent-document-preview-footer">
+              <button
+                type="button"
+                className="agent-document-preview-footer-btn"
+                onClick={() => {
+                  previewRequestRef.current += 1
+                  releasePreviewUrl()
+                  setModalImage(null)
+                }}
+              >
+                Close
+              </button>
+            </div>
           </div>
         </div>
       )}

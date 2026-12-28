@@ -46,6 +46,17 @@ export default function ViewCustomerDrawer({
   const [viewError, setViewError] = useState('');
 
   const blobUrlsRef = useRef([]);
+  const previewRequestRef = useRef(0);
+  const previewUrlRef = useRef('');
+
+  const releasePreviewUrl = () => {
+    if (!previewUrlRef.current) return;
+    try {
+      URL.revokeObjectURL(previewUrlRef.current);
+    } catch {}
+    blobUrlsRef.current = blobUrlsRef.current.filter((url) => url !== previewUrlRef.current);
+    previewUrlRef.current = '';
+  };
 
   const cleanupBlobUrls = () => {
     blobUrlsRef.current.forEach((url) => {
@@ -56,10 +67,12 @@ export default function ViewCustomerDrawer({
       }
     });
     blobUrlsRef.current = [];
+    previewUrlRef.current = '';
   };
 
   useEffect(() => {
     return () => {
+      previewRequestRef.current += 1;
       cleanupBlobUrls();
     };
   }, []);
@@ -504,6 +517,9 @@ export default function ViewCustomerDrawer({
 
   const handleViewDocument = async (doc) => {
     setViewError('');
+    const requestId = ++previewRequestRef.current;
+    releasePreviewUrl();
+    setModalImage(null);
     try {
       const documentId =
         doc.agentCustomerDocumentId ??
@@ -530,24 +546,19 @@ export default function ViewCustomerDrawer({
 
       const typedBlob = new Blob([blob], { type: mimeType });
       const url = window.URL.createObjectURL(typedBlob);
-      blobUrlsRef.current.push(url);
-
-      const isImage = mimeType.startsWith('image/');
-
-      if (isImage) {
-        setModalImage({
-          src: url,
-          title: getDocumentName(doc),
-        });
-      } else {
-        window.open(url, '_blank');
-        setTimeout(() => {
-          try {
-            window.URL.revokeObjectURL(url);
-          } catch {}
-        }, 15000);
+      if (requestId !== previewRequestRef.current) {
+        window.URL.revokeObjectURL(url);
+        return;
       }
+      previewUrlRef.current = url;
+      blobUrlsRef.current.push(url);
+      setModalImage({
+        src: url,
+        kind: mimeType === 'application/pdf' ? 'pdf' : 'image',
+        title: getDocumentName(doc),
+      });
     } catch (err) {
+      if (requestId !== previewRequestRef.current) return;
       console.error('Failed to view document', err);
       if (!err?.response) {
         setViewError('Unable to connect to document server.');
@@ -562,6 +573,9 @@ export default function ViewCustomerDrawer({
   };
 
   const handleClose = () => {
+    previewRequestRef.current += 1;
+    releasePreviewUrl();
+    setModalImage(null);
     cleanupBlobUrls();
     onClose();
   };
@@ -843,28 +857,52 @@ export default function ViewCustomerDrawer({
         </div>
       </div>
 
-      {/* FULL DOCUMENT IMAGE MODAL PREVIEW */}
+      {/* FULL DOCUMENT PREVIEW */}
       {modalImage && (
         <div
-          className="image-modal-backdrop"
+          className="rm-document-preview-backdrop"
           onClick={() => {
+            previewRequestRef.current += 1;
+            releasePreviewUrl();
             setModalImage(null);
           }}
         >
-          <div className="image-modal-content" onClick={(e) => e.stopPropagation()}>
-            <div className="image-modal-header">
-              <span className="image-modal-title">{modalImage.title}</span>
+          <div className="rm-document-preview-content" onClick={(e) => e.stopPropagation()} role="dialog" aria-modal="true" aria-label={`${modalImage.title} preview`}>
+            <div className="rm-document-preview-header">
+              <span className="rm-document-preview-title">{modalImage.title}</span>
               <button
                 type="button"
-                className="image-modal-close"
+                className="rm-document-preview-close"
+                aria-label="Close document preview"
                 onClick={() => {
+                  previewRequestRef.current += 1;
+                  releasePreviewUrl();
                   setModalImage(null);
                 }}
               >
                 <X size={18} />
               </button>
             </div>
-            <img src={modalImage.src} alt="Document Preview" className="image-modal-img" />
+            <div className="rm-document-preview-body">
+              {modalImage.kind === 'pdf' ? (
+                <iframe title={modalImage.title} src={modalImage.src} className="rm-document-preview-frame" />
+              ) : (
+                <img src={modalImage.src} alt={`${modalImage.title} preview`} className="rm-document-preview-image" />
+              )}
+            </div>
+            <div className="rm-document-preview-footer">
+              <button
+                type="button"
+                className="rm-document-preview-footer-btn"
+                onClick={() => {
+                  previewRequestRef.current += 1;
+                  releasePreviewUrl();
+                  setModalImage(null);
+                }}
+              >
+                Close
+              </button>
+            </div>
           </div>
         </div>
       )}
