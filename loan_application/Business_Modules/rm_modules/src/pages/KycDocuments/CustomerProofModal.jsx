@@ -169,7 +169,6 @@ export default function CustomerProofModal({
   canRemoveProof = () => false,
 }) {
   const {
-    applicationId,
     applicationProductDetailsId,
     applicantSequence,
     verificationTypeCode,
@@ -690,13 +689,6 @@ export default function CustomerProofModal({
         </Button>
       }
     >
-      <dl className="cp-context">
-        <div><dt>Application</dt><dd>#{applicationId}</dd></div>
-        <div><dt>Product Details ID</dt><dd>{hasValue(applicationProductDetailsId) ? applicationProductDetailsId : '—'}</dd></div>
-        <div><dt>Applicant</dt><dd>{applicantRole} · Seq {hasValue(applicantSequence) ? applicantSequence : '—'}</dd></div>
-        <div><dt>Verification</dt><dd>{verificationTypeName || verificationTypeCode || '—'}</dd></div>
-      </dl>
-
       {missingContext.length > 0 && (
         <div className="cp-alert cp-alert--warn" role="alert">
           <AlertCircle size={16} />
