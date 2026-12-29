@@ -1176,6 +1176,92 @@ const UNIFIED_VERIFICATION_INTERNAL_IDS = new Set(
   Object.keys(UNIFIED_VERIFICATION_SECTION_ID_TO_CODE).map(Number)
 );
 
+// VerificationSectionMaster identities are authoritative for applicability,
+// while the workspace uses stable internal review IDs. Keep the translation in
+// one place so the sidebar and Credit Manager review state cannot drift apart.
+const APPLICATION_SECTION_CODE_TO_INTERNAL_ID = Object.freeze({
+  VIEW_FORM: 1,
+  APPLICATION_DETAILS: 1,
+  KYC_DOCUMENTS: 2,
+  DOCUMENT_VERIFICATION: 2,
+  PROFILE_IMAGE: 2,
+  AADHAAR: 2,
+  PAN: 2,
+  PROPERTY_FI: 8,
+  OFFICE_FI: 9,
+  RESIDENCE_FI: 10,
+  LEGAL_OPINION: 11,
+  LEGAL_REPORT: 11,
+  TECHNICAL_VALUATION: 12,
+  TECHNICAL_REPORT: 12,
+  CIBIL_CHECK: 13,
+  CIBIL: 13,
+  PD_VERIFICATION: 14,
+  PERSONAL_DISCUSSION: 14,
+  RTR_COMMON_SHEET: 15,
+  RTR: 15,
+  ELIGIBILITY_ASSESSMENT: 16,
+  ELIGIBILITY: 16,
+  RECOMMENDATION_SHEET: 17,
+  RECOMMENDATION: 17,
+  ASSET_BASE: 20,
+  HEALTH_CHECK: 19,
+  BANKING: 22,
+  BANKING_ELIGIBILITY: 22,
+  DEVIATIONS: 21,
+});
+
+function normalizedSectionIdentity(value) {
+  return String(value || '').trim().toUpperCase().replace(/[\s-]+/g, '_');
+}
+
+export function resolveReviewSectionInternalId(section) {
+  if (!section) return null;
+  const code = normalizedSectionIdentity(
+    section.sectionCode
+    ?? section.SectionCode
+    ?? section.documentTypeCode
+    ?? section.DocumentTypeCode
+    ?? section.code
+    ?? section.Code
+  );
+  const name = normalizedSectionIdentity(
+    section.sectionName
+    ?? section.SectionName
+    ?? section.name
+    ?? section.Name
+  );
+
+  const direct = APPLICATION_SECTION_CODE_TO_INTERNAL_ID[code]
+    ?? APPLICATION_SECTION_CODE_TO_INTERNAL_ID[name];
+  if (direct) return direct;
+
+  if (code === 'FIELD_INVESTIGATION' || code === 'FI_FORM') {
+    if (name.includes('PROPERTY')) return 8;
+    if (name.includes('OFFICE')) return 9;
+    if (name.includes('RESIDENCE')) return 10;
+  }
+  if (code.includes('LEGAL') || name.includes('LEGAL')) return 11;
+  if (code.includes('TECHNICAL') || name.includes('TECHNICAL')) return 12;
+  if (code.includes('CIBIL') || name.includes('CIBIL')) return 13;
+  if (code.includes('HEALTH') || name.includes('HEALTH')) return 19;
+  if (code.includes('BANK') || name.includes('BANK')) return 22;
+  if (code.includes('DEVIATION') || name.includes('DEVIATION')) return 21;
+  if (code.includes('RECOMMEND') || name.includes('RECOMMEND')) return 17;
+  if (code.includes('ELIGIB') || name.includes('ELIGIB')) return 16;
+  if (code.includes('RTR') || name.includes('RTR')) return 15;
+  if (code.includes('ASSET') || name.includes('ASSET')) return 20;
+  if (code.includes('PD') || name.includes('PERSONAL DISCUSSION')) return 14;
+  if (code.includes('KYC') || code.includes('DOCUMENT') || name.includes('DOCUMENT')) return 2;
+
+  // FIELD_INVESTIGATION rows from older master versions have a stable ID but
+  // a generic code. Use the existing verified unified ID mapping only for this
+  // legacy shape; unknown identities remain unresolved instead of guessed.
+  const rawId = Number(section.verificationSectionId ?? section.VerificationSectionId ?? section.id ?? section.Id);
+  if (code === 'FIELD_INVESTIGATION' && UNIFIED_VERIFICATION_INTERNAL_IDS.has(rawId)) return rawId;
+  return null;
+}
+
 function isUnifiedVerificationSection(section) {
   if (!section) return false;
   const id = Number(section.verificationSectionId ?? section.VerificationSectionId ?? section.id ?? section.Id);
@@ -1204,19 +1290,24 @@ function getSectionDisplayStepNo(section) {
   return Number.isInteger(number) && number > 0 ? number : null;
 }
 
-function buildVisibleWorkflowSteps(sections, loaded = false) {
+export function buildVisibleWorkflowSteps(sections, loaded = false) {
   if (!loaded) return [];
   const applicableSections = (Array.isArray(sections) ? sections : [])
     .filter((section) => section && section.isActive !== false && section.IsActive !== false);
-  const allowedUnifiedSteps = getUnifiedVerificationSections(applicableSections);
-  const unifiedDisplayStepNo = getSectionDisplayStepNo(allowedUnifiedSteps[0]);
-  const allowedIds = new Set(applicableSections.map((section) => Number(section?.verificationSectionId)));
-  const sectionsById = new Map(
-    applicableSections.map((section) => [Number(section?.verificationSectionId), section])
+  const allowedUnifiedSteps = getUnifiedVerificationSections(applicableSections)
+    .filter((section) => Number.isInteger(resolveReviewSectionInternalId(section)));
+  const allowedIds = new Set(
+    applicableSections
+      .map((section) => resolveReviewSectionInternalId(section))
+      .filter((id) => Number.isInteger(id))
   );
 
-  return VERIFICATION_WORKFLOW_STEPS
+  const verificationSteps = VERIFICATION_WORKFLOW_STEPS
     .filter((step) => {
+      // Final Action is a workflow action, not a VerificationSectionMaster
+      // section. It is appended below after the authoritative verification
+      // sections have been filtered.
+      if (step.id === FINAL_ACTION_STEP_ID) return false;
       // All supported Step 3 children are represented by the unified selector.
       // Their internal IDs remain available to the selector and readiness logic.
       if (isUnifiedVerificationInternalStepId(step.id) && step.id !== 8) return false;
@@ -1224,14 +1315,27 @@ function buildVisibleWorkflowSteps(sections, loaded = false) {
       if (step.id === 8) return allowedUnifiedSteps.length > 0;
       return allowedIds.has(step.id);
     })
-    .map((step) => {
-      if (step.id === 8) return { ...step, apiDisplayStepNo: unifiedDisplayStepNo };
-      const meta = sectionsById.get(step.id);
-      const displayStepNo = getSectionDisplayStepNo(meta);
-      return displayStepNo !== null
-        ? { ...step, apiDisplayStepNo: displayStepNo }
-        : step;
-    });
+    .map((step, index) => ({
+      ...step,
+      // Master display numbers describe the unfiltered master sequence. The
+      // composed workflow must use the actual visible sequence after
+      // applicability filtering and unified grouping.
+      visibleNum: String(index + 1).padStart(2, '0'),
+      apiDisplayStepNo: index + 1,
+      ...(step.id === 8 ? { reviewSectionIds: allowedUnifiedSteps.map((section) => section.id) } : {}),
+    }));
+
+  const finalAction = VERIFICATION_WORKFLOW_STEPS.find((step) => step.id === FINAL_ACTION_STEP_ID);
+  return finalAction
+    ? [
+      ...verificationSteps,
+      {
+        ...finalAction,
+        visibleNum: String(verificationSteps.length + 1).padStart(2, '0'),
+        apiDisplayStepNo: verificationSteps.length + 1,
+      },
+    ]
+    : verificationSteps;
 }
 
 function normalizeWorkflowActionKey(value) {
@@ -2517,9 +2621,8 @@ export default function CustomerVerification({
   const applicableSectionsById = useMemo(() => {
     const map = new Map();
     applicableSectionsState.sections.forEach((s) => {
-      if (s?.verificationSectionId !== undefined && s?.verificationSectionId !== null) {
-        map.set(Number(s.verificationSectionId), s);
-      }
+      const internalId = resolveReviewSectionInternalId(s);
+      if (Number.isInteger(internalId)) map.set(internalId, s);
     });
     return map;
   }, [applicableSectionsState.sections]);
@@ -2528,14 +2631,15 @@ export default function CustomerVerification({
     if (applicableSectionsState.status === 'LOADED') {
       return getUnifiedVerificationSections(applicableSectionsState.sections)
         .map((s) => ({
-          id: Number(s.verificationSectionId),
+          id: resolveReviewSectionInternalId(s),
           label: s.sectionName || s.sectionCode || `Section ${s.verificationSectionId}`,
           sectionCode: s.sectionCode,
           sectionType: s.sectionType,
           documentTypeCode: s.documentTypeCode || null,
           isMandatory: Boolean(s.isMandatory),
           displayStepNo: getSectionDisplayStepNo(s),
-        }));
+        }))
+        .filter((section) => Number.isInteger(section.id));
     }
     // Applicability is unresolved or failed: do not expose or authorize a
     // guessed verification section set.

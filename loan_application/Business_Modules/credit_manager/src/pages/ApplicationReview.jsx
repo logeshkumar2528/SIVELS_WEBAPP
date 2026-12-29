@@ -74,8 +74,6 @@ import { getApplicationNo, parseDate } from '../utils/formatters';
 import { extractApiErrorMessage } from '../../../../Core/src/utils/apiErrorHandler';
 import { extractWorkflowStatus } from '../../../../Core/src/utils/applicationWorkflowStatus';
 
-const FINAL_ACTION_STEP = '13';
-
 function normalizeIdentityPart(value) {
   const text = String(value ?? '').trim();
   if (!text) return null;
@@ -669,7 +667,8 @@ export default function ApplicationReview() {
   const [decisionLock, setDecisionLock] = useState(false);
   const [synchronizationWarning, setSynchronizationWarning] = useState('');
   const [loanClassification, setLoanClassification] = useState(null);
-  const [applicableFieldSectionIds, setApplicableFieldSectionIds] = useState([]);
+  const [applicableReviewSections, setApplicableReviewSections] = useState([]);
+  const [applicabilityResolved, setApplicabilityResolved] = useState(false);
   const isUnsecured =
     loanClassification?.status === 'RESOLVED' && loanClassification?.typeCode === 'UNSEC';
 
@@ -678,28 +677,29 @@ export default function ApplicationReview() {
   }, []);
 
   const handleApplicabilityChange = useCallback((applicability) => {
-    if (applicability?.state !== 'resolved') {
-      setApplicableFieldSectionIds([]);
-      return;
-    }
-    setApplicableFieldSectionIds(
-      (Array.isArray(applicability.sections) ? applicability.sections : [])
-        .filter((section) => Number(section?.stepNo) === 3
-          && String(section?.sectionType || '').toUpperCase() === 'FI_FORM')
-        .map((section) => Number(section?.verificationSectionId))
-        .filter((id) => Number.isInteger(id)),
-    );
+    const resolved = applicability?.state === 'resolved';
+    const sections = resolved && Array.isArray(applicability.sections)
+      ? applicability.sections
+      : [];
+    setApplicabilityResolved(resolved && sections.length > 0);
+    setApplicableReviewSections(sections);
   }, []);
 
   useEffect(() => {
     setLoanClassification(null);
-    setApplicableFieldSectionIds([]);
     setConfirmedWorkflow(null);
     setDecisionLock(false);
     setSynchronizationWarning('');
-  }, [customerId]);
+    setApplicableReviewSections([]);
+    setApplicabilityResolved(false);
+  }, [customerId, selectedApplicationProductDetailsId]);
 
-  const review = useReviewSections(customerId, isUnsecured, applicableFieldSectionIds);
+  const review = useReviewSections(
+    customerId,
+    isUnsecured,
+    applicableReviewSections,
+    applicabilityResolved,
+  );
   const { flags: pendingFlags, setFlags: setPendingFlags, addFlag } = review;
 
   const { verificationData } = useVerificationWorkspace(
@@ -912,19 +912,25 @@ export default function ApplicationReview() {
     return returnItems.filter((item) => String(item.decisionId) === String(latestReturn.id));
   }, [latestReturn, returnItems]);
   const openReturnItemCount = latestReturnItems.filter((item) => item.itemStatus === RETURN_ITEM_STATUS.OPEN).length;
+  const applicableReviewIds = useMemo(
+    () => new Set(review.applicableSections.map((section) => Number(section.id))),
+    [review.applicableSections]
+  );
   const awaitingReviewSections = useMemo(
-    () => getAttentionSections(returnItems, 'CreditManager'),
-    [returnItems]
+    () => getAttentionSections(returnItems, 'CreditManager')
+      .filter((section) => applicableReviewIds.has(Number(section.stepId))),
+    [returnItems, applicableReviewIds]
   );
   const awaitingReviewBySection = useMemo(() => {
     const counts = {};
     returnItems.forEach((item) => {
       if (item.itemStatus !== RETURN_ITEM_STATUS.RESUBMITTED) return;
       const sectionId = resolveReviewSectionId(getReturnItemStep(item).stepId);
+      if (!applicableReviewIds.has(Number(sectionId))) return;
       counts[sectionId] = (counts[sectionId] || 0) + 1;
     });
     return counts;
-  }, [returnItems]);
+  }, [returnItems, applicableReviewIds]);
   const isResubmitted = isPending && latestDecision?.decision === CREDIT_DECISION.RETURNED;
   const canWork = !decisionLock && decisionEligibility.canWork;
 
@@ -1008,8 +1014,6 @@ export default function ApplicationReview() {
     next.set('step', String(Number(visibleStep)));
     setSearchParams(next);
   };
-  const goToFinalAction = () => goToStep(FINAL_ACTION_STEP);
-
   const sectionReview = {
     canEdit: canWork,
     getStatus: review.getStatus,
@@ -1226,7 +1230,7 @@ export default function ApplicationReview() {
             canStartReview={canStartReview}
             startingReview={startingReview}
             onStartReview={handleStartReview}
-            applicabilityResolved={loanClassification?.status === 'RESOLVED'}
+            applicabilityResolved={applicabilityResolved && review.totalSections > 0}
             canWork={canWork}
           />
         }
