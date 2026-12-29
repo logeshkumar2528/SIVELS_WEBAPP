@@ -1066,6 +1066,19 @@ export const backOfficeService = {
   },
 
   /**
+   * End the authenticated user's unused Normal Income desktop session.
+   * The backend remains authoritative: a 409 means Excel still holds the
+   * workbook lock and a 403 means another Back Office user owns the session.
+   */
+  endEligibilityNormalIncomeDesktopSession: async (applicationProductDetailsId, agentCustomerId, backOfficeId) => {
+    const response = await axiosInstance.post(
+      BACK_OFFICE_ENDPOINTS.ELIGIBILITY_NORMAL_INCOME_DESKTOP_SESSION_END(applicationProductDetailsId, agentCustomerId),
+      { backOfficeId: backOfficeId != null ? Number(backOfficeId) : null }
+    );
+    return unwrapResponse(response);
+  },
+
+  /**
    * Check the current save status and version of the customer workbook.
    * @param {string|number} applicationProductDetailsId
    * @param {string|number} agentCustomerId

@@ -8,7 +8,7 @@ import { User, Users, Phone, MapPin } from 'lucide-react';
 import iconMap from '../../config/iconMap';
 import Button from '../../components/Button/Button';
 import Select from '../../components/Select/Select';
-import { ROUTES } from '../../config/routeConfig';
+import { ROUTES, buildApplicationRoute } from '../../config/routeConfig';
 import { APPLICATION_WIZARD_STEPS } from '../../config/applicationWizard';
 import {
   useApplicationDraftStore,
@@ -322,6 +322,29 @@ export default function ReferenceDetails() {
     saveApplication(appId, buildSectionUpdate(appData, 'references', nextForm));
   };
 
+  const navigateAfterReferences = (nextStep) => {
+    const mode = isViewMode ? 'view' : '';
+    const flow = 'wizard';
+    if (nextStep?.id !== 'schedule-charges') {
+      navigate(wizard.buildStepPath(nextStep, { mode, flow }));
+      return;
+    }
+
+    const referencesRoute = wizard.buildStepPath(
+      { id: 'references', route: ROUTES.REFERENCES },
+      { mode, flow },
+    );
+    const chargesRoute = wizard.buildStepPath(nextStep, { mode, flow });
+    navigate(buildApplicationRoute(ROUTES.APPLICATION_PDF_VIEW, appId, productId, { mode, flow }), {
+      state: {
+        reviewMode: true,
+        returnTo: referencesRoute,
+        returnLabel: 'Back to Reference Details',
+        closeTo: chargesRoute,
+      },
+    });
+  };
+
   const updateReference = (scope, field, value) => {
     persist({
       ...form,
@@ -350,7 +373,7 @@ export default function ReferenceDetails() {
       return;
     }
     if (isViewMode) {
-      const nextPath = wizard.buildStepPath(nextStep, { mode: 'view' });
+      const nextPath = wizard.buildStepPath(nextStep, { mode: 'view', flow: 'wizard' });
       if (!nextPath) {
         setErrorPopup({
           title: 'Unable to continue',
@@ -359,7 +382,7 @@ export default function ReferenceDetails() {
         });
         return;
       }
-      navigate(nextPath);
+      navigateAfterReferences(nextStep);
       return;
     }
     if (saveInFlightRef.current) return;
@@ -588,7 +611,7 @@ export default function ReferenceDetails() {
       });
       return;
     }
-    const nextPath = wizard.buildStepPath(savedNextStep);
+    const nextPath = wizard.buildStepPath(savedNextStep, { flow: 'wizard' });
     if (!nextPath) {
       setErrorPopup({
         title: 'Unable to continue',
@@ -597,7 +620,7 @@ export default function ReferenceDetails() {
       });
       return;
     }
-    navigate(nextPath);
+    navigateAfterReferences(savedNextStep);
   };
 
   const handleBack = () => {

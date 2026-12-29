@@ -115,6 +115,10 @@ export default function FieldVerification() {
   const controlsReadOnly = isReadOnly || isLoadingApplication || Boolean(applicationError) || fieldVerificationLoadFailed;
   const continueBlocked = isLoadingApplication || Boolean(applicationError) || fieldVerificationLoading || fieldVerificationLoadFailed;
   const ArrowLeftIcon = iconMap['ArrowLeft'];
+  const previousWizardStep = isIntegratedWizard ? wizard.getPreviousStep('field-verification') : null;
+  const previousWizardStepLabel = previousWizardStep?.id === 'references'
+    ? 'Reference Details'
+    : (previousWizardStep?.label || 'Previous Step');
 
   const handleFinish = () => {
     if (requiresApplicationSelection || isReadOnly) return;
@@ -143,6 +147,7 @@ export default function FieldVerification() {
     }), {
       state: {
         returnTo: fieldRoute,
+        returnLabel: 'Back to Field Verification',
         closeTo: wizard.buildStepPath(nextStep, { mode: isViewMode ? 'view' : '', flow: 'wizard' }),
         reviewMode: true,
       },
@@ -189,7 +194,7 @@ export default function FieldVerification() {
       activeStep={isIntegratedWizard ? 9 : 1}
       showStepBadge={isIntegratedWizard}
       title={isIntegratedWizard ? 'Step 9: Field Verification' : 'Field Verification'}
-      backLabel={isIntegratedWizard ? 'Back to Collateral' : 'Back to Dashboard'}
+      backLabel={isIntegratedWizard ? `Back to ${previousWizardStepLabel}` : 'Back to Dashboard'}
       continueLabel={isIntegratedWizard ? 'Continue to PDF' : 'Finish Verification'}
       onBack={handleBack}
       onContinue={continueBlocked || (!isIntegratedWizard && controlsReadOnly) || (isIntegratedWizard && isReadOnly && !isViewMode)
@@ -206,7 +211,7 @@ export default function FieldVerification() {
           icon={ArrowLeftIcon ? <ArrowLeftIcon size={14} /> : null}
           onClick={handleBack}
         >
-          {isIntegratedWizard ? 'Back to Collateral' : 'Back to Dashboard'}
+          {isIntegratedWizard ? `Back to ${previousWizardStepLabel}` : 'Back to Dashboard'}
         </Button>
       }
     >

@@ -84,11 +84,13 @@ function sameIdentity(left, right) {
     && String(left) === String(right);
 }
 
-function rowBelongsToApplication(row, customerIdentity, productId) {
+function rowBelongsToApplication(row, customerIdentity, productId, { requireCustomer = false, requireProduct = false } = {}) {
   const rowCustomer = getValue(row, 'agentCustomerId', 'AgentCustomerId', 'customerId', 'CustomerId');
   const rowProduct = getValue(row, 'applicationProductDetailsId', 'ApplicationProductDetailsId');
+  if (requireCustomer && (rowCustomer === undefined || rowCustomer === null || rowCustomer === '')) return false;
   if (rowCustomer !== undefined && rowCustomer !== null && rowCustomer !== ''
     && !sameIdentity(rowCustomer, customerIdentity)) return false;
+  if (requireProduct && (rowProduct === undefined || rowProduct === null || rowProduct === '')) return false;
   if (rowProduct !== undefined && rowProduct !== null && rowProduct !== ''
     && productId && !sameIdentity(rowProduct, productId)) return false;
   return true;
@@ -196,7 +198,10 @@ export function mapApplicationFullDetails(response, extraDocs = [], identityOpti
     : kycList;
   const applicationKycRows = configuredKycRows
     .filter(isActiveRecord)
-    .filter((row) => rowBelongsToApplication(row, customerIdentity, selectedProductId));
+    .filter((row) => rowBelongsToApplication(row, customerIdentity, selectedProductId, {
+      requireCustomer: Boolean(customerIdentity),
+      requireProduct: Boolean(selectedProductId),
+    }));
   const kycRowsBySequence = new Map();
   applicationKycRows.forEach((row) => {
     const sequence = normalizedSequence(row);
@@ -293,6 +298,7 @@ export function mapApplicationFullDetails(response, extraDocs = [], identityOpti
         name: personName(personalRecord),
         type: getValue(personalRecord, 'applicantTypeName', 'ApplicantTypeName') || 'Co-Applicant',
         pan,
+        kycRecord,
         personalRecord,
         addressRecord: addressPair.correspondence,
         registeredAddressRecord: addressPair.registered,

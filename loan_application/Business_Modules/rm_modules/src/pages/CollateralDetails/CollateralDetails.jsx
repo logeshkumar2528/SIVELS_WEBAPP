@@ -456,6 +456,29 @@ export default function CollateralDetails() {
 
   const appData = useMemo(() => getApplication(appId), [applications, getApplication, appId]);
   const ArrowLeftIcon = iconMap['ArrowLeft'];
+
+  const navigateAfterCollateral = (nextStep) => {
+    const mode = isViewMode ? 'view' : '';
+    const flow = 'wizard';
+    if (nextStep?.id !== 'schedule-charges') {
+      navigate(wizard.buildStepPath(nextStep, { mode, flow }));
+      return;
+    }
+
+    const collateralRoute = wizard.buildStepPath(
+      { id: 'collateral', route: ROUTES.COLLATERAL },
+      { mode, flow },
+    );
+    const chargesRoute = wizard.buildStepPath(nextStep, { mode, flow });
+    navigate(buildApplicationRoute(ROUTES.APPLICATION_PDF_VIEW, appId, applicationProductDetailsId, { mode, flow }), {
+      state: {
+        reviewMode: true,
+        returnTo: collateralRoute,
+        returnLabel: 'Back to Collateral',
+        closeTo: chargesRoute,
+      },
+    });
+  };
   const InfoIcon = iconMap['Info'];
   const applicationEditState = useApplicationEditState(
     appId,
@@ -504,7 +527,7 @@ export default function CollateralDetails() {
     if (isViewMode) {
       const nextStep = wizard.getNextStep('collateral');
       if (!nextStep) return;
-      navigate(wizard.buildStepPath(nextStep, { mode: 'view', flow: 'wizard' }));
+      navigateAfterCollateral(nextStep);
       return;
     }
     const nextStep = wizard.getNextStep('collateral');
@@ -675,11 +698,7 @@ export default function CollateralDetails() {
 
     const currentAppData = getApplication(appId) || appData;
     saveApplication(appId, buildSectionUpdate(currentAppData, 'collateral', form));
-    navigate(wizard.buildStepPath(nextStep, { flow: 'wizard' }), {
-      state: {
-        returnTo: wizard.buildStepPath({ id: 'collateral', route: ROUTES.COLLATERAL }, { flow: 'wizard' }),
-      },
-    });
+    navigateAfterCollateral(nextStep);
   };
 
   const handleBack = () => {

@@ -3086,126 +3086,91 @@ export default function CustomerVerification({
   const applicantKycRecord = mainApplicantKyc.row;
   const applicantKycId = mainApplicantKyc.id;
 
-  // Dynamic Co-Applicants extraction (supports 0, 1, 2, 3+ co-applicants based on configured count or deduced sequence records)
+  // Use the mapper's KYC-linked, product-scoped applicant identities. Do not
+  // reconstruct co-applicants from customer-wide personal, address, employment
+  // or banking collections, and never manufacture identities from array indexes
+  // or configured counts.
   const coApplicants = useMemo(() => {
-    const coPersonalList = resolvedPersonalList.slice(1);
-    const coKycList = resolvedKycList.slice(1);
+    const targetCustomerId = String(
+      verificationData?.customerId
+        || verificationData?.agentCustomerId
+        || verificationData?.customer?.agentCustomerId
+        || verificationData?.customer?.AgentCustomerId
+        || customerId
+        || '',
+    ).trim();
+    const targetProductId = String(verificationData?.applicationProductDetailsId || '').trim();
+    if (!targetCustomerId || !targetProductId || !Array.isArray(verificationData?.coApplicants)) return [];
 
-    // 1. Authoritative configured co-applicant count from Application / Product Details
-    const rawConfiguredCount =
-      verificationData?.applicationDetails?.coApplicantCount ??
-      verificationData?.application?.noOfCoApplicants ??
-      verificationData?.raw?.productDetails?.[0]?.noOfCoApplicants ??
-      verificationData?.raw?.productDetails?.noOfCoApplicants ??
-      verificationData?.raw?.ProductDetails?.[0]?.NoOfCoApplicants ??
-      verificationData?.raw?.ProductDetails?.NoOfCoApplicants ??
-      null;
+    const candidates = verificationData.coApplicants.map((candidate) => {
+      const kyc = candidate?.kycRecord || null;
+      const personal = candidate?.personalRecord || null;
+      const sequence = Number(candidate?.sequence ?? kyc?.applicantSequence ?? kyc?.ApplicantSequence);
+      const candidateCustomerId = kyc?.agentCustomerId ?? kyc?.AgentCustomerId
+        ?? personal?.agentCustomerId ?? personal?.AgentCustomerId;
+      const candidateProductId = kyc?.applicationProductDetailsId ?? kyc?.ApplicationProductDetailsId
+        ?? personal?.applicationProductDetailsId ?? personal?.ApplicationProductDetailsId;
+      const guarantorId = kyc?.guarantorId ?? kyc?.GuarantorId ?? personal?.guarantorId ?? personal?.GuarantorId;
+      const identityId = kyc?.applicationKYCDocumentId
+        ?? kyc?.ApplicationKYCDocumentId
+        ?? kyc?.kycDocumentId
+        ?? kyc?.KycDocumentId
+        ?? personal?.applicationPersonalInformationId
+        ?? personal?.ApplicationPersonalInformationId;
+      return {
+        candidate,
+        kyc,
+        personal,
+        sequence,
+        candidateCustomerId,
+        candidateProductId,
+        guarantorId,
+        identityId,
+      };
+    }).filter((entry) => (
+      entry.kyc
+      && entry.personal
+      && entry.kyc.isActive !== false
+      && entry.kyc.IsActive !== false
+      && entry.personal.isActive !== false
+      && entry.personal.IsActive !== false
+      && Number.isInteger(entry.sequence)
+      && entry.sequence > 0
+      && String(entry.candidateCustomerId ?? '').trim() === targetCustomerId
+      && String(entry.candidateProductId ?? '').trim() === targetProductId
+      && (entry.guarantorId === undefined || entry.guarantorId === null || entry.guarantorId === '')
+      && !isApplicantDocumentTuple(entry.kyc)
+    ));
 
-    const parsedConfiguredCount =
-      rawConfiguredCount !== null && rawConfiguredCount !== undefined && rawConfiguredCount !== ''
-        ? parseInt(rawConfiguredCount, 10)
-        : null;
+    const sequenceKeys = new Map();
+    candidates.forEach((entry) => {
+      const key = String(entry.sequence);
+      const identities = sequenceKeys.get(key) || new Set();
+      identities.add(String(entry.identityId ?? ''));
+      sequenceKeys.set(key, identities);
+    });
 
-    let count = 0;
-
-    if (parsedConfiguredCount !== null && !isNaN(parsedConfiguredCount) && parsedConfiguredCount > 0) {
-      // Use explicit configured count when valid and positive
-      count = parsedConfiguredCount;
-    } else {
-      // 2. Otherwise derive actual Co-Applicant presence from existing sequence-bearing records
-      const coAppSequences = new Set();
-
-      // Scan resolved KYC records (excluding non-applicant document tuples & inactive rows)
-      (resolvedKycList || []).forEach((k) => {
-        if (!k || k.isActive === false || k.IsActive === false || isApplicantDocumentTuple(k)) return;
-        const rawSeq = k.applicantSequence ?? k.ApplicantSequence;
-        if (rawSeq !== undefined && rawSeq !== null && !isNaN(Number(rawSeq))) {
-          const seq = Number(rawSeq);
-          if (Number.isInteger(seq) && seq > 0) {
-            coAppSequences.add(seq);
-          }
-        }
-      });
-
-      // Scan resolved Personal Information records
-      (resolvedPersonalList || []).forEach((p, idx) => {
-        if (!p || p.isActive === false || p.IsActive === false) return;
-        const rawSeq = p.applicantSequence ?? p.ApplicantSequence;
-        if (rawSeq !== undefined && rawSeq !== null && !isNaN(Number(rawSeq))) {
-          const seq = Number(rawSeq);
-          if (Number.isInteger(seq) && seq > 0) {
-            coAppSequences.add(seq);
-          }
-        } else if (idx > 0) {
-          // Positional contract for personal records where index 0 is Primary Applicant
-          coAppSequences.add(idx);
-        }
-      });
-
-      // Scan other existing raw sections for sequence properties (address, employment, banking)
-      ['addressDetails', 'employmentIncome', 'bankExistingLoans'].forEach((sectionKey) => {
-        const sectionData = verificationData?.raw?.[sectionKey] || verificationData?.[sectionKey]?.raw;
-        const arr = Array.isArray(sectionData) ? sectionData : (sectionData ? [sectionData] : []);
-        arr.forEach((item) => {
-          if (!item || item.isActive === false || item.IsActive === false) return;
-          const rawSeq = item.applicantSequence ?? item.ApplicantSequence;
-          if (rawSeq !== undefined && rawSeq !== null && !isNaN(Number(rawSeq))) {
-            const seq = Number(rawSeq);
-            if (Number.isInteger(seq) && seq > 0) {
-              coAppSequences.add(seq);
-            }
-          }
-        });
-      });
-
-      count = coAppSequences.size > 0 ? Math.max(...coAppSequences) : 0;
-    }
-
-    const result = [];
-    for (let i = 0; i < count; i++) {
-      const pers = coPersonalList[i] || {};
-      const targetSeq = i + 1;
-      const kyc =
-        (resolvedKycList || []).find(
-          (k) =>
-            k &&
-            k.isActive !== false &&
-            k.IsActive !== false &&
-            !isApplicantDocumentTuple(k) &&
-            Number(k.applicantSequence ?? k.ApplicantSequence) === targetSeq
-        ) ||
-        coKycList[i] ||
-        {};
-      const nameParts = [pers.firstName, pers.middleName, pers.lastName].filter(Boolean).join(' ');
-      const name = nameParts || pers.fullName || pers.customerName || `Co-Applicant ${i + 1}`;
-      const pan = kyc.panCardNo || pers.panCardNo || pers.pan || '';
-      const aadhaarLast4 = String(kyc.aadhaarLastFourDigits || pers.aadhaarLastFourDigits || '').slice(-4);
-      const aadhaarDisplay = aadhaarLast4
-        ? `XXXX-XXXX-${aadhaarLast4}`
-        : (pers.aadhaarNumber ? String(pers.aadhaarNumber) : (kyc.aadhaarNumber ? String(kyc.aadhaarNumber) : '—'));
-      const kycDocumentId =
-        kyc.applicationKYCDocumentId ||
-        kyc.ApplicationKYCDocumentId ||
-        kyc.kycDocumentId ||
-        kyc.id ||
-        null;
-
-      result.push({
-        index: i,
-        number: i + 1,
-        sequence: targetSeq,
-        name,
-        pan,
-        aadhaarLast4,
-        aadhaarDisplay,
-        kycDocumentId,
-        kycRecord: kyc,
-        kyc: kyc,
-        personalRecord: pers,
-      });
-    }
-    return result;
-  }, [verificationData, resolvedPersonalList, resolvedKycList]);
+    const seenIdentities = new Set();
+    return candidates
+      .filter((entry) => (sequenceKeys.get(String(entry.sequence))?.size || 0) === 1)
+      .sort((left, right) => left.sequence - right.sequence)
+      .map((entry, index) => {
+        const candidate = entry.candidate;
+        const identityKey = String(entry.identityId ?? `${entry.sequence}`);
+        if (seenIdentities.has(identityKey)) return null;
+        seenIdentities.add(identityKey);
+        return {
+          ...candidate,
+          index,
+          number: index + 1,
+          sequence: entry.sequence,
+          kycRecord: entry.kyc,
+          kyc: entry.kyc,
+          personalRecord: entry.personal,
+        };
+      })
+      .filter(Boolean);
+  }, [customerId, verificationData]);
 
   // Generic KYC binary file loader helper
   const fetchKycDocBlob = useCallback(async (kycId, route, defaultName, documentPath = '') => {
@@ -3789,6 +3754,8 @@ export default function CustomerVerification({
   const [lipCurrentRecord, setLipCurrentRecord] = useState(null);
   const [bankingEligibilityRecord, setBankingEligibilityRecord] = useState(null);
   const [selectedApplicantSequence, setSelectedApplicantSequence] = useState(0);
+  const verifiedApplicantSequencesRef = useRef(new Set([0]));
+  const applicantOperationContextRef = useRef('');
   const [methodsLoading, setMethodsLoading] = useState(false);
   const [methodsError, setMethodsError] = useState(null);
   const [foirMasterList, setFoirMasterList] = useState([]);
@@ -3812,6 +3779,10 @@ export default function CustomerVerification({
 
   const saveProposedLoan = async () => {
     if (isBackOffice && !isBackOfficeEditable) return;
+    if (!verifiedApplicantSequencesRef.current.has(Number(selectedApplicantSequence))) {
+      setProposedLoanBanner({ type: 'error', message: 'The selected applicant is not confirmed for this application.' });
+      return;
+    }
     const roi = Number(proposedLoan.manualROI);
     const tenure = Number(proposedLoan.manualTenureMonths);
     const amount = Number(proposedLoan.recommendedLoanAmount);
@@ -3883,7 +3854,7 @@ export default function CustomerVerification({
 
     (coApplicants || []).forEach((co, idx) => {
       list.push({
-        sequence: idx + 1,
+        sequence: co.sequence,
         label: `Co-Applicant ${idx + 1}`,
         name: co.name || `Co-Applicant ${idx + 1}`,
         isMain: false,
@@ -3903,10 +3874,20 @@ export default function CustomerVerification({
     coApplicants,
   ]);
 
+  verifiedApplicantSequencesRef.current = new Set(
+    allApplicants.map((app) => Number(app.sequence)).filter(Number.isInteger),
+  );
+  applicantOperationContextRef.current = `${customerId || ''}|${verificationData?.applicationProductDetailsId || ''}`;
+
+  useEffect(() => {
+    if (!verifiedApplicantSequencesRef.current.has(Number(selectedApplicantSequence))) {
+      setSelectedApplicantSequence(0);
+    }
+  }, [allApplicants, selectedApplicantSequence]);
+
   const selectedApplicant = useMemo(() => {
     return (
       allApplicants.find((a) => a.sequence === selectedApplicantSequence) ||
-      allApplicants[0] ||
       null
     );
   }, [allApplicants, selectedApplicantSequence]);
@@ -4225,6 +4206,7 @@ export default function CustomerVerification({
   // The RTR result must use the active proposed-loan record, not the older assessment EMI factor.
   useEffect(() => {
     if (activeStep !== 16 || !calculationAppProdId || calculationAppProdId <= 0) return;
+    if (!verifiedApplicantSequencesRef.current.has(Number(selectedApplicantSequence))) return;
     backOfficeService.getProposedLoan(calculationAppProdId, selectedApplicantSequence)
       .then((record) => setActiveProposedLoan(record || null))
       .catch(() => setActiveProposedLoan(null));
@@ -4380,11 +4362,17 @@ export default function CustomerVerification({
   // Hydrate salary records via GET /api/calculation/salary-income/{appProdId}/{applicantSequence}
   const fetchSalaryRecords = useCallback(async (appProdId, seq) => {
     if (!appProdId || isNaN(appProdId) || appProdId <= 0) return;
+    if (!verifiedApplicantSequencesRef.current.has(Number(seq))) {
+      setSalaryError('The selected applicant is not confirmed for this application.');
+      return;
+    }
+    const requestContext = applicantOperationContextRef.current;
     setSalaryLoading(true);
     setSalaryError(null);
     setSalarySaveBanner(null);
     try {
       const res = await backOfficeService.getSalaryIncomeBySeq(appProdId, seq);
+      if (requestContext !== applicantOperationContextRef.current) return;
       const records = Array.isArray(res) ? res : (res?.value ?? res?.data ?? []);
       const activeRecords = records.filter((r) => r.isActive !== false);
 
@@ -4785,11 +4773,17 @@ export default function CustomerVerification({
   // Hydrate other income records via GET /api/calculation/other-income/{appProdId}/{applicantSequence}
   const fetchOtherIncomeRecords = useCallback(async (appProdId, seq) => {
     if (!appProdId || isNaN(appProdId) || appProdId <= 0) return;
+    if (!verifiedApplicantSequencesRef.current.has(Number(seq))) {
+      setOtherIncomeError('The selected applicant is not confirmed for this application.');
+      return;
+    }
+    const requestContext = applicantOperationContextRef.current;
     setOtherIncomeLoading(true);
     setOtherIncomeError(null);
     setOtherIncomeSaveBanner(null);
     try {
       const res = await backOfficeService.getOtherIncomeBySeq(appProdId, seq);
+      if (requestContext !== applicantOperationContextRef.current) return;
       const records = Array.isArray(res) ? res : (res?.value ?? res?.data ?? []);
       const activeRecords = records.filter((r) => r.isActive !== false);
 
@@ -5250,10 +5244,16 @@ export default function CustomerVerification({
   // Fetch ABB accounts for current applicant sequence
   const fetchAbbAccounts = useCallback(async (appProdId, seq) => {
     if (!appProdId || isNaN(appProdId) || appProdId <= 0) return;
+    if (!verifiedApplicantSequencesRef.current.has(Number(seq))) {
+      setAbbAccountsError('The selected applicant is not confirmed for this application.');
+      return;
+    }
+    const requestContext = applicantOperationContextRef.current;
     setAbbAccountsLoading(true);
     setAbbAccountsError(null);
     try {
       const res = await backOfficeService.getAbbAccountsBySeq(appProdId, seq);
+      if (requestContext !== applicantOperationContextRef.current) return;
       const records = Array.isArray(res) ? res : (res?.value ?? res?.data ?? []);
       const activeRecords = records.filter((r) => r.isActive !== false);
       setAbbAccounts(activeRecords);
@@ -5756,10 +5756,16 @@ export default function CustomerVerification({
   const fetchRTRLoans = useCallback(
     async (appProdId, seq) => {
       if (!appProdId || isNaN(appProdId) || appProdId <= 0) return;
+      if (!verifiedApplicantSequencesRef.current.has(Number(seq))) {
+        setRtrLoansError('The selected applicant is not confirmed for this application.');
+        return;
+      }
+      const requestContext = applicantOperationContextRef.current;
       setRtrLoansLoading(true);
       setRtrLoansError(null);
       try {
         const res = await backOfficeService.getRTRLoansBySeq(appProdId, seq);
+        if (requestContext !== applicantOperationContextRef.current) return;
         const records = Array.isArray(res) ? res : (res?.value ?? res?.data ?? []);
         const activeRecords = records.filter((r) => r.isActive !== false);
         let obligationRecords = [];
@@ -5826,10 +5832,16 @@ export default function CustomerVerification({
   // Hydrate RTR assessments via GET /api/calculation/rtr/assessments/{applicationProductDetailsId}/{applicantSequence}
   const fetchRTRAssessments = useCallback(async (appProdId, seq) => {
     if (!appProdId || isNaN(appProdId) || appProdId <= 0) return;
+    if (!verifiedApplicantSequencesRef.current.has(Number(seq))) {
+      setRtrAssessmentsError('The selected applicant is not confirmed for this application.');
+      return;
+    }
+    const requestContext = applicantOperationContextRef.current;
     setRtrAssessmentsLoading(true);
     setRtrAssessmentsError(null);
     try {
       const res = await backOfficeService.getRTRAssessmentsBySeq(appProdId, seq);
+      if (requestContext !== applicantOperationContextRef.current) return;
       const records = Array.isArray(res) ? res : (res?.value ?? res?.data ?? []);
       setRtrAssessmentsList(records);
     } catch (err) {
@@ -6469,6 +6481,13 @@ export default function CustomerVerification({
 
   // Calculate Eligibility handler
   const handleCalculateEligibility = async () => {
+    if (!verifiedApplicantSequencesRef.current.has(Number(selectedApplicantSequence))) {
+      setCalcBanner({
+        type: 'error',
+        message: 'The selected applicant is not confirmed for this application.',
+      });
+      return;
+    }
     if (isBackOffice && !isBackOfficeEditable) {
       setCalcBanner({
         type: 'error',
@@ -8776,6 +8795,7 @@ export default function CustomerVerification({
   const [savedNormalIncomeRecord, setSavedNormalIncomeRecord] = useState(null);
   const [normalIncomeResultOpen, setNormalIncomeResultOpen] = useState(false);
   const [normalIncomeDownloading, setNormalIncomeDownloading] = useState(false);
+  const [endSessionModalOpen, setEndSessionModalOpen] = useState(false);
 
   const [excelDesktopState, setExcelDesktopState] = useState({
     active: false,
@@ -8786,13 +8806,22 @@ export default function CustomerVerification({
     version: 0,
     lockInfo: null,
     expiresAt: null,
+    sessionState: null,
+    workbookLocked: null,
+    canOpen: null,
+    canEndSession: false,
+    lastAccessAt: null,
+    sessionExpiresAt: null,
+    sessionStatusAvailable: false,
+    endingSession: false,
   });
   const desktopPollIntervalRef = useRef(null);
   const desktopPollInFlightRef = useRef(false);
   const desktopStartVersionRef = useRef(0);
   const desktopTrackedVersionRef = useRef(0);
-  const desktopExpiresAtRef = useRef(null);
   const desktopLastShownErrorRef = useRef('');
+  const desktopLaunchInFlightRef = useRef(false);
+  const desktopEndInFlightRef = useRef(false);
   const customerContextRef = useRef('');
 
   // Helper to extract clean error message from backend error responses (message / Message)
@@ -8829,10 +8858,17 @@ export default function CustomerVerification({
       version: 0,
       lockInfo: null,
       expiresAt: null,
+      sessionState: null,
+      workbookLocked: null,
+      canOpen: null,
+      canEndSession: false,
+      lastAccessAt: null,
+      sessionExpiresAt: null,
+      sessionStatusAvailable: false,
+      endingSession: false,
     });
     desktopStartVersionRef.current = 0;
     desktopTrackedVersionRef.current = 0;
-    desktopExpiresAtRef.current = null;
     desktopLastShownErrorRef.current = '';
   }, [resolvedAppProdId, resolvedTargetCustomerId]);
 
@@ -8932,16 +8968,6 @@ export default function CustomerVerification({
     if (desktopPollInFlightRef.current) return;
     if (document.hidden && !options.force) return;
 
-    if (desktopExpiresAtRef.current && Date.now() > desktopExpiresAtRef.current) {
-      stopDesktopPolling();
-      setExcelDesktopState((prev) => ({
-        ...prev,
-        status: 'expired',
-        message: 'Editing session has expired. Click Normal Income to start a new session.',
-      }));
-      return;
-    }
-
     const currentContext = `${resolvedAppProdId}_${resolvedTargetCustomerId}`;
     desktopPollInFlightRef.current = true;
 
@@ -8964,13 +8990,33 @@ export default function CustomerVerification({
       const currentVersion = Number(statusRes?.version || 0);
       const rawStatus = (statusRes?.status || statusRes?.saveStatus || '').toString();
       const statusKey = rawStatus.toLowerCase().replace(/[^a-z]/g, '');
+      const hasOwn = (key) => Object.prototype.hasOwnProperty.call(statusRes || {}, key);
+      const sessionContractAvailable = hasOwn('workbookLocked') && hasOwn('canOpen') && hasOwn('sessionState');
+      const sessionState = String(statusRes?.sessionState || '').trim();
+      const workbookLocked = typeof statusRes?.workbookLocked === 'boolean'
+        ? statusRes.workbookLocked
+        : null;
+      const sessionSnapshot = {
+        sessionState: sessionContractAvailable ? sessionState : null,
+        workbookLocked,
+        canOpen: sessionContractAvailable && statusRes?.canOpen === true,
+        canEndSession: sessionContractAvailable
+          && statusRes?.canEndSession === true
+          && workbookLocked === false,
+        lastAccessAt: statusRes?.lastAccessAt ?? null,
+        sessionExpiresAt: statusRes?.sessionExpiresAt ?? statusRes?.expiresAt ?? null,
+        expiresAt: statusRes?.sessionExpiresAt ?? statusRes?.expiresAt ?? null,
+        lockInfo: statusRes?.lock || null,
+        sessionStatusAvailable: sessionContractAvailable,
+      };
 
-      // Check for lock by another user
+      setExcelDesktopState((prev) => ({ ...prev, ...sessionSnapshot }));
+
+      // Prefer authoritative sessionState. HTTP 409 alone is not proof of
+      // another-user ownership.
       const isLockedByOther = Boolean(
-        statusRes?.isLockedByOther ||
-        statusKey === 'locked' ||
-        statusKey === 'beingeditedbyother' ||
-        (statusRes?.lock && statusRes?.lock?.lockedBy && String(statusRes.lock.lockedBy) !== String(actualBackOfficeId))
+        sessionState === 'OtherActive' ||
+        statusRes?.isLockedByOther === true
       );
 
       if (isLockedByOther) {
@@ -8983,22 +9029,30 @@ export default function CustomerVerification({
           message: `Being edited by ${lockerName}.`,
           error: `Workbook is currently being edited by ${lockerName}. Please wait until they finish or close Excel.`,
           lockInfo: statusRes?.lock || null,
+          ...sessionSnapshot,
         }));
         return;
       }
 
-      // Check session expiration from response
-      if (statusRes?.expiresAt) {
-        desktopExpiresAtRef.current = new Date(statusRes.expiresAt).getTime();
-        if (Date.now() > desktopExpiresAtRef.current) {
-          stopDesktopPolling();
-          setExcelDesktopState((prev) => ({
-            ...prev,
-            status: 'expired',
-            message: 'Editing session has expired. Click Normal Income to start a new session.',
-          }));
-          return;
-        }
+      if (sessionContractAvailable && sessionState === 'Expired') {
+        setExcelDesktopState((prev) => ({
+          ...prev,
+          active: true,
+          status: 'expired',
+          message: 'Editing session has expired. Click Normal Income to start a new session.',
+          error: null,
+          ...sessionSnapshot,
+        }));
+        return;
+      }
+
+      if (!sessionContractAvailable) {
+        setExcelDesktopState((prev) => ({
+          ...prev,
+          active: true,
+          error: 'Desktop session permissions are unavailable. Refresh after the updated session API is deployed.',
+          ...sessionSnapshot,
+        }));
       }
 
       // 1. Failed: Backend error even without version increase
@@ -9013,7 +9067,9 @@ export default function CustomerVerification({
           status: 'failed',
           version: currentVersion,
           message: 'Save failed.',
-          error: errorMsg,
+          error: sessionContractAvailable
+            ? errorMsg
+            : 'Desktop session permissions are unavailable. Refresh after the updated session API is deployed.',
         }));
         return;
       }
@@ -9039,7 +9095,9 @@ export default function CustomerVerification({
           savedAt: savedTimestamp,
           version: currentVersion,
           message: `Saved with errors at ${new Date(savedTimestamp).toLocaleTimeString('en-IN')}`,
-          error: errorMsg,
+          error: sessionContractAvailable
+            ? errorMsg
+            : 'Desktop session permissions are unavailable. Refresh after the updated session API is deployed.',
         }));
         return;
       }
@@ -9062,7 +9120,9 @@ export default function CustomerVerification({
           savedAt: savedTimestamp,
           version: currentVersion,
           message: `Saved at ${new Date(savedTimestamp).toLocaleTimeString('en-IN')}`,
-          error: null,
+          error: sessionContractAvailable
+            ? null
+            : 'Desktop session permissions are unavailable. Refresh after the updated session API is deployed.',
         }));
         return;
       }
@@ -9079,7 +9139,9 @@ export default function CustomerVerification({
           status: 'waiting_for_save',
           version: currentVersion,
           message: 'Waiting for save... Edit in Excel Desktop and press Ctrl+S.',
-          error: null,
+          error: sessionContractAvailable
+            ? null
+            : 'Desktop session permissions are unavailable. Refresh after the updated session API is deployed.',
         };
       });
     } catch (err) {
@@ -9102,6 +9164,8 @@ export default function CustomerVerification({
   const launchNormalIncomeExcelDesktop = useCallback(async () => {
     if (isBackOffice && !isBackOfficeEditable) return;
     if (!resolvedAppProdId || !resolvedTargetCustomerId) return;
+    if (desktopLaunchInFlightRef.current) return;
+    desktopLaunchInFlightRef.current = true;
     const currentContext = `${resolvedAppProdId}_${resolvedTargetCustomerId}`;
 
     setSelectedMethodCode('NORMAL_INCOME');
@@ -9118,24 +9182,84 @@ export default function CustomerVerification({
       version: 0,
       lockInfo: null,
       expiresAt: null,
+      sessionState: null,
+      workbookLocked: null,
+      canOpen: null,
+      canEndSession: false,
+      lastAccessAt: null,
+      sessionExpiresAt: null,
+      sessionStatusAvailable: false,
+      endingSession: false,
     });
     desktopLastShownErrorRef.current = '';
 
     try {
       const actualBackOfficeId = getAuthenticatedBackOfficeId();
 
-      // Check current save status first to baseline initial version
-      let initialVersion = 0;
-      try {
-        const initialStatusRes = await backOfficeService.getEligibilityNormalIncomeSaveStatus(
-          resolvedAppProdId,
-          resolvedTargetCustomerId,
-          actualBackOfficeId
-        );
-        initialVersion = Number(initialStatusRes?.version || 0);
-      } catch (err) {
-        console.warn('[Excel Desktop] Could not fetch initial version:', err?.message || err);
+      if (!actualBackOfficeId) {
+        throw new Error('Unable to identify the authenticated Back Office user. Please sign in again.');
       }
+
+      // Fresh status is authoritative for both permission and workbook lock.
+      const initialStatusRes = await backOfficeService.getEligibilityNormalIncomeSaveStatus(
+        resolvedAppProdId,
+        resolvedTargetCustomerId,
+        actualBackOfficeId
+      );
+      const hasOwn = (key) => Object.prototype.hasOwnProperty.call(initialStatusRes || {}, key);
+      const sessionContractAvailable = hasOwn('workbookLocked') && hasOwn('canOpen') && hasOwn('sessionState');
+      const sessionState = String(initialStatusRes?.sessionState || '').trim();
+      const workbookLocked = typeof initialStatusRes?.workbookLocked === 'boolean'
+        ? initialStatusRes.workbookLocked
+        : null;
+      const canOpen = sessionContractAvailable && initialStatusRes?.canOpen === true;
+      const sessionSnapshot = {
+        sessionState: sessionContractAvailable ? sessionState : null,
+        workbookLocked,
+        canOpen,
+        canEndSession: sessionContractAvailable
+          && initialStatusRes?.canEndSession === true
+          && workbookLocked === false,
+        lastAccessAt: initialStatusRes?.lastAccessAt ?? null,
+        sessionExpiresAt: initialStatusRes?.sessionExpiresAt ?? initialStatusRes?.expiresAt ?? null,
+        expiresAt: initialStatusRes?.sessionExpiresAt ?? initialStatusRes?.expiresAt ?? null,
+        lockInfo: initialStatusRes?.lock || null,
+        sessionStatusAvailable: sessionContractAvailable,
+      };
+      setExcelDesktopState((prev) => ({ ...prev, ...sessionSnapshot }));
+
+      if (!sessionContractAvailable) {
+        setExcelDesktopState((prev) => ({
+          ...prev,
+          status: 'error',
+          message: 'Desktop session status unavailable.',
+          error: 'Desktop session permissions are unavailable. Refresh after the updated session API is deployed.',
+          ...sessionSnapshot,
+        }));
+        return;
+      }
+      if (sessionState === 'OtherActive') {
+        setExcelDesktopState((prev) => ({
+          ...prev,
+          status: 'locked',
+          message: 'Being edited by another user.',
+          error: 'This workbook is currently being edited by another user. Refresh to see the authoritative lock owner.',
+          ...sessionSnapshot,
+        }));
+        return;
+      }
+      if (!canOpen) {
+        setExcelDesktopState((prev) => ({
+          ...prev,
+          status: 'error',
+          message: 'Workbook is not available to open.',
+          error: 'The backend has not made this workbook available to open. Refresh and try again.',
+          ...sessionSnapshot,
+        }));
+        return;
+      }
+
+      const initialVersion = Number(initialStatusRes?.version || 0);
 
       if (customerContextRef.current !== currentContext) return;
       desktopStartVersionRef.current = initialVersion;
@@ -9150,10 +9274,6 @@ export default function CustomerVerification({
 
       if (customerContextRef.current !== currentContext) return;
 
-      if (sessionRes?.expiresAt) {
-        desktopExpiresAtRef.current = new Date(sessionRes.expiresAt).getTime();
-      }
-
       if (!sessionRes?.officeUrl) {
         throw new Error('Server did not return a valid desktop Excel launch URL.');
       }
@@ -9166,8 +9286,15 @@ export default function CustomerVerification({
         ...prev,
         active: true,
         status: 'waiting_for_save',
-        message: 'Excel Desktop is opening. Make your changes and press Ctrl+S to save.',
+        message: 'Waiting for Excel Desktop to open. Make your changes and press Ctrl+S to save.',
         error: null,
+        sessionState: 'OwnActive',
+        workbookLocked: false,
+        canOpen: false,
+        canEndSession: false,
+        lastAccessAt: sessionRes?.lastAccessAt ?? null,
+        sessionExpiresAt: sessionRes?.sessionExpiresAt ?? sessionRes?.expiresAt ?? null,
+        sessionStatusAvailable: true,
       }));
 
       // Begin polling save-status every 5 seconds
@@ -9178,13 +9305,21 @@ export default function CustomerVerification({
       if (status === 409) {
         setExcelDesktopState({
           active: true,
-          status: 'locked',
-          message: 'Being edited by another user.',
-          error: extractErrorMessage(err, 'This workbook is currently locked by another user.'),
+          status: 'error',
+          message: 'Unable to open Excel Desktop.',
+          error: extractErrorMessage(err, 'The workbook could not be opened. Refresh to retrieve the authoritative session state.'),
           savedAt: null,
           version: desktopStartVersionRef.current,
           lockInfo: err?.response?.data?.lockInfo || null,
           expiresAt: null,
+          sessionState: null,
+          workbookLocked: null,
+          canOpen: null,
+          canEndSession: false,
+          lastAccessAt: null,
+          sessionExpiresAt: null,
+          sessionStatusAvailable: false,
+          endingSession: false,
         });
       } else {
         setExcelDesktopState({
@@ -9196,10 +9331,62 @@ export default function CustomerVerification({
           version: desktopStartVersionRef.current,
           lockInfo: null,
           expiresAt: null,
+          sessionState: null,
+          workbookLocked: null,
+          canOpen: null,
+          canEndSession: false,
+          lastAccessAt: null,
+          sessionExpiresAt: null,
+          sessionStatusAvailable: false,
+          endingSession: false,
         });
       }
+    } finally {
+      desktopLaunchInFlightRef.current = false;
     }
   }, [resolvedAppProdId, resolvedTargetCustomerId, getAuthenticatedBackOfficeId, startDesktopPolling]);
+
+  const endNormalIncomeExcelDesktopSession = useCallback(async () => {
+    if (desktopEndInFlightRef.current) return;
+    if (!resolvedAppProdId || !resolvedTargetCustomerId || excelDesktopState.canEndSession !== true) return;
+
+    const actualBackOfficeId = getAuthenticatedBackOfficeId();
+    if (!actualBackOfficeId) {
+      setExcelDesktopState((prev) => ({
+        ...prev,
+        error: 'Unable to identify the authenticated Back Office user. Please sign in again.',
+      }));
+      return;
+    }
+
+    desktopEndInFlightRef.current = true;
+    setExcelDesktopState((prev) => ({ ...prev, endingSession: true, error: null }));
+    try {
+      await backOfficeService.endEligibilityNormalIncomeDesktopSession(
+        resolvedAppProdId,
+        resolvedTargetCustomerId,
+        actualBackOfficeId
+      );
+      setEndSessionModalOpen(false);
+      await pollDesktopSaveStatus({ force: true });
+    } catch (err) {
+      const status = err?.response?.status;
+      const fallback = status === 409
+        ? 'Excel still holds the workbook lock. Close Excel and refresh before ending the session.'
+        : status === 403
+        ? 'Another Back Office user owns this session. The session cannot be ended from this account.'
+        : 'Unable to end the Excel Desktop session. Refresh and try again.';
+      setExcelDesktopState((prev) => ({
+        ...prev,
+        endingSession: false,
+        error: extractErrorMessage(err, fallback),
+      }));
+      await pollDesktopSaveStatus({ force: true }).catch(() => {});
+    } finally {
+      desktopEndInFlightRef.current = false;
+      setExcelDesktopState((prev) => ({ ...prev, endingSession: false }));
+    }
+  }, [resolvedAppProdId, resolvedTargetCustomerId, excelDesktopState.canEndSession, getAuthenticatedBackOfficeId, pollDesktopSaveStatus]);
 
   // Resume polling immediately when tab becomes visible; pause when hidden
   useEffect(() => {
@@ -18583,7 +18770,9 @@ export default function CustomerVerification({
                           const isLipProgram = code === 'LIP_PROGRAM';
                           const normalIncomeSessionActive =
                             isNormalIncome &&
-                            ['preparing', 'waiting_for_save', 'saved', 'saved_with_errors', 'locked'].includes(excelDesktopState.status);
+                            (excelDesktopState.status === 'preparing'
+                              || excelDesktopState.workbookLocked === true
+                              || ['OwnActive', 'OtherActive'].includes(excelDesktopState.sessionState));
                           const shortName = isIncome
                             ? 'Eligibility - Salaried'
                             : isNormalIncome
@@ -18744,18 +18933,21 @@ export default function CustomerVerification({
                         error: 'Error',
                         idle: savedNormalIncomeRecord ? 'Saved' : 'Idle',
                       }[excelDesktopState.status] || (savedNormalIncomeRecord ? 'Saved' : 'Idle');
-                      const excelSessionActive = [
-                        'preparing',
-                        'waiting_for_save',
-                        'saved',
-                        'saved_with_errors',
-                        'locked',
-                      ].includes(excelDesktopState.status);
-                      const openExcelDisabled = excelSessionActive || normalIncomeDownloading;
+                      const excelSessionActive = excelDesktopState.workbookLocked === true;
+                      const waitingForExcel = excelDesktopState.sessionState === 'OwnActive' && !excelSessionActive;
+                      const openExcelDisabled = excelDesktopState.canOpen !== true
+                        || excelDesktopState.status === 'preparing'
+                        || normalIncomeDownloading;
                       const userGuidance = {
                         preparing: 'Opening Excel. Please wait…',
-                        waiting_for_save: 'Edit the workbook in Excel and press Ctrl+S. Keep this page open while saving.',
-                        saved: 'Saved successfully. Close Excel before opening this workbook again.',
+                        waiting_for_save: waitingForExcel
+                          ? 'Waiting for Excel to open. Edit the workbook and press Ctrl+S to save.'
+                          : (excelSessionActive
+                            ? 'Edit the workbook in Excel and press Ctrl+S. Keep this page open while saving.'
+                            : 'The workbook is available to open when the server permits it.'),
+                        saved: excelSessionActive
+                          ? 'Saved successfully. Close Excel before opening this workbook again.'
+                          : 'Saved successfully. The workbook is not currently locked by Excel.',
                         saved_with_errors: 'The workbook was saved with errors. Review the message above before reopening it.',
                         locked: 'This workbook is already open in another Excel session. Close that session or wait for the lock to expire.',
                         expired: 'The editing session expired. Open Excel again to start a new session.',
@@ -18783,8 +18975,25 @@ export default function CustomerVerification({
                                 disabled={openExcelDisabled || !isSectionEditable}
                                 title={openExcelDisabled ? (userGuidance || 'The workbook already has an active Excel session') : 'Open customer workbook in Microsoft Excel Desktop'}
                               >
-                                {excelDesktopState.status === 'preparing' ? 'Opening Excel…' : excelSessionActive ? 'Excel Session Active' : 'Open in Excel'}
+                                  {excelDesktopState.status === 'preparing'
+                                    ? 'Opening Excel…'
+                                    : excelSessionActive
+                                    ? 'Excel Session Active'
+                                    : waitingForExcel
+                                    ? 'Waiting for Excel'
+                                    : 'Open in Excel'}
                               </button>
+                              {excelDesktopState.canEndSession === true && !excelSessionActive && (
+                                <button
+                                  type="button"
+                                  className="bo-cv-ni-sync-save"
+                                  onClick={() => setEndSessionModalOpen(true)}
+                                  disabled={excelDesktopState.endingSession}
+                                  title="End the unused desktop editing session"
+                                >
+                                  {excelDesktopState.endingSession ? 'Ending…' : 'End Session'}
+                                </button>
+                              )}
                               {savedNormalIncomeRecord && (
                                 <button
                                   type="button"
@@ -22356,6 +22565,64 @@ export default function CustomerVerification({
           </div>
         );
       })()}
+
+      {endSessionModalOpen && (
+        <div
+          className="bo-cv-confirm-modal-backdrop"
+          role="dialog"
+          aria-modal="true"
+          aria-labelledby="bo-cv-end-normal-income-session-title"
+          onClick={(event) => {
+            if (event.target === event.currentTarget && !excelDesktopState.endingSession) {
+              setEndSessionModalOpen(false);
+            }
+          }}
+        >
+          <div className="bo-cv-confirm-modal-card">
+            <div className="bo-cv-confirm-modal-header">
+              <div className="bo-cv-confirm-modal-icon-badge" style={{ background: '#eaf5ee', color: '#0f7a4c', borderColor: '#c6e6d4' }}>
+                {FileTextIcon ? <FileTextIcon size={18} /> : <span>✎</span>}
+              </div>
+              <div className="bo-cv-confirm-modal-title-group">
+                <h3 id="bo-cv-end-normal-income-session-title" className="bo-cv-confirm-modal-title">End Excel Desktop Session?</h3>
+                <p className="bo-cv-confirm-modal-subtitle">This ends the unused session for the current Normal Income workbook.</p>
+              </div>
+              <button
+                type="button"
+                className="bo-cv-confirm-modal-close"
+                onClick={() => setEndSessionModalOpen(false)}
+                disabled={excelDesktopState.endingSession}
+                aria-label="Close end session confirmation"
+              >
+                {XIcon ? <XIcon size={16} /> : <span>×</span>}
+              </button>
+            </div>
+            <div className="bo-cv-confirm-modal-body">
+              <p className="bo-cv-confirm-modal-question">
+                Excel is not currently holding the workbook lock. End this desktop session so the workbook can be opened again?
+              </p>
+            </div>
+            <div className="bo-cv-confirm-modal-footer">
+              <button
+                type="button"
+                className="bo-cv-confirm-btn-cancel"
+                onClick={() => setEndSessionModalOpen(false)}
+                disabled={excelDesktopState.endingSession}
+              >
+                Cancel
+              </button>
+              <button
+                type="button"
+                className="bo-cv-btn-save-remarks"
+                onClick={endNormalIncomeExcelDesktopSession}
+                disabled={excelDesktopState.endingSession || excelDesktopState.canEndSession !== true}
+              >
+                {excelDesktopState.endingSession ? 'Ending…' : 'End Session'}
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
 
       {/* ── Health Check Findings Modal ── */}
       {findingsModal.open && (
