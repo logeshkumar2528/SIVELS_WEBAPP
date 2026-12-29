@@ -14,8 +14,9 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
   CREDIT_REVIEW_SECTIONS,
-  getApplicableCreditSections,
+  buildVisibleWorkflowSteps,
   resolveReviewSectionId,
+  resolveReviewSectionInternalId,
 } from '../../../back_office/src/back-office/pages/CustomerVerification/CustomerVerification';
 import {
   buildCreditReturnItemFromStep,
@@ -72,7 +73,12 @@ function clearLegacyStorage(customerId) {
   }
 }
 
-export function useReviewSections(customerId, isUnsecured = false, applicableFieldSectionIds = []) {
+export function useReviewSections(
+  customerId,
+  _isUnsecured = false,
+  applicableMasterSections = [],
+  applicabilityResolved = false,
+) {
   // sectionId -> { isApproved, flags }
   const [sections, setSections] = useState({});
   const [loading, setLoading] = useState(false);
@@ -157,7 +163,54 @@ export function useReviewSections(customerId, isUnsecured = false, applicableFie
     [customerId, commit, reload]
   );
 
-  const flags = useMemo(() => flatten(sections), [sections]);
+  const applicableSections = useMemo(() => {
+    if (!applicabilityResolved) return [];
+
+    const composedWorkflow = buildVisibleWorkflowSteps(applicableMasterSections, true);
+    const masterByInternalId = new Map();
+    (Array.isArray(applicableMasterSections) ? applicableMasterSections : []).forEach((masterSection) => {
+      if (!masterSection || masterSection.isActive === false || masterSection.IsActive === false) return;
+      const internalId = resolveReviewSectionInternalId(masterSection);
+      if (!Number.isInteger(internalId) || masterByInternalId.has(internalId)) return;
+      masterByInternalId.set(internalId, masterSection);
+    });
+
+    return CREDIT_REVIEW_SECTIONS
+      .filter((section) => masterByInternalId.has(Number(section.id)))
+      .map((section) => {
+        const masterSection = masterByInternalId.get(Number(section.id));
+        const workflowStep = composedWorkflow.find((step) => (
+          Number(step.id) === Number(section.id)
+          || (Array.isArray(step.reviewSectionIds) && step.reviewSectionIds.includes(Number(section.id)))
+        ));
+        const displayStepNo = Number(
+          workflowStep?.apiDisplayStepNo
+          ?? workflowStep?.visibleNum
+        );
+        return {
+          ...section,
+          visibleNum: Number.isInteger(displayStepNo) && displayStepNo > 0
+            ? String(displayStepNo).padStart(2, '0')
+            : section.visibleNum,
+          apiDisplayStepNo: Number.isInteger(displayStepNo) && displayStepNo > 0
+            ? displayStepNo
+            : null,
+          sectionCode: masterSection?.sectionCode || masterSection?.SectionCode || null,
+          sectionName: masterSection?.sectionName || masterSection?.SectionName || section.title,
+          isMandatory: Boolean(masterSection?.isMandatory ?? masterSection?.IsMandatory),
+        };
+      });
+  }, [applicabilityResolved, applicableMasterSections]);
+
+  const applicableSectionIds = useMemo(
+    () => new Set(applicableSections.map((section) => Number(section.id))),
+    [applicableSections]
+  );
+
+  const flags = useMemo(
+    () => flatten(sections).filter((flag) => applicableSectionIds.has(Number(flag.stepId))),
+    [sections, applicableSectionIds]
+  );
 
   /** Replaces the whole flag list (used by the pending-flags card and the return modal). */
   const setFlags = useCallback(
@@ -232,14 +285,6 @@ export function useReviewSections(customerId, isUnsecured = false, applicableFie
     },
     [save]
   );
-
-  const applicableSections = useMemo(() => {
-    const baseSections = getApplicableCreditSections(Boolean(isUnsecured));
-    const fieldIds = new Set((Array.isArray(applicableFieldSectionIds) ? applicableFieldSectionIds : [])
-      .map((id) => Number(id))
-      .filter((id) => Number.isInteger(id)));
-    return baseSections.filter((section) => ![8, 9, 10].includes(Number(section.id)) || fieldIds.has(Number(section.id)));
-  }, [isUnsecured, applicableFieldSectionIds]);
 
   const approvedCount = applicableSections.filter((s) => getStatus(s.id) === 'APPROVED').length;
 
