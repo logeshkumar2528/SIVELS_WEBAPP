@@ -67,6 +67,55 @@ function calculateEmi(principal, annualRatePercent, tenureMonths) {
   return Math.round(emi);
 }
 
+function isActiveRecord(row) {
+  return Boolean(row) && row.isActive !== false && row.IsActive !== false;
+}
+
+function normalizedSequence(row) {
+  const value = getValue(row, 'applicantSequence', 'ApplicantSequence');
+  if (value === undefined || value === null || value === '') return null;
+  const sequence = Number(value);
+  return Number.isInteger(sequence) && sequence >= 0 ? sequence : null;
+}
+
+function sameIdentity(left, right) {
+  return left !== undefined && left !== null && left !== ''
+    && right !== undefined && right !== null && right !== ''
+    && String(left) === String(right);
+}
+
+function rowBelongsToApplication(row, customerIdentity, productId) {
+  const rowCustomer = getValue(row, 'agentCustomerId', 'AgentCustomerId', 'customerId', 'CustomerId');
+  const rowProduct = getValue(row, 'applicationProductDetailsId', 'ApplicationProductDetailsId');
+  if (rowCustomer !== undefined && rowCustomer !== null && rowCustomer !== ''
+    && !sameIdentity(rowCustomer, customerIdentity)) return false;
+  if (rowProduct !== undefined && rowProduct !== null && rowProduct !== ''
+    && productId && !sameIdentity(rowProduct, productId)) return false;
+  return true;
+}
+
+function rowId(row, ...keys) {
+  return getValue(row, ...keys);
+}
+
+function personName(row) {
+  return [
+    getValue(row, 'firstName', 'FirstName'),
+    getValue(row, 'middleName', 'MiddleName'),
+    getValue(row, 'lastName', 'LastName'),
+  ].filter(Boolean).join(' ').trim();
+}
+
+function addressType(row) {
+  return String(getValue(row, 'addressType', 'AddressType') || '').trim().toUpperCase();
+}
+
+function booleanValue(value) {
+  if (value === true || value === 1) return true;
+  if (value === false || value === 0) return false;
+  return ['yes', 'true', '1'].includes(String(value ?? '').trim().toLowerCase());
+}
+
 /**
  * Normalizes full backend application payload into the 12-step Back Office verification shape.
  *
@@ -132,15 +181,124 @@ export function mapApplicationFullDetails(response, extraDocs = [], identityOpti
 
   const rawPersonal = response.personalInformation || response.PersonalInformation;
   const personalList = Array.isArray(rawPersonal) ? rawPersonal : (rawPersonal ? [rawPersonal] : []);
-  const applicantPers = personalList[0] || {};
-
   const rawAddress = response.addressDetails || response.AddressDetails;
   const addressList = Array.isArray(rawAddress) ? rawAddress : (rawAddress ? [rawAddress] : []);
-  const applicantAddr = addressList[0] || {};
-
   const rawKyc = response.kycDocuments || response.KycDocuments || response.applicationKYCDocuments;
   const kycList = Array.isArray(rawKyc) ? rawKyc : (rawKyc ? [rawKyc] : []);
-  const applicantKyc = kycList[0] || {};
+
+  // KYC identity is the authoritative bridge between an applicant's personal
+  // and address rows. Do not use collection order: the API returns records for
+  // more than one applicant and the order is not a business identity.
+  const selectedProductId = getValue(productDetails, 'applicationProductDetailsId', 'ApplicationProductDetailsId')
+    || requestedProductId;
+  const configuredKycRows = Array.isArray(identityOptions?.kycRows) && identityOptions.kycRows.length > 0
+    ? identityOptions.kycRows
+    : kycList;
+  const applicationKycRows = configuredKycRows
+    .filter(isActiveRecord)
+    .filter((row) => rowBelongsToApplication(row, customerIdentity, selectedProductId));
+  const kycRowsBySequence = new Map();
+  applicationKycRows.forEach((row) => {
+    const sequence = normalizedSequence(row);
+    if (sequence !== null && !kycRowsBySequence.has(sequence)) kycRowsBySequence.set(sequence, row);
+  });
+
+  const findPersonalForKyc = (kycRow, sequence) => {
+    const kycId = rowId(kycRow, 'applicationKYCDocumentId', 'ApplicationKYCDocumentId', 'kycDocumentId', 'KycDocumentId', 'id', 'Id');
+    const byKycId = personalList.find((row) => {
+      if (!isActiveRecord(row) || !rowBelongsToApplication(row, customerIdentity, selectedProductId)) return false;
+      const rowKycId = rowId(row, 'applicationKYCDocumentId', 'ApplicationKYCDocumentId', 'kycDocumentId', 'KycDocumentId');
+      return kycId !== undefined && kycId !== null && kycId !== '' && sameIdentity(rowKycId, kycId);
+    });
+    if (byKycId) return byKycId;
+    return personalList.find((row) => (
+      isActiveRecord(row)
+      && rowBelongsToApplication(row, customerIdentity, selectedProductId)
+      && normalizedSequence(row) === sequence
+    )) || {};
+  };
+
+  const applicantKyc = kycRowsBySequence.get(0) || {};
+  const applicantPers = findPersonalForKyc(applicantKyc, 0);
+
+  const addressRowsForPerson = (personalRow, sequence) => {
+    const personalId = rowId(
+      personalRow,
+      'applicationPersonalInformationId',
+      'ApplicationPersonalInformationId',
+      'personalInformationId',
+      'PersonalInformationId',
+      'id',
+      'Id',
+    );
+    return addressList.filter((row) => {
+      if (!isActiveRecord(row) || !rowBelongsToApplication(row, customerIdentity, selectedProductId)) return false;
+      const rowPersonalId = rowId(
+        row,
+        'personalInformationId',
+        'PersonalInformationId',
+        'applicationPersonalInformationId',
+        'ApplicationPersonalInformationId',
+      );
+      if (personalId !== undefined && personalId !== null && personalId !== ''
+        && rowPersonalId !== undefined && rowPersonalId !== null && rowPersonalId !== '') {
+        return sameIdentity(rowPersonalId, personalId);
+      }
+      return normalizedSequence(row) === sequence;
+    });
+  };
+
+  const resolveAddressPair = (personalRow, sequence = normalizedSequence(personalRow)) => {
+    const rows = addressRowsForPerson(personalRow, sequence);
+    const aadhaar = rows.find((row) => addressType(row) === 'AADHAAR')
+      || rows.find((row) => addressType(row) !== 'MAILING')
+      || {};
+    const mailing = rows.find((row) => addressType(row) === 'MAILING') || null;
+    const rawSameAsCurrent = getValue(
+      aadhaar,
+      'mailingAsCurrent',
+      'MailingAsCurrent',
+      'mailingSameAsCurrent',
+      'MailingSameAsCurrent',
+    );
+    const sameAsCurrent = rawSameAsCurrent === undefined || rawSameAsCurrent === null || rawSameAsCurrent === ''
+      ? !mailing
+      : booleanValue(rawSameAsCurrent);
+    return {
+      registered: aadhaar,
+      correspondence: sameAsCurrent ? aadhaar : (mailing || {}),
+      sameAsCurrent,
+      rows,
+    };
+  };
+
+  const applicantAddressPair = resolveAddressPair(applicantPers, 0);
+  const applicantAddr = applicantAddressPair.correspondence;
+
+  const coApplicants = Array.from(kycRowsBySequence.entries())
+    .filter(([sequence]) => sequence > 0)
+    .sort(([left], [right]) => left - right)
+    .map(([sequence, kycRow]) => {
+      const personalRecord = findPersonalForKyc(kycRow, sequence);
+      const addressPair = resolveAddressPair(personalRecord, sequence);
+      const pan = getValue(
+        kycRow,
+        'panCardNo', 'PanCardNo', 'PANCardNo', 'panNumber', 'PanNumber', 'pan', 'Pan',
+      ) || getValue(
+        personalRecord,
+        'panCardNo', 'PanCardNo', 'PANCardNo', 'panNumber', 'PanNumber', 'pan', 'Pan',
+      ) || '';
+      return {
+        sequence,
+        name: personName(personalRecord),
+        type: getValue(personalRecord, 'applicantTypeName', 'ApplicantTypeName') || 'Co-Applicant',
+        pan,
+        personalRecord,
+        addressRecord: addressPair.correspondence,
+        registeredAddressRecord: addressPair.registered,
+      };
+    })
+    .filter((co) => co.name);
 
   const rawEmp = response.employmentIncome || response.EmploymentIncome;
   const empList = Array.isArray(rawEmp) ? rawEmp : (rawEmp ? [rawEmp] : []);
@@ -218,9 +376,9 @@ export function mapApplicationFullDetails(response, extraDocs = [], identityOpti
 
   // Extract PAN & Aadhaar safely
   const panNumber =
-    getValue(applicantKyc, 'panCardNo', 'PanCardNo') ||
-    getValue(applicantPers, 'panCardNo', 'PanCardNo') ||
-    getValue(customer, 'panCardNo', 'PanCardNo', 'pan', 'Pan') ||
+    getValue(applicantKyc, 'panCardNo', 'PanCardNo', 'PANCardNo', 'panNumber', 'PanNumber', 'pan', 'Pan') ||
+    getValue(applicantPers, 'panCardNo', 'PanCardNo', 'PANCardNo', 'panNumber', 'PanNumber', 'pan', 'Pan') ||
+    getValue(customer, 'panCardNo', 'PanCardNo', 'PANCardNo', 'panNumber', 'PanNumber', 'pan', 'Pan') ||
     '';
 
   const aadhaarLast4 =
@@ -288,7 +446,16 @@ export function mapApplicationFullDetails(response, extraDocs = [], identityOpti
   // STEP 3: Address Details
   const currentAddrLine1 = getValue(applicantAddr, 'addressLine1', 'AddressLine1');
   const currentAddrLine2 = getValue(applicantAddr, 'addressLine2', 'AddressLine2');
-  const hasAddressData = addressList.length > 0 || Boolean(currentAddrLine1 || currentAddrLine2);
+  const registeredAddr = applicantAddressPair.registered || {};
+  const registeredAddrLine1 = getValue(registeredAddr, 'addressLine1', 'AddressLine1');
+  const registeredAddrLine2 = getValue(registeredAddr, 'addressLine2', 'AddressLine2');
+  const hasAddressData = Boolean(
+    currentAddrLine1
+    || currentAddrLine2
+    || registeredAddrLine1
+    || registeredAddrLine2
+    || applicantAddressPair.rows.length > 0
+  );
 
   const addressDetails = {
     hasAddress: hasAddressData,
@@ -297,21 +464,21 @@ export function mapApplicationFullDetails(response, extraDocs = [], identityOpti
       streetName: currentAddrLine2 || 'Not Available',
       landmark: getValue(applicantAddr, 'landmark', 'Landmark') || 'Not Available',
       city: getValue(applicantAddr, 'cityName', 'CityName') || districtName || 'Not Available',
-      district: districtName || 'Not Available',
-      state: getValue(applicantAddr, 'stateName', 'StateName') || 'Tamil Nadu',
+      district: getValue(applicantAddr, 'districtName', 'DistrictName', 'district', 'District') || districtName || 'Not Available',
+      state: getValue(applicantAddr, 'stateName', 'StateName') || 'Not Available',
       pincode: getValue(applicantAddr, 'pincode', 'Pincode', 'postalCode', 'PostalCode') || 'Not Available',
       residenceType: getValue(applicantAddr, 'residenceTypeName', 'ResidenceTypeName', 'residenceType') || 'Owned',
       yearsAtAddress: getValue(applicantAddr, 'yearsAtAddress', 'YearsAtAddress') || 5,
     },
     permanentAddress: {
-      doorNo: getValue(addressList[1], 'addressLine1', 'AddressLine1') || currentAddrLine1 || 'Not Available',
-      streetName: getValue(addressList[1], 'addressLine2', 'AddressLine2') || currentAddrLine2 || 'Not Available',
-      landmark: getValue(addressList[1], 'landmark', 'Landmark') || getValue(applicantAddr, 'landmark', 'Landmark') || 'Not Available',
-      city: getValue(addressList[1], 'cityName', 'CityName') || districtName || 'Not Available',
-      district: districtName || 'Not Available',
-      state: getValue(addressList[1], 'stateName', 'StateName') || 'Tamil Nadu',
-      pincode: getValue(addressList[1], 'pincode', 'Pincode') || getValue(applicantAddr, 'pincode', 'Pincode') || 'Not Available',
-      sameAsCurrent: addressList.length <= 1 || getValue(applicantAddr, 'mailingAsCurrent', 'MailingAsCurrent') === true,
+      doorNo: registeredAddrLine1 || 'Not Available',
+      streetName: registeredAddrLine2 || 'Not Available',
+      landmark: getValue(registeredAddr, 'landmark', 'Landmark') || 'Not Available',
+      city: getValue(registeredAddr, 'cityName', 'CityName') || districtName || 'Not Available',
+      district: getValue(registeredAddr, 'districtName', 'DistrictName', 'district', 'District') || districtName || 'Not Available',
+      state: getValue(registeredAddr, 'stateName', 'StateName') || 'Not Available',
+      pincode: getValue(registeredAddr, 'pincode', 'Pincode', 'postalCode', 'PostalCode') || 'Not Available',
+      sameAsCurrent: applicantAddressPair.sameAsCurrent,
     },
     businessAddress: addressList[2] ? {
       doorNo: getValue(addressList[2], 'addressLine1', 'AddressLine1') || '',
@@ -333,7 +500,6 @@ export function mapApplicationFullDetails(response, extraDocs = [], identityOpti
   // Only the product-specific Agent document list is used; the generic full-details documents
   // array can mix products for a multi-product customer.
   const sourceDocs = Array.isArray(extraDocs) ? extraDocs : [];
-  const selectedProductId = getValue(productDetails, 'applicationProductDetailsId', 'ApplicationProductDetailsId');
   const documentTypes = Array.isArray(identityOptions?.documentTypes) ? identityOptions.documentTypes : [];
   // The application's own KYC document wins over the Agent document of the same category
   // for the Main Applicant (sequence 0).
@@ -679,6 +845,7 @@ export function mapApplicationFullDetails(response, extraDocs = [], identityOpti
 
     customer,
     application: productDetails,
+    coApplicants,
 
     // 12 Normalized Step Payloads
     applicationDetails,

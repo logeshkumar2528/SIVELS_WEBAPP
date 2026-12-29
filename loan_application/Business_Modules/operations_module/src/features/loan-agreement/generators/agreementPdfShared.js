@@ -1,5 +1,5 @@
 import jsPDF from 'jspdf';
-import logoUrl from '../../../../../../Core/src/assets/branding/Logo.png';
+import logoUrl from '../../../../../../Core/src/assets/branding/SivelsFinanceLogo.jpg';
 
 export const AGREEMENT_PAGE = Object.freeze({
   width: 210,
@@ -21,6 +21,9 @@ const HEADER_BOTTOM = 22;
 const FOOTER_TOP = AGREEMENT_PAGE.height - AGREEMENT_PAGE.margin - 5;
 const BODY_TOP = 29;
 const BODY_BOTTOM = AGREEMENT_PAGE.height - AGREEMENT_PAGE.margin - 10;
+const FONT_FAMILY = 'times';
+const COVER_COMPANY_NAME = 'Lighthouse Financial Services Private Limited';
+const COVER_COMPANY_DESCRIPTION = '(A unit of Lighthouse Financial Services Private Limited)';
 
 function hasValue(value) {
   return value !== undefined && value !== null && String(value).trim() !== '';
@@ -106,7 +109,7 @@ function safeSplit(doc, value, width) {
 }
 
 function textWidth(doc, value, size = 8, style = 'normal') {
-  doc.setFont('helvetica', style);
+  doc.setFont(FONT_FAMILY, style);
   doc.setFontSize(size);
   return doc.getTextWidth(String(value ?? ''));
 }
@@ -141,13 +144,13 @@ function setColor(doc, color) {
 function drawLogo(doc, logoDataUrl) {
   if (logoDataUrl) {
     try {
-      doc.addImage(logoDataUrl, 'PNG', AGREEMENT_PAGE.width - AGREEMENT_PAGE.margin - 18, 6, 18, 13, undefined, 'FAST');
+      doc.addImage(logoDataUrl, 'JPEG', AGREEMENT_PAGE.width - AGREEMENT_PAGE.margin - 18, 5, 18, 12, undefined, 'FAST');
       return;
     } catch {
       // Use the text mark when the bundled image cannot be embedded.
     }
   }
-  doc.setFont('helvetica', 'bold');
+  doc.setFont(FONT_FAMILY, 'bold');
   doc.setFontSize(9);
   setColor(doc, COLORS.brand);
   doc.text('SIVELS', AGREEMENT_PAGE.width - AGREEMENT_PAGE.margin, 12, { align: 'right' });
@@ -157,7 +160,7 @@ function drawFooter(doc, pageNumber) {
   doc.setDrawColor(COLORS.border);
   doc.setLineWidth(0.25);
   doc.line(AGREEMENT_PAGE.margin, FOOTER_TOP - 3, AGREEMENT_PAGE.width - AGREEMENT_PAGE.margin, FOOTER_TOP - 3);
-  doc.setFont('helvetica', 'normal');
+  doc.setFont(FONT_FAMILY, 'normal');
   doc.setFontSize(6.5);
   setColor(doc, COLORS.draft);
   doc.text('DRAFT - NOT FOR EXECUTION', AGREEMENT_PAGE.margin, FOOTER_TOP + 1);
@@ -165,21 +168,27 @@ function drawFooter(doc, pageNumber) {
   doc.text(`Page ${pageNumber}`, AGREEMENT_PAGE.width - AGREEMENT_PAGE.margin, FOOTER_TOP + 1, { align: 'right' });
 }
 
-function drawPageChrome(doc, pageNumber, logoDataUrl) {
+function drawPageChrome(doc, pageNumber, logoDataUrl, headerText) {
   drawLogo(doc, logoDataUrl);
+  doc.setFont(FONT_FAMILY, 'normal');
+  doc.setFontSize(6.1);
+  setColor(doc, COLORS.text);
+  safeSplit(doc, headerText, 160).slice(0, 2).forEach((line, index) => {
+    doc.text(line, AGREEMENT_PAGE.margin, 8 + (index * 3.2));
+  });
   doc.setDrawColor(COLORS.border);
   doc.setLineWidth(0.25);
   doc.line(AGREEMENT_PAGE.margin, HEADER_BOTTOM, AGREEMENT_PAGE.width - AGREEMENT_PAGE.margin, HEADER_BOTTOM);
   drawFooter(doc, pageNumber);
 }
 
-function createWriter(doc, logoDataUrl, fields) {
+function createWriter(doc, logoDataUrl, fields, headerText) {
   let pageNumber = 0;
   let y = BODY_TOP;
   const newPage = () => {
     if (pageNumber > 0) doc.addPage('a4', 'portrait');
     pageNumber += 1;
-    drawPageChrome(doc, pageNumber, logoDataUrl);
+    drawPageChrome(doc, pageNumber, logoDataUrl, headerText);
     y = BODY_TOP;
   };
   return {
@@ -198,18 +207,31 @@ function createWriter(doc, logoDataUrl, fields) {
 
 function drawCover(doc, writer, fields, lenderIdentity, title, subtitle = '', contents = []) {
   writer.newPage();
-  doc.setFont('helvetica', 'bold');
-  doc.setFontSize(9);
+  doc.setFont(FONT_FAMILY, 'bold');
   setColor(doc, COLORS.brand);
-  doc.text('LOAN AGREEMENT', AGREEMENT_PAGE.width / 2, 56, { align: 'center' });
   doc.setFontSize(16);
-  doc.text(title, AGREEMENT_PAGE.width / 2, 68, { align: 'center' });
-  doc.setFont('helvetica', 'normal');
+  safeSplit(doc, title, 164).forEach((line, index) => {
+    doc.text(line, AGREEMENT_PAGE.width / 2, 60 + (index * 5), { align: 'center' });
+  });
+  doc.setFont(FONT_FAMILY, 'italic');
   doc.setFontSize(7.5);
   setColor(doc, COLORS.muted);
-  if (subtitle) doc.text(subtitle, AGREEMENT_PAGE.width / 2, 76, { align: 'center' });
+  if (subtitle) {
+    safeSplit(doc, `(${subtitle})`, 170).forEach((line, index) => {
+      doc.text(line, AGREEMENT_PAGE.width / 2, 80 + (index * 4), { align: 'center' });
+    });
+  }
+  doc.setFont(FONT_FAMILY, 'bold');
+  doc.setFontSize(10);
+  setColor(doc, COLORS.text);
+  doc.text(COVER_COMPANY_NAME, AGREEMENT_PAGE.width / 2, 94, { align: 'center' });
+  doc.setFont(FONT_FAMILY, 'italic');
+  doc.setFontSize(7);
+  setColor(doc, COLORS.muted);
+  doc.text(COVER_COMPANY_DESCRIPTION, AGREEMENT_PAGE.width / 2, 99, { align: 'center' });
+  doc.setFont(FONT_FAMILY, 'normal');
   doc.setFontSize(8);
-  doc.text('DRAFT - NOT FOR EXECUTION', AGREEMENT_PAGE.width / 2, 84, { align: 'center' });
+  doc.text('DRAFT - NOT FOR EXECUTION', AGREEMENT_PAGE.width / 2, 106, { align: 'center' });
 
   const rows = [
     ['Lender', lenderIdentity.name],
@@ -224,7 +246,7 @@ function drawCover(doc, writer, fields, lenderIdentity, title, subtitle = '', co
   const x = AGREEMENT_PAGE.margin;
   const width = 92;
   const labelWidth = 36;
-  let rowY = 103;
+  let rowY = 120;
   doc.setDrawColor(COLORS.border);
   doc.setFontSize(8);
   rows.forEach(([label, value]) => {
@@ -236,21 +258,21 @@ function drawCover(doc, writer, fields, lenderIdentity, title, subtitle = '', co
     doc.rect(x, rowY, labelWidth, rowHeight, 'F');
     doc.rect(x, rowY, width, rowHeight);
     doc.line(x + labelWidth, rowY, x + labelWidth, rowY + rowHeight);
-    doc.setFont('helvetica', 'bold');
+    doc.setFont(FONT_FAMILY, 'bold');
     setColor(doc, COLORS.text);
     labelLines.forEach((line, index) => doc.text(line, x + 3, rowY + 5.5 + (index * 4.1)));
-    doc.setFont('helvetica', 'normal');
+    doc.setFont(FONT_FAMILY, 'normal');
     valueLines.forEach((line, index) => doc.text(line, x + labelWidth + 4, rowY + 5.5 + (index * 4.1)));
     rowY += rowHeight;
   });
   const contentsX = 115;
-  let contentsY = 103;
-  doc.setFont('helvetica', 'bold');
+  let contentsY = 120;
+  doc.setFont(FONT_FAMILY, 'bold');
   doc.setFontSize(8);
   setColor(doc, COLORS.brand);
   doc.text('Contents', contentsX, contentsY);
   contentsY += 7;
-  doc.setFont('helvetica', 'normal');
+  doc.setFont(FONT_FAMILY, 'normal');
   doc.setFontSize(6.7);
   setColor(doc, COLORS.text);
   (contents.length ? contents : ['Loan Agreement']).forEach((item, index) => {
@@ -261,7 +283,7 @@ function drawCover(doc, writer, fields, lenderIdentity, title, subtitle = '', co
     });
     contentsY += 1;
   });
-  doc.setFont('helvetica', 'normal');
+  doc.setFont(FONT_FAMILY, 'normal');
   doc.setFontSize(7);
   setColor(doc, COLORS.muted);
   const note = safeSplit(doc, 'This generated document is a draft assembled from currently validated application data. It is not an executed agreement and must not be treated as evidence of sanction, disbursement, acceptance or legal execution.', CONTENT_WIDTH);
@@ -272,7 +294,7 @@ function drawSectionHeading(doc, heading, writer) {
   const lines = safeSplit(doc, heading, CONTENT_WIDTH);
   const height = 8 + (lines.length * 4.2);
   writer.ensure(height + 4, true);
-  doc.setFont('helvetica', 'bold');
+  doc.setFont(FONT_FAMILY, 'bold');
   doc.setFontSize(9);
   setColor(doc, COLORS.brand);
   lines.forEach((line, index) => doc.text(line, AGREEMENT_PAGE.margin, writer.y + 4 + (index * 4.2)));
@@ -282,19 +304,19 @@ function drawSectionHeading(doc, heading, writer) {
 function drawParagraph(doc, block, writer) {
   const label = block.type === 'clause' ? String(block.label || '') : '';
   const lineHeight = 3.8;
-  doc.setFont('helvetica', label ? 'bold' : 'normal');
+  doc.setFont(FONT_FAMILY, label ? 'bold' : 'normal');
   doc.setFontSize(8);
   const labelWidth = label ? Math.min(textWidth(doc, label, 8, 'bold') + 2, CONTENT_WIDTH / 3) : 0;
-  doc.setFont('helvetica', 'normal');
+  doc.setFont(FONT_FAMILY, 'normal');
   const bodyLines = safeSplit(doc, block.text, CONTENT_WIDTH - labelWidth);
   writer.ensure(Math.min((bodyLines.length + 2) * lineHeight, BODY_BOTTOM - BODY_TOP), false);
   doc.setFontSize(8);
   setColor(doc, COLORS.text);
   if (label) {
-    doc.setFont('helvetica', 'bold');
+    doc.setFont(FONT_FAMILY, 'bold');
     doc.text(label, AGREEMENT_PAGE.margin, writer.y + 3.5);
   }
-  doc.setFont('helvetica', 'normal');
+  doc.setFont(FONT_FAMILY, 'normal');
   bodyLines.forEach((line) => {
     if (writer.available() < lineHeight + 1) writer.newPage();
     doc.text(line, AGREEMENT_PAGE.margin + labelWidth, writer.y + 3.5);
@@ -318,14 +340,14 @@ function drawTable(doc, block, writer) {
   const align = Array.isArray(options.align) ? options.align : [];
   const paddingX = 2;
   const lineHeight = 3.6;
-  doc.setFont('helvetica', 'bold');
+  doc.setFont(FONT_FAMILY, 'bold');
   doc.setFontSize(7.1);
   const headerLines = normalizedWidths.map((width, index) => safeSplit(doc, columns[index], width - paddingX * 2));
   const headerHeight = Math.max(8, ...headerLines.map((lines) => (Math.min(lines.length, 3) * 3) + 4));
   const drawHeader = () => {
     writer.ensure(headerHeight + 5, true);
     let x = AGREEMENT_PAGE.margin;
-    doc.setFont('helvetica', 'bold');
+    doc.setFont(FONT_FAMILY, 'bold');
     doc.setFontSize(7.1);
     setColor(doc, COLORS.text);
     normalizedWidths.forEach((width, index) => {
@@ -346,7 +368,7 @@ function drawTable(doc, block, writer) {
       drawHeader();
     }
     let x = AGREEMENT_PAGE.margin;
-    doc.setFont('helvetica', 'normal');
+    doc.setFont(FONT_FAMILY, 'normal');
     doc.setFontSize(7.1);
     cellLines.forEach((lines, index) => {
       const width = normalizedWidths[index];
@@ -390,12 +412,12 @@ function drawSignatures(doc, block, writer) {
     const x = AGREEMENT_PAGE.margin + ((width + gap) * index);
     doc.setDrawColor(COLORS.border);
     doc.rect(x, writer.y, width, height);
-    doc.setFont('helvetica', 'bold');
+    doc.setFont(FONT_FAMILY, 'bold');
     doc.setFontSize(7);
     setColor(doc, COLORS.text);
     const lines = safeSplit(doc, label, width - 4);
     lines.slice(0, 2).forEach((line, lineIndex) => doc.text(line, x + (width / 2), writer.y + 5 + (lineIndex * 3.5), { align: 'center' }));
-    doc.setFont('helvetica', 'normal');
+    doc.setFont(FONT_FAMILY, 'normal');
     doc.setFontSize(6.5);
     setColor(doc, COLORS.muted);
     doc.text('Signature / Date', x + (width / 2), writer.y + height - 4, { align: 'center' });
@@ -450,6 +472,7 @@ export async function renderAgreementDocument({
   title,
   subtitle = '',
   contents = [],
+  headerText = '',
 }) {
   const validation = buildAgreementValidation(resolverResult, lenderIdentity, allowDraft, expectedKind);
   if (!validation.canGenerate) return { pdfBlob: null, fileName, validation };
@@ -458,7 +481,7 @@ export async function renderAgreementDocument({
   const doc = new jsPDF({ orientation: 'portrait', unit: 'mm', format: 'a4', putOnlyUsedFonts: true, compress: true });
   doc.setProperties({ title: `${title} - Draft`, subject: 'Loan Agreement draft', author: 'Sivels Finance' });
   const logoDataUrl = await loadLogoDataUrl();
-  const writer = createWriter(doc, logoDataUrl, fields);
+  const writer = createWriter(doc, logoDataUrl, fields, headerText);
   drawCover(doc, writer, fields, validation.lender, title, subtitle, contents);
   writer.newPage();
   renderEntries(doc, entries, writer);

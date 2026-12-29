@@ -281,6 +281,13 @@ export function mapCreditDecision(raw) {
   return {
     id: getValue(raw, 'applicationCreditDecisionId', 'ApplicationCreditDecisionId', 'id', 'Id'),
     agentCustomerId: getValue(raw, 'agentCustomerId', 'AgentCustomerId'),
+    applicationProductDetailsId: getValue(
+      raw,
+      'applicationProductDetailsId',
+      'ApplicationProductDetailsId',
+      'applicationProductId',
+      'ApplicationProductId'
+    ),
     creditManagerId: getValue(raw, 'creditManagerId', 'CreditManagerId'),
     decision: getValue(raw, 'decision', 'Decision') || '',
     sanctionedLoanAmount: toNumber(getValue(raw, 'sanctionedLoanAmount', 'SanctionedLoanAmount')),

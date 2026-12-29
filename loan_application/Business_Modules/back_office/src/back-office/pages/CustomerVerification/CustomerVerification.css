@@ -14171,6 +14171,31 @@
   padding-bottom: 14px;
 }
 
+.bo-cv-unified-header .bo-cv-step-header-right {
+  align-items: center;
+  gap: 10px;
+}
+
+.bo-cv-unified-header .bo-cv-step-header-right > .stc-btn-doc,
+.cm-header-actions-wrapper .cm-section-bar-actions .stc-btn-doc {
+  min-height: 34px;
+  height: 34px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  white-space: nowrap;
+}
+
+.cm-header-actions-wrapper,
+.cm-header-actions-wrapper .cm-section-bar-actions {
+  display: inline-flex;
+  align-items: center;
+}
+
+.cm-header-actions-wrapper .cm-section-bar-actions {
+  gap: 8px;
+}
+
 .bo-cv-unified-selector-row {
   display: flex;
   align-items: center;
@@ -14634,6 +14659,104 @@
   flex-wrap: nowrap;
   white-space: nowrap;
   vertical-align: middle;
+}
+
+/* Credit Manager unified, read-only document review table. */
+.bo-cv-cm-unified-documents {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+
+.bo-cv-cm-unified-doc-table th,
+.bo-cv-cm-unified-doc-table td {
+  vertical-align: middle;
+}
+
+.bo-cv-cm-unified-doc-table th:first-child,
+.bo-cv-cm-unified-doc-table td:first-child {
+  width: 58px;
+  text-align: center;
+}
+
+.bo-cv-cm-unified-doc-table th:nth-child(3),
+.bo-cv-cm-unified-doc-table td:nth-child(3) {
+  width: 78px;
+  text-align: center;
+}
+
+.bo-cv-cm-unified-doc-table th:nth-child(4),
+.bo-cv-cm-unified-doc-table td:nth-child(4) {
+  width: 150px;
+}
+
+.bo-cv-cm-unified-doc-table th:last-child,
+.bo-cv-cm-unified-doc-table td:last-child {
+  width: 270px;
+  text-align: center;
+}
+
+.bo-cv-doc-td-verified {
+  text-align: center;
+}
+
+.bo-cv-cm-unified-availability {
+  display: block;
+  margin-top: 2px;
+  color: var(--color-text-muted, #64748b);
+  font-size: 10px;
+}
+
+.bo-cv-cm-unified-status {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-width: 72px;
+  padding: 3px 8px;
+  border-radius: 999px;
+  font-size: 10px;
+  font-weight: 700;
+  background: #f1f5f9;
+  color: #475569;
+}
+
+.bo-cv-cm-unified-status--available { background: #eaf5ee; color: #0f7a4c; }
+.bo-cv-cm-unified-status--approved { background: #eaf5ee; color: #0f7a4c; }
+.bo-cv-cm-unified-status--pending { background: #f1f5f9; color: #475569; }
+.bo-cv-cm-unified-status--rejected { background: #fff1f2; color: #be123c; }
+.bo-cv-cm-unified-status--missing,
+.bo-cv-cm-unified-status--stale,
+.bo-cv-cm-unified-status--failed,
+.bo-cv-cm-unified-status--unauthorized { background: #fff7ed; color: #c2410c; }
+
+.bo-cv-cm-unified-unavailable {
+  color: #64748b;
+  font-size: 11px;
+}
+
+.cm-btn-reject--icon {
+  width: 30px;
+  height: 30px;
+  min-width: 30px;
+  padding: 0 !important;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  border-radius: 6px;
+}
+
+.bo-cv-doc-td-actions .cm-header-actions-wrapper,
+.bo-cv-doc-td-actions .cm-section-bar-actions {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+}
+
+@media (max-width: 768px) {
+  .bo-cv-cm-unified-doc-table {
+    min-width: 700px;
+  }
+
 }
 
 .bo-cv-action-btn {

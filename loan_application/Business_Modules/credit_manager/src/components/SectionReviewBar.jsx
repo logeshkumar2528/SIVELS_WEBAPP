@@ -15,14 +15,20 @@ export default function SectionReviewBar({
   awaitingReviewCount = 0,
   isEditing,
   canEdit,
+  hideEdit = false,
   compact = false,
   onToggleEdit,
   onApprove,
   onUnapprove,
   onReject,
   onClearFlags,
+  hideStatus = false,
+  hideApprovalActions = false,
+  hideApprovalCheckbox = false,
+  useApprovalCheckbox = false,
+  hideReject = false,
+  iconOnlyReject = false,
 }) {
-  const EditIcon = iconMap['Edit3'];
   const CheckCircleIcon = iconMap['CheckCircle'];
   const XCircleIcon = iconMap['XCircle'];
   const isApproved = status === 'APPROVED';
@@ -35,20 +41,12 @@ export default function SectionReviewBar({
 
   const actionsMarkup = canEdit && (
     <div className="cm-section-bar-actions">
-      {status && (
+      {status && !hideStatus && (
         <span className={`cm-step-status cm-step-status--${status.toLowerCase()}`}>
           {isApproved ? '✓ Approved' : '⚑ Rejected'}
         </span>
       )}
-      <button
-        type="button"
-        className={`stc-btn-doc ${isEditing ? 'stc-btn-doc--primary' : 'stc-btn-doc--outline'}`}
-        onClick={onToggleEdit}
-      >
-        {EditIcon && <EditIcon size={14} />}
-        <span>{isEditing ? 'Done Editing' : 'Edit'}</span>
-      </button>
-      {isApproved ? (
+      {!hideApprovalActions && !useApprovalCheckbox && (isApproved ? (
         <button type="button" className="stc-btn-doc stc-btn-doc--outline" onClick={onUnapprove}>
           <span>Undo Approval</span>
         </button>
@@ -63,21 +61,41 @@ export default function SectionReviewBar({
           {CheckCircleIcon && <CheckCircleIcon size={14} />}
           <span>Approve</span>
         </button>
+      ))}
+      {!hideApprovalCheckbox && useApprovalCheckbox && (
+        <label className="cm-section-approval-checkbox-label">
+          <input
+            type="checkbox"
+            className="cm-section-approval-checkbox"
+            checked={isApproved}
+            disabled={!canEdit || !isEditing || isFlagged || (!isApproved && Boolean(approveBlockedTitle))}
+            onChange={(event) => (event.target.checked ? onApprove() : onUnapprove())}
+            aria-label={isApproved ? 'Unapprove section' : 'Approve section'}
+          />
+          <span>{isApproved ? 'Approved' : 'Approve'}</span>
+        </label>
       )}
-      <button type="button" className="stc-btn-doc cm-btn-reject" onClick={onReject}>
-        {XCircleIcon && <XCircleIcon size={14} />}
-        <span>{isFlagged ? 'Add Flag' : 'Reject'}</span>
-      </button>
       {isFlagged && (
         <button type="button" className="stc-btn-doc stc-btn-doc--outline" onClick={onClearFlags}>
           <span>Clear Flags</span>
         </button>
       )}
+      {!hideEdit && <button
+          type="button"
+          className={`stc-btn-doc ${isEditing ? 'stc-btn-doc--primary' : 'stc-btn-doc--outline'}`}
+          onClick={onToggleEdit}
+        >
+          <span>{isEditing ? 'Done Editing' : 'Edit'}</span>
+        </button>}
+      {!hideReject && <button type="button" className={`stc-btn-doc cm-btn-reject${iconOnlyReject ? ' cm-btn-reject--icon' : ''}`} onClick={onReject} title={iconOnlyReject ? 'Reject' : undefined} aria-label={iconOnlyReject ? 'Reject' : undefined}>
+        {XCircleIcon && <XCircleIcon size={14} />}
+        {!iconOnlyReject && <span>{isFlagged ? 'Add Flag' : 'Reject'}</span>}
+      </button>}
     </div>
   );
 
   if (compact) {
-    return actionsMarkup || (status ? (
+    return actionsMarkup || (!hideStatus && status ? (
       <span className={`cm-step-status cm-step-status--${status.toLowerCase()}`}>
         {isApproved ? '✓ Approved' : '⚑ Rejected'}
       </span>
@@ -99,7 +117,9 @@ export default function SectionReviewBar({
                   ? `${awaitingReviewCount} Back Office resolution${awaitingReviewCount === 1 ? '' : 's'} to review below`
                   : isApproved
                     ? 'Approved by you'
-                    : 'Review this section, then approve or reject it.'}
+                    : useApprovalCheckbox && hideReject
+                      ? 'Review this section, then use the approval checkbox.'
+                      : 'Review this section, then approve or reject it.'}
           </span>
         </div>
         {status && (

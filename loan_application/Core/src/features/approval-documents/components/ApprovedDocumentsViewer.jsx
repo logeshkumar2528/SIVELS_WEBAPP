@@ -17,7 +17,11 @@ import React, { useState, useEffect, useRef } from 'react';
 import { FileText, FileCheck, X, AlertTriangle } from 'lucide-react';
 import SanctionLetter from './SanctionLetter/SanctionLetter';
 import KfsReport from './KfsReport/KfsReport';
-import approvalDocumentService from '../services/approvalDocumentService';
+import approvalDocumentService, { normalizeLoanIdentifier } from '../services/approvalDocumentService';
+import {
+  getActiveApplicationGuarantor,
+  getGuarantorAadhaarDetails,
+} from '../../../services/guarantorService';
 
 export const DOC_TYPES = {
   SANCTION_LETTER: 'SANCTION_LETTER',
@@ -36,15 +40,23 @@ export default function ApprovedDocumentsViewer({
   creditDecision = null,
   initialLoanIdentifier = null,
   showKfs = true,
+  finalApprovalConfirmed = false,
+  decisionProductMatches = false,
 }) {
   const [activeDoc, setActiveDoc] = useState(
     showKfs && initialDocument === DOC_TYPES.KFS ? DOC_TYPES.KFS : DOC_TYPES.SANCTION_LETTER
   );
   const [autoDownloadTriggered, setAutoDownloadTriggered] = useState(false);
-  const [loanIdentifier, setLoanIdentifier] = useState(initialLoanIdentifier || null);
+  const [loanIdentifier, setLoanIdentifier] = useState(normalizeLoanIdentifier(initialLoanIdentifier));
   const [identifierLoading, setIdentifierLoading] = useState(false);
   const [identifierError, setIdentifierError] = useState('');
   const [isGenerating, setIsGenerating] = useState(false);
+  const [guarantorState, setGuarantorState] = useState({
+    status: 'idle',
+    guarantor: null,
+    aadhaar: null,
+    error: '',
+  });
   const documentContainerRef = useRef(null);
 
   // Sync active document when initialDocument changes
@@ -75,6 +87,8 @@ export default function ApprovedDocumentsViewer({
   const sanctionedTenure = Number(creditDecision?.sanctionedTenureMonths);
 
   const isDecisionComplete = Boolean(
+    finalApprovalConfirmed &&
+    decisionProductMatches &&
     isApproved &&
     Number.isFinite(sanctionedAmount) &&
     sanctionedAmount > 0 &&
@@ -95,8 +109,15 @@ export default function ApprovedDocumentsViewer({
   useEffect(() => {
     if (!isOpen) return undefined;
 
+    if (!finalApprovalConfirmed || !decisionProductMatches) {
+      setLoanIdentifier(null);
+      setIdentifierError('');
+      setIdentifierLoading(false);
+      return undefined;
+    }
+
     if (initialLoanIdentifier) {
-      setLoanIdentifier(initialLoanIdentifier);
+      setLoanIdentifier(normalizeLoanIdentifier(initialLoanIdentifier));
       setIdentifierError('');
       setIdentifierLoading(false);
       return undefined;
@@ -115,7 +136,7 @@ export default function ApprovedDocumentsViewer({
       try {
         const data = await approvalDocumentService.getLoanIdentifierByCustomer(customerId);
         if (isMounted) {
-          setLoanIdentifier(data);
+          setLoanIdentifier(normalizeLoanIdentifier(data));
         }
       } catch (err) {
         if (isMounted) {
@@ -134,10 +155,85 @@ export default function ApprovedDocumentsViewer({
     return () => {
       isMounted = false;
     };
-  }, [isOpen, customerId, isApproved, initialLoanIdentifier]);
+  }, [
+    isOpen,
+    customerId,
+    isApproved,
+    initialLoanIdentifier,
+    finalApprovalConfirmed,
+    decisionProductMatches,
+  ]);
+
+  // Guarantor details are loaded only while the approval-document viewer is
+  // open. The shared service validates exact customer/product ownership and
+  // provides session-scoped request deduplication.
+  useEffect(() => {
+    if (!isOpen) return undefined;
+    const customerNumber = Number(customerId);
+    const productNumber = Number(applicationProductDetailsId);
+    if (!Number.isInteger(customerNumber) || customerNumber <= 0
+      || !Number.isInteger(productNumber) || productNumber <= 0) {
+      setGuarantorState({ status: 'error', guarantor: null, aadhaar: null, error: 'Guarantor ownership could not be confirmed for this application.' });
+      return undefined;
+    }
+
+    let active = true;
+    setGuarantorState({ status: 'loading', guarantor: null, aadhaar: null, error: '' });
+    const loadGuarantor = async () => {
+      try {
+        const result = await getActiveApplicationGuarantor({
+          agentCustomerId: customerNumber,
+          applicationProductDetailsId: productNumber,
+        });
+        if (!active) return;
+        if (result.state === 'absent') {
+          setGuarantorState({ status: 'absent', guarantor: null, aadhaar: null, error: '' });
+          return;
+        }
+
+        const guarantor = result.guarantor;
+        let aadhaar = null;
+        try {
+          aadhaar = await getGuarantorAadhaarDetails(guarantor.guarantorId, {
+            agentCustomerId: customerNumber,
+            applicationProductDetailsId: productNumber,
+          });
+        } catch (error) {
+          if (!active) return;
+          setGuarantorState({
+            status: 'available',
+            guarantor,
+            aadhaar: null,
+            error: error?.message || 'Guarantor Aadhaar details could not be loaded.',
+          });
+          return;
+        }
+        if (active) setGuarantorState({ status: 'available', guarantor, aadhaar, error: '' });
+      } catch (error) {
+        if (active) {
+          setGuarantorState({
+            status: 'error',
+            guarantor: null,
+            aadhaar: null,
+            error: error?.message || 'Unable to resolve Guarantor details.',
+          });
+        }
+      }
+    };
+    loadGuarantor();
+    return () => {
+      active = false;
+    };
+  }, [isOpen, customerId, applicationProductDetailsId]);
 
   const handleGenerateIdentifier = async () => {
-    if (!customerId || isGenerating || !isApproved) return;
+    if (
+      !customerId ||
+      isGenerating ||
+      !isApproved ||
+      !finalApprovalConfirmed ||
+      !decisionProductMatches
+    ) return;
     setIsGenerating(true);
     setIdentifierError('');
     try {
@@ -415,6 +511,49 @@ export default function ApprovedDocumentsViewer({
           </div>
         )}
 
+        {guarantorState.error && guarantorState.status !== 'error' && (
+          <div
+            role="status"
+            style={{
+              margin: '12px 20px 0',
+              padding: '8px 12px',
+              background: '#fff7ed',
+              border: '1px solid #fed7aa',
+              borderRadius: '8px',
+              color: '#9a3412',
+              fontSize: '12px',
+            }}
+          >
+            Guarantor Aadhaar details are unavailable; only independently resolved Guarantor fields are shown.
+          </div>
+        )}
+
+        {guarantorState.status === 'loading' && (
+          <div
+            role="status"
+            style={{ margin: '12px 20px 0', color: '#64748b', fontSize: '12px' }}
+          >
+            Checking active Guarantor details…
+          </div>
+        )}
+
+        {guarantorState.status === 'error' && (
+          <div
+            role="alert"
+            style={{
+              margin: '12px 20px 0',
+              padding: '8px 12px',
+              background: '#fef2f2',
+              border: '1px solid #fecaca',
+              borderRadius: '8px',
+              color: '#991b1b',
+              fontSize: '12px',
+            }}
+          >
+            Guarantor details could not be confirmed for this application: {guarantorState.error}
+          </div>
+        )}
+
         {/* Modal Body / Document Renderer */}
         <div
           ref={documentContainerRef}
@@ -434,8 +573,11 @@ export default function ApprovedDocumentsViewer({
               agentCustomerId={customerId}
               creditDecision={creditDecision}
               loanIdentifier={loanIdentifier}
-              onGenerateIdentifier={handleGenerateIdentifier}
-              isGeneratingIdentifier={isGenerating}
+              guarantor={guarantorState.guarantor}
+              guarantorAadhaar={guarantorState.aadhaar}
+              guarantorResolutionState={guarantorState.status}
+              finalApprovalConfirmed={finalApprovalConfirmed}
+              decisionProductMatches={decisionProductMatches}
             />
           ) : (
             <KfsReport
@@ -446,6 +588,8 @@ export default function ApprovedDocumentsViewer({
               loanIdentifier={loanIdentifier}
               onGenerateIdentifier={handleGenerateIdentifier}
               isGeneratingIdentifier={isGenerating}
+              finalApprovalConfirmed={finalApprovalConfirmed}
+              decisionProductMatches={decisionProductMatches}
             />
           )}
         </div>

@@ -53,6 +53,7 @@ import {
   CREDIT_DECISION,
   CREDIT_DECISION_META,
   isCreditManagerIncomingWorkflow,
+  isCreditManagerHistoricalApprovedWorkflow,
   isCreditManagerPendingWorkflow,
   isCreditManagerReviewWorkflow,
   mapApprovalEscalation,
@@ -267,6 +268,8 @@ export function CreditDecisionPanel({
   pendingEscalation = null,
   escalations = [],
   workflowStatusName = null,
+  finalApprovalConfirmed = false,
+  decisionProductMatches = false,
   canStartReview = false,
   startingReview = false,
   onStartReview,
@@ -285,7 +288,12 @@ export function CreditDecisionPanel({
   const ArrowRightIcon = iconMap['ArrowRight'];
 
   const isDecisionComplete = useMemo(() => {
-    if (!latestDecision || latestDecision.decision !== CREDIT_DECISION.APPROVED) return false;
+    if (
+      !finalApprovalConfirmed ||
+      !decisionProductMatches ||
+      !latestDecision ||
+      latestDecision.decision !== CREDIT_DECISION.APPROVED
+    ) return false;
     const amount = Number(latestDecision.sanctionedLoanAmount);
     const roi = latestDecision.sanctionedROI;
     const tenure = Number(latestDecision.sanctionedTenureMonths);
@@ -299,7 +307,7 @@ export function CreditDecisionPanel({
       Number.isFinite(tenure) &&
       tenure > 0
     );
-  }, [latestDecision]);
+  }, [latestDecision, finalApprovalConfirmed, decisionProductMatches]);
   const XIcon = iconMap['X'];
   const acceptedCount = latestReturnItems.filter((item) => item.itemStatus === RETURN_ITEM_STATUS.ACCEPTED).length;
   const awaitingReviewCount = awaitingReviewSections.reduce((sum, s) => sum + s.count, 0);
@@ -544,7 +552,7 @@ export function CreditDecisionPanel({
         )}
       </div>
 
-      {latestDecision?.decision === CREDIT_DECISION.APPROVED && (
+      {finalApprovalConfirmed && decisionProductMatches && latestDecision?.decision === CREDIT_DECISION.APPROVED && (
         <div className="stc-submit-card cm-approved-docs-card">
           <div className="cm-issues-card-head" style={{ marginBottom: 16 }}>
             <div>
@@ -699,12 +707,9 @@ export default function ApplicationReview() {
     selectedApplicationProductDetailsId || queueApp?.applicationProductDetailsId || null,
   );
   const coApplicants = useMemo(() => {
-    const rawPersonal =
-      verificationData?.raw?.personalInformation ||
-      verificationData?.raw?.PersonalInformation ||
-      [];
-    const personalList = Array.isArray(rawPersonal) ? rawPersonal : (rawPersonal ? [rawPersonal] : []);
-    return personalList.slice(1);
+    return Array.isArray(verificationData?.coApplicants)
+      ? verificationData.coApplicants
+      : [];
   }, [verificationData]);
 
   const [docViewerState, setDocViewerState] = useState({
@@ -881,7 +886,25 @@ export default function ApplicationReview() {
   const isPending = decisionEligibility.isPending;
   const canStartReview = isCreditManagerIncomingWorkflow(workflowStatusCode);
   const statusMeta = CM_STATUS_META[status];
-  const latestDecision = decisions[0] || null;
+  const selectedProductIdentity = normalizeIdentityPart(applicationProductDetailsId);
+  const latestDecision = selectedProductIdentity
+    ? decisions.find((decision) => (
+      normalizeIdentityPart(decision?.applicationProductDetailsId) === selectedProductIdentity
+    )) || null
+    : null;
+  const decisionProductMatches = Boolean(
+    selectedProductIdentity &&
+    latestDecision?.applicationProductDetailsId != null &&
+    normalizeIdentityPart(latestDecision.applicationProductDetailsId) === selectedProductIdentity
+  );
+  const finalApprovalConfirmed = Boolean(
+    decisionProductMatches &&
+    latestDecision?.decision === CREDIT_DECISION.APPROVED &&
+    isCreditManagerHistoricalApprovedWorkflow(
+      workflowStatusCode,
+      workflowStatus.operationsStatus
+    )
+  );
   const latestReturn = decisions.find((d) => d.decision === CREDIT_DECISION.RETURNED) || null;
   const latestReturnItems = useMemo(() => {
     if (!latestReturn) return [];
@@ -990,7 +1013,9 @@ export default function ApplicationReview() {
   const sectionReview = {
     canEdit: canWork,
     getStatus: review.getStatus,
-    renderBar: ({ section, isEditing, onToggleEdit, onReject, compact = false }) => (
+    approve: review.approve,
+    unapprove: review.unapprove,
+    renderBar: ({ section, isEditing, onToggleEdit, onReject, compact = false, hideEdit = false, hideStatus = false, hideApprovalActions = false, hideApprovalCheckbox = false, useApprovalCheckbox = true, hideReject = true, iconOnlyReject = false }) => (
       <SectionReviewBar
         section={section}
         status={review.getStatus(section.id)}
@@ -998,7 +1023,14 @@ export default function ApplicationReview() {
         awaitingReviewCount={awaitingReviewBySection[section.id] || 0}
         isEditing={isEditing}
         canEdit={canWork}
+        hideEdit={hideEdit}
         compact={compact}
+         hideStatus={hideStatus}
+         hideApprovalActions={hideApprovalActions}
+         hideApprovalCheckbox={hideApprovalCheckbox}
+         useApprovalCheckbox={useApprovalCheckbox}
+         hideReject={hideReject}
+         iconOnlyReject={iconOnlyReject}
         onToggleEdit={onToggleEdit}
         onApprove={() => canWork && review.approve(section.id)}
         onUnapprove={() => canWork && review.unapprove(section.id)}
@@ -1189,6 +1221,8 @@ export default function ApplicationReview() {
             pendingEscalation={pendingEscalation}
             escalations={escalations}
             workflowStatusName={workflowStatusName}
+            finalApprovalConfirmed={finalApprovalConfirmed}
+            decisionProductMatches={decisionProductMatches}
             canStartReview={canStartReview}
             startingReview={startingReview}
             onStartReview={handleStartReview}
@@ -1230,6 +1264,8 @@ export default function ApplicationReview() {
           coApplicants={coApplicants}
           applicationProductDetailsId={applicationProductDetailsId}
           creditDecision={latestDecision}
+          finalApprovalConfirmed={finalApprovalConfirmed}
+          decisionProductMatches={decisionProductMatches}
            showKfs={false}
         />
       )}

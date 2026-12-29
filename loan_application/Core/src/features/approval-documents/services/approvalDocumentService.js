@@ -85,6 +85,17 @@ export function resolveApplicationProductDetailsId(value) {
   return null;
 }
 
+/** Normalize the official identifier DTO once for all approval-document consumers. */
+export function normalizeLoanIdentifier(value) {
+  const record = unwrapResponse(value);
+  if (!record || typeof record !== 'object' || Array.isArray(record)) return null;
+  return {
+    ...record,
+    loanAccountNumber: record.loanAccountNumber ?? record.LoanAccountNumber ?? null,
+    sanctionLetterId: record.sanctionLetterId ?? record.SanctionLetterId ?? null,
+  };
+}
+
 /**
  * Resolve the authenticated staff/user id used for document audit fields.
  * Application verification data describes the customer/application and must
@@ -414,12 +425,13 @@ export const approvalDocumentService = {
       const response = await axiosInstance.post('/loan-identifiers', {
         agentCustomerId: Number(agentCustomerId),
       });
-      return unwrapResponse(response);
+      return normalizeLoanIdentifier(response);
     } catch (err) {
       if (err?.response?.status === 409) {
         const conflictData = unwrapResponse(err.response);
-        if (conflictData?.loanAccountNumber && conflictData?.sanctionLetterId) {
-          return conflictData;
+        const normalizedConflict = normalizeLoanIdentifier(conflictData);
+        if (normalizedConflict?.loanAccountNumber && normalizedConflict?.sanctionLetterId) {
+          return normalizedConflict;
         }
         return approvalDocumentService.getLoanIdentifierByCustomer(agentCustomerId);
       }
@@ -440,7 +452,7 @@ export const approvalDocumentService = {
       const response = await axiosInstance.get(
         `/loan-identifiers/by-customer/${encodeURIComponent(agentCustomerId)}`
       );
-      return unwrapResponse(response);
+      return normalizeLoanIdentifier(response);
     } catch (err) {
       if (err?.response?.status === 404) return null;
       throw err;
