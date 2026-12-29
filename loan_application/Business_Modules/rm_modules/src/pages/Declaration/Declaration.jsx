@@ -1,7 +1,7 @@
 import { apiFetch } from '../../../../../Core/src/api/apiFetch';
 import { API_BASE_URL } from '../../../../../Core/src/api/apiConfig';
 import { useEffect, useState, useMemo, useCallback } from 'react';
-import { useNavigate, useParams, useSearchParams } from 'react-router-dom';
+import { useLocation, useNavigate, useParams, useSearchParams } from 'react-router-dom';
 import { PenTool, Calendar, User, Briefcase, UserCheck, Phone, CheckCircle } from 'lucide-react';
 import iconMap from '../../config/iconMap';
 import Button from '../../components/Button/Button';
@@ -19,13 +19,9 @@ import {
 import { useApplicationWizard } from '../../state/ApplicationWizardContext';
 import WizardSectionLayout from '../../components/WizardSectionLayout/WizardSectionLayout';
 import ErrorPopup from '../../components/ErrorPopup/ErrorPopup';
-import { useLoading } from '../../../../../Core/src/context/LoadingContext';
-import { extractApiErrorMessage } from '../../../../../Core/src/utils/apiErrorHandler';
-import { extractWorkflowStatus } from '../../../../../Core/src/utils/applicationWorkflowStatus';
-import { getCurrentRMContext } from '../../utils/rmContext';
-import { RM_WORKFLOW_CODES } from '../../utils/rmWorkflowStatus';
-import { getDeclarationSubmissionState } from '../../utils/rmWorkflowEligibility';
-import { RM_DASHBOARD_REFRESH_EVENT } from '../../hooks/useRmDashboardData';
+import {
+  markDeclarationOtpComplete,
+} from '../../services/rmSubmissionService';
 import { buildApplicationDisplayId, buildSectionUpdate, getSectionState, getApplicantCount, createArray, resolveApplicantName } from '../applicationWizard/flowUtils';
 
 const API_BASE = API_BASE_URL;
@@ -259,7 +255,7 @@ export function buildVerificationList(appData = {}) {
 
 export default function Declaration() {
   const navigate = useNavigate();
-  const { withLoading } = useLoading();
+  const location = useLocation();
   const { applicationId } = useParams();
   const [searchParams] = useSearchParams();
   const isViewMode = searchParams.get('mode') === 'view';
@@ -271,7 +267,6 @@ export default function Declaration() {
   const [showSubmitModal, setShowSubmitModal] = useState(false);
   const [otpStep, setOtpStep] = useState('initial');
   const [verificationList, setVerificationList] = useState([]);
-  const [isFinalizing, setIsFinalizing] = useState(false);
   const [errorPopup, setErrorPopup] = useState(null);
 
   useEffect(() => {
@@ -430,143 +425,19 @@ export default function Declaration() {
     );
   };
 
-  const finalizeSubmit = async () => {
-    if (isFinalizing || isViewMode) return;
-    setIsFinalizing(true);
-
-    try {
-      await withLoading(async () => {
-        const rmContext = getCurrentRMContext();
-        const modifiedBy = Number(rmContext?.rmId);
-        if (!Number.isFinite(modifiedBy) || modifiedBy <= 0) {
-          throw new Error('Unable to identify the authenticated RM. Please log in again.');
-        }
-
-        const agentCustomerId = Number(appId);
-        if (!Number.isFinite(agentCustomerId) || agentCustomerId <= 0) {
-          throw new Error('Invalid customer ID for final submission.');
-        }
-
-        if (wizard.isApplicationWizard) {
-          if (wizard.applicability.state !== 'resolved') {
-            throw new Error('Application applicability is still being confirmed. Please retry before submitting.');
-          }
-          if (
-            Number(wizard.identity?.agentCustomerId) !== agentCustomerId
-            || Number(wizard.identity?.applicationProductDetailsId) !== Number(applicationProductDetailsId)
-          ) {
-            throw new Error('The selected application product changed. Refresh the application before submitting.');
-          }
-        }
-
-        const statusRes = await apiFetch(`${API_BASE}/AgentAddCustomer/${agentCustomerId}`);
-        if (!statusRes.ok) {
-          const statusData = await statusRes.json().catch(() => null);
-          throw new Error(
-            statusData?.message ||
-            statusData?.title ||
-            `Unable to verify application workflow (${statusRes.status}). Please refresh and try again.`
-          );
-        }
-
-        const statusData = await statusRes.json().catch(() => null);
-        const customer = Array.isArray(statusData)
-          ? statusData[0]
-          : (Array.isArray(statusData?.value)
-            ? statusData.value[0]
-            : (Array.isArray(statusData?.data) ? statusData.data[0] : (statusData?.value ?? statusData?.data ?? statusData)));
-        const submissionState = getDeclarationSubmissionState(customer);
-        if (submissionState.alreadySubmitted) {
-          invalidateApplicationEditState(agentCustomerId, applicationProductDetailsId);
-          saveApplication(appId, { status: 'Logged to HO' });
-          window.dispatchEvent(new CustomEvent(RM_DASHBOARD_REFRESH_EVENT));
-          setOtpStep('success');
-          navigate(ROUTES.APPROVED_APPLICATIONS, { replace: true });
-          return;
-        }
-        if (!submissionState.eligible) {
-          throw new Error(submissionState.reason);
-        }
-
-        // Re-confirm against the server so a confirmation modal opened before a lock cannot submit.
-        const latestEditState = await revalidateApplicationEditState(agentCustomerId, applicationProductDetailsId);
-        if (!isApplicationEditAllowed(latestEditState)) {
-          invalidateApplicationEditState(agentCustomerId, applicationProductDetailsId);
-          throw new Error(getApplicationEditDeniedMessage(latestEditState));
-        }
-
-        const payload = {
-          agentCustomerId,
-          status: 2,
-          modifiedBy,
-        };
-
-        const putRes = await apiFetch(`${API_BASE}/AgentAddCustomer/${agentCustomerId}`, {
-          method: 'PUT',
-          headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify(payload),
-        });
-
-        if (!putRes.ok) {
-          let errorMessage = `Failed to update application status to Logged to HO (${putRes.status})`;
-          let errorData = null;
-          try {
-            errorData = await putRes.json();
-          } catch {
-            // Keep fallback message if response body is not JSON
-          }
-          errorMessage = extractApiErrorMessage(
-            { response: { status: putRes.status, data: errorData } },
-            errorMessage
-          );
-          throw new Error(errorMessage);
-        }
-
-        const confirmRes = await apiFetch(`${API_BASE}/AgentAddCustomer/${agentCustomerId}`);
-        if (!confirmRes.ok) {
-          const confirmData = await confirmRes.json().catch(() => null);
-          throw new Error(
-            extractApiErrorMessage(
-              { response: { status: confirmRes.status, data: confirmData } },
-              `Unable to confirm application submission (${confirmRes.status})`
-            )
-          );
-        }
-        const confirmedData = await confirmRes.json().catch(() => null);
-        const confirmedStatus = extractWorkflowStatus(
-          Array.isArray(confirmedData) ? confirmedData[0] : (confirmedData?.value?.[0] || confirmedData?.data?.[0] || confirmedData)
-        );
-        // The normalized workflow code is authoritative when supplied. Legacy numeric
-        // status is only a compatibility fallback for responses without a workflow code;
-        // requiring both fields made a valid BO transition fail when the legacy value was
-        // stale or omitted.
-        const hasWorkflowStatusCode = Boolean(String(confirmedStatus.workflowStatusCode || '').trim());
-        const hasLegacyStatus = confirmedStatus.legacyStatus !== null
-          && confirmedStatus.legacyStatus !== undefined
-          && String(confirmedStatus.legacyStatus).trim() !== '';
-        const submissionConfirmed = hasWorkflowStatusCode
-          ? confirmedStatus.workflowStatusCode === RM_WORKFLOW_CODES.BO_PENDING
-          : (hasLegacyStatus && Number(confirmedStatus.legacyStatus) === 2);
-        if (!submissionConfirmed) {
-          throw new Error('Application submission could not be confirmed by the server. Please refresh and try again.');
-        }
-
-        invalidateApplicationEditState(agentCustomerId, applicationProductDetailsId);
-        saveApplication(appId, { status: confirmedStatus.workflowStatusName || 'Logged to HO' });
-        window.dispatchEvent(new CustomEvent(RM_DASHBOARD_REFRESH_EVENT));
-        setOtpStep('success');
-        navigate(ROUTES.APPROVED_APPLICATIONS, { replace: true });
-      }, { message: 'Submitting application...' });
-    } catch (err) {
-      console.error('Error finalizing application submission:', err);
+  const completeOtpAndReturn = () => {
+    const completed = markDeclarationOtpComplete(appId, applicationProductDetailsId);
+    if (!completed) {
       setErrorPopup({
-        title: 'Could not complete application',
-        message: err.message || 'The application could not be completed. Please try again.',
+        title: 'Unable to continue',
+        message: 'This RM session could not retain the OTP completion state. Please retry the OTP step before leaving the wizard.',
         variant: 'error',
       });
-    } finally {
-      setIsFinalizing(false);
+      return;
     }
+    setShowSubmitModal(false);
+    setOtpStep('initial');
+    navigate(location.state?.returnTo || ROUTES.PENDING_APPLICATIONS, { replace: true });
   };
 
   const handleVerifyPerson = (personId) => {
@@ -590,7 +461,7 @@ export default function Declaration() {
     });
 
     if (shouldFinalize) {
-      finalizeSubmit();
+      completeOtpAndReturn();
     }
   };
 
@@ -986,8 +857,8 @@ export default function Declaration() {
                   Cancel
                 </Button>
                 {verificationList.length > 0 && verificationList.every((p) => p.isVerified) && (
-                  <Button variant="primary" onClick={finalizeSubmit} disabled={isFinalizing}>
-                    {isFinalizing ? 'Submitting...' : 'Submit Application'}
+                  <Button variant="primary" onClick={completeOtpAndReturn}>
+                    Continue
                   </Button>
                 )}
               </div>

@@ -12,6 +12,26 @@
   gap: 6px;
 }
 
+.new-apps-actions-cell--pending {
+  box-sizing: border-box;
+  width: 100%;
+  min-width: 0;
+  flex-wrap: nowrap;
+  white-space: nowrap;
+  justify-content: center;
+}
+
+.new-apps-actions-cell--pending > .btn {
+  flex: 0 0 auto;
+  white-space: nowrap;
+}
+
+.new-apps-submit-btn.btn {
+  min-width: 104px;
+  padding-left: 10px;
+  padding-right: 10px;
+}
+
 .new-apps-product-identity-cell {
   display: flex;
   flex-direction: column;
@@ -342,7 +362,9 @@
 }
 
 .data-table-wrapper.rm-new-applications-table .data-table {
-  min-width: 1120px;
+  table-layout: auto !important;
+  width: 100%;
+  min-width: 1175px !important;
 }
 
 /* Keep long cell values inside their allocated column. The title exposes the
@@ -371,17 +393,71 @@
   font-variant-numeric: tabular-nums;
 }
 
+/* Content-aware minimums for the ten shared columns. */
+.data-table-wrapper.rm-new-applications-table .data-table-th:nth-child(1),
+.data-table-wrapper.rm-new-applications-table .data-table-cell:nth-child(1) { min-width: 52px !important; width: 52px; }
+.data-table-wrapper.rm-new-applications-table .data-table-th:nth-child(2),
+.data-table-wrapper.rm-new-applications-table .data-table-cell:nth-child(2) { min-width: 108px !important; width: 108px; }
+.data-table-wrapper.rm-new-applications-table .data-table-th:nth-child(3),
+.data-table-wrapper.rm-new-applications-table .data-table-cell:nth-child(3) { min-width: 155px !important; width: 155px; }
+.data-table-wrapper.rm-new-applications-table .data-table-th:nth-child(4),
+.data-table-wrapper.rm-new-applications-table .data-table-cell:nth-child(4) { min-width: 105px !important; width: 105px; }
+.data-table-wrapper.rm-new-applications-table .data-table-th:nth-child(5),
+.data-table-wrapper.rm-new-applications-table .data-table-cell:nth-child(5) { min-width: 125px !important; width: 125px; }
+.data-table-wrapper.rm-new-applications-table .data-table-th:nth-child(6),
+.data-table-wrapper.rm-new-applications-table .data-table-cell:nth-child(6) { min-width: 92px !important; width: 92px; }
 .data-table-wrapper.rm-new-applications-table .data-table-th:nth-child(7),
-.data-table-wrapper.rm-new-applications-table .data-table-cell:nth-child(7) {
-  width: 12.5% !important;
-  min-width: 140px !important;
-  padding-right: 16px !important;
-}
-
+.data-table-wrapper.rm-new-applications-table .data-table-cell:nth-child(7) { min-width: 125px !important; width: 125px; }
 .data-table-wrapper.rm-new-applications-table .data-table-th:nth-child(8),
 .data-table-wrapper.rm-new-applications-table .data-table-cell:nth-child(8) {
-  width: 8% !important;
-  min-width: 88px !important;
+  min-width: 100px !important;
+  width: 100px;
+}
+.data-table-wrapper.rm-new-applications-table .data-table-th:nth-child(9),
+.data-table-wrapper.rm-new-applications-table .data-table-cell:nth-child(9) {
+  min-width: 170px !important;
+  width: 170px;
+}
+.data-table-wrapper.rm-new-applications-table .data-table-th:nth-child(10),
+.data-table-wrapper.rm-new-applications-table .data-table-cell:nth-child(10) {
+  min-width: 150px !important;
+  width: 150px;
+  padding-left: 8px !important;
+  padding-right: 8px !important;
+}
+.data-table-wrapper.rm-new-applications-table .data-table-cell:nth-child(10) {
+  overflow: visible;
+}
+.data-table-wrapper.rm-new-applications-table--pending .data-table-th:nth-child(10),
+.data-table-wrapper.rm-new-applications-table--pending .data-table-cell:nth-child(10) {
+  min-width: 216px !important;
+  width: 216px;
+}
+.data-table-wrapper.rm-new-applications-table .new-apps-actions-cell--pending {
+  width: 100%;
+  min-width: 0;
+  justify-content: center;
+}
+
+/* listingPages.css intentionally wraps long status labels for other tables;
+   Pending Applications needs one compact horizontal badge instead. */
+.data-table-wrapper.rm-new-applications-table .new-apps-status-cell {
+  min-width: 0;
+  overflow: visible;
+  white-space: normal;
+}
+.data-table-wrapper.rm-new-applications-table .status-badge {
+  display: inline-flex;
+  align-items: center;
+  max-width: 100%;
+  min-width: 0;
+  white-space: normal !important;
+}
+.data-table-wrapper.rm-new-applications-table .status-badge-text {
+  min-width: 0;
+  white-space: normal !important;
+  overflow-wrap: break-word !important;
+  word-break: normal !important;
 }
 
 /* SOURCED BY Column */

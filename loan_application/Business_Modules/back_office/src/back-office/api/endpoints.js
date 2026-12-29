@@ -127,6 +127,8 @@ export const BACK_OFFICE_ENDPOINTS = {
     `/EligibilityNormalIncome/${encodeURIComponent(applicationProductDetailsId)}/${encodeURIComponent(agentCustomerId)}/download`,
   ELIGIBILITY_NORMAL_INCOME_DESKTOP_SESSION: (applicationProductDetailsId, agentCustomerId) =>
     `/EligibilityNormalIncome/${encodeURIComponent(applicationProductDetailsId)}/${encodeURIComponent(agentCustomerId)}/desktop-session`,
+  ELIGIBILITY_NORMAL_INCOME_DESKTOP_SESSION_END: (applicationProductDetailsId, agentCustomerId) =>
+    `/EligibilityNormalIncome/${encodeURIComponent(applicationProductDetailsId)}/${encodeURIComponent(agentCustomerId)}/desktop-session/end`,
   ELIGIBILITY_NORMAL_INCOME_SAVE_STATUS: (applicationProductDetailsId, agentCustomerId, backOfficeId) =>
     `/EligibilityNormalIncome/${encodeURIComponent(applicationProductDetailsId)}/${encodeURIComponent(agentCustomerId)}/save-status${backOfficeId != null ? `?backOfficeId=${encodeURIComponent(backOfficeId)}` : ''}`,
 

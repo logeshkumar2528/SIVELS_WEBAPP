@@ -58,6 +58,13 @@ export default function ScheduleOfCharges() {
   const [showPaymentModal, setShowPaymentModal] = useState(false);
   const [paymentState, setPaymentState] = useState('idle'); // 'idle' | 'processing' | 'completed'
   const timerRef = useRef(null);
+  const previousWizardStep = wizard.getPreviousStep('schedule-charges');
+  const previousWizardStepLabel = previousWizardStep?.id === 'references'
+    ? 'Reference Details'
+    : (previousWizardStep?.label || 'Previous Step');
+  const scheduleBackLabel = location.state?.fromReview && !isViewMode
+    ? 'Back to PDF Review'
+    : `Back to ${previousWizardStepLabel}`;
 
   useEffect(() => {
     ensureApplication(appId);
@@ -144,7 +151,7 @@ export default function ScheduleOfCharges() {
        activeStep={10}
        title="Step 10: Schedule of Charges"
       subtitle="Read-only charge matrix aligned to the PDF structure."
-      backLabel={location.state?.fromReview && !isViewMode ? 'Back to PDF Review' : 'Back to Collateral'}
+      backLabel={scheduleBackLabel}
       continueLabel={isViewMode ? 'Next' : 'Save & Continue'}
       onBack={handleBack}
       onContinue={handleContinue}
@@ -156,7 +163,7 @@ export default function ScheduleOfCharges() {
           icon={ArrowLeftIcon ? <ArrowLeftIcon size={14} /> : null}
           onClick={handleBack}
         >
-          {location.state?.fromReview && !isViewMode ? 'Back to PDF Review' : 'Back to Collateral'}
+          {scheduleBackLabel}
         </Button>
       }
       showContinue

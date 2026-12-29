@@ -4192,7 +4192,9 @@ export default function PdfView({ applicationApplicability = null } = {}) {
           variant="secondary"
           onClick={handleBack}
         >
-          {isReviewMode || isReturnedApplication ? 'Back to Collateral' : 'Back to Application'}
+          {isReviewMode || isReturnedApplication
+            ? (location.state?.returnLabel || 'Back to Collateral')
+            : 'Back to Application'}
         </Button>
         <Button onClick={handleDownloadPdf} disabled={isGeneratingPdf || !isPdfMediaReady} variant="secondary">
           {isGeneratingPdf && !isPdfSaving

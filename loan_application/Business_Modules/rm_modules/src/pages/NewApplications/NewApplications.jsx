@@ -45,6 +45,7 @@ import {
 import { readApiError } from '../../../../../Core/src/utils/documentFileActions';
 import { extractApiErrorMessage } from '../../../../../Core/src/utils/apiErrorHandler';
 import { extractWorkflowStatus } from '../../../../../Core/src/utils/applicationWorkflowStatus';
+import { RM_DASHBOARD_REFRESH_EVENT } from '../../hooks/useRmDashboardData';
 import ReturnedDocumentDetails from './ReturnedDocumentDetails';
 import {
   RM_WORKFLOW_CODES,
@@ -56,6 +57,11 @@ import {
   cacheWorkflowRecord,
   getRmVerificationAction,
 } from '../../utils/rmWorkflowEligibility';
+import {
+  clearDeclarationOtpCompletion,
+  hasDeclarationOtpCompletion,
+  submitRmApplicationToBackOffice,
+} from '../../services/rmSubmissionService';
 import {
   invalidateApplicationEditState,
   invalidateInitialProductEditState,
@@ -625,6 +631,8 @@ export default function NewApplications({ initialFilter = 'All', fieldVerificati
   const [verificationStatusByApp, setVerificationStatusByApp] = useState({});
   const [verifyingId, setVerifyingId] = useState(null);
   const [editCheckingId, setEditCheckingId] = useState(null);
+  const [submissionTarget, setSubmissionTarget] = useState(null);
+  const [submittingApplicationId, setSubmittingApplicationId] = useState(null);
   const [isLoading, setIsLoading] = useState(false);
   const [errorPopup, setErrorPopup] = useState('');
   const pageSizeOptions = [7, 10, 15, 20];
@@ -652,6 +660,7 @@ export default function NewApplications({ initialFilter = 'All', fieldVerificati
   const [isSubmittingRejection, setIsSubmittingRejection] = useState({});
   const [rejectionFeedback, setRejectionFeedback] = useState({});
   const resubmitInFlightRef = useRef(new Set());
+  const submitInFlightRef = useRef(new Set());
   // Agent replacements already stored for a rejection whose resubmit has not succeeded yet,
   // so a retry only resubmits instead of replacing the document again.
   const replacedAgentDocumentsRef = useRef(new Map());
@@ -1857,6 +1866,41 @@ export default function NewApplications({ initialFilter = 'All', fieldVerificati
     }
   };
 
+  const handleSubmitToBackOffice = async () => {
+    const row = submissionTarget;
+    const applicationId = row?.agentCustomerId || row?.id;
+    const productId = row?.applicationProductDetailsId;
+    const targetKey = `${applicationId || ''}:${productId || ''}`;
+    if (!applicationId || !productId || submitInFlightRef.current.has(targetKey)) return;
+    if (!hasDeclarationOtpCompletion(applicationId, productId)) {
+      setSubmissionTarget(null);
+      setErrorPopup('The final OTP completion state is no longer available. Reopen the application and complete the final declaration step again.');
+      return;
+    }
+
+    submitInFlightRef.current.add(targetKey);
+    setSubmittingApplicationId(String(applicationId));
+    setErrorPopup('');
+    try {
+      const result = await submitRmApplicationToBackOffice({
+        agentCustomerId: applicationId,
+        applicationProductDetailsId: productId,
+      });
+      clearDeclarationOtpCompletion(applicationId, productId);
+      setSubmissionTarget(null);
+      await loadApplications();
+      window.dispatchEvent(new CustomEvent(RM_DASHBOARD_REFRESH_EVENT));
+      if (result?.alreadySubmitted) {
+        setErrorPopup('This application was already submitted to Back Office.');
+      }
+    } catch (error) {
+      setErrorPopup(extractApiErrorMessage(error, 'Unable to submit the application to Back Office. Please try again.'));
+    } finally {
+      submitInFlightRef.current.delete(targetKey);
+      setSubmittingApplicationId(null);
+    }
+  };
+
   const columns = [
     { key: 'sno', label: 'S.NO' },
     {
@@ -2164,6 +2208,56 @@ export default function NewApplications({ initialFilter = 'All', fieldVerificati
           );
         }
 
+        const declarationOtpComplete = (
+          (row.workflowStatusCode === RM_WORKFLOW_CODES.RM_IN_PROGRESS
+            || (!row.workflowStatusCode && Number(row.rawStatusCode ?? row.rawStatus) === 1))
+          && Number(row.rawStatusCode ?? row.rawStatus) === 1
+          && hasDeclarationOtpCompletion(applicationId, row.applicationProductDetailsId)
+        );
+        if (declarationOtpComplete) {
+          return (
+            <div className="new-apps-actions-cell new-apps-actions-cell--pending">
+              <Button
+                size="sm"
+                variant="outline"
+                title="View Application"
+                aria-label="View Application"
+                className="new-apps-action-btn"
+                onClick={() => navigate(buildApplicationDetailsRoute(row, applicationId, { mode: 'view', flow: 'wizard' }))}
+              >
+                <Eye size={16} />
+              </Button>
+              <Button
+                size="sm"
+                variant="secondary"
+                title="View PDF"
+                aria-label="View PDF"
+                className="new-apps-action-btn"
+                onClick={() => navigate(
+                  buildApplicationRoute(
+                    ROUTES.APPLICATION_PDF_VIEW,
+                    applicationId,
+                    row.applicationProductDetailsId,
+                    { flow: 'wizard' },
+                  ),
+                  { state: { returnTo: ROUTES.PENDING_APPLICATIONS } },
+                )}
+              >
+                <FileText size={16} />
+              </Button>
+              <Button
+                size="sm"
+                variant="primary"
+                className="new-apps-submit-btn"
+                onClick={() => setSubmissionTarget(row)}
+                disabled={submittingApplicationId === String(applicationId)}
+              >
+                Submit to BO
+              </Button>
+            </div>
+          );
+        }
+
         const verificationAction = getRmVerificationAction(row.workflowStatus || row);
         if (verificationAction.action === 'blocked') {
           return (
@@ -2310,7 +2404,12 @@ export default function NewApplications({ initialFilter = 'All', fieldVerificati
         </div>
 
         <div className="listing-table-flex">
-          <DataTable columns={columns} data={paginatedData} rowKeyField="id" className="rm-new-applications-table" />
+          <DataTable
+            columns={columns}
+            data={paginatedData}
+            rowKeyField="id"
+            className={`rm-new-applications-table ${isLoggedToHoRoute ? 'rm-new-applications-table--logged' : 'rm-new-applications-table--pending'}`}
+          />
           <Pagination
             currentPage={currentPage}
             totalPages={totalPages}
@@ -2322,6 +2421,39 @@ export default function NewApplications({ initialFilter = 'All', fieldVerificati
           />
         </div>
       </div>
+
+      {submissionTarget && (
+        <Modal
+          show
+          onHide={() => {
+            if (!submittingApplicationId) setSubmissionTarget(null);
+          }}
+          title="Submit to Back Office?"
+          size="sm"
+          footer={(
+            <div style={{ display: 'flex', gap: '8px', justifyContent: 'flex-end', width: '100%' }}>
+              <Button
+                variant="secondary"
+                onClick={() => setSubmissionTarget(null)}
+                disabled={Boolean(submittingApplicationId)}
+              >
+                Cancel
+              </Button>
+              <Button
+                variant="primary"
+                onClick={handleSubmitToBackOffice}
+                disabled={Boolean(submittingApplicationId)}
+              >
+                {submittingApplicationId ? 'Submitting...' : 'Yes, Submit'}
+              </Button>
+            </div>
+          )}
+        >
+          <p style={{ margin: 0, color: '#334155', lineHeight: 1.5 }}>
+            Are you sure you want to submit this application to Back Office for verification?
+          </p>
+        </Modal>
+      )}
 
       {/* Returned Application Review Queries Modal */}
       {returnQueryModal.open && (
