@@ -159,6 +159,77 @@ function formatAddress(record) {
     : String(nestedAddress || '').trim();
 }
 
+function activeRecord(record) {
+  const active = readValue(record, 'isActive', 'IsActive', 'active', 'Active', 'status', 'Status');
+  return active == null || !['false', '0', 'inactive', 'disabled'].includes(String(active).trim().toLowerCase());
+}
+
+function resolveLenderIdentity(companyPayload, application, product, conflicts) {
+  const rows = unwrapList(companyPayload).filter(activeRecord);
+  const configuredCompanyId = readValue(
+    product,
+    'companyMasterId', 'CompanyMasterId', 'companyId', 'CompanyId', 'lenderCompanyId', 'LenderCompanyId',
+  ) || readValue(
+    application,
+    'companyMasterId', 'CompanyMasterId', 'companyId', 'CompanyId', 'lenderCompanyId', 'LenderCompanyId',
+  );
+  const idMatches = configuredCompanyId
+    ? rows.filter((row) => sameId(readValue(row, 'companyMasterId', 'CompanyMasterId', 'companyId', 'CompanyId', 'id', 'Id'), configuredCompanyId))
+    : rows;
+  if (idMatches.length !== 1) {
+    if (configuredCompanyId && idMatches.length === 0) {
+      conflicts.push('The configured lender company does not match an active Company Master record.');
+    }
+    if (idMatches.length > 1) conflicts.push('Multiple active lender company records match the selected application.');
+    return null;
+  }
+  const company = idMatches[0];
+  const registeredAddress = readValue(
+    company,
+    'registeredAddress', 'RegisteredAddress', 'registeredOfficeAddress', 'RegisteredOfficeAddress',
+    'address', 'Address',
+  );
+  return {
+    legalName: readValue(company, 'legalName', 'LegalName', 'companyName', 'CompanyName', 'name', 'Name'),
+    registeredAddress: formatAddress(registeredAddress || company),
+    cin: readValue(company, 'cin', 'CIN', 'companyIdentificationNumber', 'CompanyIdentificationNumber'),
+    gstin: readValue(company, 'gstin', 'GSTIN', 'gstNumber', 'GSTNumber'),
+    companyId: readValue(company, 'companyMasterId', 'CompanyMasterId', 'companyId', 'CompanyId', 'id', 'Id'),
+  };
+}
+
+function resolveBranchDetails(branchPayload, application, product, loanBasic) {
+  const branchId = readValue(
+    loanBasic,
+    'loanBranchId', 'LoanBranchId', 'branchId', 'BranchId',
+  ) || readValue(
+    product,
+    'loanBranchId', 'LoanBranchId', 'branchId', 'BranchId',
+  ) || readValue(
+    application,
+    'loanBranchId', 'LoanBranchId', 'branchId', 'BranchId',
+  );
+  const branchName = readValue(loanBasic, 'loanBranchName', 'LoanBranchName', 'branchName', 'BranchName')
+    || readValue(product, 'loanBranchName', 'LoanBranchName', 'branchName', 'BranchName')
+    || readValue(application, 'loanBranchName', 'LoanBranchName', 'branchName', 'BranchName');
+  const options = unwrapList(branchPayload);
+  const matched = branchId
+    ? options.find((row) => sameId(row?.value ?? row?.loanBranchId ?? row?.LoanBranchId ?? row?.id, branchId))
+    : null;
+  const resolvedName = matched?.label || branchName || null;
+  const address = formatAddress(
+    readValue(loanBasic, 'branchAddress', 'BranchAddress', 'loanBranchAddress', 'LoanBranchAddress')
+      || readValue(application, 'branchAddress', 'BranchAddress')
+      || readValue(product, 'branchAddress', 'BranchAddress'),
+  );
+  return {
+    id: branchId || matched?.value || null,
+    name: resolvedName,
+    address,
+    display: [resolvedName, address].filter(Boolean).join(', '),
+  };
+}
+
 function formatAmount(value) {
   if (!hasValue(value)) return '';
   const number = Number(String(value).replace(/,/g, ''));
@@ -541,6 +612,8 @@ function buildBlockedResult(context, details) {
     errors: details.errors || [],
     prerequisites: details.prerequisites || {},
     sourceStates: details.sourceStates || {},
+    lenderIdentity: details.lenderIdentity || null,
+    branchDetails: details.branchDetails || null,
     guarantor: details.guarantor || { state: 'unresolved', record: null },
   };
 }
@@ -708,7 +781,7 @@ export async function buildLoanAgreementPayload({
     if (applicability) applicabilityFailure(applicability, missingFields, conflicts, errors);
   }
 
-  const [customerSource, fullDetailsSource, guarantorSource, chequesSource, loanBasicSource, penaltySource, decisionSource, feesSource, interestRatesSource] = await Promise.all([
+  const [customerSource, fullDetailsSource, guarantorSource, chequesSource, loanBasicSource, penaltySource, decisionSource, feesSource, interestRatesSource, companySource, branchSource] = await Promise.all([
     getSource(`/AgentAddCustomer/${encodeURIComponent(context.agentCustomerId)}`, 'customer'),
     getSource(`/ApplicationFullDetails/${encodeURIComponent(context.agentCustomerId)}`, 'application details'),
     callSource(
@@ -721,6 +794,8 @@ export async function buildLoanAgreementPayload({
     callSource(() => approvalDocumentService.getLatestCreditDecision(context.agentCustomerId), 'approved application decision'),
     callSource(() => operationsFeesService.getByCustomer(context.agentCustomerId, context.applicationProductDetailsId), 'saved fees'),
     callSource(() => mastersLookupService.getOperationsInterestRates(), 'interest-rate master'),
+    callSource(() => approvalDocumentService.getMaster('/company/companymaster'), 'lender company master'),
+    callSource(() => mastersLookupService.getLoanBranches(), 'loan branch master'),
   ]);
   const identifierSource = resolveProductScopedLoanAccount(application, product, loanBasicSource, context);
   const availablePropertyRows = collectAvailablePropertyRows(
@@ -740,6 +815,8 @@ export async function buildLoanAgreementPayload({
     fees: feesSource.state,
     identifier: identifierSource.state,
     interestRates: interestRatesSource.state,
+    company: companySource.state,
+    branch: branchSource.state,
   });
 
   const requiredSources = [
@@ -823,6 +900,16 @@ export async function buildLoanAgreementPayload({
   const security = applicability?.state === 'resolved'
     ? resolveSecurity({ applicability, propertyRows: availablePropertyRows })
     : { state: 'unresolved', isRequired: null, rows: [] };
+
+  const lenderIdentity = companySource.state === 'available'
+    ? resolveLenderIdentity(companySource.data, application, product, conflicts)
+    : null;
+  const branchDetails = resolveBranchDetails(
+    branchSource.state === 'available' ? branchSource.data : [],
+    application,
+    product,
+    loanBasicSource.data,
+  );
 
   const decision = decisionSource.data;
   const loanBasic = loanBasicSource.data;
@@ -959,6 +1046,11 @@ export async function buildLoanAgreementPayload({
     loanTypeName: loanTypeName || null,
     loanTypeCode: applicability?.classification?.loanTypeCode || null,
     loanAccountNumber,
+    lenderName: lenderIdentity?.legalName || null,
+    lenderAddress: lenderIdentity?.registeredAddress || null,
+    lenderCin: lenderIdentity?.cin || null,
+    lenderGstin: lenderIdentity?.gstin || null,
+    branchDetails: branchDetails.display || null,
     executionDate: null,
     borrowerNameAddress: borrower ? joinNameAddress(borrower.name, borrower.address || addressForSequence(addresses, 0)) : '',
     coBorrowerNameAddress: coBorrowers.map((person) => joinNameAddress(person.name, person.address)).join('; '),
@@ -1003,6 +1095,8 @@ export async function buildLoanAgreementPayload({
       security,
     },
     sourceStates,
+    lenderIdentity,
+    branchDetails,
     guarantor: guarantorResult,
   });
 }

@@ -199,14 +199,34 @@ function getStoredApplications() {
   }
 }
 
+const draftPersistenceWarnings = new Set();
+
 function saveStoredApplications(applications) {
   if (typeof window === 'undefined') {
-    return;
+    return true;
   }
 
   const storageKey = getDraftStorageKey();
-  if (!storageKey) return;
-  window.localStorage.setItem(storageKey, JSON.stringify(applications));
+  if (!storageKey) return true;
+
+  try {
+    const serialized = JSON.stringify(applications);
+    window.localStorage.setItem(storageKey, serialized);
+    return true;
+  } catch (error) {
+    // A quota or serialization failure must not replace the in-memory draft or
+    // crash the page. Keep the existing stored value untouched and warn once
+    // per storage key/error kind until the page session changes.
+    const warningKey = `${storageKey}:${error?.name || 'StorageError'}`;
+    if (!draftPersistenceWarnings.has(warningKey)) {
+      draftPersistenceWarnings.add(warningKey);
+      console.warn(
+        '[ApplicationDraftContext] Draft persistence is unavailable; the current draft remains in memory.',
+        error,
+      );
+    }
+    return false;
+  }
 }
 
 function extractDigits(value) {
@@ -2756,9 +2776,9 @@ function generateApplicationNumber(applications) {
 
 const inFlightHydrations = new Map();
 
-export function ApplicationDraftProvider({ children }) {
+export function ApplicationDraftProvider({ children, persistDrafts = true }) {
   const [applications, setApplications] = useState(() => {
-    const stored = getStoredApplications();
+    const stored = persistDrafts ? getStoredApplications() : {};
     return {
       ...buildSeedApplications(),
       ...Object.entries(stored).reduce((acc, [id, value]) => {
@@ -2779,7 +2799,7 @@ export function ApplicationDraftProvider({ children }) {
       const nextSessionKey = getDraftSessionKey();
       if (nextSessionKey === draftSessionRef.current) return;
       draftSessionRef.current = nextSessionKey;
-      const stored = getStoredApplications();
+      const stored = persistDrafts ? getStoredApplications() : {};
       const nextApplications = {
         ...buildSeedApplications(),
         ...Object.entries(stored).reduce((acc, [id, value]) => {
@@ -2799,14 +2819,15 @@ export function ApplicationDraftProvider({ children }) {
       window.removeEventListener(LOGOUT_EVENT_KEY, syncDraftSession);
       window.removeEventListener('storage', syncDraftSession);
     };
-  }, []);
+  }, [persistDrafts]);
 
   useEffect(() => {
+    if (!persistDrafts) return;
     // In-memory drafts belong to the session they were loaded for; never persist them
     // under a different user's key before the session switch has reloaded them.
     if (getDraftSessionKey() !== draftSessionRef.current) return;
     saveStoredApplications(applications);
-  }, [applications]);
+  }, [applications, persistDrafts]);
 
   const getApplication = useCallback((applicationId) => {
     const source = applicationsRef.current[applicationId] || APP_SEED_MAP[applicationId] || buildBlankApplication(applicationId);

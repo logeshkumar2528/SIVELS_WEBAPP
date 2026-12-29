@@ -606,6 +606,234 @@ function FieldVerificationReportPanel({
   );
 }
 
+function unifiedSectionKind(section) {
+  const code = String(section?.documentTypeCode || section?.sectionCode || '').trim().toUpperCase();
+  const name = String(section?.sectionName || section?.label || '').trim().toUpperCase();
+  if (code.includes('LEGAL') || name.includes('LEGAL')) return 'LEGAL_OPINION';
+  if (code.includes('TECHNICAL') || name.includes('TECHNICAL')) return 'TECHNICAL_VALUATION';
+  return 'FIELD_VERIFICATION';
+}
+
+function creditManagerDocumentId(document) {
+  return reportFieldId(document, 'backOfficeApplicationDocumentId', 'BackOfficeApplicationDocumentId', 'applicationDocumentId', 'ApplicationDocumentId', 'documentId', 'DocumentId', 'id', 'Id');
+}
+
+function creditManagerSectionId(section) {
+  return Number(section?.id ?? section?.verificationSectionId ?? section?.VerificationSectionId);
+}
+
+function CreditManagerUnifiedDocumentTable({
+  sections,
+  fieldVerificationRecords,
+  applicationDocuments,
+  applicationDocumentsState,
+  agentCustomerId,
+  applicationProductDetailsId,
+  sessionRevision,
+  renderSectionReviewActions,
+  getSectionReviewStatus,
+  canToggleSectionApproval = false,
+  onToggleSectionApproval,
+  onViewApplicationDocument,
+  onDownloadApplicationDocument,
+  documentSetters,
+}) {
+  const [reportStates, setReportStates] = useState({});
+  const [preview, setPreview] = useState({ open: false, status: 'idle', title: '', url: '', error: '' });
+  const previewUrlRef = useRef('');
+  const generationRef = useRef(0);
+  const actionRef = useRef(0);
+  const revokePreviewUrl = useCallback(() => {
+    if (previewUrlRef.current) {
+      URL.revokeObjectURL(previewUrlRef.current);
+      previewUrlRef.current = '';
+    }
+  }, []);
+
+  useEffect(() => () => {
+    actionRef.current += 1;
+    revokePreviewUrl();
+  }, [revokePreviewUrl]);
+
+  const fiRows = useMemo(() => sections
+    .filter((section) => unifiedSectionKind(section) === 'FIELD_VERIFICATION')
+    .flatMap((section) => {
+      const tokens = [section.sectionCode, section.sectionName || section.label]
+        .flatMap((value) => String(value || '').toLowerCase().split(/[^a-z0-9]+/))
+        .filter((token) => token.length > 2 && !['field', 'investigation', 'verification'].includes(token));
+      const records = (Array.isArray(fieldVerificationRecords) ? fieldVerificationRecords : []).filter((record) => {
+        const recordProductId = reportFieldId(record, 'applicationProductDetailsId', 'ApplicationProductDetailsId');
+        const recordCustomerId = reportFieldId(record, 'agentCustomerId', 'AgentCustomerId', 'customerId', 'CustomerId');
+        const expectedProductId = positiveReportId(applicationProductDetailsId);
+        const expectedCustomerId = positiveReportId(agentCustomerId);
+        if (recordProductId && expectedProductId && recordProductId !== expectedProductId) return false;
+        if (recordCustomerId && expectedCustomerId && recordCustomerId !== expectedCustomerId) return false;
+        const recordName = String(reportFieldValue(record, 'fieldVerificationTypeName', 'FieldVerificationTypeName', 'fieldVerificationTypeCode', 'FieldVerificationTypeCode') || '').toLowerCase();
+        return tokens.some((token) => recordName.includes(token));
+      });
+      return (records.length ? records : [null]).map((record, index) => ({
+        kind: 'FIELD_VERIFICATION', section, record,
+        rowKey: `fi:${creditManagerSectionId(section)}:${reportFieldId(record, 'fieldVerificationId', 'FieldVerificationId') || index}`,
+      }));
+    }), [sections, fieldVerificationRecords, agentCustomerId, applicationProductDetailsId]);
+
+  const appRows = useMemo(() => sections
+    .filter((section) => unifiedSectionKind(section) !== 'FIELD_VERIFICATION')
+    .flatMap((section) => {
+      const type = unifiedSectionKind(section);
+      const productId = positiveReportId(applicationProductDetailsId);
+      const documents = (Array.isArray(applicationDocuments) ? applicationDocuments : []).filter((document) => {
+        if (!document || document.isActive === false || document.IsActive === false) return false;
+        const documentProductId = reportFieldId(document, 'applicationProductDetailsId', 'ApplicationProductDetailsId');
+        const documentCustomerId = reportFieldId(document, 'agentCustomerId', 'AgentCustomerId', 'customerId', 'CustomerId');
+        if (documentProductId && productId && documentProductId !== productId) return false;
+        const expectedCustomerId = positiveReportId(agentCustomerId);
+        if (documentCustomerId && expectedCustomerId && documentCustomerId !== expectedCustomerId) return false;
+        return String(reportFieldValue(document, 'documentType', 'DocumentType') || '').trim().toUpperCase() === type;
+      });
+      return (documents.length ? documents : [null]).map((document, index) => ({
+        kind: type, section, document, rowKey: `doc:${type}:${creditManagerDocumentId(document) || index}`,
+      }));
+    }), [sections, applicationDocuments, applicationProductDetailsId, agentCustomerId]);
+
+  const fiRecords = fiRows.map((row) => row.record).filter((record) => reportFieldId(record, 'fieldVerificationId', 'FieldVerificationId'));
+  useEffect(() => {
+    const generation = generationRef.current + 1;
+    generationRef.current = generation;
+    let active = true;
+    const requestToken = getAccessToken() || '';
+    const customerId = positiveReportId(agentCustomerId);
+    const productId = positiveReportId(applicationProductDetailsId);
+    const initial = {};
+    fiRows.forEach((row) => {
+      const id = reportFieldId(row.record, 'fieldVerificationId', 'FieldVerificationId');
+      if (id) initial[id] = customerId && productId ? { status: 'loading' } : { status: 'invalid', message: 'Customer or application product identity is unavailable.' };
+    });
+    setReportStates(initial);
+    if (!customerId || !productId || !fiRecords.length) return () => { active = false; };
+    Promise.all(fiRecords.map(async (record) => {
+      const id = reportFieldId(record, 'fieldVerificationId', 'FieldVerificationId');
+      try {
+        const raw = await getFieldVerificationReportDocumentShared(customerId, productId, id);
+        return [id, normalizeFieldVerificationReport(raw, record, customerId, productId)];
+      } catch (error) {
+        return [id, classifyFieldVerificationReportError(error)];
+      }
+    })).then((entries) => {
+      if (!active || generationRef.current !== generation || getAccessToken() !== requestToken) return;
+      setReportStates(Object.fromEntries(entries));
+    });
+    return () => {
+      active = false;
+      if (generationRef.current === generation) generationRef.current += 1;
+    };
+  }, [fiRows, fiRecords.length, agentCustomerId, applicationProductDetailsId, sessionRevision]);
+
+  useEffect(() => {
+    actionRef.current += 1;
+    revokePreviewUrl();
+    setPreview({ open: false, status: 'idle', title: '', url: '', error: '' });
+  }, [agentCustomerId, applicationProductDetailsId, sessionRevision, revokePreviewUrl]);
+
+  const handleFiAction = async (row, mode) => {
+    const id = reportFieldId(row.record, 'fieldVerificationId', 'FieldVerificationId');
+    if (!id || !agentCustomerId || !applicationProductDetailsId) return;
+    const requestToken = getAccessToken() || '';
+    const actionId = actionRef.current + 1;
+    actionRef.current = actionId;
+    const actionGeneration = generationRef.current;
+    if (mode === 'view') {
+      revokePreviewUrl();
+      setPreview({ open: true, status: 'loading', title: `${fieldVerificationReportType(row.record, row.section.label || row.section.sectionName)} Report`, url: '', error: '' });
+    }
+    try {
+      const raw = await getFieldVerificationReportDocumentShared(agentCustomerId, applicationProductDetailsId, id);
+      const state = normalizeFieldVerificationReport(raw, row.record, agentCustomerId, applicationProductDetailsId);
+      if (actionRef.current !== actionId || generationRef.current !== actionGeneration || getAccessToken() !== requestToken) return;
+      setReportStates((previous) => ({ ...previous, [id]: state }));
+      if (state.status !== 'available') {
+        if (mode === 'view') setPreview((previous) => ({ ...previous, status: 'error', error: state.message }));
+        return;
+      }
+      const { blob } = await backOfficeService.downloadFieldVerificationReport(state.metadata.documentId);
+      if (actionRef.current !== actionId || generationRef.current !== actionGeneration || getAccessToken() !== requestToken) return;
+      const objectUrl = URL.createObjectURL(blob);
+      if (mode === 'download') {
+        const anchor = document.createElement('a');
+        anchor.href = objectUrl;
+        anchor.download = state.metadata.fileName || 'FI_Report.pdf';
+        document.body.appendChild(anchor);
+        anchor.click();
+        anchor.remove();
+        URL.revokeObjectURL(objectUrl);
+      } else {
+        previewUrlRef.current = objectUrl;
+        setPreview((previous) => ({ ...previous, status: 'ready', url: objectUrl }));
+      }
+    } catch (error) {
+      if (mode === 'view'
+        && actionRef.current === actionId
+        && generationRef.current === actionGeneration
+        && getAccessToken() === requestToken) {
+        setPreview((previous) => ({ ...previous, status: 'error', error: error?.message || 'FI report could not be loaded.' }));
+      }
+    }
+  };
+
+  const rows = [...fiRows, ...appRows].map((row, index, allRows) => {
+    const sectionId = creditManagerSectionId(row.section);
+    return {
+      ...row,
+      sectionId,
+      firstSectionRow: allRows.findIndex((candidate) => creditManagerSectionId(candidate.section) === sectionId) === index,
+    };
+  });
+  const statusLabel = (row) => {
+    if (row.kind === 'FIELD_VERIFICATION') {
+      const state = reportStates[reportFieldId(row.record, 'fieldVerificationId', 'FieldVerificationId')];
+      return state?.status === 'available' ? 'Available' : state?.status === 'loading' ? 'Loading' : state?.status === 'forbidden' ? 'Unauthorized' : state?.status === 'stale' ? 'Stale' : state?.status === 'missing' ? 'Missing' : row.record ? 'Failed' : 'Missing';
+    }
+    if (!applicationDocumentsState || applicationDocumentsState.status === 'idle' || applicationDocumentsState.status === 'loading') return 'Loading';
+    if (applicationDocumentsState?.status === 'error') return 'Failed';
+    return row.document && creditManagerDocumentId(row.document) ? 'Available' : 'Missing';
+  };
+  const closePreview = () => {
+    actionRef.current += 1;
+    revokePreviewUrl();
+    setPreview({ open: false, status: 'idle', title: '', url: '', error: '' });
+  };
+
+  return (
+    <div className="bo-cv-cm-unified-documents">
+      <div className="bo-cv-doc-table-wrapper">
+        <table className="bo-cv-doc-table bo-cv-cm-unified-doc-table">
+           <thead><tr><th className="bo-cv-doc-td-idx">S.No</th><th>Document</th><th>Verified</th><th>Status</th><th className="bo-cv-doc-td-actions">Actions</th></tr></thead>
+          <tbody>
+            {rows.map((row, index) => {
+              const sectionTitle = row.section.sectionName || row.section.label || row.section.sectionCode || 'Verification';
+              const documentFileName = row.document?.originalFileName || row.document?.fileName || row.document?.documentTitle || null;
+              const name = sectionTitle;
+              const availability = statusLabel(row);
+              const approval = getSectionReviewStatus?.(row.sectionId) || null;
+              const canAct = availability === 'Available';
+              const canApprove = canToggleSectionApproval && Boolean(onToggleSectionApproval) && approval !== 'FLAGGED';
+              return <tr key={row.rowKey}>
+                <td className="bo-cv-doc-td-idx">{index + 1}</td>
+                <td className="bo-cv-doc-td-name"><div className="bo-cv-doc-name-cell"><span className="bo-cv-doc-icon">{FileTextIcon && <FileTextIcon size={16} />}</span><span className="bo-cv-doc-filename" title={name}>{name}</span></div></td>
+                <td className="bo-cv-doc-td-verified"><input type="checkbox" className="bo-cv-doc-verify-checkbox" checked={approval === 'APPROVED'} disabled={!canApprove} onChange={(event) => onToggleSectionApproval(row.sectionId, event.target.checked)} aria-label={`${sectionTitle} approval`} /></td>
+                <td><span className={`bo-cv-cm-unified-status bo-cv-cm-unified-status--${(approval || 'pending').toLowerCase()}`}>{approval === 'APPROVED' ? 'Verified' : approval === 'FLAGGED' ? 'Rejected' : 'Pending'}</span>{availability !== 'Available' && <small className="bo-cv-cm-unified-availability">{availability}</small>}</td>
+                <td className="bo-cv-doc-td-actions"><div className="bo-cv-doc-actions-cell">{row.kind === 'FIELD_VERIFICATION' ? <><button type="button" className="bo-btn bo-btn--outline bo-btn--sm bo-btn--icon bo-cv-action-btn" disabled={!canAct} onClick={() => handleFiAction(row, 'view')} title="View PDF" aria-label="View PDF">{EyeIcon && <EyeIcon size={14} />}</button><button type="button" className="bo-btn bo-btn--outline bo-btn--sm bo-btn--icon bo-cv-action-btn" disabled={!canAct} onClick={() => handleFiAction(row, 'download')} title="Download PDF" aria-label="Download PDF">{DownloadIcon && <DownloadIcon size={14} />}</button></> : row.document && creditManagerDocumentId(row.document) ? <><button type="button" className="bo-btn bo-btn--outline bo-btn--sm bo-btn--icon bo-cv-action-btn" onClick={() => onViewApplicationDocument({ ...row.document, backOfficeApplicationDocumentId: creditManagerDocumentId(row.document), fileName: documentFileName || name }, documentSetters[row.kind])} title="View Document" aria-label="View Document">{EyeIcon && <EyeIcon size={14} />}</button><button type="button" className="bo-btn bo-btn--outline bo-btn--sm bo-btn--icon bo-cv-action-btn" onClick={() => onDownloadApplicationDocument({ ...row.document, backOfficeApplicationDocumentId: creditManagerDocumentId(row.document), fileName: documentFileName || name }, documentSetters[row.kind])} title="Download Document" aria-label="Download Document">{DownloadIcon && <DownloadIcon size={14} />}</button></> : <span className="bo-cv-cm-unified-unavailable">Unavailable</span>}{row.firstSectionRow && renderSectionReviewActions(row.sectionId, { hideEdit: true, hideStatus: true, hideApprovalActions: true, hideApprovalCheckbox: true, useApprovalCheckbox: false, hideReject: true })}</div></td>
+              </tr>;
+            })}
+            {!rows.length && <tr><td colSpan={5} className="bo-cv-doc-table-empty">No applicable verification documents.</td></tr>}
+          </tbody>
+        </table>
+      </div>
+      {preview.open && <div className="bo-cv-fi-report-preview-backdrop" role="dialog" aria-modal="true" onClick={closePreview}><div className="bo-cv-fi-report-preview-dialog" onClick={(event) => event.stopPropagation()}><div className="bo-cv-fi-report-preview-header"><h3>{preview.title}</h3><button type="button" className="bo-cv-fi-report-preview-close" onClick={closePreview} aria-label="Close PDF preview">×</button></div><div className="bo-cv-fi-report-preview-body">{preview.status === 'loading' ? <p>Loading PDF…</p> : preview.status === 'error' ? <p className="bo-cv-fi-report-message">{preview.error}</p> : <iframe title={preview.title} src={`${preview.url}#toolbar=1`} />}</div><div className="bo-cv-fi-report-preview-footer"><button type="button" className="bo-cv-fi-report-action bo-cv-fi-report-action--retry" onClick={closePreview}>Close</button></div></div></div>}
+    </div>
+  );
+}
+
 function FieldVerificationPanel(props) {
   // The stored RM-generated FI report is the shared read-only representation
   // for both Back Office and Credit Manager. The photo panel remains available
@@ -3303,6 +3531,7 @@ export default function CustomerVerification({
 
   // ── Step 03 Document Verifications State (Legal & Technical Reports) ─────
   const [allApplicationDocs, setAllApplicationDocs] = useState([]);
+  const [applicationDocumentsState, setApplicationDocumentsState] = useState({ status: 'idle', error: null });
   const [newUploadFile, setNewUploadFile] = useState(null);
   const [newUploadRemarks, setNewUploadRemarks] = useState('');
   const [isSavingNewDoc, setIsSavingNewDoc] = useState(false);
@@ -8475,6 +8704,7 @@ export default function CustomerVerification({
                             aria-label={`${label} Yes/No status`}
                             disabled={isSavingHealthChecks || !isSectionEditable}
                           >
+                            <option value="Pending">Pending</option>
                             <option value="Yes">Yes</option>
                             <option value="No">No</option>
                           </select>
@@ -10109,11 +10339,13 @@ export default function CustomerVerification({
 
     if (!appProdId) return;
 
+    setApplicationDocumentsState({ status: 'loading', error: null });
     try {
       const res = await backOfficeService.getApplicationDocuments(appProdId);
       const list = Array.isArray(res) ? res : (res?.value || res?.data || []);
       const activeDocs = list.filter((d) => d && d.isActive !== false);
       setAllApplicationDocs(activeDocs);
+      setApplicationDocumentsState({ status: 'ready', error: null });
 
       const legalDoc = activeDocs.find((d) => d.documentType === 'LEGAL_OPINION');
       if (legalDoc) {
@@ -10170,6 +10402,7 @@ export default function CustomerVerification({
       }
     } catch (err) {
       console.warn('[CustomerVerification] Failed to fetch Back Office documents:', err?.message);
+      setApplicationDocumentsState({ status: 'error', error: err?.message || 'Failed to load application documents.' });
     }
   }, [verificationData]);
 
@@ -11752,6 +11985,7 @@ export default function CustomerVerification({
     !DOCUMENT_STEP_IDS.includes(reviewSectionId) &&
     !!reviewSection;
   const isCmSectionLocked = showSectionReview && cmEditingSectionId !== reviewSectionId;
+  const isUnifiedCmReview = isCreditManagerView && isActiveStepUnified && showSectionReview;
 
   useEffect(() => {
     setCmEditingSectionId((prev) => (prev === reviewSectionId ? prev : null));
@@ -11762,28 +11996,44 @@ export default function CustomerVerification({
 
   const showCmLockNotice = () => {
     setCmLockNotice(
-      sectionReview?.canEdit
-        ? `Click "Edit" on ${reviewSection?.title || 'this section'} to make changes.`
+        sectionReview?.canEdit
+         ? `${isUnifiedCmReview ? 'Click "Edit" on Document Verification' : `Click "Edit" on ${reviewSection?.title || 'this section'}`} to make changes.`
         : 'This application is no longer pending with you, so it cannot be changed.'
     );
     clearTimeout(cmLockNoticeTimer.current);
     cmLockNoticeTimer.current = setTimeout(() => setCmLockNotice(''), 4000);
   };
 
-  const renderCreditReviewActions = () => {
-    if (!showSectionReview) return null;
+  const renderCreditReviewActionsForStep = (targetStep, { hideEdit = false, hideStatus = true, hideApprovalActions = false, hideApprovalCheckbox = false, useApprovalCheckbox = true, hideReject = true, iconOnlyReject = false } = {}) => {
+    if (!isCreditManagerView || !sectionReview) return null;
+    const targetSectionId = Number(targetStep);
+    const targetSection = VERIFICATION_WORKFLOW_STEPS.find((step) => step.id === targetSectionId);
+    if (!targetSection || DOCUMENT_STEP_IDS.includes(targetSectionId)) return null;
+    const targetIsEditing = cmEditingSectionId === targetSectionId;
     return (
       <div data-cm-section-bar className="cm-header-actions-wrapper">
         {sectionReview.renderBar({
-          section: reviewSection,
-          isEditing: !isCmSectionLocked,
+          section: targetSection,
+          isEditing: targetIsEditing,
           compact: true,
+          hideEdit,
+           hideStatus,
+           hideApprovalActions,
+           hideApprovalCheckbox,
+           useApprovalCheckbox,
+           hideReject,
+           iconOnlyReject,
           onToggleEdit: () =>
-            setCmEditingSectionId((prev) => (prev === reviewSectionId ? null : reviewSectionId)),
-          onReject: openCmSectionReject,
+            setCmEditingSectionId((prev) => (prev === targetSectionId ? null : targetSectionId)),
+          onReject: () => openCmSectionReject(targetSectionId),
         })}
       </div>
     );
+  };
+
+  const renderCreditReviewActions = () => {
+    if (!showSectionReview) return null;
+    return renderCreditReviewActionsForStep(reviewSectionId);
   };
 
   const isApplicationPdfReplacementTarget = (target) => {
@@ -12020,12 +12270,13 @@ export default function CustomerVerification({
     await reloadCreditReturnItems();
   };
 
-  const openCmSectionReject = () => {
-    if (!reviewSection) return;
+  const openCmSectionReject = (targetStep = reviewSectionId) => {
+    const targetSection = VERIFICATION_WORKFLOW_STEPS.find((step) => step.id === Number(targetStep)) || reviewSection;
+    if (!targetSection) return;
     setRejectConfirmModal({
       open: true,
-      stepNum: reviewSection.id,
-      stepLabel: reviewSection.title,
+      stepNum: targetSection.id,
+      stepLabel: targetSection.title,
       customKycId: null,
       isCoApplicant: false,
       applicantSequence: null,
@@ -15045,7 +15296,10 @@ export default function CustomerVerification({
               </div>
 
               <div className="bo-cv-view-form-embed-wrapper">
-                <ApplicationDraftProvider key={`app-draft-provider-${viewFormRefreshKey}`}>
+                <ApplicationDraftProvider
+                  key={`app-draft-provider-${viewFormRefreshKey}`}
+                  persistDrafts={!isCreditManagerView}
+                >
                   <PdfView
                     key={`pdf-view-${viewFormRefreshKey}`}
                     applicationApplicability={sharedApplicability}
@@ -15542,16 +15796,60 @@ export default function CustomerVerification({
               {/* 1. Main Header */}
               <div className="bo-cv-step-panel-header bo-cv-unified-header">
                 <div className="bo-cv-step-header-left">
-                  <div>
-                    <h2 className="bo-cv-step-panel-title">Verifications</h2>
+                   <div className="bo-cv-doc-workspace-title-row">
+                     <h2 className="bo-cv-step-panel-title">{isCreditManagerView ? 'DOCUMENT VERIFICATION' : 'Verifications'}</h2>
+                     {isCreditManagerView && sectionReview && (
+                       <span className={`bo-cv-group-progress-badge ${allowedUnifiedSteps.length && allowedUnifiedSteps.every((section) => sectionReview.getStatus(section.id) === 'APPROVED') ? 'is-completed' : 'is-progressing'}`}>
+                         {allowedUnifiedSteps.filter((section) => sectionReview.getStatus(section.id) === 'APPROVED').length}/{allowedUnifiedSteps.length} VERIFIED
+                       </span>
+                     )}
                   </div>
                 </div>
-                <div className="bo-cv-step-header-right">
-                  {renderCreditReviewActions()}
-                </div>
+                 <div className="bo-cv-step-header-right">
+                    {isUnifiedCmReview && (
+                      <button
+                        type="button"
+                        className={`stc-btn-doc ${isCmSectionLocked ? 'stc-btn-doc--outline' : 'stc-btn-doc--primary'}`}
+                        onClick={() => {
+                          if (!sectionReview?.canEdit) return;
+                          setCmEditingSectionId((prev) => (prev === reviewSectionId ? null : reviewSectionId));
+                        }}
+                        disabled={!sectionReview?.canEdit}
+                      >
+                        {isCmSectionLocked ? 'Edit' : 'Done Editing'}
+                      </button>
+                    )}
+                   {(!isCreditManagerView || !isActiveStepUnified) && renderCreditReviewActions()}
+                 </div>
               </div>
 
-              {/* 2. Section Selector Dropdown */}
+               {isCreditManagerView ? (
+                 <CreditManagerUnifiedDocumentTable
+                   sections={allowedUnifiedSteps}
+                   fieldVerificationRecords={verificationData?.fieldVerification}
+                   applicationDocuments={allApplicationDocs}
+                   applicationDocumentsState={applicationDocumentsState}
+                   agentCustomerId={customerId}
+                   applicationProductDetailsId={applicableAppProdId}
+                   sessionRevision={authSessionRevision}
+                    renderSectionReviewActions={(sectionId, options) => renderCreditReviewActionsForStep(sectionId, options)}
+                    getSectionReviewStatus={(sectionId) => sectionReview?.getStatus(sectionId)}
+                     canToggleSectionApproval={Boolean(sectionReview?.canEdit && !isCmSectionLocked)}
+                    onToggleSectionApproval={(sectionId, approved) => {
+                      if (!sectionReview?.canEdit) return;
+                      if (approved) sectionReview.approve?.(sectionId);
+                      else sectionReview.unapprove?.(sectionId);
+                    }}
+                   onViewApplicationDocument={handleViewBackOfficeDocument}
+                   onDownloadApplicationDocument={handleDownloadBackOfficeDocument}
+                   documentSetters={{
+                     LEGAL_OPINION: setLegalOpinion,
+                     TECHNICAL_VALUATION: setTechnicalValue,
+                   }}
+                 />
+               ) : (
+               <>
+               {/* 2. Section Selector Dropdown */}
               <div className="bo-cv-unified-selector-row">
                 <label htmlFor="bo-cv-unified-step-select" className="bo-cv-unified-selector-label">
                   Select Section:
@@ -15681,9 +15979,9 @@ export default function CustomerVerification({
                       {/* Feedback Notifications */}
                       {newUploadError && (
                         <div className="bo-cv-feedback-alert is-error">
-                          {newUploadError}
-                        </div>
-                      )}
+                           {newUploadError}
+                         </div>
+                       )}
                       {newUploadSuccess && (
                         <div className="bo-cv-feedback-alert is-success">
                           {newUploadSuccess}
@@ -15875,8 +16173,10 @@ export default function CustomerVerification({
                     </div>
                   );
                 })()}
-              </div>
-            </div>
+               </div>
+               </>
+               )}
+             </div>
           )}
 
           {/* ══════════════════════════════════════════════════════════════════

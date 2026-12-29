@@ -323,7 +323,11 @@ export default function LoanAgreementActions({
       const resolvedCustomerCode = String(resolverResult?.fields?.customerCode || customerCode || '').trim()
         .replace(/[^A-Za-z0-9_-]+/g, '_');
       const fileName = `${agreementFileLabel(kind)}_Loan_Agreement_${resolvedCustomerCode || 'CUSTOMER_CODE_UNAVAILABLE'}_DRAFT.pdf`;
-      const generated = await generateLoanAgreementPdf(resolverResult, { fileName, allowDraft: true });
+      const generated = await generateLoanAgreementPdf(resolverResult, {
+        fileName,
+        allowDraft: true,
+        lenderIdentity: resolverResult?.lenderIdentity || null,
+      });
       if (requestId !== requestRef.current) return;
       if (!generated?.pdfBlob || !generated?.validation?.canGenerate) {
         setState({

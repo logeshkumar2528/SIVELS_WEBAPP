@@ -132,11 +132,16 @@ function formatRawAddress(row) {
     doorNo: pick(row, 'addressLine1', 'AddressLine1'),
     streetName: pick(row, 'addressLine2', 'AddressLine2'),
     landmark: pick(row, 'landmark', 'Landmark'),
-    city: pick(row, 'cityName', 'CityName'),
+    city: pick(row, 'cityName', 'CityName', 'city', 'City'),
     district: pick(row, 'districtName', 'DistrictName', 'district', 'District'),
-    state: pick(row, 'stateName', 'StateName'),
-    pincode: pick(row, 'pincode', 'Pincode', 'postalCode', 'PostalCode'),
+    state: pick(row, 'stateName', 'StateName', 'state', 'State'),
+    pincode: pick(row, 'pincode', 'Pincode', 'postalCode', 'PostalCode', 'pinCode', 'PinCode'),
   });
+}
+
+function booleanValue(value) {
+  if (value === true || value === 1) return true;
+  return ['yes', 'true', '1'].includes(String(value ?? '').trim().toLowerCase());
 }
 
 function withTitle(title, name) {
@@ -146,7 +151,15 @@ function withTitle(title, name) {
   return name.toLowerCase().startsWith(title.toLowerCase()) ? name : `${prefix} ${name}`;
 }
 
-function buildLetterData(verificationData, coApplicants, approvedTerms = null, loanIdentifier = null) {
+function buildLetterData(
+  verificationData,
+  coApplicants,
+  approvedTerms = null,
+  loanIdentifier = null,
+  guarantor = null,
+  guarantorAadhaar = null,
+  guarantorResolutionState = 'unresolved',
+) {
   const app = verificationData?.applicationDetails || {};
   const personal = verificationData?.personalInformation || {};
   const address = verificationData?.addressDetails || {};
@@ -168,16 +181,39 @@ function buildLetterData(verificationData, coApplicants, approvedTerms = null, l
 
   const coApplicantRows = (coApplicants || []).map((co) => {
     const seq = co.sequence ?? co.number;
-    const pers = co.personalRecord || rawPersonal.find((p, idx) => sequenceOf(p, idx) === seq) || {};
-    const addrRow = rawAddresses.find((a, idx) => sequenceOf(a, idx) === seq);
+    const pers = co.personalRecord || rawPersonal.find((p) => sequenceOf(p, null) === seq) || {};
+    const addrRow = rawAddresses.find((a) => sequenceOf(a, null) === seq);
     const coTitle = pick(pers, 'titleName', 'TitleName', 'title', 'Title');
     return {
       name: withTitle(coTitle, clean(co.name)),
       type: pick(pers, 'applicantTypeName', 'ApplicantTypeName') || 'Co-Applicant',
-      pan: clean(co.pan),
-      address: formatRawAddress(addrRow),
+      pan: clean(co.pan)
+        || pick(pers, 'panCardNo', 'PanCardNo', 'PANCardNo', 'panNumber', 'PanNumber', 'pan', 'Pan'),
+      address: formatRawAddress(co.addressRecord || addrRow),
     };
   });
+
+  const guarantorAddress = guarantorAadhaar?.address
+    || guarantorAadhaar?.Address
+    || guarantor?.aadhaarAddress
+    || guarantor?.AadhaarAddress
+    || guarantor?.address
+    || guarantor?.Address
+    || null;
+  const guarantorMailingAsCurrent = booleanValue(
+    guarantor?.mailingAsCurrent ?? guarantor?.MailingAsCurrent,
+  );
+  const guarantorCurrentAddress = guarantorMailingAsCurrent
+    ? guarantorAddress
+    : guarantor?.currentAddress || guarantor?.CurrentAddress || guarantorAddress;
+  const guarantorRows = guarantorResolutionState === 'available' && guarantor
+    ? [{
+      name: pick(guarantor, 'fullName', 'FullName', 'name', 'Name'),
+      type: pick(guarantor, 'relationshipToApplicant', 'RelationshipToApplicant', 'relationship', 'Relationship') || 'Guarantor',
+      pan: pick(guarantor, 'panCardNo', 'PanCardNo', 'PANCardNo', 'panNumber', 'PanNumber', 'pan', 'Pan'),
+      address: formatRawAddress(guarantorCurrentAddress),
+    }].filter((row) => row.name)
+    : [];
 
   const collateralRows = toList(collateral.raw)
     .map((row) => ({
@@ -216,6 +252,7 @@ function buildLetterData(verificationData, coApplicants, approvedTerms = null, l
     correspondenceAddress: correspondence,
     constitution: 'Individual',
     coApplicants: coApplicantRows,
+    guarantors: guarantorRows,
     product: clean(app.loanProduct),
     loanAmount,
     loanAmountWords: amountInWords(loanAmount),
@@ -401,8 +438,11 @@ export default function SanctionLetter({
   agentCustomerId = null,
   creditDecision: creditDecisionProp = null,
   loanIdentifier = null,
-  onGenerateIdentifier = null,
-  isGeneratingIdentifier = false,
+  guarantor = null,
+  guarantorAadhaar = null,
+  guarantorResolutionState = 'unresolved',
+  finalApprovalConfirmed = false,
+  decisionProductMatches = false,
 }) {
   const pageRefs = useRef([]);
   const [isGenerating, setIsGenerating] = useState(false);
@@ -494,6 +534,8 @@ export default function SanctionLetter({
     : null;
 
   const isCompleteApproved =
+    finalApprovalConfirmed &&
+    decisionProductMatches &&
     isApproved &&
     approvedLoanAmount != null &&
     approvedLoanAmount > 0 &&
@@ -552,8 +594,24 @@ export default function SanctionLetter({
   }, [pdSheet]);
 
   const data = useMemo(
-    () => buildLetterData(verificationData, coApplicants, approvedTerms, loanIdentifier),
-    [verificationData, coApplicants, approvedTerms, loanIdentifier]
+    () => buildLetterData(
+      verificationData,
+      coApplicants,
+      approvedTerms,
+      loanIdentifier,
+      guarantor,
+      guarantorAadhaar,
+      guarantorResolutionState,
+    ),
+    [
+      verificationData,
+      coApplicants,
+      approvedTerms,
+      loanIdentifier,
+      guarantor,
+      guarantorAadhaar,
+      guarantorResolutionState,
+    ]
   );
 
   const v = (value) => value || EMPTY;
@@ -712,6 +770,7 @@ export default function SanctionLetter({
   const signatories = [
     { name: data.borrowerDisplayName, role: 'Borrower' },
     ...data.coApplicants.map((co) => ({ name: co.name, role: co.type || 'Co-Applicant' })),
+    ...data.guarantors.map((guarantor) => ({ name: guarantor.name, role: guarantor.type || 'Guarantor' })),
   ];
 
   return (
@@ -758,33 +817,6 @@ export default function SanctionLetter({
             : !isApproved
             ? `Not Approved: This application has a Credit Manager decision of "${decisionStatus}". A Sanction Letter can only be generated for approved applications.`
             : 'Incomplete Sanction Data: The Credit Manager approval decision is missing required financial terms (sanctioned amount, interest rate, or tenure).'}
-        </div>
-      )}
-
-      {isCompleteApproved && !hasOfficialIdentifiers && (
-        <div style={{ maxWidth: 820, margin: '0 auto 16px', padding: '10px 14px', background: '#fef3c7', color: '#92400e', borderRadius: 6, fontWeight: 600, fontSize: 12, display: 'flex', alignItems: 'center', justifyContent: 'space-between' }}>
-          <span>
-            Official Loan Identifiers Missing: Official Loan Account Number and Sanction Letter ID have not been generated. Official PDF export and printing are disabled until identifiers are generated.
-          </span>
-          {onGenerateIdentifier && (
-            <button
-              type="button"
-              onClick={onGenerateIdentifier}
-              disabled={isGeneratingIdentifier}
-              style={{
-                marginLeft: 12,
-                padding: '4px 10px',
-                background: '#0F7A4C',
-                color: '#fff',
-                border: 'none',
-                borderRadius: 4,
-                cursor: isGeneratingIdentifier ? 'not-allowed' : 'pointer',
-                flexShrink: 0,
-              }}
-            >
-              {isGeneratingIdentifier ? 'Generating...' : 'Generate Now'}
-            </button>
-          )}
         </div>
       )}
 
@@ -883,9 +915,9 @@ export default function SanctionLetter({
               </tr>
             </thead>
             <tbody>
-              {data.coApplicants.length > 0 ? (
-                data.coApplicants.map((co, idx) => (
-                  <tr key={`${co.name}-${idx}`}>
+              {data.coApplicants.length > 0 || data.guarantors.length > 0 ? (
+                [...data.coApplicants, ...data.guarantors].map((co, idx) => (
+                  <tr key={`${co.type}-${co.name}-${idx}`}>
                     <td>{idx + 1}</td>
                     <td>{v(co.name)}</td>
                     <td>{co.type}</td>
@@ -1176,8 +1208,8 @@ export default function SanctionLetter({
             </div>
             <div className="sl-acceptance-block">
               <span className="sl-acceptance-title">Guarantor / Co-Borrower / Co-Applicant</span>
-              {data.coApplicants.length > 0 ? (
-                data.coApplicants.map((co, idx) => (
+              {[...data.coApplicants, ...data.guarantors].length > 0 ? (
+                [...data.coApplicants, ...data.guarantors].map((co, idx) => (
                   <div key={`sign-${idx}`} className="sl-co-sign">
                     <div className="sl-sign-line" />
                     <strong>{v(co.name)}</strong>

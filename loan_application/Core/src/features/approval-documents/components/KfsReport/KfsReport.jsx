@@ -186,6 +186,8 @@ export default function KfsReport({
   isGeneratingIdentifier = false,
   operationsData = null,
   onPdfPersisted = null,
+  finalApprovalConfirmed = false,
+  decisionProductMatches = false,
 }) {
   const isOperationsMode = Boolean(operationsData);
   const reportRef = useRef(null);
@@ -322,6 +324,7 @@ export default function KfsReport({
   );
 
   const isCompleteApproved =
+    (isOperationsMode || (finalApprovalConfirmed && decisionProductMatches)) &&
     isApproved &&
     approvedAmount != null &&
     approvedAmount > 0 &&

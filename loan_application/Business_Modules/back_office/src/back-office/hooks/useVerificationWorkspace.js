@@ -245,6 +245,19 @@ export function useVerificationWorkspace(agentCustomerId, selectedApplicationPro
       const rawPayload = {
         customer: customerRecord,
         productDetails: productRecord,
+        // These collections are already fetched above and are authoritative for
+        // applicant identity, PAN and address hydration. Keep them in the mapper
+        // input instead of forcing consumers to infer fields from customer-level
+        // data or array position.
+        personalInformation: personalInfoResult.status === 'fulfilled'
+          ? toList(personalInfoResult.value)
+          : [],
+        addressDetails: addressResult.status === 'fulfilled'
+          ? toList(addressResult.value)
+          : [],
+        kycDocuments: kycDocsResult.status === 'fulfilled'
+          ? toList(kycDocsResult.value)
+          : [],
         fieldVerification,
         employmentIncome,
       };

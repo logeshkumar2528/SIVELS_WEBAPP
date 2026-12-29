@@ -586,6 +586,34 @@
   cursor: not-allowed;
 }
 
+.cm-section-approval-checkbox-label {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  min-height: 34px;
+  padding: 0 10px;
+  border: 1px solid var(--sivels-border, #d9e6de);
+  border-radius: 6px;
+  color: var(--sivels-primary, #0f7a4c);
+  background: #fff;
+  font-size: 0.825rem;
+  font-weight: 600;
+  line-height: 1;
+  white-space: nowrap;
+}
+
+.cm-section-approval-checkbox {
+  width: 15px;
+  height: 15px;
+  margin: 0;
+  accent-color: #0f7a4c;
+}
+
+.cm-section-approval-checkbox-label:has(.cm-section-approval-checkbox:disabled) {
+  opacity: 0.55;
+  cursor: not-allowed;
+}
+
 /* ── Credit Manager Header Cleanup: Hide header subtitle & Step XX of 13 pills ── */
 .cm-credit-manager-view .bo-cv-step-panel-desc,
 .cm-credit-manager-view .bo-cv-step-panel-header .bo-cv-step-tag-pill,
