@@ -15,6 +15,9 @@ const CREDIT_RETURN_ITEMS = 'CREDIT_RETURN_ITEMS';
 
 export const EMPTY_READINESS = Object.freeze({
   isReady: false,
+  // null means the deployed backend did not provide the exemption contract.
+  // Callers must preserve their existing behaviour in that case.
+  fiExempt: null,
   isVerificationReady: false,
   hasLegal: false,
   hasTechnical: false,
@@ -48,6 +51,9 @@ export function summarizeReadiness(result) {
 
   return {
     isReady: Boolean(result.isReady),
+    fiExempt: typeof result.fiExempt === 'boolean'
+      ? result.fiExempt
+      : (typeof result.FiExempt === 'boolean' ? result.FiExempt : null),
     // Every check except open Credit Manager return items, which the Returned by Credit screen resolves in place.
     isVerificationReady: failedChecks.every((c) => String(c.code || '').toUpperCase() === CREDIT_RETURN_ITEMS),
     hasLegal: passed('LEGAL_OPINION'),

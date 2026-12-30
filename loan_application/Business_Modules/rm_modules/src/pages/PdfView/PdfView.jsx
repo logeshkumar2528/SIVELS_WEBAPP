@@ -40,7 +40,7 @@ import { getCurrentRMContext } from '../../utils/rmContext';
 import { rmCustomerService } from '../../services/rmCustomerService';
 import { fetchRmSharedJson } from '../../services/rmSharedDataService';
 import { useOptionalApplicationWizard } from '../../state/ApplicationWizardContext';
-import { extractApiErrorMessage } from '../../../../../Core/src/utils/apiErrorHandler';
+import { extractApiErrorMessage, extractApiValidationMessage } from '../../../../../Core/src/utils/apiErrorHandler';
 import { extractWorkflowStatus } from '../../../../../Core/src/utils/applicationWorkflowStatus';
 import { RM_WORKFLOW_CODES } from '../../utils/rmWorkflowStatus';
 import approvalDocumentService from '../../../../../Core/src/features/approval-documents/services/approvalDocumentService';
@@ -3815,7 +3815,7 @@ export default function PdfView({ applicationApplicability = null } = {}) {
       setResubmitSuccess(true);
     } catch (err) {
       console.error('Error resubmitting application to Back Office:', err);
-      const serverMsg = extractApiErrorMessage(
+      const serverMsg = extractApiValidationMessage(
         err,
         'Failed to resubmit application to Back Office. Please try again.'
       );

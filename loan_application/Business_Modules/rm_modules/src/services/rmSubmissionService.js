@@ -1,6 +1,6 @@
 import { apiFetch } from '../../../../Core/src/api/apiFetch';
 import { API_BASE_URL } from '../../../../Core/src/api/apiConfig';
-import { extractApiErrorMessage } from '../../../../Core/src/utils/apiErrorHandler';
+import { extractApiValidationMessage } from '../../../../Core/src/utils/apiErrorHandler';
 import { extractWorkflowStatus } from '../../../../Core/src/utils/applicationWorkflowStatus';
 import { getCurrentRMContext } from '../utils/rmContext';
 import { RM_WORKFLOW_CODES } from '../utils/rmWorkflowStatus';
@@ -72,7 +72,10 @@ export async function submitRmApplicationToBackOffice({ agentCustomerId, applica
   const statusRes = await apiFetch(`${API_BASE}/AgentAddCustomer/${customerId}`);
   if (!statusRes.ok) {
     const statusData = await statusRes.json().catch(() => null);
-    throw new Error(statusData?.message || statusData?.title || `Unable to verify application workflow (${statusRes.status}). Please refresh and try again.`);
+    throw new Error(extractApiValidationMessage(
+      { response: { status: statusRes.status, data: statusData } },
+      `Unable to verify application workflow (${statusRes.status}). Please refresh and try again.`,
+    ));
   }
 
   const statusData = await statusRes.json().catch(() => null);
@@ -101,7 +104,7 @@ export async function submitRmApplicationToBackOffice({ agentCustomerId, applica
   if (!putRes.ok) {
     let errorData = null;
     try { errorData = await putRes.json(); } catch { /* use status fallback */ }
-    throw new Error(extractApiErrorMessage(
+    throw new Error(extractApiValidationMessage(
       { response: { status: putRes.status, data: errorData } },
       `Failed to update application status to Logged to HO (${putRes.status})`,
     ));
@@ -110,7 +113,7 @@ export async function submitRmApplicationToBackOffice({ agentCustomerId, applica
   const confirmRes = await apiFetch(`${API_BASE}/AgentAddCustomer/${customerId}`);
   if (!confirmRes.ok) {
     const confirmData = await confirmRes.json().catch(() => null);
-    throw new Error(extractApiErrorMessage(
+    throw new Error(extractApiValidationMessage(
       { response: { status: confirmRes.status, data: confirmData } },
       `Unable to confirm application submission (${confirmRes.status})`,
     ));

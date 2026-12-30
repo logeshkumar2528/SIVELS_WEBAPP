@@ -179,7 +179,7 @@ export default function PendingApplications() {
                       <th scope="col">Loan Account Number</th>
                       <th scope="col">Customer</th>
                       <th scope="col">Status</th>
-                      <th scope="col">View Form</th>
+                      <th scope="col">Application Form</th>
                       <th scope="col">Recommendation Sheet</th>
                       <th scope="col">Sanction Letter</th>
                       <th scope="col">All Documents</th>

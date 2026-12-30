@@ -43,7 +43,7 @@ import {
   uploadCorrectionForRejection,
 } from '../../../../../Core/src/services/customerDocumentService';
 import { readApiError } from '../../../../../Core/src/utils/documentFileActions';
-import { extractApiErrorMessage } from '../../../../../Core/src/utils/apiErrorHandler';
+import { extractApiErrorMessage, extractApiValidationMessage } from '../../../../../Core/src/utils/apiErrorHandler';
 import { extractWorkflowStatus } from '../../../../../Core/src/utils/applicationWorkflowStatus';
 import { RM_DASHBOARD_REFRESH_EVENT } from '../../hooks/useRmDashboardData';
 import ReturnedDocumentDetails from './ReturnedDocumentDetails';
@@ -1894,7 +1894,7 @@ export default function NewApplications({ initialFilter = 'All', fieldVerificati
         setErrorPopup('This application was already submitted to Back Office.');
       }
     } catch (error) {
-      setErrorPopup(extractApiErrorMessage(error, 'Unable to submit the application to Back Office. Please try again.'));
+      setErrorPopup(extractApiValidationMessage(error, 'Unable to submit the application to Back Office. Please try again.'));
     } finally {
       submitInFlightRef.current.delete(targetKey);
       setSubmittingApplicationId(null);

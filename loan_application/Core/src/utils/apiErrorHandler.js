@@ -15,6 +15,25 @@ export function extractApiErrorMessage(error, fallback = '') {
   return message ? message.trim() : fallback;
 }
 
+/**
+ * Preserve structured backend validation details (for example failedChecks)
+ * when callers need to show an actionable submission error.
+ */
+export function extractApiValidationMessage(error, fallback = '') {
+  const message = extractApiErrorMessage(error, fallback);
+  const data = error?.response?.data ?? error?.data;
+  const failedChecks = Array.isArray(data?.failedChecks) ? data.failedChecks : [];
+  const details = failedChecks
+    .filter((check) => check && check.passed !== true)
+    .map((check) => check.detail || check.label || check.code)
+    .filter(Boolean)
+    .map((detail) => String(detail).trim())
+    .filter((detail, index, values) => values.indexOf(detail) === index);
+  if (!details.length) return message;
+  const suffix = details.join(' ');
+  return message && message.includes(suffix) ? message : `${message}${message ? ' ' : ''}${suffix}`;
+}
+
 export const getApiErrorMessage = (error) => {
   if (!error?.response) {
     return { global: "Unable to connect to the server. Please try again." };

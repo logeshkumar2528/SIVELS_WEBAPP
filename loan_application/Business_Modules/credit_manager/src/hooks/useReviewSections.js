@@ -78,6 +78,7 @@ export function useReviewSections(
   _isUnsecured = false,
   applicableMasterSections = [],
   applicabilityResolved = false,
+  fiExempt = null,
 ) {
   // sectionId -> { isApproved, flags }
   const [sections, setSections] = useState({});
@@ -177,6 +178,12 @@ export function useReviewSections(
 
     return CREDIT_REVIEW_SECTIONS
       .filter((section) => masterByInternalId.has(Number(section.id)))
+      .filter((section) => {
+        if (fiExempt !== true) return true;
+        const masterSection = masterByInternalId.get(Number(section.id));
+        const sectionType = String(masterSection?.sectionType ?? masterSection?.SectionType ?? '').trim().toUpperCase();
+        return sectionType !== 'FI_FORM';
+      })
       .map((section) => {
         const masterSection = masterByInternalId.get(Number(section.id));
         const workflowStep = composedWorkflow.find((step) => (
@@ -200,7 +207,7 @@ export function useReviewSections(
           isMandatory: Boolean(masterSection?.isMandatory ?? masterSection?.IsMandatory),
         };
       });
-  }, [applicabilityResolved, applicableMasterSections]);
+  }, [applicabilityResolved, applicableMasterSections, fiExempt]);
 
   const applicableSectionIds = useMemo(
     () => new Set(applicableSections.map((section) => Number(section.id))),

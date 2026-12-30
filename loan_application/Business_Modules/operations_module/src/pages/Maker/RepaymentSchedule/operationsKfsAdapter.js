@@ -170,7 +170,7 @@ export function isOperationsKfsEligible({
         && postApprovalKfs.uploadPermission
         && postApprovalKfs.aprVerified
     )
-    : operationsStatus === 'PENDING'
+    : ['PENDING', 'RETURNED_TO_MAKER'].includes(operationsStatus)
       && positiveNumber(makerStaffId)
       && positiveNumber(assignedMakerStaffId)
       && sameIdentifier(assignedMakerStaffId, makerStaffId);

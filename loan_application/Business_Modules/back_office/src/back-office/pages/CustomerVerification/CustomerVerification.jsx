@@ -14,7 +14,7 @@
  * - Step 05: Residence FI (Residence Investigation placeholder).
  * - Step 06: Legal Opinion (File upload dropzone with <= 150 MB validation, View, Download, Remove).
  * - Step 07: Technical Value (File upload dropzone with <= 150 MB validation, View, Download, Remove).
- * - Step 08: CIBIL Check (Preserved Credit Bureau verification simulation + Manual CIBIL PAN Upload).
+ * - Step 08: CIBIL Check (per-person persisted CIBIL report workflow).
  * - Step 09: Health Check (Standalone active master health-check verification table).
  * - Step 10: PD Verification (Personal Discussion mode selector from dynamic PDVerificationTypeMaster & PD Sheet).
  * - Step 11: Asset Base (Property and asset portfolio records).
@@ -79,7 +79,7 @@ import {
 } from '../../../../../../Core/src/services/applicationApplicabilityService';
 import { EMPTY_READINESS, describeFailedChecks, summarizeReadiness } from '../../utils/readinessHelper';
 import { buildNormalIncomeSummary } from '../../utils/normalIncomeSheetParser';
-import { extractApiErrorMessage } from '../../../../../../Core/src/utils/apiErrorHandler';
+import { extractApiErrorMessage, extractApiValidationMessage } from '../../../../../../Core/src/utils/apiErrorHandler';
 import { extractWorkflowStatus } from '../../../../../../Core/src/utils/applicationWorkflowStatus';
 import { resolveApplicationOwnership } from '../../../../../../Core/src/utils/ownershipHelper';
 import './CustomerVerification.css';
@@ -166,6 +166,45 @@ function getFieldVerificationRecords(records, label) {
     ) || '').toLowerCase();
     return name.includes(target);
   });
+}
+
+const MANDATORY_FI_SECTION_CODES = new Set(['PROPERTY_FI', 'OFFICE_FI', 'RESIDENCE_FI']);
+
+function fieldVerificationSectionCode(record) {
+  return String(
+    record?.verificationSectionCode
+    ?? record?.VerificationSectionCode
+    ?? record?.fieldVerificationSectionCode
+    ?? record?.FieldVerificationSectionCode
+    ?? record?.sectionCode
+    ?? record?.SectionCode
+    ?? ''
+  ).trim().toUpperCase();
+}
+
+function hasCompletedFieldVerification(record, sectionCode, customerId, applicationProductDetailsId) {
+  if (!record || !MANDATORY_FI_SECTION_CODES.has(sectionCode)) return false;
+  const fieldVerificationId = Number(record.fieldVerificationId ?? record.FieldVerificationId ?? record.id ?? record.Id ?? 0);
+  const recordCustomerId = Number(record.agentCustomerId ?? record.AgentCustomerId ?? 0);
+  const recordProductId = Number(
+    record.applicationProductDetailsId
+    ?? record.ApplicationProductDetailsId
+    ?? record.ApplicationProductDetailsID
+    ?? 0
+  );
+  const status = String(record.fiStatus ?? record.FiStatus ?? '').trim().toUpperCase();
+  const images = record.images
+    ?? record.Images
+    ?? record.fieldVerificationImages
+    ?? record.FieldVerificationImages;
+  const hasActivePhoto = Array.isArray(images)
+    && images.some((image) => image?.isActive === true || image?.IsActive === true);
+  return fieldVerificationId > 0
+    && recordCustomerId === Number(customerId)
+    && recordProductId === Number(applicationProductDetailsId)
+    && fieldVerificationSectionCode(record) === sectionCode
+    && (status === 'POSITIVE' || status === 'NEGATIVE')
+    && hasActivePhoto;
 }
 
 function FieldVerificationPhotoPanel({ records, label }) {
@@ -618,6 +657,24 @@ function creditManagerDocumentId(document) {
   return reportFieldId(document, 'backOfficeApplicationDocumentId', 'BackOfficeApplicationDocumentId', 'applicationDocumentId', 'ApplicationDocumentId', 'documentId', 'DocumentId', 'id', 'Id');
 }
 
+function applicationDocumentField(document, ...keys) {
+  for (const key of keys) {
+    const value = document?.[key];
+    if (value !== undefined && value !== null && value !== '') return value;
+  }
+  return null;
+}
+
+function personDisplayName(record, fallback = '') {
+  const direct = applicationDocumentField(record, 'fullName', 'FullName', 'customerName', 'CustomerName', 'name', 'Name');
+  if (direct) return String(direct).trim();
+  return [
+    applicationDocumentField(record, 'firstName', 'FirstName'),
+    applicationDocumentField(record, 'middleName', 'MiddleName'),
+    applicationDocumentField(record, 'lastName', 'LastName'),
+  ].filter(Boolean).join(' ').trim() || fallback;
+}
+
 function creditManagerSectionId(section) {
   return Number(section?.id ?? section?.verificationSectionId ?? section?.VerificationSectionId);
 }
@@ -951,14 +1008,6 @@ function isApplicantDocumentTuple(row) {
   return ['documentStatus', 'DocumentStatus', 'originalFileName', 'OriginalFileName',
     'contentType', 'ContentType'].some((field) => String(row[field] || '').trim());
 }
-
-const STAGES = [
-  { id: 0, label: 'Checking PAN details & Tax identification records...' },
-  { id: 1, label: 'Connecting to Credit Bureau (TransUnion CIBIL / Experian)...' },
-  { id: 2, label: 'Fetching credit history & active loan facilities...' },
-  { id: 3, label: 'Analyzing repayment records & credit score rating...' },
-  { id: 4, label: 'Credit Bureau Report Successfully Retrieved' },
-];
 
 /**
  * Supported Step Verification Codes for BackOfficeStepVerification API
@@ -1462,139 +1511,6 @@ function resolveInternalStepFromQuery(stepParam) {
 
 function resolveVisibleStepFromInternal(internalStep) {
   return INTERNAL_TO_VISIBLE_STEP[internalStep] ?? 1;
-}
-
-/**
- * Builds simulated Credit Bureau report dynamically from customer verification data.
- */
-function createBureauReport(customerData) {
-  const pan = customerData?.personalInformation?.panNumber || 'ABCDE1234F';
-  const score = 748;
-  const rating = 'EXCELLENT';
-  const customerName = customerData?.customerName || 'Customer';
-  const loanAmount = customerData?.applicationDetails?.loanAmount || 450000;
-
-  return {
-    customerId: customerData?.customerId,
-    customerName,
-    panNumber: pan,
-    bureauName: 'TransUnion CIBIL & Experian Credit Information',
-    reportId: `CIR-2026-${String(customerData?.customerId || '').replace(/\D/g, '').padStart(4, '0')}89`,
-    reportDate: new Date().toLocaleDateString('en-IN', { day: '2-digit', month: 'short', year: 'numeric' }),
-    reportTimestamp: 'Just Now',
-    creditScore: score,
-    scoreRating: rating,
-    scoreRange: '300 - 900',
-    creditVintage: '8 Years Credit History',
-    reportStatus: 'Successfully Retrieved & Verified',
-
-    summaryMetrics: {
-      activeLoansCount: 2,
-      closedLoansCount: 3,
-      creditCardsCount: 2,
-      totalCreditCardLimit: 350000,
-      totalOutstandingAmount: Math.round(loanAmount * 0.75),
-      monthlyEmiObligation: Math.round(loanAmount * 0.05),
-      paymentHistoryPercentage: '98% On-Time',
-      zeroDefaultsNote: '0 Major Defaults',
-    },
-
-    activeLoans: [
-      {
-        id: 'ACT_01',
-        loanType: 'Personal Loan',
-        lender: 'HDFC Bank',
-        originalAmount: 500000,
-        outstanding: 210000,
-        emi: 12500,
-        status: 'Active',
-      },
-      {
-        id: 'ACT_02',
-        loanType: 'Vehicle Loan',
-        lender: 'ICICI Bank',
-        originalAmount: 800000,
-        outstanding: 135000,
-        emi: 20200,
-        status: 'Active',
-      },
-    ],
-
-    closedLoans: [
-      {
-        id: 'CLS_01',
-        loanType: 'Home Improvement Loan',
-        lender: 'Axis Bank',
-        loanAmount: 300000,
-        closedDate: '15 Mar 2024',
-        paymentRecord: 'Closed Successfully',
-      },
-      {
-        id: 'CLS_02',
-        loanType: 'Consumer Durable Loan',
-        lender: 'Bajaj Finance',
-        loanAmount: 80000,
-        loanAmountFormatted: '₹80,000',
-        closedDate: '10 Jan 2023',
-        paymentRecord: 'Closed Successfully',
-      },
-      {
-        id: 'CLS_03',
-        loanType: 'Education Loan',
-        lender: 'State Bank of India',
-        loanAmount: 250000,
-        closedDate: '20 Aug 2022',
-        paymentRecord: 'Closed Successfully',
-      },
-    ],
-
-    creditCards: [
-      {
-        id: 'CC_01',
-        cardName: 'HDFC Bank Credit Card',
-        lender: 'HDFC Bank',
-        creditLimit: 200000,
-        currentOutstanding: 45000,
-        utilizationPercent: 22,
-        status: 'Active',
-      },
-      {
-        id: 'CC_02',
-        cardName: 'ICICI Bank Credit Card',
-        lender: 'ICICI Bank',
-        creditLimit: 150000,
-        currentOutstanding: 25000,
-        utilizationPercent: 16,
-        status: 'Active',
-      },
-    ],
-
-    creditUtilization: {
-      totalLimit: 350000,
-      usedCredit: 70000,
-      availableCredit: 280000,
-      utilizationPercent: 20,
-    },
-
-    repaymentBehaviour: {
-      onTimePayments: '98%',
-      delayedPayments: '2%',
-      currentDpd: '0 Days',
-      maximumDpd: '15 Days',
-      recentDefaults: 'None',
-    },
-
-    underwritingAssessment: {
-      riskAssessment: 'LOW',
-      recommendedDecision: 'Eligible for Underwriting Sign-off',
-      highlights: [
-        { type: 'check', text: 'Strong repayment history with zero recent 90+ DPD default' },
-        { type: 'check', text: 'Healthy revolving credit utilization below 25%' },
-        { type: 'check', text: 'Clean banking conduct and active tax compliance' },
-        { type: 'warning', text: 'Existing debt obligations should be factored into FOIR' },
-      ],
-    },
-  };
 }
 
 /**
@@ -3608,28 +3524,11 @@ export default function CustomerVerification({
   const [newUploadSuccess, setNewUploadSuccess] = useState('');
   const newDocFileInputRef = useRef(null);
 
-  // 7. Manual CIBIL PAN Upload State for Step 11
-  const [manualCibilPan, setManualCibilPan] = useState({
-    backOfficeApplicationDocumentId: null,
-    documentType: 'MANUAL_CIBIL_PAN',
-    documentTitle: 'Manual CIBIL PAN Card',
-    file: null,
-    fileName: '',
-    fileSize: '',
-    fileUrl: null,
-    isPdf: false,
-    isImage: false,
-    uploadedAt: '',
-    modifiedAt: '',
-    modifiedBy: null,
-    documentStatus: '',
-    remarks: '',
-    loading: false,
-    savingRemarks: false,
-    error: null,
-    successMsg: '',
-  });
-
+  // 7. Per-person CIBIL report state for Step 13. Document metadata remains
+  // authoritative from the product-scoped application-document response.
+  const [cibilPersonStates, setCibilPersonStates] = useState({});
+  const [cibilAssignments, setCibilAssignments] = useState({});
+  const cibilDocumentsRequestRef = useRef(0);
   // 7b. Step Remarks Confirmation Modal State (Steps 09, 10, 11)
   const [saveRemarksModal, setSaveRemarksModal] = useState({
     open: false,
@@ -7364,10 +7263,6 @@ export default function CustomerVerification({
     fetchLoansData,
   ]);
 
-  // 10. Credit Bureau Verification Simulation State: 'idle' | 'loading' | 'success'
-  const [bureauState, setBureauState] = useState('idle');
-  const [loadingStage, setLoadingStage] = useState(0);
-
   // 12b. Reject Confirmation Modal State
   const [rejectConfirmModal, setRejectConfirmModal] = useState({
     open: false,
@@ -8813,6 +8708,9 @@ export default function CustomerVerification({
                   const savedRow = savedHealthChecks[typeId];
                   const isDirty = isHealthCheckRowDirty(row, savedRow);
                   const hasFindings = Boolean(String(row.findings || '').trim());
+                  const displayedHealthCheckStatus = row.status === 'Yes' || row.status === 'No'
+                    ? row.status
+                    : '';
                   return (
                     <tr key={typeId} className={isDirty ? 'is-modified-row' : ''}>
                       <td className="bo-cv-health-checks-particular">
@@ -8822,12 +8720,12 @@ export default function CustomerVerification({
                         <div className={`bo-cv-health-status-wrap ${healthCheckStatusClass(row.status)}`}>
                           <select
                             className="bo-cv-health-checks-select"
-                            value={row.status}
+                            value={displayedHealthCheckStatus}
                             onChange={(e) => updateHealthCheck(typeId, 'status', e.target.value, step)}
                             aria-label={`${label} Yes/No status`}
                             disabled={isSavingHealthChecks || !isSectionEditable}
                           >
-                            <option value="Pending">Pending</option>
+                            <option value="" disabled>Select</option>
                             <option value="Yes">Yes</option>
                             <option value="No">No</option>
                           </select>
@@ -9770,11 +9668,25 @@ export default function CustomerVerification({
         : [];
       const fieldRecords = isAvailableOrEmpty(fieldRes) ? listValue(fieldRes) : [];
       const applicationDocs = isAvailableOrEmpty(appDocsRes) ? activeRows(listValue(appDocsRes)) : [];
+      const hasFiExemptionContract = serverReadiness.fiExempt === true || serverReadiness.fiExempt === false;
       const unifiedComplete = isAvailableOrEmpty(sectionsRes)
         && applicableSections.length > 0
         && applicableSections.every((section) => {
           const sectionCode = String(section.sectionCode ?? section.SectionCode ?? '').toUpperCase();
           const sectionName = String(section.sectionName ?? section.SectionName ?? '').toLowerCase();
+          const sectionType = String(section.sectionType ?? section.SectionType ?? '').toUpperCase();
+          const isFi = sectionType === 'FI_FORM' || MANDATORY_FI_SECTION_CODES.has(sectionCode);
+          const isMandatory = Boolean(section.isMandatory ?? section.IsMandatory);
+          if (isFi && hasFiExemptionContract) {
+            if (!isMandatory) return true;
+            if (serverReadiness.fiExempt === true) return true;
+            return fieldRecords.some((record) => hasCompletedFieldVerification(
+              record,
+              sectionCode,
+              custId,
+              appProdId,
+            ));
+          }
           const isLegal = sectionCode.includes('LEGAL') || sectionName.includes('legal');
           const isTechnical = sectionCode.includes('TECHNICAL') || sectionName.includes('technical');
           if (isLegal || isTechnical) {
@@ -10138,6 +10050,15 @@ export default function CustomerVerification({
     });
   };
 
+  const focusFailedFiCheck = useCallback((failedChecks) => {
+    const failedFiCheck = (Array.isArray(failedChecks) ? failedChecks : []).find((check) => (
+      MANDATORY_FI_SECTION_CODES.has(String(check?.code || '').trim().toUpperCase())
+    ));
+    if (!failedFiCheck) return;
+    const targetInternal = resolveReviewSectionInternalId({ sectionCode: failedFiCheck.code });
+    if (Number.isInteger(targetInternal)) navigateToStep(targetInternal);
+  }, [navigateToStep]);
+
   const handleCloseSendToCreditModal = () => {
     if (!sendToCreditModal.isSubmitting) {
       setSendToCreditModal({ open: false, remarks: '', error: null, isSubmitting: false });
@@ -10182,6 +10103,7 @@ export default function CustomerVerification({
 
     if (!step13Readiness.allStepsComplete || !step13Readiness.isReady) {
       const gaps = describeFailedChecks(step13Readiness.failedChecks);
+      focusFailedFiCheck(step13Readiness.failedChecks);
       setSendToCreditModal((prev) => ({
         ...prev,
         error: `Cannot forward to Credit Manager: all required Back Office steps must be completed.${gaps.length ? ` ${gaps.join(' ')}` : ''}`,
@@ -10226,8 +10148,12 @@ export default function CustomerVerification({
       }
       if (!freshReadinessSummary.isReady) {
         const gaps = describeFailedChecks(freshReadinessSummary.failedChecks);
+        focusFailedFiCheck(freshReadinessSummary.failedChecks);
         throw new Error(
-          `Cannot forward to Credit Manager: Mandatory underwriting verification requirements are not yet complete.${gaps.length ? ` ${gaps.join(' ')}` : ''}`,
+          extractApiValidationMessage(
+            { response: { data: freshReadiness } },
+            `Cannot forward to Credit Manager: Mandatory underwriting verification requirements are not yet complete.${gaps.length ? ` ${gaps.join(' ')}` : ''}`,
+          ),
         );
       }
       const payload = {
@@ -10273,9 +10199,10 @@ export default function CustomerVerification({
       ]);
     } catch (err) {
       console.error('[CustomerVerification] Failed to send application to Credit Manager:', err);
-      const msg = extractApiErrorMessage(err, 'Failed to send application to Credit Manager.');
+      const msg = extractApiValidationMessage(err, 'Failed to send application to Credit Manager.');
       setSendToCreditModal((prev) => ({ ...prev, isSubmitting: false, error: msg }));
       if (Array.isArray(err?.response?.data?.failedChecks)) {
+        focusFailedFiCheck(err.response.data.failedChecks);
         evaluateStep13Readiness();
       }
     }
@@ -10618,6 +10545,7 @@ export default function CustomerVerification({
 
   // Hydrate Back Office application documents (Steps 09, 10, 11)
   const fetchBackOfficeDocuments = useCallback(async () => {
+    const requestId = ++cibilDocumentsRequestRef.current;
     const appProdId =
       resolvedAppProdId ||
       verificationData?.applicationProductDetailsId ||
@@ -10628,13 +10556,50 @@ export default function CustomerVerification({
       verificationData?.raw?.productDetailsList?.[0]?.applicationProductDetailsId ||
       verificationData?.raw?.applicationProductDetails?.applicationProductDetailsId;
 
-    if (!appProdId) return;
+    if (!appProdId) {
+      setAllApplicationDocs([]);
+      setApplicationDocumentsState({ status: 'idle', error: null });
+      return;
+    }
 
+    setAllApplicationDocs([]);
     setApplicationDocumentsState({ status: 'loading', error: null });
     try {
       const res = await backOfficeService.getApplicationDocuments(appProdId);
       const list = Array.isArray(res) ? res : (res?.value || res?.data || []);
-      const activeDocs = list.filter((d) => d && d.isActive !== false);
+      if (cibilDocumentsRequestRef.current !== requestId) return;
+      const activeDocs = list
+        .filter((d) => {
+          if (!d) return false;
+          const isActive = applicationDocumentField(d, 'isActive', 'IsActive');
+          return isActive !== false && String(isActive ?? '').trim().toLowerCase() !== 'false' && String(isActive ?? '').trim() !== '0';
+        })
+        .map((d) => ({
+          ...d,
+          backOfficeApplicationDocumentId: applicationDocumentField(
+            d,
+            'backOfficeApplicationDocumentId',
+            'BackOfficeApplicationDocumentId',
+            'applicationDocumentId',
+            'ApplicationDocumentId',
+            'documentId',
+            'DocumentId',
+            'id',
+            'Id',
+          ),
+          documentType: String(applicationDocumentField(d, 'documentType', 'DocumentType') || '').trim().toUpperCase(),
+          documentTitle: applicationDocumentField(d, 'documentTitle', 'DocumentTitle') || '',
+          originalFileName: applicationDocumentField(d, 'originalFileName', 'OriginalFileName', 'fileName', 'FileName') || '',
+          applicantSequence: applicationDocumentField(d, 'applicantSequence', 'ApplicantSequence'),
+          guarantorId: applicationDocumentField(d, 'guarantorId', 'GuarantorId', 'GuarantorID'),
+          agentCustomerId: applicationDocumentField(d, 'agentCustomerId', 'AgentCustomerId', 'AgentCustomerID'),
+          applicationProductDetailsId: applicationDocumentField(
+            d,
+            'applicationProductDetailsId',
+            'ApplicationProductDetailsId',
+            'ApplicationProductDetailsID',
+          ),
+        }));
       setAllApplicationDocs(activeDocs);
       setApplicationDocumentsState({ status: 'ready', error: null });
 
@@ -10674,34 +10639,21 @@ export default function CustomerVerification({
         }));
       }
 
-      const cibilDoc = activeDocs.find((d) => d.documentType === 'MANUAL_CIBIL_PAN' || d.documentType === 'CIBIL_REPORT');
-      if (cibilDoc) {
-        setManualCibilPan((prev) => ({
-          ...prev,
-          backOfficeApplicationDocumentId: cibilDoc.backOfficeApplicationDocumentId,
-          documentType: cibilDoc.documentType,
-          documentTitle: cibilDoc.documentTitle || 'Manual CIBIL PAN Card',
-          fileName: cibilDoc.originalFileName || cibilDoc.documentTitle || 'Manual CIBIL PAN Document',
-          fileSize: formatFileSize(cibilDoc.fileSize),
-          uploadedAt: cibilDoc.uploadedAt,
-          modifiedAt: cibilDoc.modifiedAt || '',
-          modifiedBy: cibilDoc.modifiedBy || null,
-          documentStatus: cibilDoc.documentStatus || 'Uploaded',
-          remarks: cibilDoc.remarks || '',
-          error: null,
-        }));
-      }
     } catch (err) {
+      if (cibilDocumentsRequestRef.current !== requestId) return;
       console.warn('[CustomerVerification] Failed to fetch Back Office documents:', err?.message);
       setApplicationDocumentsState({ status: 'error', error: err?.message || 'Failed to load application documents.' });
     }
-  }, [verificationData]);
+  }, [resolvedAppProdId, verificationData]);
 
   useEffect(() => {
-    if (verificationData) {
-      fetchBackOfficeDocuments();
-    }
+    if (verificationData) fetchBackOfficeDocuments();
   }, [verificationData, fetchBackOfficeDocuments]);
+
+  useEffect(() => {
+    setCibilAssignments({});
+    setCibilPersonStates({});
+  }, [resolvedAppProdId, resolvedTargetCustomerId]);
 
   const getActiveRejectionForApplicant = useCallback(
     (stepNum, docTypeId) => {
@@ -12832,8 +12784,8 @@ export default function CustomerVerification({
       verificationSectionId = 12;
     } else if (stepType === 'MANUAL_CIBIL_PAN' || stepType === 'CIBIL_REPORT') {
       docType = 'CIBIL_REPORT';
-      docTitle = 'Manual CIBIL PAN Card';
-      verificationSectionId = 13;
+      docTitle = 'CIBIL Report';
+      verificationSectionId = resolveReviewSectionInternalId({ sectionCode: 'CIBIL_CHECK' });
     }
 
     setter((prev) => ({ ...prev, loading: true, error: null }));
@@ -12923,6 +12875,128 @@ export default function CustomerVerification({
   };
 
   // ── Step 03: Document Verifications Handlers (Legal & Technical) ───────────
+  const updateCibilPersonState = useCallback((personKey, updater) => {
+    setCibilPersonStates((previous) => {
+      const current = previous[personKey] || {};
+      const next = typeof updater === 'function' ? updater(current) : updater;
+      return { ...previous, [personKey]: { ...current, ...next } };
+    });
+  }, []);
+
+  const handleCibilUploadOrReplace = async (event, profile, currentDocument = null) => {
+    const file = event.target.files?.[0];
+    const personKey = profile?.key || `unassigned:${creditManagerDocumentId(currentDocument) || 'unknown'}`;
+    const setPersonState = (next) => updateCibilPersonState(personKey, next);
+
+    if (isReadOnlyView || !isSectionEditable || (isBackOffice && !isBackOfficeEditable)) {
+      event.target.value = '';
+      return;
+    }
+    if (!file) return;
+
+    if (!profile?.identityConfirmed) {
+      setPersonState({ error: 'This applicant identity is unresolved. Refresh before uploading a CIBIL report.' });
+      event.target.value = '';
+      return;
+    }
+
+    if (file.size > 150 * 1024 * 1024) {
+      setPersonState({ error: `File size (${formatFileSize(file.size)}) exceeds the maximum 150 MB limit.` });
+      event.target.value = '';
+      return;
+    }
+
+    const allowedExts = ['.pdf', '.doc', '.docx', '.jpg', '.jpeg', '.png', '.webp'];
+    const ext = `.${file.name.split('.').pop()?.toLowerCase()}`;
+    if (!allowedExts.includes(ext)) {
+      setPersonState({ error: `Invalid file format (${ext}). Supported formats: PDF, DOC, DOCX, JPG, PNG, WEBP.` });
+      event.target.value = '';
+      return;
+    }
+
+    const appProdId = Number(resolvedAppProdId || 0);
+    const agentCustId = Number(resolvedTargetCustomerId || 0);
+    if (!Number.isInteger(appProdId) || appProdId <= 0 || !Number.isInteger(agentCustId) || agentCustId <= 0) {
+      setPersonState({ error: 'The selected customer and application product could not be confirmed.' });
+      event.target.value = '';
+      return;
+    }
+
+    const boAuth = getBackOfficeAuth();
+    const backOfficeId = Number(boAuth?.id || boAuth?.backOfficeId || localStorage.getItem('backOfficeId'));
+    if (!Number.isInteger(backOfficeId) || backOfficeId <= 0) {
+      setPersonState({ error: 'Unable to determine the authenticated Back Office user. Please log in again.' });
+      event.target.value = '';
+      return;
+    }
+
+    const rmId = Number(
+      verificationData?.rmId
+      || verificationData?.customer?.rmId
+      || verificationData?.customer?.RmId
+      || verificationData?.customer?.RMId
+      || verificationData?.raw?.rmId
+      || verificationData?.raw?.RmId
+      || verificationData?.raw?.RMId
+      || verificationData?.raw?.customer?.rmId
+      || verificationData?.raw?.customer?.RmId
+      || verificationData?.raw?.customer?.RMId
+      || verificationData?.application?.rmId
+      || 0
+    );
+    if (!Number.isInteger(rmId) || rmId <= 0) {
+      setPersonState({ error: 'Unable to identify the assigned Relationship Manager for this application.' });
+      event.target.value = '';
+      return;
+    }
+
+    const formData = new FormData();
+    formData.append('File', file);
+    formData.append('AgentCustomerId', String(agentCustId));
+    formData.append('ApplicationProductDetailsId', String(appProdId));
+    formData.append('VerificationSectionId', String(resolveReviewSectionInternalId({ sectionCode: 'CIBIL_CHECK' })));
+    formData.append('DocumentType', 'CIBIL_REPORT');
+    formData.append('DocumentTitle', 'CIBIL Report');
+    formData.append('BackOfficeId', String(backOfficeId));
+    formData.append('RmId', String(rmId));
+    formData.append('Remarks', currentDocument?.remarks || `Uploaded CIBIL Report for ${profile.role}`);
+
+    if (profile.ownerType === 'guarantor') {
+      formData.append('GuarantorId', String(profile.guarantorId));
+    } else {
+      formData.append('ApplicantSequence', String(profile.applicantSequence));
+    }
+
+    const existingDocumentId = Number(creditManagerDocumentId(currentDocument));
+    const isReplace = Number.isInteger(existingDocumentId) && existingDocumentId > 0;
+    if (isReplace) formData.append('ModifiedBy', String(backOfficeId));
+    else formData.append('UploadedBy', String(backOfficeId));
+
+    setPersonState({ loading: true, error: null, successMsg: '' });
+    try {
+      await (isReplace
+        ? backOfficeService.replaceApplicationDocument(existingDocumentId, formData)
+        : backOfficeService.uploadApplicationDocument(formData));
+      setPersonState({
+        loading: false,
+        error: null,
+        successMsg: isReplace ? 'CIBIL report changed successfully.' : 'CIBIL report uploaded successfully.',
+      });
+      await fetchBackOfficeDocuments();
+      invalidateStep13Readiness();
+    } catch (uploadError) {
+      const status = uploadError?.response?.status;
+      setPersonState({
+        loading: false,
+        error: status === 409
+          ? 'A CIBIL report already exists for this person. Refresh before trying again.'
+          : (uploadError?.response?.data?.message || uploadError?.message || 'Failed to save the CIBIL report.'),
+      });
+    } finally {
+      event.target.value = '';
+    }
+  };
+
   const handleStep03FileSelect = (e) => {
     if (isBackOffice && !isBackOfficeEditable) {
       e.target.value = '';
@@ -13317,7 +13391,7 @@ export default function CustomerVerification({
     if (stepType === 'TECHNICAL_VALUATION') {
       docTitle = 'Technical Valuation Report';
     } else if (stepType === 'MANUAL_CIBIL_PAN' || stepType === 'CIBIL_REPORT') {
-      docTitle = 'Manual CIBIL PAN Card';
+      docTitle = 'CIBIL Report';
     }
 
     setDeleteDocModal({
@@ -14570,33 +14644,6 @@ export default function CustomerVerification({
   }, [hasUnresolvedRejectionForStep, savingVerificationKey, stepRemarks, handleSaveStepVerification, handleVerifyRejection, selectedCoApplicantIndex]);
 
 
-  // Staged loading effect for CIBIL simulation (approx 2.3s)
-  useEffect(() => {
-    let t1, t2, t3, t4;
-    if (bureauState === 'loading') {
-      setLoadingStage(0);
-      t1 = setTimeout(() => setLoadingStage(1), 450);
-      t2 = setTimeout(() => setLoadingStage(2), 1000);
-      t3 = setTimeout(() => setLoadingStage(3), 1600);
-      t4 = setTimeout(() => {
-        setLoadingStage(4);
-        setBureauState('success');
-      }, 2200);
-    }
-    return () => {
-      clearTimeout(t1);
-      clearTimeout(t2);
-      clearTimeout(t3);
-      clearTimeout(t4);
-    };
-  }, [bureauState]);
-
-  // Credit Report Data (built dynamically from real verificationData)
-  const creditReport = useMemo(() => {
-    if (!verificationData) return null;
-    return createBureauReport(verificationData);
-  }, [verificationData]);
-
   // Safe normalized numeric Loan Tenure (months) resolver for Step 14
   const resolvedAppTenure = useMemo(() => {
     const details = verificationData?.applicationDetails || {};
@@ -14707,17 +14754,6 @@ export default function CustomerVerification({
     () => Number(rtrSummaryMetrics?.totalEmi) || 0,
     [rtrSummaryMetrics]
   );
-
-  // Handlers
-  const handleFetchCreditReport = () => {
-    if (isReadOnlyView) return;
-    setBureauState('loading');
-  };
-
-  const handleRefreshReport = () => {
-    if (isReadOnlyView) return;
-    setBureauState('loading');
-  };
 
   // Phase 2B: Authoritative assessment completion determination for all 5 methods
   const assessmentCompletionMap = useMemo(() => {
@@ -15010,6 +15046,138 @@ export default function CustomerVerification({
     else navigate(ROUTES.CUSTOMERS);
   };
 
+  const cibilProfiles = useMemo(() => {
+    const customer = Number(resolvedTargetCustomerId || 0);
+    const product = Number(resolvedAppProdId || 0);
+    if (!verificationData || !Number.isInteger(customer) || customer <= 0 || !Number.isInteger(product) || product <= 0) {
+      return [];
+    }
+
+    const contextPrefix = `cibil:${customer}:${product}`;
+    const primaryName = personDisplayName(
+      verificationData?.personalInformation,
+      verificationData?.customerName || 'Applicant',
+    );
+    const profiles = [{
+      key: `${contextPrefix}:applicant:0`,
+      ownerKey: 'applicant:0',
+      ownerType: 'applicant',
+      role: 'Applicant',
+      name: primaryName,
+      identifier: `Customer ID: ${customer}`,
+      applicantSequence: 0,
+      identityConfirmed: true,
+    }];
+
+    (coApplicants || []).forEach((co) => {
+      const sequence = Number(co?.sequence);
+      if (!Number.isInteger(sequence) || sequence <= 0) return;
+      const kycId = Number(applicationDocumentField(
+        co?.kycRecord,
+        'applicationKYCDocumentId',
+        'ApplicationKYCDocumentId',
+        'kycDocumentId',
+        'KycDocumentId',
+      ));
+      const name = co?.name || personDisplayName(co?.personalRecord, '');
+      if (!name) return;
+      profiles.push({
+        key: `${contextPrefix}:applicant:${sequence}`,
+        ownerKey: `applicant:${sequence}`,
+        ownerType: 'applicant',
+        role: `Co-Applicant ${profiles.filter((item) => item.ownerType === 'applicant').length}`,
+        name,
+        identifier: Number.isInteger(kycId) && kycId > 0 ? `KYC ID: ${kycId}` : `Applicant Sequence: ${sequence}`,
+        applicantSequence: sequence,
+        identityConfirmed: true,
+      });
+    });
+
+    if (guarantorReadiness.status === 'available' && guarantorReadiness.guarantor) {
+      const guarantorId = Number(guarantorReadiness.guarantor.guarantorId);
+      if (Number.isInteger(guarantorId) && guarantorId > 0) {
+        profiles.push({
+          key: `${contextPrefix}:guarantor:${guarantorId}`,
+          ownerKey: `guarantor:${guarantorId}`,
+          ownerType: 'guarantor',
+          role: 'Guarantor',
+          name: personDisplayName(guarantorReadiness.guarantor, 'Name unavailable'),
+          identifier: `Guarantor ID: ${guarantorId}`,
+          guarantorId,
+          identityConfirmed: true,
+        });
+      }
+    }
+
+    return profiles;
+  }, [coApplicants, guarantorReadiness.guarantor, guarantorReadiness.status, resolvedAppProdId, resolvedTargetCustomerId, verificationData]);
+
+  const cibilCards = useMemo(() => {
+    const customer = Number(resolvedTargetCustomerId || 0);
+    const product = Number(resolvedAppProdId || 0);
+    if (!Number.isInteger(customer) || customer <= 0 || !Number.isInteger(product) || product <= 0) return [];
+
+    const cibilDocuments = (allApplicationDocs || [])
+      .filter((document) => ['CIBIL_REPORT', 'MANUAL_CIBIL_PAN'].includes(String(document.documentType || '').toUpperCase()))
+      .filter((document) => {
+        const documentCustomer = Number(document.agentCustomerId);
+        const documentProduct = Number(document.applicationProductDetailsId);
+        return (!Number.isInteger(documentCustomer) || documentCustomer <= 0 || documentCustomer === customer)
+          && (!Number.isInteger(documentProduct) || documentProduct <= 0 || documentProduct === product);
+      });
+
+    const ownerKeyForDocument = (document) => {
+      const rawGuarantorId = applicationDocumentField(document, 'guarantorId', 'GuarantorId', 'GuarantorID');
+      const rawSequence = applicationDocumentField(document, 'applicantSequence', 'ApplicantSequence');
+      const hasGuarantor = rawGuarantorId !== null && rawGuarantorId !== undefined && rawGuarantorId !== '';
+      const hasSequence = rawSequence !== null && rawSequence !== undefined && rawSequence !== '';
+      if (hasGuarantor && hasSequence) return 'conflict';
+      if (hasGuarantor) {
+        const guarantorId = Number(rawGuarantorId);
+        return Number.isInteger(guarantorId) && guarantorId > 0 ? `guarantor:${guarantorId}` : 'conflict';
+      }
+      if (hasSequence) {
+        const sequence = Number(rawSequence);
+        return Number.isInteger(sequence) && sequence >= 0 ? `applicant:${sequence}` : 'conflict';
+      }
+      return null;
+    };
+
+    const documentsByOwner = new Map();
+    cibilDocuments.forEach((document) => {
+      const ownerKey = ownerKeyForDocument(document);
+      const key = ownerKey || `unassigned:${creditManagerDocumentId(document) || document.originalFileName || 'document'}`;
+      const current = documentsByOwner.get(key) || [];
+      current.push({ document, ownerKey });
+      documentsByOwner.set(key, current);
+    });
+
+    const cards = cibilProfiles.map((profile) => {
+      const matching = documentsByOwner.get(profile.ownerKey) || [];
+      return {
+        key: profile.key,
+        profile,
+        document: matching.length === 1 ? matching[0].document : null,
+        ambiguous: matching.length > 1,
+      };
+    });
+
+    documentsByOwner.forEach((entries, key) => {
+      if (key.startsWith('applicant:') || key.startsWith('guarantor:')) return;
+      entries.forEach(({ document }, index) => {
+        const documentId = creditManagerDocumentId(document) || `${document.originalFileName || 'document'}-${index}`;
+        cards.push({
+          key: `cibil:${customer}:${product}:unassigned:${documentId}`,
+          profile: null,
+          document,
+          ambiguous: key === 'conflict',
+        });
+      });
+    });
+
+    return cards;
+  }, [allApplicationDocs, cibilProfiles, resolvedAppProdId, resolvedTargetCustomerId]);
+
   // ----------------------------------------------------
   // 1. Loading State View
   // ----------------------------------------------------
@@ -15233,6 +15401,122 @@ export default function CustomerVerification({
     lipMethod,
     ...visibleAssessmentMethods.slice(lipMethodIndex),
   ];
+
+  const renderCibilReportCards = () => {
+    const identityLoading = !verificationData || loading || guarantorReadiness.status === 'loading';
+    const identityError = error || (guarantorReadiness.status === 'error' ? guarantorReadiness.error : null);
+    if (identityLoading && cibilProfiles.length === 0) {
+      return <div className="bo-cv-feedback-alert is-info">Resolving applicant and guarantor identities…</div>;
+    }
+    if (identityError && cibilProfiles.length === 0) {
+      return <div className="bo-cv-feedback-alert is-error">{identityError}</div>;
+    }
+    if (cibilProfiles.length === 0) {
+      return <div className="bo-cv-feedback-alert is-warning">Applicant identities could not be confirmed for this application.</div>;
+    }
+
+    const renderCard = (card) => {
+      const state = cibilPersonStates[card.key] || {};
+      const document = card.document;
+      const documentState = document ? { ...document, ...state } : state;
+      const assignedOwnerKey = cibilAssignments[card.key] || '';
+      const assignedProfile = assignedOwnerKey
+        ? cibilProfiles.find((profile) => profile.ownerKey === assignedOwnerKey) || null
+        : null;
+      const uploadProfile = card.profile || assignedProfile;
+      const assignmentConflict = Boolean(
+        assignedProfile
+        && cibilCards.some((candidate) => candidate.key !== card.key && candidate.profile?.ownerKey === assignedOwnerKey && candidate.document)
+      );
+      const canEdit = isSectionEditable && !isReadOnlyView && (!isBackOffice || isBackOfficeEditable);
+      const inputId = `bo-cv-cibil-upload-${card.key.replace(/[^a-zA-Z0-9_-]/g, '-')}`;
+      const uploadedFileName = applicationDocumentField(document, 'originalFileName', 'OriginalFileName', 'fileName', 'FileName', 'documentTitle', 'DocumentTitle');
+      const uploadedAt = applicationDocumentField(document, 'uploadedAt', 'UploadedAt', 'createdAt', 'CreatedAt');
+      const documentId = creditManagerDocumentId(document);
+      const setter = (updater) => updateCibilPersonState(card.key, updater);
+
+      return (
+        <article className="bo-cv-cibil-person-card" key={card.key}>
+          <div className="bo-cv-cibil-person-role">{card.profile?.role || 'Unassigned'}</div>
+          <div className="bo-cv-cibil-person-heading">
+            <strong className="bo-cv-cibil-person-name">{card.profile?.name || 'Unassigned CIBIL Report'}</strong>
+          </div>
+
+          {card.ambiguous ? (
+            <div className="bo-cv-feedback-alert is-error">Multiple active CIBIL reports match this owner. Resolve the duplicate before using this card.</div>
+          ) : document ? (
+            <>
+              <div className="bo-cv-cibil-document-meta">
+                <span title={uploadedFileName || 'CIBIL Report'}>{uploadedFileName || 'CIBIL Report'}</span>
+                {uploadedAt && <small>Uploaded: {new Date(uploadedAt).toLocaleDateString('en-IN')}</small>}
+                <span className="bo-cv-file-status-badge bo-cv-cibil-uploaded-status">Uploaded</span>
+              </div>
+              {card.profile === null && (
+                <select
+                  className="bo-cv-cibil-owner-select"
+                  value={assignedOwnerKey}
+                  onChange={(event) => setCibilAssignments((previous) => ({ ...previous, [card.key]: event.target.value }))}
+                  disabled={!canEdit || Boolean(state.loading)}
+                  aria-label="Assign legacy CIBIL report owner"
+                >
+                  <option value="">Select person before Change</option>
+                  {cibilProfiles.map((profile) => (
+                    <option
+                      key={profile.key}
+                      value={profile.ownerKey}
+                      disabled={cibilCards.some((candidate) => candidate.profile?.ownerKey === profile.ownerKey && candidate.document)}
+                    >
+                      {profile.role} — {profile.name}
+                    </option>
+                  ))}
+                </select>
+              )}
+              {assignmentConflict && <div className="bo-cv-feedback-alert is-error">This person already has an active CIBIL report. Choose another person.</div>}
+              <div className="bo-cv-cibil-person-actions">
+                <button type="button" className="bo-btn bo-btn--outline bo-btn--sm" onClick={() => handleViewBackOfficeDocument(documentState, setter)} disabled={!documentId || Boolean(state.loading)}>
+                  {ExternalLinkIcon && <ExternalLinkIcon size={13} />} View
+                </button>
+                <button type="button" className="bo-btn bo-btn--outline bo-btn--sm" onClick={() => handleDownloadBackOfficeDocument(documentState, setter)} disabled={!documentId || Boolean(state.loading)}>
+                  {DownloadIcon && <DownloadIcon size={13} />} Download
+                </button>
+                <input id={inputId} type="file" className="bo-cv-file-input" accept=".pdf,.doc,.docx,.jpg,.jpeg,.png,.webp" onChange={(event) => handleCibilUploadOrReplace(event, uploadProfile, document)} disabled={!canEdit || !uploadProfile || assignmentConflict || Boolean(state.loading)} />
+                <label htmlFor={inputId} className="bo-btn bo-btn--outline bo-btn--sm">{state.loading ? 'Saving…' : 'Change'}</label>
+              </div>
+            </>
+          ) : (
+            <div className="bo-cv-cibil-upload-area">
+              <span className="bo-cv-cibil-missing-text">No report uploaded</span>
+              <input id={inputId} type="file" className="bo-cv-file-input" accept=".pdf,.doc,.docx,.jpg,.jpeg,.png,.webp" onChange={(event) => handleCibilUploadOrReplace(event, uploadProfile, null)} disabled={!canEdit || !uploadProfile || Boolean(state.loading)} />
+              <label htmlFor={inputId} className="bo-btn bo-btn--primary bo-btn--sm bo-cv-cibil-upload-button">
+                {PlusIcon && <PlusIcon size={14} />}
+                {state.loading ? 'Uploading…' : 'Upload CIBIL'}
+              </label>
+            </div>
+          )}
+          {state.error && <div className="bo-cv-feedback-alert is-error">{state.error}</div>}
+          {state.successMsg && <div className="bo-cv-feedback-alert is-success">{state.successMsg}</div>}
+        </article>
+      );
+    };
+
+    const cibilReadinessCheck = (step13Readiness.checks || []).find(
+      (check) => String(check?.code || '').toUpperCase() === 'CIBIL_REPORT'
+    );
+    const cibilReadinessDetail = cibilReadinessCheck && !cibilReadinessCheck.passed
+      ? (cibilReadinessCheck.detail || cibilReadinessCheck.label)
+      : '';
+
+    return (
+      <>
+        {guarantorReadiness.status === 'error' && <div className="bo-cv-feedback-alert is-error">{guarantorReadiness.error}</div>}
+        {applicationDocumentsState.status === 'error' && <div className="bo-cv-feedback-alert is-error">{applicationDocumentsState.error}</div>}
+        {step13Readiness.evaluated && cibilReadinessDetail && (
+          <div className="bo-cv-feedback-alert is-warning">{cibilReadinessDetail}</div>
+        )}
+        <div className="bo-cv-cibil-person-grid">{cibilCards.map(renderCard)}</div>
+      </>
+    );
+  };
 
   return (
     <div
@@ -16479,7 +16763,7 @@ export default function CustomerVerification({
                 <div className="bo-cv-step-header-left">
                   <div className="bo-cv-step-badge-num">{String(getStepDisplayNumber(13)).padStart(2, '0')}</div>
                   <div>
-                    <h2 className="bo-cv-step-panel-title">Credit Bureau &amp; CIBIL Verification</h2>
+                    <h2 className="bo-cv-step-panel-title">Credit Verification</h2>
                   </div>
                 </div>
                 <div className="bo-cv-step-header-right">
@@ -16487,528 +16771,7 @@ export default function CustomerVerification({
                   <span className="bo-cv-step-tag-pill">{getStepDisplayTag(13)}</span>
                 </div>
               </div>
-
-              {/* Manual CIBIL PAN Card Upload Reference Section */}
-              <div className="bo-cv-manual-pan-section">
-                <div className="bo-cv-manual-pan-header">
-                  <div className="bo-cv-manual-pan-title-group">
-                    <h3 className="bo-cv-manual-pan-title">Manual CIBIL PAN Card Upload</h3>
-                  </div>
-                </div>
-
-                {!manualCibilPan.backOfficeApplicationDocumentId && !manualCibilPan.file ? (
-                  <div className="bo-cv-manual-pan-upload-row">
-                    <input
-                      type="file"
-                      id="bo-cv-cibil-pan-file"
-                      className="bo-cv-file-input"
-                      accept=".pdf,.doc,.docx,.jpg,.jpeg,.png,.webp"
-                      onChange={(e) => handleUploadOrReplaceDocument(e, 'MANUAL_CIBIL_PAN', manualCibilPan, setManualCibilPan)}
-                      disabled={manualCibilPan.loading || !isSectionEditable}
-                    />
-                    <label htmlFor="bo-cv-cibil-pan-file" className="bo-cv-manual-pan-btn">
-                      {FileTextIcon && <FileTextIcon size={14} />}
-                      <span>{manualCibilPan.loading ? 'Uploading...' : 'Select Manual PAN File'}</span>
-                    </label>
-                    <span className="bo-cv-manual-pan-hint">No file uploaded (Optional reference upload &bull; Max 150 MB)</span>
-                  </div>
-                ) : (
-                  <>
-                    <div className="bo-cv-file-card bo-cv-manual-pan-card-wrapper">
-                      <div className="bo-cv-file-card-info">
-                        <div className="bo-cv-file-card-icon">
-                          {FileCheckIcon && <FileCheckIcon size={24} />}
-                        </div>
-                        <div className="bo-cv-file-card-details">
-                          <h4 className="bo-cv-file-name">{manualCibilPan.fileName || manualCibilPan.documentTitle || 'Manual CIBIL PAN Document'}</h4>
-                          <div className="bo-cv-file-meta-badges">
-                            {manualCibilPan.fileSize && (
-                              <span className="bo-cv-file-size">Size: {manualCibilPan.fileSize}</span>
-                            )}
-                            {manualCibilPan.uploadedAt && (
-                              <span className="bo-cv-file-size">Uploaded: {new Date(manualCibilPan.uploadedAt).toLocaleDateString('en-IN', { day: '2-digit', month: 'short', year: 'numeric' })}</span>
-                            )}
-                            <span className="bo-cv-file-status-badge">{manualCibilPan.documentStatus || 'Uploaded'}</span>
-                          </div>
-                        </div>
-                      </div>
-                      <div className="bo-cv-file-card-actions">
-                        <button
-                          type="button"
-                          className="bo-btn bo-btn--outline bo-btn--sm"
-                          onClick={() => handleViewBackOfficeDocument(manualCibilPan, setManualCibilPan)}
-                          disabled={manualCibilPan.loading}
-                        >
-                          {ExternalLinkIcon && <ExternalLinkIcon size={13} />}
-                          <span>{manualCibilPan.loading ? 'Loading...' : 'View'}</span>
-                        </button>
-                        <button
-                          type="button"
-                          className="bo-btn bo-btn--outline bo-btn--sm"
-                          onClick={() => handleDownloadBackOfficeDocument(manualCibilPan, setManualCibilPan)}
-                          disabled={manualCibilPan.loading}
-                        >
-                          {DownloadIcon && <DownloadIcon size={13} />}
-                          <span>Download</span>
-                        </button>
-                        {isSectionEditable && (
-                          <button
-                            type="button"
-                            className="bo-btn bo-btn--outline-danger bo-btn--sm"
-                            onClick={() => handleDeleteBackOfficeDocument('MANUAL_CIBIL_PAN', manualCibilPan, setManualCibilPan)}
-                            disabled={manualCibilPan.loading}
-                          >
-                            {Trash2Icon && <Trash2Icon size={13} />}
-                            <span>Delete</span>
-                          </button>
-                        )}
-                      </div>
-                    </div>
-
-                    {manualCibilPan.backOfficeApplicationDocumentId && (
-                      <div className="bo-cv-step-remarks-box" style={{ marginTop: '12px' }}>
-                        <label htmlFor="bo-cv-cibil-pan-remarks-input" className="bo-cv-step-remarks-label">
-                          Manual CIBIL PAN Remarks
-                        </label>
-                        <textarea
-                          id="bo-cv-cibil-pan-remarks-input"
-                          className="bo-cv-step-remarks-textarea"
-                          rows={2}
-                          placeholder="Enter Manual CIBIL PAN remarks..."
-                          value={manualCibilPan.remarks || ''}
-                          onChange={(e) => {
-                            const val = e.target.value;
-                            setManualCibilPan((prev) => ({ ...prev, remarks: val, error: null, successMsg: '' }));
-                          }}
-                          disabled={manualCibilPan.savingRemarks || !isSectionEditable}
-                        />
-                        <div className="bo-cv-step-remarks-footer">
-                          {manualCibilPan.successMsg && (
-                            <span className="bo-cv-step-remarks-success">
-                              ✓ {manualCibilPan.successMsg}
-                            </span>
-                          )}
-                          {isSectionEditable && (
-                            <button
-                              type="button"
-                              className="bo-btn bo-btn--primary bo-btn--sm bo-cv-btn-save-remarks"
-                              onClick={() => handleOpenSaveRemarksConfirm('MANUAL_CIBIL_PAN', 'Manual CIBIL PAN', manualCibilPan, setManualCibilPan)}
-                              disabled={manualCibilPan.savingRemarks || !(manualCibilPan.remarks || '').trim()}
-                            >
-                              {manualCibilPan.savingRemarks ? 'Saving...' : 'Save'}
-                            </button>
-                          )}
-                        </div>
-                      </div>
-                    )}
-                  </>
-                )}
-
-                {manualCibilPan.loading && (
-                  <div className="bo-cv-feedback-alert is-info" style={{ marginTop: '0.75rem' }}>
-                    Processing Manual CIBIL PAN document...
-                  </div>
-                )}
-                {manualCibilPan.error && (
-                  <div className="bo-cv-feedback-alert is-error" style={{ marginTop: '0.75rem' }}>
-                    {manualCibilPan.error}
-                  </div>
-                )}
-              </div>
-
-              {/* ── EXISTING WORKING CIBIL / CREDIT BUREAU LOGIC ── */}
-              {/* STATE 1: IDLE PAN Verification Card */}
-              {bureauState === 'idle' && (
-                <div className="bo-cv-idle-section">
-                  <div className="bo-cv-bureau-card">
-                    <div className="bo-cv-card-header">
-                      <div className="bo-cv-icon-wrap">
-                        {ShieldCheckIcon && <ShieldCheckIcon size={22} />}
-                      </div>
-                      <div>
-                        <h3 className="bo-cv-card-title">Credit Bureau Verification</h3>
-                      </div>
-                    </div>
-
-                    <div className="bo-cv-pan-field-group">
-                      <div className="bo-cv-pan-col">
-                        <label className="bo-cv-field-lbl">Applicant PAN</label>
-                        <div className="bo-cv-pan-display-row">
-                          <span className="bo-cv-pan-box-lead">{panNumber}</span>
-                          <span className="bo-cv-auto-tag">
-                            {CheckCircleIcon && <CheckCircleIcon size={13} />}
-                            <span>Auto-fetched from Applicant KYC Documents</span>
-                          </span>
-                        </div>
-                      </div>
-
-                      <div className="bo-cv-applicant-col">
-                        <label className="bo-cv-field-lbl">Applicant Name</label>
-                        <strong className="bo-cv-applicant-name">{verificationData.customerName}</strong>
-                      </div>
-                    </div>
-
-                    <div className="bo-cv-card-footer">
-                      <button
-                        type="button"
-                        className="bo-cv-fetch-btn"
-                        onClick={handleFetchCreditReport}
-                      >
-                        <span>Fetch Credit Report</span>
-                        {ArrowRightIcon && <ArrowRightIcon size={16} />}
-                      </button>
-
-                    </div>
-                  </div>
-                </div>
-              )}
-
-              {/* STATE 2: LOADING SIMULATION */}
-              {bureauState === 'loading' && (
-                <div className="bo-cv-loading-section">
-                  <div className="bo-cv-bureau-card bo-cv-loading-card">
-                    <div className="bo-cv-loading-header">
-                      <div className="bo-cv-spinner-box">
-                        {RefreshCwIcon && <RefreshCwIcon size={22} className="bo-cv-spin" />}
-                      </div>
-                      <div>
-                        <h3 className="bo-cv-card-title">Fetching Credit Bureau Report...</h3>
-                        <p className="bo-cv-card-subtitle">
-                          Querying credit bureaus with applicant PAN <strong>{panNumber}</strong>.
-                        </p>
-                      </div>
-                    </div>
-
-                    <div className="bo-cv-loading-summary">
-                      <div>
-                        <span className="bo-cv-loading-kicker">SECURE BUREAU CHECK</span>
-                        <strong>{STAGES[loadingStage]?.label}</strong>
-                      </div>
-                      <span className="bo-cv-loading-count">{loadingStage + 1} of {STAGES.length}</span>
-                    </div>
-
-                    <div className="bo-cv-progress-bar-bg">
-                      <div
-                        className="bo-cv-progress-bar-fill"
-                        style={{ width: `${((loadingStage + 1) / STAGES.length) * 100}%` }}
-                      />
-                    </div>
-
-                    <div className="bo-cv-progress-caption">
-                      <span>Verifying applicant credit profile</span>
-                      <strong>{Math.round(((loadingStage + 1) / STAGES.length) * 100)}%</strong>
-                    </div>
-
-                    <div className="bo-cv-stages-list">
-                      {STAGES.map((stage) => {
-                        const isDone = loadingStage > stage.id;
-                        const isCurrent = loadingStage === stage.id;
-
-                        return (
-                          <div
-                            key={stage.id}
-                            className={`bo-cv-stage-row ${isDone ? 'is-done' : isCurrent ? 'is-active' : 'is-pending'}`}
-                          >
-                            <span className="bo-cv-stage-indicator">
-                              {isDone ? '✓' : isCurrent ? '●' : '○'}
-                            </span>
-                            <span className="bo-cv-stage-text">{stage.label}</span>
-                            <span className="bo-cv-stage-badge">
-                              {isDone ? 'Done' : isCurrent ? 'In Progress' : 'Waiting'}
-                            </span>
-                          </div>
-                        );
-                      })}
-                    </div>
-                  </div>
-                </div>
-              )}
-
-              {/* STATE 3: DASHBOARD SUCCESS */}
-              {bureauState === 'success' && creditReport && (
-                <div className="bo-cv-dashboard">
-                  {/* 1. Score & Health Summary */}
-                  <div className="bo-cv-score-section-card">
-                    <div className="bo-cv-score-left">
-                      <div className="bo-cv-score-circle">
-                        <span className="bo-cv-score-kicker">CIBIL SCORE</span>
-                        <strong className="bo-cv-score-val">{creditReport.creditScore}</strong>
-                        <span className="bo-cv-score-rating-pill">{creditReport.scoreRating}</span>
-                        <small className="bo-cv-score-range">Range: 300 &ndash; 900</small>
-                      </div>
-
-                      <div className="bo-cv-score-info">
-                        <div className="bo-cv-health-title-row">
-                          <h3 className="bo-cv-health-title">Healthy Credit Profile</h3>
-                          <span className="bo-cv-risk-tag">Low Default Risk</span>
-                        </div>
-                        <p className="bo-cv-health-desc">
-                          Applicant demonstrates a strong repayment history with manageable credit exposure and no recent significant delinquency.
-                        </p>
-                      </div>
-                    </div>
-
-                    <div className="bo-cv-score-right-action">
-                      <button
-                        type="button"
-                        className="bo-cv-refetch-btn"
-                        onClick={handleRefreshReport}
-                        title="Re-run credit bureau query"
-                      >
-                        {RefreshCwIcon && <RefreshCwIcon size={13} />}
-                        <span>Re-fetch</span>
-                      </button>
-                    </div>
-                  </div>
-
-                  {/* 2. KPI Cards */}
-                  <div className="bo-cv-kpi-grid">
-                    <div className="bo-cv-kpi-card">
-                      <span className="bo-cv-kpi-title">Active Loan Accounts</span>
-                      <strong className="bo-cv-kpi-val text-primary">{creditReport.summaryMetrics.activeLoansCount}</strong>
-                      <span className="bo-cv-kpi-sub">Regular Debt Servicing</span>
-                    </div>
-
-                    <div className="bo-cv-kpi-card">
-                      <span className="bo-cv-kpi-title">Closed Loan Accounts</span>
-                      <strong className="bo-cv-kpi-val">{creditReport.summaryMetrics.closedLoansCount}</strong>
-                      <span className="bo-cv-kpi-sub">Healthy Closure History</span>
-                    </div>
-
-                    <div className="bo-cv-kpi-card">
-                      <span className="bo-cv-kpi-title">Credit Cards</span>
-                      <strong className="bo-cv-kpi-val">{creditReport.summaryMetrics.creditCardsCount} Cards</strong>
-                      <span className="bo-cv-kpi-sub">Total Credit Limit: {formatCurrency(creditReport.summaryMetrics.totalCreditCardLimit)}</span>
-                    </div>
-
-                    <div className="bo-cv-kpi-card">
-                      <span className="bo-cv-kpi-title">Total Outstanding</span>
-                      <strong className="bo-cv-kpi-val">{formatCurrency(creditReport.summaryMetrics.totalOutstandingAmount)}</strong>
-                      <span className="bo-cv-kpi-sub">Across Active Facilities</span>
-                    </div>
-
-                    <div className="bo-cv-kpi-card">
-                      <span className="bo-cv-kpi-title">Monthly EMI Obligation</span>
-                      <strong className="bo-cv-kpi-val">{formatCurrency(creditReport.summaryMetrics.monthlyEmiObligation)} / Month</strong>
-                      <span className="bo-cv-kpi-sub">Estimated Debt Burden</span>
-                    </div>
-
-                    <div className="bo-cv-kpi-card">
-                      <span className="bo-cv-kpi-title">Payment Track Record</span>
-                      <strong className="bo-cv-kpi-val text-success">{creditReport.summaryMetrics.paymentHistoryPercentage}</strong>
-                      <span className="bo-cv-kpi-sub">0 Major Defaults</span>
-                    </div>
-                  </div>
-
-                  {/* 3. Active Loans Table */}
-                  <div className="bo-cv-section-box">
-                    <div className="bo-cv-section-head">
-                      <h3 className="bo-cv-section-title">Active Loan Accounts</h3>
-                      <span className="bo-cv-count-tag">{creditReport.activeLoans.length} Accounts</span>
-                    </div>
-
-                    <div className="bo-cv-table-wrap">
-                      <table className="bo-cv-table">
-                        <thead>
-                          <tr>
-                            <th>Loan Type</th>
-                            <th>Lender</th>
-                            <th>Original Amount</th>
-                            <th>Outstanding</th>
-                            <th>EMI</th>
-                            <th>Status</th>
-                          </tr>
-                        </thead>
-                        <tbody>
-                          {creditReport.activeLoans.map((loan) => (
-                            <tr key={loan.id}>
-                              <td><strong>{loan.loanType}</strong></td>
-                              <td>{loan.lender}</td>
-                              <td>{formatCurrency(loan.originalAmount)}</td>
-                              <td><strong>{formatCurrency(loan.outstanding)}</strong></td>
-                              <td>{formatCurrency(loan.emi)}</td>
-                              <td>
-                                <span className="bo-cv-badge-active">{loan.status}</span>
-                              </td>
-                            </tr>
-                          ))}
-                        </tbody>
-                      </table>
-                    </div>
-                  </div>
-
-                  {/* 4. Closed Loans */}
-                  <div className="bo-cv-section-box">
-                    <div className="bo-cv-section-head">
-                      <h3 className="bo-cv-section-title">Closed Loan Accounts</h3>
-                      <span className="bo-cv-count-tag">{creditReport.closedLoans.length} Accounts</span>
-                    </div>
-
-                    <div className="bo-cv-table-wrap">
-                      <table className="bo-cv-table">
-                        <thead>
-                          <tr>
-                            <th>Loan Type</th>
-                            <th>Lender</th>
-                            <th>Loan Amount</th>
-                            <th>Closed Date</th>
-                            <th>Payment Record</th>
-                          </tr>
-                        </thead>
-                        <tbody>
-                          {creditReport.closedLoans.map((loan) => (
-                            <tr key={loan.id}>
-                              <td><strong>{loan.loanType}</strong></td>
-                              <td>{loan.lender}</td>
-                              <td>{loan.loanAmountFormatted || formatCurrency(loan.loanAmount)}</td>
-                              <td>{loan.closedDate}</td>
-                              <td>
-                                <span className="bo-cv-badge-closed">✓ {loan.paymentRecord}</span>
-                              </td>
-                            </tr>
-                          ))}
-                        </tbody>
-                      </table>
-                    </div>
-                  </div>
-
-                  {/* 5. Credit Cards */}
-                  <div className="bo-cv-section-box">
-                    <div className="bo-cv-section-head">
-                      <h3 className="bo-cv-section-title">Credit Card Exposure</h3>
-                      <span className="bo-cv-count-tag">{creditReport.creditCards.length} Cards</span>
-                    </div>
-
-                    <div className="bo-cv-cc-grid">
-                      {creditReport.creditCards.map((card) => (
-                        <div key={card.id} className="bo-cv-cc-card">
-                          <div className="bo-cv-cc-head">
-                            <strong className="bo-cv-cc-name">{card.cardName}</strong>
-                            <span className="bo-cv-badge-active">{card.status}</span>
-                          </div>
-
-                          <div className="bo-cv-cc-metrics">
-                            <div>
-                              <small>Credit Limit</small>
-                              <strong>{formatCurrency(card.creditLimit)}</strong>
-                            </div>
-                            <div>
-                              <small>Current Outstanding</small>
-                              <strong>{formatCurrency(card.currentOutstanding)}</strong>
-                            </div>
-                            <div>
-                              <small>Utilization</small>
-                              <strong>{card.utilizationPercent}%</strong>
-                            </div>
-                          </div>
-
-                          <div className="bo-cv-cc-bar-bg">
-                            <div
-                              className="bo-cv-cc-bar-fill"
-                              style={{ width: `${card.utilizationPercent}%` }}
-                            />
-                          </div>
-                        </div>
-                      ))}
-                    </div>
-                  </div>
-
-                  {/* 6. Credit Utilization */}
-                  <div className="bo-cv-section-box">
-                    <div className="bo-cv-section-head">
-                      <h3 className="bo-cv-section-title">Credit Utilization</h3>
-                      <span className="bo-cv-util-pct-badge">{creditReport.creditUtilization.utilizationPercent}% Healthy</span>
-                    </div>
-
-                    <div className="bo-cv-util-metrics-row">
-                      <div className="bo-cv-util-cell">
-                        <small>Total Credit Limit</small>
-                        <strong>{formatCurrency(creditReport.creditUtilization.totalLimit)}</strong>
-                      </div>
-                      <div className="bo-cv-util-cell">
-                        <small>Used Credit</small>
-                        <strong>{formatCurrency(creditReport.creditUtilization.usedCredit)}</strong>
-                      </div>
-                      <div className="bo-cv-util-cell">
-                        <small>Available Credit</small>
-                        <strong className="text-success">{formatCurrency(creditReport.creditUtilization.availableCredit)}</strong>
-                      </div>
-                      <div className="bo-cv-util-cell">
-                        <small>Utilization</small>
-                        <strong>{creditReport.creditUtilization.utilizationPercent}%</strong>
-                      </div>
-                    </div>
-
-                    <div className="bo-cv-util-progress-bar">
-                      <div
-                        className="bo-cv-util-progress-fill"
-                        style={{ width: `${creditReport.creditUtilization.utilizationPercent}%` }}
-                      />
-                    </div>
-                  </div>
-
-                  {/* 7. Repayment Behaviour */}
-                  <div className="bo-cv-section-box">
-                    <div className="bo-cv-section-head">
-                      <h3 className="bo-cv-section-title">Repayment Behaviour</h3>
-                      <span className="bo-cv-badge-closed">Clean Conduct</span>
-                    </div>
-
-                    <div className="bo-cv-repay-grid">
-                      <div className="bo-cv-repay-cell">
-                        <small>On-Time Payments</small>
-                        <strong className="text-success">{creditReport.repaymentBehaviour.onTimePayments}</strong>
-                      </div>
-                      <div className="bo-cv-repay-cell">
-                        <small>Delayed Payments</small>
-                        <strong>{creditReport.repaymentBehaviour.delayedPayments}</strong>
-                      </div>
-                      <div className="bo-cv-repay-cell">
-                        <small>Current DPD</small>
-                        <strong>{creditReport.repaymentBehaviour.currentDpd}</strong>
-                      </div>
-                      <div className="bo-cv-repay-cell">
-                        <small>Maximum DPD</small>
-                        <span>{creditReport.repaymentBehaviour.maximumDpd}</span>
-                      </div>
-                      <div className="bo-cv-repay-cell">
-                        <small>Recent Defaults</small>
-                        <span className="text-success font-semibold">{creditReport.repaymentBehaviour.recentDefaults}</span>
-                      </div>
-                    </div>
-                  </div>
-
-                  {/* 8. Underwriting Insight */}
-                  <div className="bo-cv-insight-box">
-                    <div className="bo-cv-insight-head">
-                      <div className="bo-cv-insight-title-group">
-                        <h3 className="bo-cv-insight-title">Underwriting Insight</h3>
-                        <span className="bo-cv-risk-assess-tag">
-                          Risk Assessment: <strong>{creditReport.underwritingAssessment.riskAssessment}</strong>
-                        </span>
-                      </div>
-
-                      <span className="bo-cv-decision-tag">
-                        {creditReport.underwritingAssessment.recommendedDecision}
-                      </span>
-                    </div>
-
-                    <div className="bo-cv-highlights-list">
-                      {creditReport.underwritingAssessment.highlights.map((h, i) => (
-                        <div
-                          key={i}
-                          className={`bo-cv-highlight-item ${h.type === 'warning' ? 'is-warning' : 'is-check'}`}
-                        >
-                          <span className="bo-cv-highlight-icon">
-                            {h.type === 'warning' ? '⚠' : '✓'}
-                          </span>
-                          <span>{h.text}</span>
-                        </div>
-                      ))}
-                    </div>
-                  </div>
-                </div>
-              )}
+              {renderCibilReportCards()}
             </div>
           )}
 

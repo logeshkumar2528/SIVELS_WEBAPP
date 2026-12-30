@@ -31,6 +31,9 @@ export default function FieldVerification() {
   const resolvedClassification = wizard.applicability?.state === 'resolved'
     ? wizard.applicability.classification
     : null;
+  const applicableFiSections = wizard.applicability?.state === 'resolved'
+    ? (wizard.applicability.fieldVerification?.fieldVerificationSections || [])
+    : [];
   const requestedApplicationId = applicationId || queryApplicationId || location.state?.applicationId || '';
   const storedApplication = requestedApplicationId ? getApplication(String(requestedApplicationId)) : null;
   const requestedApplicationProductDetailsId =
@@ -228,6 +231,7 @@ export default function FieldVerification() {
             ?? '')}
         loanTypeName={resolvedClassification?.loanTypeName || ''}
         loanProductName={resolvedClassification?.loanProductName || ''}
+        applicableFiSections={applicableFiSections}
         appData={appData}
         readOnly={controlsReadOnly}
         editState={applicationEditState}
