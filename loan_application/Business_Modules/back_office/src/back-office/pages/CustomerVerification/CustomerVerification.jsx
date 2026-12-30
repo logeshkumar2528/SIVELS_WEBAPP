@@ -76,6 +76,7 @@ import { resolveDocumentTypeId, getDocumentApplicability } from '../../../../../
 import {
   createApplicationApplicabilityLoadingState,
   resolveApplicationApplicability,
+  resolveFieldVerificationSectionCode,
 } from '../../../../../../Core/src/services/applicationApplicabilityService';
 import { EMPTY_READINESS, describeFailedChecks, summarizeReadiness } from '../../utils/readinessHelper';
 import { buildNormalIncomeSummary } from '../../utils/normalIncomeSheetParser';
@@ -171,7 +172,7 @@ function getFieldVerificationRecords(records, label) {
 const MANDATORY_FI_SECTION_CODES = new Set(['PROPERTY_FI', 'OFFICE_FI', 'RESIDENCE_FI']);
 
 function fieldVerificationSectionCode(record) {
-  return String(
+  const explicitCode = String(
     record?.verificationSectionCode
     ?? record?.VerificationSectionCode
     ?? record?.fieldVerificationSectionCode
@@ -180,6 +181,8 @@ function fieldVerificationSectionCode(record) {
     ?? record?.SectionCode
     ?? ''
   ).trim().toUpperCase();
+  if (MANDATORY_FI_SECTION_CODES.has(explicitCode)) return explicitCode;
+  return resolveFieldVerificationSectionCode(record) || explicitCode;
 }
 
 function hasCompletedFieldVerification(record, sectionCode, customerId, applicationProductDetailsId) {

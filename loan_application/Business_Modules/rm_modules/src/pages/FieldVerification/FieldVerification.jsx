@@ -31,6 +31,7 @@ export default function FieldVerification() {
   const resolvedClassification = wizard.applicability?.state === 'resolved'
     ? wizard.applicability.classification
     : null;
+  const applicabilityResolved = wizard.applicability?.state === 'resolved';
   const applicableFiSections = wizard.applicability?.state === 'resolved'
     ? (wizard.applicability.fieldVerification?.fieldVerificationSections || [])
     : [];
@@ -232,6 +233,7 @@ export default function FieldVerification() {
         loanTypeName={resolvedClassification?.loanTypeName || ''}
         loanProductName={resolvedClassification?.loanProductName || ''}
         applicableFiSections={applicableFiSections}
+        applicabilityResolved={applicabilityResolved}
         appData={appData}
         readOnly={controlsReadOnly}
         editState={applicationEditState}

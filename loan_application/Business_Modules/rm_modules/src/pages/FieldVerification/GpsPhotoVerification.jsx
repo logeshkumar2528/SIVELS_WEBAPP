@@ -22,6 +22,7 @@ import { getStoredUser } from '../../../../../Core/src/auth/session';
 import { isApplicationEditAllowed, getApplicationEditDeniedMessage } from '../../state/ApplicationDraftContext';
 import { generateFieldVerificationPdf } from './generateFieldVerificationPdf';
 import { resolveCustomerCode } from '../applicationWizard/flowUtils';
+import { resolveFieldVerificationSectionCode } from '../../../../../Core/src/services/applicationApplicabilityService';
 import './GpsPhotoVerification.css';
 
 const MAX_IMAGES = 10;
@@ -1455,6 +1456,7 @@ export default function GpsPhotoVerification({
   loanTypeName = '',
   loanProductName = '',
   applicableFiSections = [],
+  applicabilityResolved = false,
   readOnly = false,
   editState,
   onUnsavedChange,
@@ -2203,15 +2205,38 @@ export default function GpsPhotoVerification({
       .filter((id) => id !== null && id > 0),
   ), [savedVerifications]);
 
+  const applicableFiSectionByCode = useMemo(() => {
+    const sections = Array.isArray(applicableFiSections) ? applicableFiSections : [];
+    return new Map(
+      sections
+        .filter((section) => section && section.isActive !== false && section.IsActive !== false)
+        .map((section) => [
+          String(section.sectionCode ?? section.SectionCode ?? '').trim().toUpperCase(),
+          section,
+        ])
+        .filter(([sectionCode]) => Boolean(sectionCode)),
+    );
+  }, [applicableFiSections]);
+
+  const applicableVerificationTypes = useMemo(() => {
+    if (!applicabilityResolved) return [];
+    return verificationTypes
+      .map((type) => ({
+        ...type,
+        sectionCode: resolveFieldVerificationSectionCode(type),
+      }))
+      .filter((type) => type.sectionCode && applicableFiSectionByCode.has(type.sectionCode));
+  }, [applicabilityResolved, applicableFiSectionByCode, verificationTypes]);
+
   const availableVerificationTypes = useMemo(
-    () => verificationTypes.filter((type) => !savedVerificationTypeIds.has(type.id)),
-    [savedVerificationTypeIds, verificationTypes],
+    () => applicableVerificationTypes.filter((type) => !savedVerificationTypeIds.has(type.id)),
+    [applicableVerificationTypes, savedVerificationTypeIds],
   );
 
   const selectedVerificationType = useMemo(() => {
     const selectedId = toNumberOrNull(selectedVerificationTypeId);
-    return verificationTypes.find((type) => type.id === selectedId) || null;
-  }, [selectedVerificationTypeId, verificationTypes]);
+    return applicableVerificationTypes.find((type) => type.id === selectedId) || null;
+  }, [applicableVerificationTypes, selectedVerificationTypeId]);
 
   const draftVerificationTypeOptions = useMemo(() => {
     if (!selectedVerificationType || availableVerificationTypes.some((type) => type.id === selectedVerificationType.id)) {
@@ -2226,6 +2251,16 @@ export default function GpsPhotoVerification({
     clearDraftState(false);
     setIsAddingVerification(true);
   }, [availableVerificationTypes.length, clearDraftState, correctionDraft, correctionRefreshPending]);
+
+  useEffect(() => {
+    if (!selectedVerificationTypeId) return;
+    const selectedId = toNumberOrNull(selectedVerificationTypeId);
+    if (applicableVerificationTypes.some((type) => type.id === selectedId)) return;
+    setSelectedVerificationTypeId('');
+    setDraftFieldValues({});
+    setDraftFiStatus('');
+    setSelectionError('');
+  }, [applicableVerificationTypes, selectedVerificationTypeId]);
 
   const handleCancelDraft = useCallback(() => {
     const hasDraft = photosRef.current.length > 0 || remarks.trim() !== '';
@@ -2392,6 +2427,12 @@ export default function GpsPhotoVerification({
     if (selectedTypeId === null || selectedTypeId <= 0) {
       return { formError: 'Select a Field Verification Type before saving.', errors };
     }
+    const selectedType = verificationTypes.find((type) => type.id === selectedTypeId);
+    const selectedSectionCode = resolveFieldVerificationSectionCode(selectedType);
+    const selectedSection = selectedSectionCode ? applicableFiSectionByCode.get(selectedSectionCode) : null;
+    if (!applicabilityResolved || !selectedSection) {
+      return { formError: 'Select an applicable Field Verification Type before saving.', errors };
+    }
     if (photos.length < 1) return { formError: 'Add at least one GPS photo before saving.', errors };
     if (!FI_STATUS_OPTIONS.includes(draftFiStatus)) {
       return { formError: 'Select Positive or Negative before saving the Field Verification result.', errors };
@@ -2409,7 +2450,7 @@ export default function GpsPhotoVerification({
     });
 
     return { formError: '', errors };
-  }, [draftFiStatus, photos, selectedVerificationTypeId]);
+  }, [applicabilityResolved, applicableFiSectionByCode, draftFiStatus, photos, selectedVerificationTypeId, verificationTypes]);
 
   const handleSaveFields = useCallback(async (fieldVerificationId, payload) => {
     if (!mutationAllowedRef.current) {
@@ -2674,16 +2715,22 @@ export default function GpsPhotoVerification({
               <Select
                 value={selectedVerificationTypeId}
                 onChange={handleVerificationTypeChange}
-                options={draftVerificationTypeOptions.map((type) => ({ value: String(type.id), label: type.name }))}
+                options={draftVerificationTypeOptions.map((type) => ({
+                  value: String(type.id),
+                  label: `${type.name}${applicableFiSectionByCode.get(type.sectionCode)?.isMandatory === true ? ' *' : ''}`,
+                }))}
                 placeholder={isLoadingVerificationTypes ? 'Loading verification types...' : 'Select a verification type'}
-                disabled={isLoadingVerificationTypes || draftVerificationTypeOptions.length === 0 || photos.length > 0 || isSaving}
+                disabled={!applicabilityResolved || isLoadingVerificationTypes || draftVerificationTypeOptions.length === 0 || photos.length > 0 || isSaving}
                 error={!hasSelectedVerificationType && Boolean(saveError)}
               />
             </label>
 
             {verificationTypeError && <div className="fv-gps-feedback fv-gps-feedback--error"><AlertTriangle size={14} />{verificationTypeError}</div>}
-            {!isLoadingVerificationTypes && !verificationTypeError && verificationTypes.length === 0 && (
-              <div className="aw-inline-alert aw-inline-alert--amber">No active Field Verification Types are available.</div>
+            {!isLoadingVerificationTypes && !verificationTypeError && !applicabilityResolved && (
+              <div className="aw-inline-alert aw-inline-alert--amber">Applicable Field Verification sections are not confirmed yet.</div>
+            )}
+            {!isLoadingVerificationTypes && !verificationTypeError && applicabilityResolved && applicableVerificationTypes.length === 0 && (
+              <div className="aw-inline-alert aw-inline-alert--amber">No applicable Field Verification Types are available.</div>
             )}
 
             {hasSelectedVerificationType && (
