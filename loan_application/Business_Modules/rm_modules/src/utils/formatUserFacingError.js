@@ -8,7 +8,7 @@ const FIELD_LABELS = {
   loanProduct: 'Loan Product',
   loanVariation: 'Loan Variation',
   loanTransactionType: 'Loan Transaction Type',
-  purposeOfLoan: 'Purpose of Loan',
+  loanPurposeName: 'Purpose of Loan',
   loanAmount: 'Loan Amount',
   loanTenureMonths: 'Loan Tenure',
   interestType: 'Interest Type',

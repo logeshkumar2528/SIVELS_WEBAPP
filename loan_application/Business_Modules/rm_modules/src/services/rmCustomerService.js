@@ -165,11 +165,6 @@ export const rmCustomerService = {
     }
   },
 
-  promoteRmCustomer: async (rmCustomerId, payload) => {
-    const response = await axiosInstance.post(`/RMAddCustomer/${encodeURIComponent(rmCustomerId)}/promote`, payload);
-    return normalizeCustomerResponse(response.data);
-  },
-
   /* ==========================================
      APPLICANT-LEVEL DOCUMENTS (SALARY SLIP, BANK STATEMENT)
   ========================================== */

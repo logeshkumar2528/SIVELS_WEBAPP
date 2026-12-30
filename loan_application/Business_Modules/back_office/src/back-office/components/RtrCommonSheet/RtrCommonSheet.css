@@ -691,12 +691,6 @@
   border: 1px solid #bbf7d0;
 }
 
-.bo-rtr-status-pill.is-draft {
-  background: #fef9c3;
-  color: #854d0e;
-  border: 1px solid #fef08a;
-}
-
 .bo-rtr-card-delete-btn {
   display: inline-flex;
   align-items: center;

@@ -7423,6 +7423,7 @@ export default function CustomerVerification({
   const createRecommendationSheet = () => ({
     id: `${Date.now()}-${Math.random().toString(36).slice(2, 7)}`,
     pdVisitDate: '',
+    pdDoneBy: '',
     endUseCategory: '',
     pdAddress: '',
     personalDiscussionSiteVisit: '',
@@ -7512,6 +7513,7 @@ export default function CustomerVerification({
             {
               id: `${Date.now()}-${Math.random().toString(36).slice(2, 7)}`,
               pdVisitDate: formattedDate,
+              pdDoneBy: resolvedRecord.pdDoneBy ?? resolvedRecord.PdDoneBy ?? '',
               endUseCategory: resolvedRecord.endUseCategorization ?? resolvedRecord.EndUseCategorization ?? '',
               pdAddress: resolvedRecord.pdAddress ?? resolvedRecord.PdAddress ?? '',
               personalDiscussionSiteVisit: resolvedRecord.personalDiscussionSiteVisit ?? resolvedRecord.PersonalDiscussionSiteVisit ?? '',
@@ -7713,6 +7715,8 @@ export default function CustomerVerification({
     const payload = {
       applicationProductDetailsId: Number(calculationAppProdId),
       dateOfPdVisit: sheet.pdVisitDate || null,
+      // PUT clears any PD field that is missing, so this must always be sent.
+      pdDoneBy: sheet.pdDoneBy?.trim() || null,
       pdAddress: sheet.pdAddress?.trim() || '',
       endUseCategorization: sheet.endUseCategory?.trim() || '',
       personalDiscussionSiteVisit: sheet.personalDiscussionSiteVisit?.trim() || '',
@@ -16880,9 +16884,10 @@ export default function CustomerVerification({
                         </span>
                         <input
                           type="text"
-                          readOnly
-                          className="bo-cv-pd-readonly-input"
-                          value={getBackOfficeAuth()?.name || ''}
+                          maxLength={150}
+                          placeholder="Enter name of the person who did the PD"
+                          value={sheet.pdDoneBy}
+                          onChange={(e) => updateRecommendationSheet(sheet.id, 'pdDoneBy', e.target.value)}
                         />
                       </label>
                     </div>
@@ -16927,10 +16932,10 @@ export default function CustomerVerification({
                       </label>
                     </div>
 
-                    {/* 6. Disbursement Transaction (Full width) */}
+                    {/* 6. Disbursement Tranche (Full width) */}
                     <label className="bo-cv-pd-field bo-cv-pd-field--full">
                       <span className="bo-cv-pd-field-label">
-                        <span className="bo-cv-pd-field-num">6</span> Disbursement Trans
+                        <span className="bo-cv-pd-field-num">6</span> Disbursement Tranche
                       </span>
                       <textarea
                         rows="3"
@@ -17742,7 +17747,7 @@ export default function CustomerVerification({
                           </div>
 
                           <div className="bo-cv-rtr-result-row" role="row">
-                            <span className="bo-cv-rtr-result-label" role="rowheader">Benchmark Monthly EMI</span>
+                            <span className="bo-cv-rtr-result-label" role="rowheader">EMI Amount</span>
                             <span className="bo-cv-rtr-result-val" role="cell">
                               {currentRtrAssessment.emiAmount != null ? formatCurrency(currentRtrAssessment.emiAmount) : '—'}
                             </span>
@@ -21524,7 +21529,7 @@ export default function CustomerVerification({
 
                         {/* Selected Facility Monthly EMI */}
                         <div className="bo-cv-result-metric-card">
-                          <span className="bo-cv-result-metric-label">Benchmark Monthly EMI</span>
+                          <span className="bo-cv-result-metric-label">EMI Amount</span>
                           <strong className="bo-cv-result-metric-val">
                             {currentRtrAssessment.emiAmount != null ? formatCurrency(currentRtrAssessment.emiAmount) : '—'}
                           </strong>

@@ -50,10 +50,7 @@ export function OverviewTab({
     product.productName || 
     (product.loanProductId !== undefined ? `Product ID #${product.loanProductId}` : '—');
 
-  const purposeName = (product.loanPurposeId && masterLookups.loanPurposes?.[product.loanPurposeId]) || 
-    product.loanPurposeName || 
-    product.purpose || 
-    (product.loanPurposeId !== undefined ? `Purpose ID #${product.loanPurposeId}` : '—');
+  const purposeName = product.loanPurposeName || product.purpose || '—';
 
   const channel = ownership.source || data.customerSource || customer.customerSource || '—';
   const mainAppId = displayApplicationId || rawApplicationId || '—';

@@ -11,7 +11,6 @@ import {
   AlertCircle,
   History,
   UserPlus,
-  UserCheck,
   ArrowRight,
   Edit2,
   Trash2,
@@ -23,12 +22,10 @@ import ViewCustomerDrawer from './ViewCustomerDrawer';
 import { rmCustomerService } from '../../services/rmCustomerService';
 import { fetchRmSharedJson } from '../../services/rmSharedDataService';
 import { masterService } from '../../../../../Core/src/services/masterService';
-import axiosInstance from '../../../../../Core/src/api/axiosInstance';
 import { getCurrentRMContext } from '../../utils/rmContext';
 import { extractWorkflowStatus } from '../../../../../Core/src/utils/applicationWorkflowStatus';
 import { getRmStatusVariant, matchesRmStatusFilter, RM_WORKFLOW_CODES } from '../../utils/rmWorkflowStatus';
 import { resolveApplicationOwnership } from '../../utils/ownershipHelper';
-import { resolveVerificationIdByCodeOrName } from '../../../../../Core/src/utils/verificationHelper';
 import { matchesListingDateCriteria } from '../../utils/dateHelper';
 import { ROUTES } from '../../config/routeConfig';
 import { Can } from '../../../../../Core/src/auth/permissions';
@@ -169,21 +166,12 @@ export default function CustomerSubmissionHistory() {
     loanProducts: [],
     employmentTypes: [],
     documentTypes: [],
-    sourcingChannels: [],
-    transactionTypes: [],
-    interestTypes: [],
-    rateOfInterests: [],
-    verifications: [],
   });
 
   // API Data State
   const [submissions, setSubmissions] = useState([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState(null);
-
-  // Promotion In-flight State & Feedback
-  const [isPromoting, setIsPromoting] = useState({});
-  const [promotionFeedback, setPromotionFeedback] = useState(null);
 
   // Filter States
   const [searchTerm, setSearchTerm] = useState('');
@@ -280,11 +268,6 @@ export default function CustomerSubmissionHistory() {
         loanTypesRes,
         empRes,
         docTypesRes,
-        sourcingRes,
-        txTypesRes,
-        intTypesRes,
-        roiRes,
-        verificationsRes,
         appProdRes,
       ] = await Promise.all([
         rmCustomerService.getAllCustomers().catch(() => []),
@@ -293,11 +276,6 @@ export default function CustomerSubmissionHistory() {
         masterService.getLoanTypes().catch(() => []),
         masterService.getEmploymentTypes().catch(() => []),
         masterService.getDocumentTypes().catch(() => []),
-        axiosInstance.get('/SourcingChannelMaster').then((r) => r.data).catch(() => []),
-        axiosInstance.get('/LoanTransactionTypeMaster').then((r) => r.data).catch(() => []),
-        axiosInstance.get('/InterestTypeMaster').then((r) => r.data).catch(() => []),
-        axiosInstance.get('/RateOfInterestMaster').then((r) => r.data).catch(() => []),
-        axiosInstance.get('/VerificationMaster').then((r) => r.data).catch(() => []),
         fetchRmSharedJson('/ApplicationProductDetails/my').then((response) => response.ok ? response.data : []).catch(() => []),
       ]);
 
@@ -307,11 +285,6 @@ export default function CustomerSubmissionHistory() {
       const loanTypes = extractArray(loanTypesRes);
       const employmentTypes = extractArray(empRes);
       const documentTypes = extractArray(docTypesRes);
-      const sourcingChannels = extractArray(sourcingRes);
-      const transactionTypes = extractArray(txTypesRes);
-      const interestTypes = extractArray(intTypesRes);
-      const rateOfInterests = extractArray(roiRes);
-      const verifications = extractArray(verificationsRes);
       const allApplicationProducts = extractArray(appProdRes);
 
       setMasterData({
@@ -320,11 +293,6 @@ export default function CustomerSubmissionHistory() {
         loanTypes,
         employmentTypes,
         documentTypes,
-        sourcingChannels,
-        transactionTypes,
-        interestTypes,
-        rateOfInterests,
-        verifications,
       });
 
       const resolvedPhotoDocId = resolveDocumentTypeId(documentTypes, 'photo');
@@ -496,141 +464,6 @@ export default function CustomerSubmissionHistory() {
 
   const handleContinueToApp = (customer) => {
     navigate(ROUTES.NEW_APPLICATIONS);
-  };
-
-  const handlePromoteCustomer = async (customer) => {
-    const rmCustId = customer?.rmCustomerId || customer?.rMCustomerId || customer?.id;
-    if (!rmCustId) return;
-
-    if (!currentRmId) {
-      setPromotionFeedback({
-        type: 'error',
-        message: 'No active Relationship Manager identity detected in session. Please sign in again.',
-      });
-      return;
-    }
-
-    // Check if customer is already converted
-    if (customer.isConverted || customer.IsConverted) {
-      navigate(ROUTES.NEW_APPLICATIONS);
-      return;
-    }
-
-    // Resolve loanProductId dynamically from LoanPurposeMaster
-    const matchedPurpose = (masterData.loanPurposes || []).find(
-      (p) => Number(p.loanPurposeId || p.id) === Number(customer.loanPurposeId)
-    );
-
-    const loanProductId = matchedPurpose?.loanProductId ? Number(matchedPurpose.loanProductId) : null;
-
-    if (!loanProductId) {
-      setPromotionFeedback({
-        type: 'error',
-        message: `Unable to resolve valid Loan Product for the purpose: "${customer.loanPurposeName || 'Selected Purpose'}".`,
-      });
-      return;
-    }
-
-    // Resolve sourcingChannelId dynamically from SourcingChannelMaster (or confirmed master default)
-    const sourcingChannelId = masterData.sourcingChannels?.[0]?.sourcingChannelId
-      ? Number(masterData.sourcingChannels[0].sourcingChannelId)
-      : 1;
-
-    // Resolve loanTransactionTypeId dynamically from LoanTransactionTypeMaster
-    const loanTransactionTypeId =
-      masterData.transactionTypes?.find(
-        (t) => t.transactionTypeCode === 'NL' || String(t.transactionTypeName).toLowerCase().includes('new')
-      )?.loanTransactionTypeId ||
-      (masterData.transactionTypes?.[0]?.loanTransactionTypeId
-        ? Number(masterData.transactionTypes[0].loanTransactionTypeId)
-        : 1);
-
-    // Resolve interestTypeId dynamically from InterestTypeMaster
-    const interestTypeId =
-      masterData.interestTypes?.find(
-        (i) => i.interestTypeCode === 'FX' || String(i.interestTypeName).toLowerCase().includes('fixed')
-      )?.interestTypeId ||
-      (masterData.interestTypes?.[0]?.interestTypeId
-        ? Number(masterData.interestTypes[0].interestTypeId)
-        : 1);
-
-    // Resolve ROI dynamically from RateOfInterestMaster for this loanProductId
-    const matchedRoi = masterData.rateOfInterests?.find(
-      (r) => Number(r.loanProductId) === Number(loanProductId) && r.isActive !== false
-    );
-    const roi =
-      matchedRoi?.interestRate !== undefined && matchedRoi?.interestRate !== null
-        ? Number(matchedRoi.interestRate)
-        : 10;
-
-    // Resolve VerificationId dynamically from active VerificationMaster records.
-    // Promotion workflow semantics are unchanged: this step records the customer as 'Verified'.
-    // No numeric fallback - if the master cannot resolve it, the promotion is blocked.
-    const promotionVerificationId = resolveVerificationIdByCodeOrName(masterData.verifications, 'Verified');
-
-    if (!promotionVerificationId) {
-      setPromotionFeedback({
-        type: 'error',
-        message:
-          'Unable to resolve the "Verified" status from Verification Master. Promotion blocked until master data is available.',
-      });
-      return;
-    }
-
-    const payload = {
-      sourcingChannelId: Number(sourcingChannelId),
-      loanProductId: Number(loanProductId),
-      loanProductVariationId: null,
-      loanTransactionTypeId: Number(loanTransactionTypeId),
-      loanTenure: 60,
-      interestTypeId: Number(interestTypeId),
-      roi: Number(roi),
-      distanceFromBranch: 5,
-      noOfCoApplicants: 0,
-      verificationId: Number(promotionVerificationId),
-      createdBy: Number(currentRmId),
-    };
-
-    setIsPromoting((prev) => ({ ...prev, [rmCustId]: true }));
-    setPromotionFeedback(null);
-
-    try {
-      const res = await rmCustomerService.promoteRmCustomer(rmCustId, payload);
-      const isSuccess =
-        res?.status === 'Success' ||
-        res?.status === 'AlreadyPromoted' ||
-        res?.alreadyPromoted === true ||
-        res?.data?.status === 'Success' ||
-        res?.data?.status === 'AlreadyPromoted' ||
-        res?.data?.alreadyPromoted === true;
-
-      if (isSuccess || res?.agentCustomerId || res?.data?.agentCustomerId) {
-        // Re-fetch submissions to update isConverted status on the row
-        await fetchSubmissions();
-        // Navigate to New Applications
-        navigate(ROUTES.NEW_APPLICATIONS);
-      } else {
-        throw new Error(res?.message || res?.data?.message || 'Promotion response did not indicate success.');
-      }
-    } catch (err) {
-      console.error('Failed to promote RM customer:', err);
-      if (err?.response?.status === 404) {
-        setPromotionFeedback({
-          type: 'error',
-          message: 'RM customer promotion endpoint is not deployed on the live backend yet.',
-        });
-      } else {
-        setPromotionFeedback({
-          type: 'error',
-          message:
-            err?.response?.data?.message ||
-            err?.message ||
-            'Failed to promote customer to application pipeline. Please try again.',
-        });
-      }
-    } finally {
-      setIsPromoting((prev) => ({ ...prev, [rmCustId]: false }));
-    }
   };
 
   // Filter Logic
@@ -933,14 +766,6 @@ export default function CustomerSubmissionHistory() {
         </div>
       )}
 
-      {/* Promotion Feedback Notification */}
-      {promotionFeedback && (
-        <div className={`rm-add-customer-banner rm-add-customer-banner--${promotionFeedback.type === 'error' ? 'error' : 'success'}`}>
-          <AlertCircle size={18} />
-          <span>{promotionFeedback.message}</span>
-        </div>
-      )}
-
       {/* Main Table Card */}
       <div className="rm-csh-card">
         {/* Filter Bar */}
@@ -1084,11 +909,9 @@ export default function CustomerSubmissionHistory() {
                   const initial = (item.fullName || 'U').charAt(0).toUpperCase();
                   const avatarClass = initial.match(/[A-M]/i) ? 'avatar--A' : 'avatar--R';
                   const photoUrl = customerPhotos[custId];
-                  const isItemPromoting = Boolean(isPromoting[item.rmCustomerId]);
                   const isDirectRmOwned =
                     (!item.agentId || item.agentId === '') &&
                     Number(item.rmId || item.RMId || item.createdBy || item.CreatedBy) === Number(currentRmId);
-                  const isItemConverted = Boolean(item.isConverted || item.IsConverted || isDirectRmOwned);
                   const hasBeenConverted = Boolean(item.isConverted || item.IsConverted || item.applicationId || item.ApplicationId || item.applicationProductDetailsId);
                   const isNewStatus =
                     item.workflowStatusCode === RM_WORKFLOW_CODES.NEW ||
@@ -1162,27 +985,6 @@ export default function CustomerSubmissionHistory() {
                               </button>
                             </>
                           )}
-                          {!isItemConverted && (
-                            <button
-                              type="button"
-                              className="btn-promote-app"
-                              onClick={() => handlePromoteCustomer(item)}
-                              disabled={isItemPromoting}
-                              title="Promote this customer to Underwriting Application pipeline"
-                            >
-                              {isItemPromoting ? (
-                                <>
-                                  <RefreshCw size={14} className="animate-spin" />
-                                  <span>Creating Application...</span>
-                                </>
-                              ) : (
-                                <>
-                                  <UserCheck size={14} />
-                                  <span>Promote to Application</span>
-                                </>
-                              )}
-                            </button>
-                          )}
                         </div>
                       </td>
                     </tr>
@@ -1232,9 +1034,7 @@ export default function CustomerSubmissionHistory() {
           }}
           masterData={masterData}
           onClose={() => setSelectedCustomer(null)}
-          onPromote={handlePromoteCustomer}
           onContinueToApp={handleContinueToApp}
-          isPromoting={selectedCustomer ? Boolean(isPromoting[selectedCustomer.rmCustomerId]) : false}
         />
       )}
 

@@ -522,33 +522,6 @@
   cursor: not-allowed;
 }
 
-.btn-promote-app {
-  display: inline-flex;
-  align-items: center;
-  gap: 5px;
-  background-color: var(--sivels-primary);
-  color: var(--sivels-text-inverse);
-  border: 1px solid #1A7A3C;
-  padding: 5px 12px;
-  border-radius: 6px;
-  font-size: 12px;
-  font-weight: 600;
-  cursor: pointer;
-  transition: all 0.15s ease;
-  font-family: inherit;
-  box-shadow: 0 1px 2px rgba(26, 122, 60, 0.15);
-}
-
-.btn-promote-app:hover:not(:disabled) {
-  background-color: var(--sivels-primary-hover);
-  border-color: var(--sivels-primary-hover);
-}
-
-.btn-promote-app:disabled {
-  opacity: 0.65;
-  cursor: not-allowed;
-}
-
 .btn-continue-app {
   display: inline-flex;
   align-items: center;
@@ -1026,33 +999,6 @@
 
 .btn-close-drawer:hover {
   background-color: #F1F5F9;
-}
-
-.btn-drawer-promote-app {
-  display: inline-flex;
-  align-items: center;
-  gap: 6px;
-  background-color: #1A7A3C;
-  color: #ffffff;
-  border: 1px solid #1A7A3C;
-  padding: 8px 18px;
-  border-radius: 6px;
-  font-size: 13px;
-  font-weight: 600;
-  cursor: pointer;
-  transition: all 0.15s ease;
-  font-family: inherit;
-  box-shadow: 0 1px 3px rgba(26, 122, 60, 0.2);
-}
-
-.btn-drawer-promote-app:hover:not(:disabled) {
-  background-color: var(--sivels-primary-hover);
-  border-color: var(--sivels-primary-hover);
-}
-
-.btn-drawer-promote-app:disabled {
-  opacity: 0.65;
-  cursor: not-allowed;
 }
 
 .btn-drawer-continue-app {

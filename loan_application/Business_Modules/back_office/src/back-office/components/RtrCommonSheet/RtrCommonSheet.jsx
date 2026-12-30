@@ -1016,7 +1016,8 @@ export default function RtrCommonSheet({
             <table className="bo-rtr-table">
               <thead>
                 <tr>
-                  <th className="bo-rtr-th bo-rtr-th--status"># / Status</th>
+                  <th className="bo-rtr-th bo-rtr-th--actions">Actions</th>
+                  <th className="bo-rtr-th bo-rtr-th--status">S.No</th>
                   <th className="bo-rtr-th bo-rtr-th--borrower">Borrower Name</th>
                   <th className="bo-rtr-th bo-rtr-th--bank">Bank / FI Name</th>
                   <th className="bo-rtr-th bo-rtr-th--account">Account from where EMI served</th>
@@ -1054,20 +1055,36 @@ export default function RtrCommonSheet({
                       ) : formatMonthlyHeader(month, index)}
                     </th>
                   ))}
-                  <th className="bo-rtr-th bo-rtr-th--actions">Actions</th>
                 </tr>
               </thead>
               <tbody>
                 {rows.map((row, idx) => (
                   <tr key={row.id} className="bo-rtr-tr">
-                    {/* 1. # / Status */}
+                    {/* Actions */}
+                    <td className="bo-rtr-td bo-rtr-td--actions">
+                      {!readOnly ? (
+                        <button
+                          type="button"
+                          className="bo-rtr-row-delete-btn"
+                          onClick={() => handleRemoveRow(row)}
+                          title={row.applicationLoanObligationDetailsId ? 'Delete saved obligation' : 'Remove unsaved row'}
+                          aria-label={`Delete facility ${idx + 1}`}
+                          disabled={readOnly || obligationsSaving}
+                        >
+                          {Trash2Icon ? <Trash2Icon size={14} /> : <span>×</span>}
+                          <span>Delete</span>
+                        </button>
+                      ) : (
+                        <span style={{ color: '#94a3b8' }}>—</span>
+                      )}
+                    </td>
+
+                    {/* 1. S.No */}
                     <td className="bo-rtr-td bo-rtr-td--status">
                       <div className="bo-rtr-cell-status-wrap">
-                        <span className="bo-rtr-row-num">#{String(idx + 1).padStart(2, '0')}</span>
-                        {row.applicationLoanObligationDetailsId ? (
+                        <span className="bo-rtr-row-num">{String(idx + 1).padStart(2, '0')}</span>
+                        {row.applicationLoanObligationDetailsId && (
                           <span className="bo-rtr-status-pill is-saved">Saved ✓</span>
-                        ) : (
-                          <span className="bo-rtr-status-pill is-draft">Draft</span>
                         )}
                       </div>
                     </td>
@@ -1343,25 +1360,6 @@ export default function RtrCommonSheet({
                         />
                       </td>
                     ))}
-
-                    {/* 20. Actions */}
-                    <td className="bo-rtr-td bo-rtr-td--actions">
-                      {!readOnly ? (
-                        <button
-                          type="button"
-                          className="bo-rtr-row-delete-btn"
-                          onClick={() => handleRemoveRow(row)}
-                          title={row.applicationLoanObligationDetailsId ? 'Delete saved obligation' : 'Remove draft row'}
-                          aria-label={`Delete facility ${idx + 1}`}
-                          disabled={readOnly || obligationsSaving}
-                        >
-                          {Trash2Icon ? <Trash2Icon size={14} /> : <span>×</span>}
-                          <span>Delete</span>
-                        </button>
-                      ) : (
-                        <span style={{ color: '#94a3b8' }}>—</span>
-                      )}
-                    </td>
                   </tr>
                 ))}
               </tbody>

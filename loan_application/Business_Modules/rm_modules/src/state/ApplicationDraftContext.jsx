@@ -266,7 +266,8 @@ function inferLocation(address = '') {
 }
 
 function inferLoanProductCode(record) {
-  const source = `${record.loanProduct || ''} ${record.loanType || ''} ${record.purposeOfLoan || ''}`.toLowerCase();
+  // The loan purpose is free text, so it must never decide the product.
+  const source = `${record.loanProduct || ''} ${record.loanType || ''}`.toLowerCase();
 
   if (source.includes('home') || source.includes('property') || source.includes('lap')) {
     return source.includes('lap') || source.includes('property') ? 'LAP' : 'HL';
@@ -390,12 +391,8 @@ function normalizeApplicationRecord(record = {}) {
     ? Number(rawLoanVariation)
     : rawLoanVariation;
 
-  const rawPurpose = record.purposeOfLoan !== undefined && record.purposeOfLoan !== null && record.purposeOfLoan !== ''
-    ? record.purposeOfLoan
-    : (record.loanPurposeId ?? record.LoanPurposeId ?? '');
-  const purposeOfLoan = (rawPurpose !== '' && rawPurpose !== null && rawPurpose !== undefined && !isNaN(Number(rawPurpose)))
-    ? Number(rawPurpose)
-    : rawPurpose;
+  // Free text. Older drafts kept a purpose ID in purposeOfLoan; that value is ignored.
+  const loanPurposeName = String(record.loanPurposeName ?? record.LoanPurposeName ?? '');
 
   const rawAmount = record.loanAmount !== undefined && record.loanAmount !== null && record.loanAmount !== ''
     ? record.loanAmount
@@ -580,8 +577,9 @@ function normalizeApplicationRecord(record = {}) {
     loanProductDisplay: loanProductDisplay || record.loanType || '',
     loanVariation,
     loanTransactionType: loanTransactionType !== undefined && loanTransactionType !== null && loanTransactionType !== '' ? loanTransactionType : '',
-    purposeOfLoan,
-    loanPurpose: purposeOfLoan,
+    loanPurposeName,
+    purposeOfLoan: loanPurposeName,
+    loanPurpose: loanPurposeName,
     loanAmount,
     loanAmountDisplay: loanAmount === '' ? record.amount || '' : formatRupees(loanAmount),
     loanTenureMonths,
@@ -589,7 +587,7 @@ function normalizeApplicationRecord(record = {}) {
     roi,
     coApplicantsCount,
     distanceFromBranchKm,
-    loanType: record.loanType || loanProductDisplay || purposeOfLoan || '',
+    loanType: record.loanType || loanProductDisplay || '',
     amount: record.amount || (loanAmount === '' ? '' : formatRupees(loanAmount)),
     status: record.status || 'Draft',
     branchDisplay: record.branchDisplay || inferBranch(record.address),
@@ -630,7 +628,7 @@ function buildBlankApplication(applicationId) {
     sourcingChannel: '',
     loanProduct: '',
     loanTransactionType: '',
-    purposeOfLoan: '',
+    loanPurposeName: '',
     loanAmount: '',
     loanTenureMonths: '',
     interestType: '',
@@ -842,20 +840,13 @@ export function normalizeBankBackendRow(rawRow = {}) {
     ? Number(rawBankId)
     : rawBankId;
 
-  const rawBranchId =
-    effectiveInner.bankBranchId ??
-    effectiveInner.BankBranchId ??
-    rawRow.bankBranchId ??
-    rawRow.BankBranchId ??
-    effectiveInner.branch ??
-    effectiveInner.Branch ??
-    rawRow.branch ??
-    rawRow.Branch ??
-    (rawRow.bankBranchName !== undefined && rawRow.bankBranchName !== null && !isNaN(Number(rawRow.bankBranchName)) && String(rawRow.bankBranchName).trim() !== '' ? Number(rawRow.bankBranchName) : null);
-
-  const bankBranchId = rawBranchId !== null && rawBranchId !== undefined && !isNaN(Number(rawBranchId)) && String(rawBranchId).trim() !== ''
-    ? Number(rawBranchId)
-    : rawBranchId;
+  const bankBranchName = String(
+    effectiveInner.bankBranchName ??
+    effectiveInner.BankBranchName ??
+    rawRow.bankBranchName ??
+    rawRow.BankBranchName ??
+    ''
+  ).trim();
 
   const accountNumber =
     effectiveInner.accountNumber ??
@@ -920,7 +911,7 @@ export function normalizeBankBackendRow(rawRow = {}) {
     applicationBankExistingLoanDetailsId: applicationBankExistingLoanDetailsId !== null ? Number(applicationBankExistingLoanDetailsId) : null,
     applicationEmploymentIncomeDetailsId: applicationEmploymentIncomeDetailsId !== null ? Number(applicationEmploymentIncomeDetailsId) : null,
     bankId: bankId ?? '',
-    bankBranchId: bankBranchId ?? '',
+    bankBranchName,
     accountNumber,
     accountType,
     accountHolderName,
@@ -929,7 +920,6 @@ export function normalizeBankBackendRow(rawRow = {}) {
     isPrimaryBank,
     isActive,
     bankNameText: rawRow.bankName ?? effectiveInner.bankName ?? '',
-    bankBranchNameText: rawRow.bankBranchName ?? effectiveInner.bankBranchName ?? '',
   };
 }
 
@@ -1469,10 +1459,8 @@ export function mapBackendToApplication(backendData = {}, existingDraft = {}, re
   const loanTransactionType = (rawLoanTransactionType !== '' && rawLoanTransactionType !== null && rawLoanTransactionType !== undefined && !isNaN(Number(rawLoanTransactionType)))
     ? Number(rawLoanTransactionType)
     : rawLoanTransactionType;
-  const rawPurposeOfLoan = effectiveProductDetails?.loanPurposeId ?? effectiveProductDetails?.LoanPurposeId ?? customer.loanPurposeId ?? customer.LoanPurposeId ?? existingDraft.purposeOfLoan ?? '';
-  const purposeOfLoan = (rawPurposeOfLoan !== '' && rawPurposeOfLoan !== null && rawPurposeOfLoan !== undefined && !isNaN(Number(rawPurposeOfLoan)))
-    ? Number(rawPurposeOfLoan)
-    : rawPurposeOfLoan;
+  const savedLoanPurposeName = String(effectiveProductDetails?.loanPurposeName ?? effectiveProductDetails?.LoanPurposeName ?? '').trim();
+  const loanPurposeName = savedLoanPurposeName || existingDraft.loanPurposeName || '';
   const rawLoanAmount = (effectiveProductDetails?.loanAmount !== undefined && effectiveProductDetails?.loanAmount !== null && effectiveProductDetails?.loanAmount !== '')
     ? effectiveProductDetails.loanAmount
     : ((effectiveProductDetails?.LoanAmount !== undefined && effectiveProductDetails?.LoanAmount !== null && effectiveProductDetails?.LoanAmount !== '')
@@ -2313,17 +2301,8 @@ export function mapBackendToApplication(backendData = {}, existingDraft = {}, re
       ? Number(rawBankVal)
       : rawBankVal;
 
-    const rawBranchVal =
-      effectiveBankRow.bankBranchId !== undefined && effectiveBankRow.bankBranchId !== null && effectiveBankRow.bankBranchId !== '' && !isNaN(Number(effectiveBankRow.bankBranchId))
-        ? Number(effectiveBankRow.bankBranchId)
-        : ((effectiveBankRow.BankBranchId !== undefined && effectiveBankRow.BankBranchId !== null && effectiveBankRow.BankBranchId !== '' && !isNaN(Number(effectiveBankRow.BankBranchId)))
-          ? Number(effectiveBankRow.BankBranchId)
-          : ((effectiveBankRow.branch !== undefined && effectiveBankRow.branch !== null && effectiveBankRow.branch !== '' && !isNaN(Number(effectiveBankRow.branch)))
-            ? Number(effectiveBankRow.branch)
-            : (safeDraftBank.branch ?? safeDraftBank.bankBranchId ?? '')));
-    const bankBranch = (rawBranchVal !== '' && rawBranchVal !== null && rawBranchVal !== undefined && !isNaN(Number(rawBranchVal)))
-      ? Number(rawBranchVal)
-      : rawBranchVal;
+    // Free text only; an old branch ID in a saved draft is never used.
+    const bankBranchName = effectiveBankRow.bankBranchName || safeDraftBank.bankBranchName || '';
 
     const accountNumber = effectiveBankRow.accountNumber || effectiveBankRow.AccountNumber || safeDraftBank.accountNumber || '';
     const accountHolderName = effectiveBankRow.accountHolderName || effectiveBankRow.AccountHolderName || safeDraftBank.accountHolderName || defaultHolderName || '';
@@ -2341,8 +2320,7 @@ export function mapBackendToApplication(backendData = {}, existingDraft = {}, re
       applicationBankExistingLoanDetailsId,
       bankName,
       bankId: bankName,
-      branch: bankBranch,
-      bankBranchId: bankBranch,
+      bankBranchName,
       ifscCode,
       accountType,
       accountNumber,
@@ -2359,8 +2337,7 @@ export function mapBackendToApplication(backendData = {}, existingDraft = {}, re
     applicationBankExistingLoanDetailsId: null,
     bankName: '',
     bankId: '',
-    branch: '',
-    bankBranchId: '',
+    bankBranchName: '',
     ifscCode: '',
     accountType: 'Savings',
     accountNumber: '',
@@ -2707,7 +2684,7 @@ export function mapBackendToApplication(backendData = {}, existingDraft = {}, re
     loanProduct,
     loanVariation,
     loanTransactionType,
-    purposeOfLoan,
+    loanPurposeName,
     loanAmount,
     loanTenureMonths,
     interestType,

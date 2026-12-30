@@ -10,8 +10,6 @@ import {
   Clock,
   AlertCircle,
   ArrowRight,
-  UserCheck,
-  RefreshCw,
 } from 'lucide-react';
 import { apiFetch } from '../../../../../Core/src/api/apiFetch';
 import { API_BASE_URL } from '../../../../../Core/src/api/apiConfig';
@@ -33,9 +31,7 @@ export default function ViewCustomerDrawer({
   onProfileImageError,
   masterData = {},
   onClose,
-  onPromote,
   onContinueToApp,
-  isPromoting = false,
 }) {
   const [modalImage, setModalImage] = useState(null);
   const [documents, setDocuments] = useState([]);
@@ -824,7 +820,7 @@ export default function ViewCustomerDrawer({
             <button type="button" className="btn-close-drawer" onClick={handleClose}>
               Close Details
             </button>
-            {isConverted ? (
+            {isConverted && (
               <button
                 type="button"
                 className="btn-drawer-continue-app"
@@ -832,25 +828,6 @@ export default function ViewCustomerDrawer({
               >
                 <ArrowRight size={15} />
                 <span>Continue to Application</span>
-              </button>
-            ) : (
-              <button
-                type="button"
-                className="btn-drawer-promote-app"
-                onClick={() => onPromote && onPromote(customer)}
-                disabled={Boolean(isPromoting)}
-              >
-                {isPromoting ? (
-                  <>
-                    <RefreshCw size={15} className="animate-spin" />
-                    <span>Creating Application...</span>
-                  </>
-                ) : (
-                  <>
-                    <UserCheck size={15} />
-                    <span>Promote to Application</span>
-                  </>
-                )}
               </button>
             )}
           </div>

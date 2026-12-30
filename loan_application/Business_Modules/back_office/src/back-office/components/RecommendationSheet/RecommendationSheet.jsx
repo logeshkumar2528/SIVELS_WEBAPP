@@ -432,6 +432,7 @@ export default function RecommendationSheet({
     if (r && (r.pdAssessmentId || r.PdAssessmentId || r.id)) {
       return {
         pdVisitDate: r.dateOfPdVisit ?? r.DateOfPdVisit,
+        pdDoneBy: r.pdDoneBy ?? r.PdDoneBy,
         pdAddress: r.pdAddress ?? r.PdAddress,
         endUseCategory: r.endUseCategorization ?? r.EndUseCategorization,
         personalDiscussionSiteVisit: r.personalDiscussionSiteVisit ?? r.PersonalDiscussionSiteVisit,
@@ -450,7 +451,9 @@ export default function RecommendationSheet({
     }
     return unsavedPdSheet || {};
   }, [data.pdAssessment, unsavedPdSheet]);
-  const pdDoneBy = nameById(data.backOfficeUsers, 'backOfficeId', 'fullName', pd.pdDoneById);
+  // Older PD records have no pdDoneBy; they keep showing the user who last saved the PD.
+  const pdDoneBy = pd.pdDoneBy?.trim()
+    || nameById(data.backOfficeUsers, 'backOfficeId', 'fullName', pd.pdDoneById);
 
   const pdConditions = useMemo(() => {
     const r = data.pdAssessment;

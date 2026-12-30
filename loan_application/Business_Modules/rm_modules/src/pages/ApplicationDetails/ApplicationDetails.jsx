@@ -87,6 +87,8 @@ function isFieldAgentChannel(option) {
     name.includes('field agent') || normalizedName.includes('fieldagent');
 }
 
+const LOAN_PURPOSE_MAX_LENGTH = 200;
+
 function validateApplication(record = {}, requiresVariation = false, isRmSourced = false, selectedLoanTypeId = '', loanProductOptions = []) {
   const errors = {};
 
@@ -114,8 +116,11 @@ function validateApplication(record = {}, requiresVariation = false, isRmSourced
     errors.loanTransactionType = 'Loan transaction type is required';
   }
 
-  if (!record.purposeOfLoan || String(record.purposeOfLoan).trim() === '') {
-    errors.purposeOfLoan = 'Purpose of loan is required';
+  const loanPurposeName = String(record.loanPurposeName ?? '').trim();
+  if (!loanPurposeName) {
+    errors.loanPurposeName = 'Purpose of loan is required';
+  } else if (loanPurposeName.length > LOAN_PURPOSE_MAX_LENGTH) {
+    errors.loanPurposeName = `Purpose of loan cannot exceed ${LOAN_PURPOSE_MAX_LENGTH} characters`;
   }
 
   const parsedAmount = parseAmountToNumber(record.loanAmount);
@@ -258,7 +263,6 @@ export default function ApplicationDetails() {
   const [loanProductOptions, setLoanProductOptions] = useState([]);
   const [loanTransactionTypeOptions, setLoanTransactionTypeOptions] = useState([]);
   const [interestTypeOptions, setInterestTypeOptions] = useState([]);
-  const [loanPurposeOptions, setLoanPurposeOptions] = useState([]);
   const [loanVariationMaster, setLoanVariationMaster] = useState([]);
   const [rateOfInterestMaster, setRateOfInterestMaster] = useState([]);
   const [loanTenureOptions, setLoanTenureOptions] = useState([]);
@@ -520,7 +524,6 @@ export default function ApplicationDetails() {
         fetchMasterData('LoanProductMaster', 'loanProductId', 'productName', setLoanProductOptions),
         fetchMasterData('LoanTransactionTypeMaster', 'loanTransactionTypeId', 'transactionTypeName', setLoanTransactionTypeOptions),
         fetchMasterData('InterestTypeMaster', 'interestTypeId', 'interestTypeName', setInterestTypeOptions),
-        fetchMasterData('LoanPurposeMaster', 'loanPurposeId', 'purposeName', setLoanPurposeOptions),
         fetchMasterData('LoanProductVariationMaster', 'loanProductVariationId', 'variationName', setLoanVariationMaster),
         fetchMasterData('RateOfInterestMaster', 'rateOfInterestId', 'interestCode', setRateOfInterestMaster),
       ]);
@@ -529,30 +532,6 @@ export default function ApplicationDetails() {
     
     loadAllMasters();
   }, []);
-
-  // Auto-resolve Loan Product from Loan Purpose Master relation
-  useEffect(() => {
-    if (loanPurposeOptions.length === 0 || !appData.purposeOfLoan) {
-      return;
-    }
-
-    const matchedPurpose = loanPurposeOptions.find(
-      (option) => String(option.value) === String(appData.purposeOfLoan) || Number(option.value) === Number(appData.purposeOfLoan)
-    );
-
-    const relatedLoanProductId =
-      matchedPurpose?.raw?.loanProductId ??
-      matchedPurpose?.raw?.LoanProductId;
-
-    if (
-      relatedLoanProductId &&
-      !appData.loanProduct
-    ) {
-      saveApplication(appId, {
-        loanProduct: Number(relatedLoanProductId) || relatedLoanProductId
-      });
-    }
-  }, [appId, appData.purposeOfLoan, appData.loanProduct, loanPurposeOptions, saveApplication]);
 
   // Track active application ID to handle route changes across applications without remount
   const currentAppIdRef = useRef(appId);
@@ -701,44 +680,6 @@ export default function ApplicationDetails() {
     }
     return options;
   }, [interestTypeOptions, appData.interestType, displayRecord]);
-
-  const filteredLoanPurposeOptions = useMemo(() => {
-    if (!appData.loanProduct) {
-      return [];
-    }
-
-    const filtered = loanPurposeOptions.filter((option) => {
-      const raw = option.raw;
-
-      if (!raw || raw.isActive === false) {
-        return false;
-      }
-
-      const relatedProductId =
-        raw.loanProductId ??
-        raw.LoanProductId;
-
-      return String(relatedProductId) === String(appData.loanProduct) || Number(relatedProductId) === Number(appData.loanProduct);
-    });
-
-    if (appData.purposeOfLoan !== '' && appData.purposeOfLoan !== null && appData.purposeOfLoan !== undefined) {
-      const hasMatch = filtered.some((opt) => String(opt.value) === String(appData.purposeOfLoan) || Number(opt.value) === Number(appData.purposeOfLoan));
-      if (!hasMatch) {
-        const fullMatch = loanPurposeOptions.find((opt) => String(opt.value) === String(appData.purposeOfLoan) || Number(opt.value) === Number(appData.purposeOfLoan));
-        if (fullMatch) {
-          filtered.unshift(fullMatch);
-        } else if (displayRecord?.purposeOfLoanName || displayRecord?.loanPurposeName || displayRecord?.loanPurpose) {
-          filtered.unshift({
-            value: Number(appData.purposeOfLoan) || appData.purposeOfLoan,
-            label: displayRecord.purposeOfLoanName || displayRecord.loanPurposeName || displayRecord.loanPurpose,
-            raw: { loanPurposeId: appData.purposeOfLoan }
-          });
-        }
-      }
-    }
-
-    return filtered;
-  }, [loanPurposeOptions, appData.loanProduct, appData.purposeOfLoan, displayRecord]);
 
   const selectedProduct = effectiveLoanProductOptions.find(p => p.value === appData.loanProduct || (appData.loanProduct !== '' && appData.loanProduct !== null && appData.loanProduct !== undefined && (String(p.value) === String(appData.loanProduct) || Number(p.value) === Number(appData.loanProduct))));
   const requiresVariation = selectedProduct?.raw?.productCode === 'HL' || selectedProduct?.raw?.productCode === 'LAP';
@@ -913,21 +854,6 @@ export default function ApplicationDetails() {
 
     const updates = { [field]: nextValue };
 
-    if (field === 'purposeOfLoan') {
-      const matched = loanPurposeOptions.find((option) => String(option.value) === String(rawValue) || Number(option.value) === Number(rawValue));
-      const relatedLoanProductId = matched?.raw?.loanProductId ?? matched?.raw?.LoanProductId;
-      if (relatedLoanProductId && String(relatedLoanProductId) !== String(appData.loanProduct) && Number(relatedLoanProductId) !== Number(appData.loanProduct)) {
-        updates.loanProduct = Number(relatedLoanProductId) || relatedLoanProductId;
-        const selectedProd = loanProductOptions.find((p) => String(p.value) === String(relatedLoanProductId) || Number(p.value) === Number(relatedLoanProductId));
-        const isVariationRequired = selectedProd?.raw?.productCode === 'HL' || selectedProd?.raw?.productCode === 'LAP';
-        if (!isVariationRequired) {
-          updates.loanVariation = '';
-        }
-        updates.roi = '';
-        updates.loanTenureMonths = '';
-      }
-    }
-
     if (field === 'loanProduct') {
       const isActualChange = String(rawValue) !== String(appData.loanProduct) && Number(rawValue) !== Number(appData.loanProduct);
       if (isActualChange) {
@@ -938,21 +864,6 @@ export default function ApplicationDetails() {
         }
         updates.roi = '';
         updates.loanTenureMonths = '';
-
-        if (appData.purposeOfLoan) {
-          const currentPurpose = loanPurposeOptions.find(
-            (option) =>
-              String(option.value) === String(appData.purposeOfLoan) ||
-              Number(option.value) === Number(appData.purposeOfLoan)
-          );
-          const currentPurposeProductId =
-            currentPurpose?.raw?.loanProductId ??
-            currentPurpose?.raw?.LoanProductId;
-
-          if (!rawValue || (String(currentPurposeProductId) !== String(rawValue) && Number(currentPurposeProductId) !== Number(rawValue))) {
-            updates.purposeOfLoan = '';
-          }
-        }
       }
     }
 
@@ -960,7 +871,7 @@ export default function ApplicationDetails() {
     setErrors((current) => {
       const nextErrors = { ...current };
       delete nextErrors[field];
-      if (field === 'loanProduct' || (field === 'purposeOfLoan' && updates.loanProduct)) {
+      if (field === 'loanProduct') {
         delete nextErrors.loanProduct;
         delete nextErrors.loanVariation;
         delete nextErrors.roi;
@@ -1118,16 +1029,8 @@ export default function ApplicationDetails() {
         return;
       }
 
-      const loanPurposeId = Number(appData.purposeOfLoan);
-      if (!loanPurposeId || loanPurposeId <= 0) {
-        setErrors((current) => ({ ...current, purposeOfLoan: 'Purpose of loan is required' }));
-        setErrorPopup({
-          title: 'Validation Error',
-          message: 'Please select a valid Purpose of Loan.',
-          variant: 'warning',
-        });
-        return;
-      }
+      // Required and length checks are done in validateApplication above.
+      const loanPurposeName = String(appData.loanPurposeName ?? '').trim();
 
       const interestTypeId = Number(appData.interestType);
       if (!interestTypeId || interestTypeId <= 0) {
@@ -1243,7 +1146,7 @@ export default function ApplicationDetails() {
           LoanProductId: loanProductId,
           LoanProductVariationId: loanProductVariationId,
           LoanTransactionTypeId: loanTransactionTypeId,
-          LoanPurposeId: loanPurposeId,
+          loanPurposeName,
           LoanAmount: parseAmountToNumber(appData.loanAmount),
           LoanTenure: Number(appData.loanTenureMonths),
           InterestTypeId: interestTypeId,
@@ -1314,7 +1217,7 @@ export default function ApplicationDetails() {
           LoanProductId: loanProductId,
           LoanProductVariationId: loanProductVariationId,
           LoanTransactionTypeId: loanTransactionTypeId,
-          LoanPurposeId: loanPurposeId,
+          loanPurposeName,
           LoanAmount: parseAmountToNumber(appData.loanAmount),
           LoanTenure: Number(appData.loanTenureMonths),
           InterestTypeId: interestTypeId,
@@ -1372,6 +1275,8 @@ export default function ApplicationDetails() {
             fieldMap[camelKey] = Array.isArray(value) ? value[0] : value;
           });
           setErrors((current) => ({ ...current, ...fieldMap }));
+        } else if (response.status === 400 && /loan\s*purpose/i.test(parsed.message)) {
+          setErrors((current) => ({ ...current, loanPurposeName: parsed.message }));
         }
         setErrorPopup({
           title: 'Could not save application',
@@ -1475,9 +1380,6 @@ export default function ApplicationDetails() {
   );
   const selectedTransactionTypeOption = effectiveLoanTransactionTypeOptions.find(
     (o) => String(o.value) === String(appData.loanTransactionType) || Number(o.value) === Number(appData.loanTransactionType)
-  );
-  const selectedPurposeOption = filteredLoanPurposeOptions.find(
-    (o) => String(o.value) === String(appData.purposeOfLoan) || Number(o.value) === Number(appData.purposeOfLoan)
   );
   const selectedTenureOption = effectiveLoanTenureOptions.find(
     (o) => Number(o.value) === Number(appData.loanTenureMonths) || String(o.value) === String(appData.loanTenureMonths)
@@ -1673,27 +1575,23 @@ export default function ApplicationDetails() {
                 </div>
 
                 <div className="compact-field">
-                  <label className="compact-label">Purpose of Loan <span className="rm-required-star">*</span></label>
+                  <label className="compact-label" htmlFor="loanPurposeName">Purpose of Loan <span className="rm-required-star">*</span></label>
                   <div className="compact-input-wrapper">
-                    <Select
-                      error={!!errors.purposeOfLoan}
-                      value={selectedPurposeOption ? selectedPurposeOption.value : (appData.purposeOfLoan || '')}
-                      onChange={(val) => updateField('purposeOfLoan', val)}
-                      placeholder={
-                        isLoadingMasters && filteredLoanPurposeOptions.length === 0
-                          ? "Loading..."
-                          : !appData.loanProduct
-                          ? "Select loan product first"
-                          : filteredLoanPurposeOptions.length === 0
-                          ? "No purpose configured for this loan product"
-                          : "Select loan purpose"
-                      }
-                      options={filteredLoanPurposeOptions}
-                      icon={<Target size={16} />}
-                      disabled={!appData.loanProduct || (isLoadingMasters && filteredLoanPurposeOptions.length === 0)}
+                    <span className="compact-input-icon">
+                      <Target size={16} />
+                    </span>
+                    <input
+                      id="loanPurposeName"
+                      className={`form-input compact-input compact-input--with-icon ${errors.loanPurposeName ? 'ad-input--invalid' : ''}`}
+                      type="text"
+                      maxLength={LOAN_PURPOSE_MAX_LENGTH}
+                      value={appData.loanPurposeName ?? ''}
+                      onChange={(event) => updateField('loanPurposeName', event.target.value)}
+                      placeholder="Enter loan purpose"
+                      title={appData.loanPurposeName || undefined}
                     />
                   </div>
-                  {errors.purposeOfLoan && <span className="ad-field-error">{errors.purposeOfLoan}</span>}
+                  {errors.loanPurposeName && <span className="ad-field-error">{errors.loanPurposeName}</span>}
                 </div>
 
                 <div className="compact-field">

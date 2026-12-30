@@ -144,10 +144,8 @@ function buildDeclarationState(appData) {
 
   const rawProductCandidate =
     (!isNumericId(appData.loanProductDisplay) ? appData.loanProductDisplay : '') ||
-    (!isNumericId(appData.loanPurposeName) ? appData.loanPurposeName : '') ||
     (!isNumericId(appData.loanProductName) ? appData.loanProductName : '') ||
     (!isNumericId(appData.loanType) ? appData.loanType : '') ||
-    (!isNumericId(appData.purposeOfLoan) ? appData.purposeOfLoan : '') ||
     'Personal Loan';
 
   const currentRmObj = getLoggedInRMFromStorage();
@@ -325,7 +323,6 @@ export default function Declaration() {
         const custName = customerRecord?.fullName || customerRecord?.customerName || appData?.customerName || '';
         const prodName =
           (!isNumericId(productMasterName) ? productMasterName : '') ||
-          (!isNumericId(customerRecord?.loanPurposeName) ? customerRecord?.loanPurposeName : '') ||
           (!isNumericId(customerRecord?.loanProductName) ? customerRecord?.loanProductName : '') ||
           (!isNumericId(customerRecord?.loanType) ? customerRecord?.loanType : '') ||
           (!isNumericId(appData?.loanProductDisplay) ? appData?.loanProductDisplay : '') ||
