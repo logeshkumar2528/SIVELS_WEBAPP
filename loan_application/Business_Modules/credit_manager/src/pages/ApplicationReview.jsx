@@ -43,6 +43,7 @@ import { getReturnItemStep } from '../../../back_office/src/back-office/config/c
 import '../../../back_office/src/back-office/pages/SubmitToCredit/SubmitToCredit.css';
 import '../styles/creditManager.css';
 import creditManagerService from '../api/creditManagerService';
+import backOfficeService from '../../../back_office/src/back-office/api/backOfficeService';
 import { getCreditManagerAuth, getCreditManagerId } from '../auth/authStorage';
 import { usePermissions } from '../../../../Core/src/auth/permissions';
 import { ROUTES } from '../config/routeConfig';
@@ -669,6 +670,7 @@ export default function ApplicationReview() {
   const [loanClassification, setLoanClassification] = useState(null);
   const [applicableReviewSections, setApplicableReviewSections] = useState([]);
   const [applicabilityResolved, setApplicabilityResolved] = useState(false);
+  const [fiExempt, setFiExempt] = useState(null);
   const isUnsecured =
     loanClassification?.status === 'RESOLVED' && loanClassification?.typeCode === 'UNSEC';
 
@@ -692,13 +694,45 @@ export default function ApplicationReview() {
     setSynchronizationWarning('');
     setApplicableReviewSections([]);
     setApplicabilityResolved(false);
+    setFiExempt(null);
   }, [customerId, selectedApplicationProductDetailsId]);
+
+  useEffect(() => {
+    let cancelled = false;
+    const requestedProductId = selectedApplicationProductDetailsId || queueApp?.applicationProductDetailsId;
+    if (!customerId || !requestedProductId) {
+      setFiExempt(null);
+      return () => { cancelled = true; };
+    }
+
+    backOfficeService.getApplicationReadiness(customerId)
+      .then((readiness) => {
+        if (cancelled) return;
+        const readinessProductId = normalizeIdentityPart(
+          readiness?.applicationProductDetailsId
+          ?? readiness?.ApplicationProductDetailsId,
+        );
+        const selectedProductId = normalizeIdentityPart(requestedProductId);
+        if (!readinessProductId || readinessProductId !== selectedProductId) {
+          setFiExempt(null);
+          return;
+        }
+        const value = readiness?.fiExempt ?? readiness?.FiExempt;
+        setFiExempt(typeof value === 'boolean' ? value : null);
+      })
+      .catch(() => {
+        if (!cancelled) setFiExempt(null);
+      });
+
+    return () => { cancelled = true; };
+  }, [customerId, selectedApplicationProductDetailsId, queueApp?.applicationProductDetailsId]);
 
   const review = useReviewSections(
     customerId,
     isUnsecured,
     applicableReviewSections,
     applicabilityResolved,
+    fiExempt,
   );
   const { flags: pendingFlags, setFlags: setPendingFlags, addFlag } = review;
 
@@ -1014,6 +1048,17 @@ export default function ApplicationReview() {
     next.set('step', String(Number(visibleStep)));
     setSearchParams(next);
   };
+  const handleDecisionValidationFailure = (failedChecks) => {
+    const fiCheck = (Array.isArray(failedChecks) ? failedChecks : []).find((check) => {
+      const code = String(check?.code || '').trim().toUpperCase();
+      return code === 'PROPERTY_FI' || code === 'OFFICE_FI' || code === 'RESIDENCE_FI';
+    });
+    if (!fiCheck) return;
+    const target = review.applicableSections.find((section) => (
+      String(section.sectionCode || '').trim().toUpperCase() === String(fiCheck.code || '').trim().toUpperCase()
+    ));
+    if (target?.apiDisplayStepNo) goToStep(target.apiDisplayStepNo);
+  };
   const sectionReview = {
     canEdit: canWork,
     getStatus: review.getStatus,
@@ -1230,7 +1275,7 @@ export default function ApplicationReview() {
             canStartReview={canStartReview}
             startingReview={startingReview}
             onStartReview={handleStartReview}
-            applicabilityResolved={applicabilityResolved && review.totalSections > 0}
+            applicabilityResolved={applicabilityResolved && (review.totalSections > 0 || fiExempt === true)}
             canWork={canWork}
           />
         }
@@ -1285,6 +1330,7 @@ export default function ApplicationReview() {
           canSubmitAction={canWork}
           onClose={() => setActiveAction(null)}
           onSubmitted={handleDecisionSubmit}
+          onValidationFailure={handleDecisionValidationFailure}
         />
       )}
     </div>

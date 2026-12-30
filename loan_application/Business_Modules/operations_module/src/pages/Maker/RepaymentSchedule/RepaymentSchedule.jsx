@@ -2489,7 +2489,7 @@ export function InitialRepaymentSchedule({ requestMode = false } = {}) {
               </button>
             </div>
           </div>
-          {!requestMode && !isCheckerMode && (
+          {!requestMode && (
             <LoanAgreementActions
               application={application}
               agentCustomerId={requestPayload.agentCustomerId}
@@ -2506,7 +2506,8 @@ export function InitialRepaymentSchedule({ requestMode = false } = {}) {
               kfsDocument={kfsState.existingDocument}
               uploadedBy={makerStaffId}
               dependencyKey={loanAgreementDependencyKey}
-              canGenerate={Boolean(makerCanEdit && savedState.status === 'ready' && requestPayload.agentCustomerId && requestPayload.applicationProductDetailsId)}
+              canGenerate={Boolean(!isCheckerMode && makerCanEdit && savedState.status === 'ready' && requestPayload.agentCustomerId && requestPayload.applicationProductDetailsId)}
+              readOnly={isCheckerMode}
             />
           )}
           {exportValidationMessage && <p className="operations-repayment-kfs-status operations-repayment-kfs-status--error" role="alert">{exportValidationMessage}</p>}

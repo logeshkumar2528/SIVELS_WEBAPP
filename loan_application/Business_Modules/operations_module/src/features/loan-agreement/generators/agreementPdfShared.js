@@ -233,39 +233,7 @@ function drawCover(doc, writer, fields, lenderIdentity, title, subtitle = '', co
   doc.setFontSize(8);
   doc.text('DRAFT - NOT FOR EXECUTION', AGREEMENT_PAGE.width / 2, 106, { align: 'center' });
 
-  const rows = [
-    ['Lender', lenderIdentity.name],
-    ['Registered address', lenderIdentity.address],
-    ['Loan account number', displayValue(fields?.loanAccountNumber)],
-    ['Borrower', displayValue(fields?.borrowerNameAddress)],
-    ['Co-Borrower(s)', displayValue(fields?.coBorrowerNameAddress, 'Not applicable')],
-    ['Guarantor(s)', displayValue(fields?.guarantorNameAddress, 'Not applicable')],
-    ['Loan amount', displayValue(fields?.loanAmount)],
-    ['Specified purpose', displayValue(fields?.specifiedPurpose)],
-  ];
-  const x = AGREEMENT_PAGE.margin;
-  const width = 92;
-  const labelWidth = 36;
-  let rowY = 120;
-  doc.setDrawColor(COLORS.border);
-  doc.setFontSize(8);
-  rows.forEach(([label, value]) => {
-    const valueLines = safeSplit(doc, value, width - labelWidth - 8);
-    const labelLines = safeSplit(doc, label, labelWidth - 6);
-    const rowHeight = Math.max(9, Math.max(labelLines.length, valueLines.length) * 4.1 + 4);
-    doc.setFillColor(COLORS.brandLight);
-    doc.setDrawColor(COLORS.border);
-    doc.rect(x, rowY, labelWidth, rowHeight, 'F');
-    doc.rect(x, rowY, width, rowHeight);
-    doc.line(x + labelWidth, rowY, x + labelWidth, rowY + rowHeight);
-    doc.setFont(FONT_FAMILY, 'bold');
-    setColor(doc, COLORS.text);
-    labelLines.forEach((line, index) => doc.text(line, x + 3, rowY + 5.5 + (index * 4.1)));
-    doc.setFont(FONT_FAMILY, 'normal');
-    valueLines.forEach((line, index) => doc.text(line, x + labelWidth + 4, rowY + 5.5 + (index * 4.1)));
-    rowY += rowHeight;
-  });
-  const contentsX = 115;
+  const contentsX = AGREEMENT_PAGE.margin;
   let contentsY = 120;
   doc.setFont(FONT_FAMILY, 'bold');
   doc.setFontSize(8);
@@ -287,7 +255,7 @@ function drawCover(doc, writer, fields, lenderIdentity, title, subtitle = '', co
   doc.setFontSize(7);
   setColor(doc, COLORS.muted);
   const note = safeSplit(doc, 'This generated document is a draft assembled from currently validated application data. It is not an executed agreement and must not be treated as evidence of sanction, disbursement, acceptance or legal execution.', CONTENT_WIDTH);
-  note.forEach((line, index) => doc.text(line, AGREEMENT_PAGE.margin, Math.max(rowY, contentsY) + 10 + (index * 4)));
+  note.forEach((line, index) => doc.text(line, AGREEMENT_PAGE.margin, contentsY + 10 + (index * 4)));
 }
 
 function drawSectionHeading(doc, heading, writer) {

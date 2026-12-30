@@ -16,7 +16,7 @@ import { getCreditManagerAuth, getCreditManagerId } from '../auth/authStorage';
 import ReturnIssuesBuilder from './ReturnIssuesBuilder';
 import { mapApprovingAuthority } from '../mappers/creditMapper';
 import { formatApprovalRange, limitExceededReason } from './ApprovalEscalation';
-import { extractApiErrorMessage } from '../../../../Core/src/utils/apiErrorHandler';
+import { extractApiValidationMessage } from '../../../../Core/src/utils/apiErrorHandler';
 
 export const REMARKS_MAX = 2000;
 
@@ -62,6 +62,9 @@ export const DECISION_ACTIONS = {
 
 export function getErrorMessage(err, fallback) {
   const data = err?.response?.data;
+  if (Array.isArray(data?.failedChecks)) {
+    return extractApiValidationMessage(err, fallback);
+  }
   if (typeof data === 'string' && data.trim()) return data;
   if (data?.message) return data.message;
   if (data?.title) return data.title;
@@ -69,7 +72,7 @@ export function getErrorMessage(err, fallback) {
     const first = Object.values(data.errors).flat()[0];
     if (first) return String(first);
   }
-  return extractApiErrorMessage(err, fallback);
+  return extractApiValidationMessage(err, fallback);
 }
 
 function positive(value) {
@@ -91,6 +94,7 @@ export default function CreditDecisionModal({
   canSubmitAction = true,
   onClose,
   onSubmitted,
+  onValidationFailure,
 }) {
   const isApprove = action.key === 'APPROVE';
   const isReturn = action.key === 'RETURN';
@@ -230,6 +234,9 @@ export default function CreditDecisionModal({
       await onSubmitted(action, payload);
     } catch (err) {
       const status = err?.response?.status;
+      if (Array.isArray(err?.response?.data?.failedChecks)) {
+        onValidationFailure?.(err.response.data.failedChecks);
+      }
       setSubmitError(
         status === 409
           ? err?.response?.data?.message ||

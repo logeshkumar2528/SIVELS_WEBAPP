@@ -1047,6 +1047,10 @@ function SavedVerification({
       setFieldsError(`Remarks must be ${MAX_REMARKS_LENGTH} characters or fewer.`);
       return;
     }
+    if (!FI_STATUS_OPTIONS.includes(editFiStatus)) {
+      setFieldsError('Select Positive or Negative before saving the Field Verification result.');
+      return;
+    }
     setFieldsSaving(true);
     setFieldsError('');
     setFieldsSuccess(false);
@@ -1059,7 +1063,7 @@ function SavedVerification({
         }));
       await onSaveFields(verification.fieldVerificationId, {
         fieldValues: fieldValuesPayload,
-        fiStatus: editFiStatus || null,
+        fiStatus: editFiStatus,
         remarks: editRemarks.trim() || null,
       });
       setIsEditingFields(false);
@@ -1450,11 +1454,15 @@ export default function GpsPhotoVerification({
   appData = null,
   loanTypeName = '',
   loanProductName = '',
+  applicableFiSections = [],
   readOnly = false,
   editState,
   onUnsavedChange,
   onLoadStateChange,
 }) {
+  const hasMandatoryFiSection = (Array.isArray(applicableFiSections) ? applicableFiSections : []).some((section) => (
+    section?.isMandatory === true || section?.IsMandatory === true
+  ));
   // Field verification images are application data, not KYC documents covered by
   // documentReplacementScope, so every write requires confirmed canEditApplication.
   // The write target (customer from the application record, selected product) must be the
@@ -2385,6 +2393,9 @@ export default function GpsPhotoVerification({
       return { formError: 'Select a Field Verification Type before saving.', errors };
     }
     if (photos.length < 1) return { formError: 'Add at least one GPS photo before saving.', errors };
+    if (!FI_STATUS_OPTIONS.includes(draftFiStatus)) {
+      return { formError: 'Select Positive or Negative before saving the Field Verification result.', errors };
+    }
 
     photos.forEach((photo) => {
       const photoErrors = [];
@@ -2398,7 +2409,7 @@ export default function GpsPhotoVerification({
     });
 
     return { formError: '', errors };
-  }, [photos, selectedVerificationTypeId]);
+  }, [draftFiStatus, photos, selectedVerificationTypeId]);
 
   const handleSaveFields = useCallback(async (fieldVerificationId, payload) => {
     if (!mutationAllowedRef.current) {
@@ -2445,7 +2456,7 @@ export default function GpsPhotoVerification({
       applicationProductDetailsId: Number(applicationProductDetailsId),
       ...(toNumberOrNull(agentCustomerId) !== null ? { agentCustomerId: toNumberOrNull(agentCustomerId) } : {}),
       fieldVerificationTypeId,
-      fiStatus: draftFiStatus || null,
+      fiStatus: draftFiStatus,
       remarks: remarks.trim() || null,
       fieldValues: fieldValuesPayload,
       images: firstBatch.map((photo) => buildIndividualImagePayload(photo)),
@@ -2659,7 +2670,7 @@ export default function GpsPhotoVerification({
         {!isLoadingSaved && !savedError && !readOnly && (savedVerifications.length === 0 || isAddingVerification) && (
           <>
             <label className="fv-gps-field fv-gps-verification-type-field">
-              <span>Field Verification Type <em>Required</em></span>
+              <span>Field Verification Type {hasMandatoryFiSection && <em>Required</em>}</span>
               <Select
                 value={selectedVerificationTypeId}
                 onChange={handleVerificationTypeChange}

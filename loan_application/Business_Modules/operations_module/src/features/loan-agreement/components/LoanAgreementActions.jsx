@@ -106,6 +106,23 @@ function agreementTypeLabel(kind) {
       : 'Agreement type unavailable';
 }
 
+function savedAgreementKind(document) {
+  const value = readValue(
+    document,
+    'agreementKind', 'AgreementKind',
+    'loanAgreementKind', 'LoanAgreementKind',
+    'agreementType', 'AgreementType',
+  );
+  const normalized = String(value || '').trim().toUpperCase().replace(/[\s_-]+/g, '');
+  if (normalized === 'SEC' || normalized === 'SECHOUS' || normalized === 'SECURED' || normalized === 'SECUREDLOANAGREEMENT') {
+    return 'secured';
+  }
+  if (normalized === 'UNSEC' || normalized === 'UNSECURED' || normalized === 'UNSECUREDLOANAGREEMENT') {
+    return 'unsecured';
+  }
+  return null;
+}
+
 function agreementFileLabel(kind) {
   return kind === 'secured' ? 'Secured' : kind === 'unsecured' ? 'Unsecured' : 'Unresolved';
 }
@@ -122,6 +139,7 @@ export default function LoanAgreementActions({
   uploadedBy,
   dependencyKey,
   canGenerate,
+  readOnly = false,
 }) {
   const [state, setState] = useState({
     status: 'idle',
@@ -184,6 +202,10 @@ export default function LoanAgreementActions({
       status: 'idle', error: '', validation: null, blob: null, previewUrl: '', fileName: '', modalOpen: false,
       blobSource: '', savedDocument: null, savedMetadataStatus: 'loading',
     });
+    if (!positiveId(agentCustomerId) || !positiveId(applicationProductDetailsId)) {
+      setState((current) => ({ ...current, savedMetadataStatus: 'idle' }));
+      return undefined;
+    }
     approvalDocumentService.getApplicationDocument(applicationProductDetailsId, 'LOAN_AGREEMENT')
       .then((document) => {
         if (metadataRequestId !== documentMetadataRequestRef.current) return;
@@ -289,7 +311,7 @@ export default function LoanAgreementActions({
   }, [agentCustomerId, application, applicationProductDetailsId, canGenerate, classificationKey, classificationRetry]);
 
   const handleGenerate = async () => {
-    if (!canGenerate || state.status === 'loading' || state.status === 'saving') return;
+    if (readOnly || !canGenerate || state.status === 'loading' || state.status === 'saving') return;
     if (classificationState.status !== 'ready' || !classificationState.snapshot) {
       setState((current) => ({
         ...current,
@@ -436,7 +458,7 @@ export default function LoanAgreementActions({
   };
 
   const handleRetry = () => {
-    if (state.savedMetadataStatus === 'error') {
+    if (readOnly || state.savedMetadataStatus === 'error') {
       setMetadataRetry((value) => value + 1);
       return;
     }
@@ -444,6 +466,16 @@ export default function LoanAgreementActions({
   };
 
   const canUsePdf = state.status === 'saved' || state.status === 'local-ready';
+  const savedKind = state.savedMetadataStatus === 'ready' && state.savedDocument
+    ? savedAgreementKind(state.savedDocument)
+    : null;
+  const agreementTypeText = state.savedMetadataStatus === 'ready' && state.savedDocument
+    ? (savedKind ? agreementTypeLabel(savedKind) : 'Loan Agreement type unavailable')
+    : classificationState.status === 'loading'
+      ? 'Resolving…'
+      : classificationState.status === 'idle'
+        ? 'Awaiting prerequisites…'
+        : agreementTypeLabel(classificationState.kind);
   const statusLabel = state.status === 'saving'
     ? 'Saving…'
     : state.status === 'saved'
@@ -451,7 +483,6 @@ export default function LoanAgreementActions({
       : state.status === 'local-ready'
         ? 'Generated locally - not saved'
         : '';
-  const draftOnly = Boolean(state.validation?.draft || state.status === 'saved' || state.status === 'local-ready');
 
   return (
     <>
@@ -463,22 +494,19 @@ export default function LoanAgreementActions({
               <p className="operations-loan-agreement-actions__type" role="status">
                 Agreement type:{' '}
                 <strong>
-                  {classificationState.status === 'loading'
-                    ? 'Resolving…'
-                    : classificationState.status === 'idle'
-                      ? 'Awaiting prerequisites…'
-                      : agreementTypeLabel(classificationState.kind)}
+                  {agreementTypeText}
                 </strong>
               </p>
               {statusLabel && <p className="operations-loan-agreement-actions__status" role="status">{statusLabel}</p>}
             </div>
-            {draftOnly && <span className="operations-loan-agreement-actions__draft-badge">Draft only</span>}
           </div>
           <div className="operations-loan-agreement-actions__buttons">
-            <button type="button" className="operations-repayment-button operations-repayment-button--primary" onClick={handleGenerate} disabled={!canGenerate || state.status === 'loading' || state.status === 'saving' || classificationState.status !== 'ready'}>
-              <FileText size={15} aria-hidden="true" />
-              {state.status === 'loading' ? 'Generating…' : 'Generate Agreement'}
-            </button>
+            {!readOnly && (
+              <button type="button" className="operations-repayment-button operations-repayment-button--primary" onClick={handleGenerate} disabled={!canGenerate || state.status === 'loading' || state.status === 'saving' || classificationState.status !== 'ready'}>
+                <FileText size={15} aria-hidden="true" />
+                {state.status === 'loading' ? 'Generating…' : 'Generate Agreement'}
+              </button>
+            )}
             <button type="button" className="operations-repayment-button operations-repayment-button--secondary" onClick={handleView} disabled={!canUsePdf}>
               <Eye size={15} aria-hidden="true" /> View
             </button>
@@ -498,7 +526,7 @@ export default function LoanAgreementActions({
         {state.error && (
           <div className="operations-loan-agreement-actions__message operations-loan-agreement-actions__message--error" role="alert">
             <span>{state.error}</span>
-            <button type="button" onClick={handleRetry} disabled={!canGenerate || state.status === 'loading' || state.status === 'saving' || classificationState.status !== 'ready'}>
+              <button type="button" onClick={handleRetry} disabled={state.status === 'loading' || state.status === 'saving' || (!readOnly && (!canGenerate || classificationState.status !== 'ready'))}>
               <RefreshCw size={14} aria-hidden="true" /> Retry
             </button>
           </div>
@@ -519,7 +547,7 @@ export default function LoanAgreementActions({
           <div className="operations-loan-agreement-preview__window">
             <header className="operations-loan-agreement-preview__header">
               <div>
-                <h2 id="operations-loan-agreement-preview-title">{agreementTypeLabel(state.validation?.kind || classificationState.kind)}</h2>
+                <h2 id="operations-loan-agreement-preview-title">{agreementTypeLabel(state.validation?.kind || savedKind || classificationState.kind)}</h2>
                 <p>{state.fileName}</p>
               </div>
               <button type="button" onClick={() => setState((current) => ({ ...current, modalOpen: false }))} aria-label="Close Loan Agreement preview">
