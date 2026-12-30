@@ -51,6 +51,19 @@ function normalizeCode(value) {
   return code ? code.toUpperCase() : null;
 }
 
+const FIELD_VERIFICATION_TYPE_TO_SECTION_CODE = Object.freeze({
+  OFF: 'OFFICE_FI',
+  PRO: 'PROPERTY_FI',
+  RES: 'RESIDENCE_FI',
+});
+
+export function resolveFieldVerificationSectionCode(recordOrCode) {
+  const rawCode = typeof recordOrCode === 'object' && recordOrCode !== null
+    ? pick(recordOrCode, 'fieldVerificationTypeCode', 'FieldVerificationTypeCode', 'code', 'Code')
+    : recordOrCode;
+  return FIELD_VERIFICATION_TYPE_TO_SECTION_CODE[normalizeCode(rawCode)] || null;
+}
+
 function positiveId(value) {
   if (!hasValue(value)) return null;
   const numeric = Number(value);
