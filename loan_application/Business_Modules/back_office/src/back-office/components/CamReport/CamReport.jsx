@@ -312,6 +312,7 @@ export default function CamReport({
       const rawConditions = r.sanctionConditions || r.SanctionConditions || [];
       return {
         pdVisitDate: r.dateOfPdVisit ?? r.DateOfPdVisit,
+        pdDoneBy: r.pdDoneBy ?? r.PdDoneBy,
         pdAddress: r.pdAddress ?? r.PdAddress,
         endUseCategory: r.endUseCategorization ?? r.EndUseCategorization,
         personalDiscussionSiteVisit: r.personalDiscussionSiteVisit ?? r.PersonalDiscussionSiteVisit,
@@ -336,7 +337,9 @@ export default function CamReport({
     return { ...f, otherSanctionConditions: (f.otherSanctionConditions || []).filter(Boolean) };
   }, [data.pdAssessment, fallbackRecommendation]);
 
-  const pdDoneBy = nameById(data.backOfficeUsers, 'backOfficeId', 'fullName', recommendation.pdDoneById);
+  // Older PD records have no pdDoneBy; they keep showing the user who last saved the PD.
+  const pdDoneBy = recommendation.pdDoneBy?.trim()
+    || nameById(data.backOfficeUsers, 'backOfficeId', 'fullName', recommendation.pdDoneById);
 
   const assessment = useMemo(() => {
     const list = (data.assessments || []).filter(

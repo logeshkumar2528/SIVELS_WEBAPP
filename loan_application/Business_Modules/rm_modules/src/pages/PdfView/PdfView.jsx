@@ -566,7 +566,6 @@ const getMasterMapsPromise = () => {
       const [
         sourcingMap,
         prodMap,
-        purposeMap,
         variationMap,
         titleMap,
         casteMap,
@@ -587,7 +586,6 @@ const getMasterMapsPromise = () => {
       ] = await Promise.allSettled([
         fetchMaster('SourcingChannelMaster', 'sourcingChannelId', 'sourcingChannelName'),
         fetchMaster('LoanProductMaster', 'loanProductId', 'productName'),
-        fetchMaster('LoanPurposeMaster', 'loanPurposeId', 'purposeName'),
         fetchMaster('LoanProductVariationMaster', 'loanProductVariationId', 'variationName'),
         fetchMaster('TitleMaster', 'titleId', 'titleName'),
         fetchMaster('masters/CasteMaster', 'casteId', 'casteName'),
@@ -610,7 +608,6 @@ const getMasterMapsPromise = () => {
       return {
         sourcingChannels: sourcingMap.status === 'fulfilled' ? sourcingMap.value : {},
         loanProducts: prodMap.status === 'fulfilled' ? prodMap.value : {},
-        loanPurposes: purposeMap.status === 'fulfilled' ? purposeMap.value : {},
         loanVariations: variationMap.status === 'fulfilled' ? variationMap.value : {},
         titles: titleMap.status === 'fulfilled' ? titleMap.value : {},
         genders: genderMap.status === 'fulfilled' ? genderMap.value : {},
@@ -756,7 +753,6 @@ export default function PdfView({ applicationApplicability = null } = {}) {
   const [masterMaps, setMasterMaps] = useState({
     sourcingChannels: {},
     loanProducts: {},
-    loanPurposes: {},
     loanVariations: {},
     titles: {},
     genders: {},
@@ -2560,11 +2556,6 @@ export default function PdfView({ applicationApplicability = null } = {}) {
     const res = resolveFromMaster(val, masterMaps.loanVariations, name, isMastersLoading);
     return res === '-' ? '' : res;
   };
-  const resolveLoanPurpose = (val, name) => {
-    const res = resolveFromMaster(val, masterMaps.loanPurposes, '', isMastersLoading);
-    if (res !== '-') return res;
-    return isReadableString(name) ? String(name).trim() : '-';
-  };
   const resolveTitle = (val, name) => resolveFromMaster(val, masterMaps.titles, name, isMastersLoading);
   const resolveGender = (val, name) => resolveFromMaster(val, masterMaps.genders, name, isMastersLoading);
   const resolveCategory = (val, name) => resolveFromMaster(val, masterMaps.castes, name, isMastersLoading);
@@ -4348,10 +4339,7 @@ export default function PdfView({ applicationApplicability = null } = {}) {
               <div className="pdf-office-row">
                 <span className="pdf-office-label">Purpose of Loan:</span>
                 <div className="pdf-office-value">
-                  {resolveLoanPurpose(
-                    liveProductDetails?.loanPurposeId ?? liveProductDetails?.LoanPurposeId,
-                    liveProductDetails?.loanPurposeName ?? liveProductDetails?.LoanPurposeName,
-                  )}
+                  {String(liveProductDetails?.loanPurposeName ?? liveProductDetails?.LoanPurposeName ?? '').trim() || '-'}
                 </div>
               </div>
               <div className="pdf-office-row">

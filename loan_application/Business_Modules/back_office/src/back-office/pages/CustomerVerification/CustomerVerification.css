@@ -2629,13 +2629,6 @@
   color: #94a3b8;
 }
 
-.bo-cv-pd-readonly-input {
-  background: #f8fafc !important;
-  color: #475569 !important;
-  font-weight: 600;
-  cursor: default;
-}
-
 /* Item 10: Proposed Collateral & Legal/Technical Subfields */
 .bo-cv-pd-collateral-group {
   padding: 14px;

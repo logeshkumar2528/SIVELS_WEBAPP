@@ -27,12 +27,16 @@ import {
   resolvePrimaryApplicantUploadedDocuments,
 } from '../applicationWizard/flowUtils';
 import { formatIndianAmount, parseAmountToNumber } from '../../../../../Core/src/utils/amountHelper';
+import { APPLICATION_LOCKED_CODE } from '../../../../../Core/src/auth/authEvents';
 import { getCurrentRMContext } from '../../utils/rmContext';
+import { parseApiErrorBody } from '../../utils/formatUserFacingError';
+
+const BANK_BRANCH_MAX_LENGTH = 200;
 
 function hasMeaningfulBankData(bank) {
   if (!bank) return false;
   const hasBankName = Boolean(bank.bankName && String(bank.bankName).trim() !== '');
-  const hasBranch = Boolean(bank.branch && String(bank.branch).trim() !== '');
+  const hasBranch = Boolean(String(bank.bankBranchName || '').trim());
   const hasAccount = Boolean(String(bank.accountNumber || '').trim());
   return hasBankName || hasBranch || hasAccount;
 }
@@ -40,7 +44,7 @@ function hasMeaningfulBankData(bank) {
 function hasMeaningfulOtherBankData(bank) {
   if (!bank) return false;
   const hasBankName = Boolean(bank.bankName && String(bank.bankName).trim() !== '');
-  const hasBranch = Boolean(bank.branch && String(bank.branch).trim() !== '');
+  const hasBranch = Boolean(String(bank.bankBranchName || '').trim());
   const hasAccount = Boolean(String(bank.accountNumber || '').trim());
   const hasLoans = Boolean(bank.noOfActiveLoans !== '' && bank.noOfActiveLoans !== null && Number(bank.noOfActiveLoans) > 0);
   const hasCards = Boolean(bank.noOfActiveCreditCards !== '' && bank.noOfActiveCreditCards !== null && Number(bank.noOfActiveCreditCards) > 0);
@@ -49,13 +53,9 @@ function hasMeaningfulOtherBankData(bank) {
 
 function createBankRecord(source = {}, isPrimary = false) {
   const rawBankId = source.bankId ?? source.BankId ?? source.bankName;
-  const rawBranchId = source.bankBranchId ?? source.BankBranchId ?? source.branch;
   const bankVal = rawBankId !== undefined && rawBankId !== null && rawBankId !== '' && !isNaN(Number(rawBankId))
     ? Number(rawBankId)
     : (source.bankName || '');
-  const branchVal = rawBranchId !== undefined && rawBranchId !== null && rawBranchId !== '' && !isNaN(Number(rawBranchId))
-    ? Number(rawBranchId)
-    : (source.branch || '');
 
   return {
     applicationBankExistingLoanDetailsId:
@@ -80,8 +80,8 @@ function createBankRecord(source = {}, isPrimary = false) {
       null,
     bankName: bankVal,
     bankId: bankVal,
-    branch: branchVal,
-    bankBranchId: branchVal,
+    // Free text. Older drafts kept a branch ID in branch/bankBranchId; those are ignored.
+    bankBranchName: String(source.bankBranchName ?? source.BankBranchName ?? ''),
     ifscCode: source.ifscCode || source.IfscCode || '',
     accountType: source.accountType || source.AccountType || 'Savings',
     accountNumber: source.accountNumber || source.AccountNumber || '',
@@ -134,8 +134,11 @@ function validateBankRow(bank = {}, isPrimary = false) {
     errors.bankName = 'Bank name is required';
   }
 
-  if (!bank.branch || String(bank.branch).trim() === '') {
-    errors.branch = 'Branch is required';
+  const bankBranchName = String(bank.bankBranchName || '').trim();
+  if (!bankBranchName) {
+    errors.bankBranchName = 'Branch is required';
+  } else if (bankBranchName.length > BANK_BRANCH_MAX_LENGTH) {
+    errors.bankBranchName = `Branch cannot exceed ${BANK_BRANCH_MAX_LENGTH} characters`;
   }
 
   if (!String(bank.accountNumber || '').trim()) {
@@ -167,7 +170,6 @@ function PersonBankingSection({
   onViewCreditCards,
   errors = {},
   bankOptions = [],
-  branchOptions = [],
   isLoadingMasters = false,
   isReadOnly = false,
 }) {
@@ -266,10 +268,15 @@ function PersonBankingSection({
                         error={!!bErrors.bankName}
                         value={bank.bankName}
                         onChange={(val) => {
-                          onUpdateBank(bIdx, { bankName: val, branch: '' });
+                          // The typed branch belongs to the previous bank, so clear it when the bank changes.
+                          const isSameBank = String(val ?? '') === String(bank.bankName ?? '');
+                          onUpdateBank(bIdx, isSameBank ? { bankName: val } : { bankName: val, bankBranchName: '' });
                         }}
                         placeholder={isLoadingMasters ? "Loading..." : "Select Bank"}
                         options={bankOptions}
+                        searchable
+                        searchPlaceholder="Search bank name"
+                        noResultsText="No bank found"
                         disabled={isReadOnly || isLoadingMasters}
                         icon={<Building2 size={13} />}
                       />
@@ -281,17 +288,20 @@ function PersonBankingSection({
                   <div className="aw-field" style={{ marginBottom: 0 }}>
                     <label className="form-label" style={{ fontSize: '11.5px', fontWeight: 600, marginBottom: '4px' }}>Branch <span className="rm-required-star">*</span></label>
                     <div className="aw-input-wrapper">
-                      <Select
-                        error={!!bErrors.branch}
-                        value={bank.branch}
-                        onChange={(val) => onUpdateBank(bIdx, 'branch', val)}
-                        placeholder={isLoadingMasters ? "Loading..." : "Select Branch"}
-                        options={branchOptions.filter(b => !bank.bankName || b.raw.bankId === Number(bank.bankName))}
-                        disabled={isReadOnly || isLoadingMasters || !bank.bankName}
-                        icon={<MapPin size={13} />}
+                      <MapPin className="aw-input-icon" size={13} />
+                      <input
+                        type="text"
+                        className={`form-input aw-input aw-input--with-icon ${bErrors.bankBranchName ? 'aw-input--invalid' : ''}`}
+                        placeholder="Enter Branch"
+                        aria-label={`${bankLabel} branch`}
+                        maxLength={BANK_BRANCH_MAX_LENGTH}
+                        value={bank.bankBranchName || ''}
+                        onChange={(e) => onUpdateBank(bIdx, 'bankBranchName', e.target.value)}
+                        title={bank.bankBranchName || undefined}
+                        disabled={isReadOnly}
                       />
                     </div>
-                    {bErrors.branch && <span className="aw-field-error" style={{ fontSize: '11px', marginTop: '2px' }}>{bErrors.branch}</span>}
+                    {bErrors.bankBranchName && <span className="aw-field-error" style={{ fontSize: '11px', marginTop: '2px' }}>{bErrors.bankBranchName}</span>}
                   </div>
 
                   {/* Account Number */}
@@ -734,7 +744,6 @@ export default function BankExistingLoans() {
   const [transientCards, setTransientCards] = useState({});
   const [isLoadingMasters, setIsLoadingMasters] = useState(false);
   const [bankOptions, setBankOptions] = useState([]);
-  const [branchOptions, setBranchOptions] = useState([]);
 
   const [showDocsModal, setShowDocsModal] = useState(false);
 
@@ -756,7 +765,6 @@ export default function BankExistingLoans() {
       setIsLoadingMasters(true);
       await Promise.allSettled([
         fetchMaster('masters/bank/active', 'bankId', 'bankName', setBankOptions),
-        fetchMaster('BankBranch', 'bankBranchId', 'branchName', setBranchOptions),
       ]);
       setIsLoadingMasters(false);
     }
@@ -1053,8 +1061,7 @@ export default function BankExistingLoans() {
       applicationEmploymentIncomeDetailsId: currentEmpId,
       bankName: '',
       bankId: '',
-      branch: '',
-      bankBranchId: '',
+      bankBranchName: '',
       ifscCode: '',
       accountType: 'Savings',
       accountNumber: '',
@@ -1840,7 +1847,7 @@ export default function BankExistingLoans() {
             applicationProductDetailsId: prodId ? Number(prodId) : null,
             applicantSequence: person.sequence,
             bankId: Number(bank.bankName || bank.bankId),
-            bankBranchId: Number(bank.branch || bank.bankBranchId) || 0,
+            bankBranchName: String(bank.bankBranchName || '').trim(),
             accountNumber: String(bank.accountNumber || '').trim(),
             noOfActiveLoans: isPrimary ? (Number(bank.noOfActiveLoans) || 0) : 0,
             noOfActiveCreditCards: isPrimary ? (Number(bank.noOfActiveCreditCards) || 0) : 0,
@@ -1860,7 +1867,26 @@ export default function BankExistingLoans() {
           });
 
           if (!response.ok) {
-            throw new Error(`Failed to save ${isPrimary ? 'primary' : 'additional'} bank: ${response.statusText}`);
+            const errorData = await response.json().catch(() => ({}));
+            // apiFetch already shows the lock notice for this case.
+            if (response.status === 409 && errorData?.code === APPLICATION_LOCKED_CODE) return;
+            const personLabel = person.isApplicant ? 'Applicant' : `Co-Applicant ${person.index + 1}`;
+            const bankLabel = isPrimary ? 'Primary Bank' : `Other Bank ${bIdx}`;
+            const parsed = parseApiErrorBody(errorData, 'Unable to save bank details. Please check the form and try again.');
+            const branchError = errorData?.errors?.bankBranchName ?? errorData?.errors?.BankBranchName;
+            const branchMessage = (Array.isArray(branchError) ? branchError[0] : branchError)
+              || (response.status === 400 && /branch/i.test(parsed.message) ? parsed.message : '');
+            if (branchMessage) {
+              const personKey = person.isApplicant ? 'applicant' : `coApplicants.${person.index}`;
+              setErrors((prev) => ({ ...prev, [`${personKey}.banks.${bIdx}.bankBranchName`]: branchMessage }));
+            }
+            setErrorPopup({
+              title: `Could not save ${personLabel} - ${bankLabel}`,
+              message: parsed.message,
+              details: parsed.items,
+              variant: parsed.variant,
+            });
+            return;
           }
 
           let savedData = null;
@@ -2024,7 +2050,6 @@ export default function BankExistingLoans() {
           onViewCreditCards={() => handleOpenCardsModal({ type: 'applicant', bankIndex: 0 })}
           errors={errors}
           bankOptions={bankOptions}
-          branchOptions={branchOptions}
           isLoadingMasters={isLoadingMasters}
           isReadOnly={isBankReadOnly}
         />
@@ -2043,7 +2068,6 @@ export default function BankExistingLoans() {
               onViewCreditCards={() => handleOpenCardsModal({ type: 'coApplicant', index, bankIndex: 0 })}
               errors={errors}
               bankOptions={bankOptions}
-              branchOptions={branchOptions}
               isLoadingMasters={isLoadingMasters}
               isReadOnly={isBankReadOnly}
             />
