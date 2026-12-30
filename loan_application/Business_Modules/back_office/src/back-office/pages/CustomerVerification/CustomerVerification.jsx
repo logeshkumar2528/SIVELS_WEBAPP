@@ -17984,7 +17984,7 @@ export default function CustomerVerification({
                           </div>
 
                           <div className="bo-cv-rtr-result-row" role="row">
-                            <span className="bo-cv-rtr-result-label" role="rowheader">Benchmark Monthly EMI</span>
+                            <span className="bo-cv-rtr-result-label" role="rowheader">EMI Amount</span>
                             <span className="bo-cv-rtr-result-val" role="cell">
                               {currentRtrAssessment.emiAmount != null ? formatCurrency(currentRtrAssessment.emiAmount) : '—'}
                             </span>
@@ -21766,7 +21766,7 @@ export default function CustomerVerification({
 
                         {/* Selected Facility Monthly EMI */}
                         <div className="bo-cv-result-metric-card">
-                          <span className="bo-cv-result-metric-label">Benchmark Monthly EMI</span>
+                          <span className="bo-cv-result-metric-label">EMI Amount</span>
                           <strong className="bo-cv-result-metric-val">
                             {currentRtrAssessment.emiAmount != null ? formatCurrency(currentRtrAssessment.emiAmount) : '—'}
                           </strong>
