@@ -1,7 +1,7 @@
 import { useState, useEffect } from 'react';
 import toast from 'react-hot-toast';
 import { TrendingUp } from 'lucide-react';
-import { MasterModal } from '../../../components/masters/MasterModal/MasterModal';
+import { MasterModal, useMasterUpdateConfirmation } from '../../../components/masters/MasterModal/MasterModal';
 import { MasterStatusCheckbox } from '../../../components/masters/MasterStatusCheckbox/MasterStatusCheckbox';
 import { createRateOfInterest, updateRateOfInterest, getRateOfInterestById } from '../../../api/masters/rateOfInterestApi';
 import { getCurrentUserId } from '../../../utils/authHelper';
@@ -17,6 +17,7 @@ const getEffectiveTo = (record) => record?.effectiveTo ?? record?.EffectiveTo ??
 const getIsActive = (record) => record?.isActive ?? record?.IsActive;
 
 export function RateOfInterestForm({ isOpen, onClose, onSuccess, editingRecord, loanProducts = [] }) {
+  const { requestUpdate, updateConfirmation } = useMasterUpdateConfirmation();
   const [formData, setFormData] = useState({
     loanProductId: '',
     interestCode: '',
@@ -118,7 +119,11 @@ export function RateOfInterestForm({ isOpen, onClose, onSuccess, editingRecord, 
 
     try {
       if (editingRecord) {
-        await updateRateOfInterest(getRateOfInterestId(editingRecord), payload);
+        const updateOutcome = await requestUpdate(
+          () => updateRateOfInterest(getRateOfInterestId(editingRecord), payload),
+          "Rate Of Interest"
+        );
+        if (!updateOutcome.confirmed) return;
         toast.success('Updated successfully');
       } else {
         delete payload.modifiedBy;
@@ -273,6 +278,7 @@ export function RateOfInterestForm({ isOpen, onClose, onSuccess, editingRecord, 
             {isSubmitting ? (editingRecord ? 'Updating...' : 'Saving...') : (editingRecord ? 'Update Rate Of Interest' : 'Save Rate Of Interest')}
           </button>
         </div>
+      {updateConfirmation}
       </form>
     </MasterModal>
   );

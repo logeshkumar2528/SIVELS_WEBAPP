@@ -1,6 +1,6 @@
 import { useState, useEffect } from 'react';
 import toast from 'react-hot-toast';
-import { MasterModal } from '../../../components/masters/MasterModal/MasterModal';
+import { MasterModal, useMasterUpdateConfirmation } from '../../../components/masters/MasterModal/MasterModal';
 import { createBPITreatment, updateBPITreatment, getBPITreatmentById } from '../../../api/masters/bpiTreatmentApi';
 import { getCurrentUserId } from '../../../utils/authHelper';
 import { getErrorMessage } from '../../../utils/errorHelper';
@@ -31,6 +31,7 @@ export function BPITreatmentForm({ isOpen, onClose, onSuccess, initialData, exis
   const [error, setError] = useState(null);
 
   const isEdit = Boolean(initialData);
+  const { requestUpdate, updateConfirmation } = useMasterUpdateConfirmation();
 
   useEffect(() => {
     if (!isOpen) return undefined;
@@ -114,13 +115,17 @@ export function BPITreatmentForm({ isOpen, onClose, onSuccess, initialData, exis
     try {
       if (isEdit) {
         const id = getId(initialData);
-        await updateBPITreatment(id, {
+        const updateOutcome = await requestUpdate(
+          () => updateBPITreatment(id, {
           bpiTreatmentId: Number(id),
           bpiTreatmentCode: trimmedCode,
           bpiTreatmentName: trimmedName,
           isActive,
           modifiedBy: getCurrentUserId(),
-        });
+        }),
+          "BPI Treatment"
+        );
+        if (!updateOutcome.confirmed) return;
         toast.success('BPI Treatment updated successfully');
       } else {
         await createBPITreatment({
@@ -210,6 +215,7 @@ export function BPITreatmentForm({ isOpen, onClose, onSuccess, initialData, exis
             {isSubmitting ? (isEdit ? 'Updating...' : 'Saving...') : isEdit ? 'Update' : 'Save'}
           </button>
         </div>
+      {updateConfirmation}
       </form>
     </MasterModal>
   );

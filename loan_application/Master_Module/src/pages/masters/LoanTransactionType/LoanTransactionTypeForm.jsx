@@ -1,6 +1,6 @@
 import { useState, useEffect } from 'react';
 import toast from 'react-hot-toast';
-import { MasterModal } from '../../../components/masters/MasterModal/MasterModal';
+import { MasterModal, useMasterUpdateConfirmation } from '../../../components/masters/MasterModal/MasterModal';
 import { createLoanTransactionType, updateLoanTransactionType, getLoanTransactionTypeById } from '../../../api/masters/loanTransactionTypeApi';
 import { getCurrentUserId } from '../../../utils/authHelper';
 import { getErrorMessage } from '../../../utils/errorHelper';
@@ -17,6 +17,7 @@ export function LoanTransactionTypeForm({ isOpen, onClose, onSuccess, initialDat
   const [error, setError] = useState(null);
 
   const isEdit = Boolean(initialData);
+  const { requestUpdate, updateConfirmation } = useMasterUpdateConfirmation();
 
   useEffect(() => {
     if (!isOpen) return;
@@ -89,7 +90,11 @@ export function LoanTransactionTypeForm({ isOpen, onClose, onSuccess, initialDat
           modifiedBy: getCurrentUserId(),
           isActive
         };
-        await updateLoanTransactionType(initialData.loanTransactionTypeId, payload);
+        const updateOutcome = await requestUpdate(
+          () => updateLoanTransactionType(initialData.loanTransactionTypeId, payload),
+          "Loan Transaction Type"
+        );
+        if (!updateOutcome.confirmed) return;
         toast.success('Updated successfully');
       } else {
         const payload = {
@@ -193,6 +198,7 @@ export function LoanTransactionTypeForm({ isOpen, onClose, onSuccess, initialDat
             {isSubmitting ? (isEdit ? 'Updating...' : 'Saving...') : (isEdit ? 'Update' : 'Save')}
           </button>
         </div>
+      {updateConfirmation}
       </form>
     </MasterModal>
   );

@@ -1,7 +1,7 @@
 import { useEffect, useState } from 'react';
 import toast from 'react-hot-toast';
 import { FileSpreadsheet } from 'lucide-react';
-import { MasterModal } from '../../../components/masters/MasterModal/MasterModal';
+import { MasterModal, useMasterUpdateConfirmation } from '../../../components/masters/MasterModal/MasterModal';
 import { MasterStatusCheckbox } from '../../../components/masters/MasterStatusCheckbox/MasterStatusCheckbox';
 import {
   createRtrLoanStatus,
@@ -31,6 +31,7 @@ export function RTRLoanStatusForm({
   const [isLoading, setIsLoading] = useState(false);
   const [error, setError] = useState('');
   const isEdit = Boolean(editingRecord);
+  const { requestUpdate, updateConfirmation } = useMasterUpdateConfirmation();
 
   useEffect(() => {
     if (!isOpen) return undefined;
@@ -116,7 +117,11 @@ export function RTRLoanStatusForm({
           statusName: trimmedName,
           isActive: Boolean(isActive),
         };
-        await updateRtrLoanStatus(recordId, payload);
+        const updateOutcome = await requestUpdate(
+          () => updateRtrLoanStatus(recordId, payload),
+          "RTR Loan Status"
+        );
+        if (!updateOutcome.confirmed) return;
         toast.success('RTR Loan Status updated successfully');
       } else {
         const payload = {
@@ -225,6 +230,7 @@ export function RTRLoanStatusForm({
               : 'Add RTR Loan Status'}
           </button>
         </div>
+      {updateConfirmation}
       </form>
     </MasterModal>
   );

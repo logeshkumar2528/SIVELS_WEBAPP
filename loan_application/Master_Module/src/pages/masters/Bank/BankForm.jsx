@@ -1,6 +1,6 @@
 import { useState, useEffect } from 'react';
 import toast from 'react-hot-toast';
-import { MasterModal } from '../../../components/masters/MasterModal/MasterModal';
+import { MasterModal, useMasterUpdateConfirmation } from '../../../components/masters/MasterModal/MasterModal';
 import { createBank, updateBank, getBankById } from '../../../api/masters/bankApi';
 import { getCurrentUserId } from '../../../utils/authHelper';
 import { getErrorMessage } from '../../../utils/errorHelper';
@@ -19,6 +19,7 @@ export function BankForm({ isOpen, onClose, onSuccess, initialData }) {
   const [error, setError] = useState(null);
 
   const isEdit = Boolean(initialData);
+  const { requestUpdate, updateConfirmation } = useMasterUpdateConfirmation();
 
   useEffect(() => {
     if (!isOpen) return;
@@ -113,7 +114,11 @@ export function BankForm({ isOpen, onClose, onSuccess, initialData }) {
         // For PUT, they said: Send correct backend payload. I'll add modifiedBy.
         payload.bankId = initialData.bankId;
         payload.modifiedBy = getCurrentUserId();
-        await updateBank(initialData.bankId, payload);
+        const updateOutcome = await requestUpdate(
+          () => updateBank(initialData.bankId, payload),
+          "Bank"
+        );
+        if (!updateOutcome.confirmed) return;
         toast.success('Updated successfully');
       } else {
         payload.createdBy = getCurrentUserId();
@@ -265,6 +270,7 @@ export function BankForm({ isOpen, onClose, onSuccess, initialData }) {
             {isSubmitting ? (isEdit ? 'Updating...' : 'Saving...') : (isEdit ? 'Update' : 'Save')}
           </button>
         </div>
+      {updateConfirmation}
       </form>
     </MasterModal>
   );

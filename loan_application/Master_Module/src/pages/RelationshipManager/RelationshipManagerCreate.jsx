@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from 'react';
 import { useNavigate, useParams } from 'react-router-dom';
 import toast from 'react-hot-toast';
+import { useMasterUpdateConfirmation } from '../../components/masters/MasterModal/MasterModal';
 import { ArrowLeft, Save, UserRound, MapPin, Landmark, LoaderCircle, Building2 } from 'lucide-react';
 import {
   createRelationshipManager,
@@ -46,6 +47,7 @@ const emptyForm = () => ({
 });
 
 export default function RelationshipManagerCreate() {
+  const { requestUpdate, updateConfirmation } = useMasterUpdateConfirmation();
   const navigate = useNavigate();
   const { rmId } = useParams();
   const isEditMode = Boolean(rmId);
@@ -375,11 +377,12 @@ export default function RelationshipManagerCreate() {
       let targetRmId = rmId || null;
 
       if (isEditMode) {
-        await updateRelationshipManager(rmId, {
+        const updateOutcome = await requestUpdate(() => updateRelationshipManager(rmId, {
           ...basePayload,
           rmId: Number(rmId),
           rmCode: form.rmCode || existingRecord?.rmCode || '',
-        });
+        }), 'Relationship Manager');
+        if (!updateOutcome.confirmed) return;
       } else {
         const { rmCode: _unusedRmCode, ...createPayload } = basePayload;
         const response = await createRelationshipManager(createPayload);
@@ -692,7 +695,8 @@ export default function RelationshipManagerCreate() {
               : <><Save size={17} /> {isEditMode ? 'Update manager' : 'Create Relationship Manager'}</>}
           </button>
         </div>
-      </form>
+        {updateConfirmation}
+        </form>
       <DocumentPreviewModal
         isOpen={Boolean(previewDoc)}
         onClose={handleClosePreview}

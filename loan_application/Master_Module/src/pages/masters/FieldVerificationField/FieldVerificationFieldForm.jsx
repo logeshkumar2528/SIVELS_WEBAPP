@@ -1,7 +1,7 @@
 import { useEffect, useState } from 'react';
 import toast from 'react-hot-toast';
 import { ListChecks, Save } from 'lucide-react';
-import { MasterModal } from '../../../components/masters/MasterModal/MasterModal';
+import { MasterModal, useMasterUpdateConfirmation } from '../../../components/masters/MasterModal/MasterModal';
 import { MasterStatusCheckbox } from '../../../components/masters/MasterStatusCheckbox/MasterStatusCheckbox';
 import {
   createFieldVerificationField,
@@ -64,6 +64,7 @@ export function FieldVerificationFieldForm({ isOpen, onClose, onSuccess, initial
   const [error, setError] = useState('');
 
   const isEdit = Boolean(initialData);
+  const { requestUpdate, updateConfirmation } = useMasterUpdateConfirmation();
 
   useEffect(() => {
     if (!isOpen) return undefined;
@@ -144,7 +145,8 @@ export function FieldVerificationFieldForm({ isOpen, onClose, onSuccess, initial
     try {
       const userId = getCurrentUserId();
       if (isEdit) {
-        await updateFieldVerificationField(initialData.fieldVerificationFieldId, {
+        const updateOutcome = await requestUpdate(
+          () => updateFieldVerificationField(initialData.fieldVerificationFieldId, {
           fieldVerificationFieldId: initialData.fieldVerificationFieldId,
           fieldVerificationTypeId: typeId,
           fieldCode: code,
@@ -153,7 +155,10 @@ export function FieldVerificationFieldForm({ isOpen, onClose, onSuccess, initial
           optionsJson,
           isActive,
           modifiedBy: userId,
-        });
+        }),
+          "Field Verification Field"
+        );
+        if (!updateOutcome.confirmed) return;
         toast.success('FI question updated successfully.');
       } else {
         await createFieldVerificationField({
@@ -316,6 +321,7 @@ export function FieldVerificationFieldForm({ isOpen, onClose, onSuccess, initial
               <span>{isSubmitting ? 'Saving...' : isEdit ? 'Update' : 'Create'}</span>
             </button>
           </div>
+        {updateConfirmation}
         </form>
     </MasterModal>
   );

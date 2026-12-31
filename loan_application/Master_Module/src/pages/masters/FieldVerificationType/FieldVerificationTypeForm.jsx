@@ -1,7 +1,7 @@
 import { useEffect, useState } from 'react';
 import toast from 'react-hot-toast';
 import { Save, ShieldCheck } from 'lucide-react';
-import { MasterModal } from '../../../components/masters/MasterModal/MasterModal';
+import { MasterModal, useMasterUpdateConfirmation } from '../../../components/masters/MasterModal/MasterModal';
 import { MasterStatusCheckbox } from '../../../components/masters/MasterStatusCheckbox/MasterStatusCheckbox';
 import {
   createFieldVerificationType,
@@ -28,6 +28,7 @@ export function FieldVerificationTypeForm({ isOpen, onClose, onSuccess, initialD
   const [error, setError] = useState('');
 
   const isEdit = Boolean(initialData);
+  const { requestUpdate, updateConfirmation } = useMasterUpdateConfirmation();
 
   useEffect(() => {
     if (!isOpen) return undefined;
@@ -97,7 +98,11 @@ export function FieldVerificationTypeForm({ isOpen, onClose, onSuccess, initialD
           isActive,
           ...(actorId !== null ? { modifiedBy: actorId } : {}),
         };
-        await updateFieldVerificationType(initialData.fieldVerificationTypeId, payload);
+        const updateOutcome = await requestUpdate(
+          () => updateFieldVerificationType(initialData.fieldVerificationTypeId, payload),
+          "Field Verification Type"
+        );
+        if (!updateOutcome.confirmed) return;
         toast.success('Field Verification Type updated successfully.');
       } else {
         const payload = {
@@ -186,6 +191,7 @@ export function FieldVerificationTypeForm({ isOpen, onClose, onSuccess, initialD
             {isSubmitting ? (isEdit ? 'Updating...' : 'Saving...') : (isEdit ? 'Update' : 'Save')}
           </button>
         </div>
+      {updateConfirmation}
       </form>
     </MasterModal>
   );

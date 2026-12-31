@@ -235,11 +235,11 @@ export function DocumentUploadCard({
               type="button"
               className="doc-btn-action doc-btn-replace"
               onClick={handleReplaceClick}
-              aria-label={`Replace ${title}`}
-              title="Replace document"
+              aria-label={`Change ${title}`}
+              title="Change document"
             >
               <Upload size={13} />
-              <span>Replace</span>
+              <span>Change</span>
             </button>
           </div>
         </div>

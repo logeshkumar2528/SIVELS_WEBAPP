@@ -3514,7 +3514,7 @@ export function useApplicationEditState(applicationId, applicationProductDetails
             error: error?.message || 'Unable to verify application edit permissions.',
             reason: error?.message || 'Unable to verify application edit permissions.',
             applicationReason: error?.message || 'Unable to verify application edit permissions.',
-            documentsReason: error?.message || 'Unable to verify document replacement permissions.',
+            documentsReason: error?.message || 'Unable to verify document change permissions.',
             applicable: true,
           });
         }

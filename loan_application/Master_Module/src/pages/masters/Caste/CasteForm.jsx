@@ -1,6 +1,6 @@
 import { useState, useEffect } from 'react';
 import toast from 'react-hot-toast';
-import { MasterModal } from '../../../components/masters/MasterModal/MasterModal';
+import { MasterModal, useMasterUpdateConfirmation } from '../../../components/masters/MasterModal/MasterModal';
 import { createCaste, updateCaste, getCasteById } from '../../../api/masters/casteApi';
 import { getReligions } from '../../../api/masters/religionApi';
 import { getCurrentUserId } from '../../../utils/authHelper';
@@ -22,6 +22,7 @@ export function CasteForm({ isOpen, onClose, onSuccess, initialData }) {
   const [error, setError] = useState(null);
 
   const isEdit = Boolean(initialData);
+  const { requestUpdate, updateConfirmation } = useMasterUpdateConfirmation();
 
   // Fetch Religions for Dropdown
   useEffect(() => {
@@ -137,7 +138,11 @@ export function CasteForm({ isOpen, onClose, onSuccess, initialData }) {
           modifiedBy: getCurrentUserId(),
           isActive,
         };
-        await updateCaste(initialData.casteId, payload);
+        const updateOutcome = await requestUpdate(
+          () => updateCaste(initialData.casteId, payload),
+          "Caste"
+        );
+        if (!updateOutcome.confirmed) return;
         toast.success('Updated successfully');
       } else {
         const payload = {
@@ -311,6 +316,7 @@ export function CasteForm({ isOpen, onClose, onSuccess, initialData }) {
             {isSubmitting ? (isEdit ? 'Updating...' : 'Saving...') : (isEdit ? 'Update' : 'Save')}
           </button>
         </div>
+      {updateConfirmation}
       </form>
     </MasterModal>
   );

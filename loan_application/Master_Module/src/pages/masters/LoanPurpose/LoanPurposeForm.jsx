@@ -1,6 +1,6 @@
 import { useState, useEffect } from 'react';
 import toast from 'react-hot-toast';
-import { MasterModal } from '../../../components/masters/MasterModal/MasterModal';
+import { MasterModal, useMasterUpdateConfirmation } from '../../../components/masters/MasterModal/MasterModal';
 import { createLoanPurpose, updateLoanPurpose, getLoanPurposeById } from '../../../api/masters/loanPurposeApi';
 import { getLoanProducts } from '../../../api/masters/loanProductApi';
 import { getCurrentUserId } from '../../../utils/authHelper';
@@ -21,6 +21,7 @@ export function LoanPurposeForm({ isOpen, onClose, onSuccess, initialData }) {
   const [error, setError] = useState(null);
 
   const isEdit = Boolean(initialData);
+  const { requestUpdate, updateConfirmation } = useMasterUpdateConfirmation();
 
   useEffect(() => {
     if (!isOpen) return;
@@ -113,7 +114,11 @@ export function LoanPurposeForm({ isOpen, onClose, onSuccess, initialData }) {
           modifiedBy: getCurrentUserId(),
           isActive
         };
-        await updateLoanPurpose(initialData.loanPurposeId, payload);
+        const updateOutcome = await requestUpdate(
+          () => updateLoanPurpose(initialData.loanPurposeId, payload),
+          "Loan Purpose"
+        );
+        if (!updateOutcome.confirmed) return;
         toast.success('Updated successfully');
       } else {
         const payload = {
@@ -248,6 +253,7 @@ export function LoanPurposeForm({ isOpen, onClose, onSuccess, initialData }) {
             {isSubmitting ? (isEdit ? 'Updating...' : 'Saving...') : (isEdit ? 'Update' : 'Save')}
           </button>
         </div>
+      {updateConfirmation}
       </form>
     </MasterModal>
   );

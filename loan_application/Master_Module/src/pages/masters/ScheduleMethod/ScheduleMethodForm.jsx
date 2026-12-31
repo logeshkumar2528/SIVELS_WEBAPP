@@ -1,6 +1,6 @@
 import { useState, useEffect } from 'react';
 import toast from 'react-hot-toast';
-import { MasterModal } from '../../../components/masters/MasterModal/MasterModal';
+import { MasterModal, useMasterUpdateConfirmation } from '../../../components/masters/MasterModal/MasterModal';
 import { createScheduleMethod, updateScheduleMethod, getScheduleMethodById } from '../../../api/masters/scheduleMethodApi';
 import { getCurrentUserId } from '../../../utils/authHelper';
 import { getErrorMessage } from '../../../utils/errorHelper';
@@ -31,6 +31,7 @@ export function ScheduleMethodForm({ isOpen, onClose, onSuccess, initialData, ex
   const [error, setError] = useState(null);
 
   const isEdit = Boolean(initialData);
+  const { requestUpdate, updateConfirmation } = useMasterUpdateConfirmation();
 
   useEffect(() => {
     if (!isOpen) return undefined;
@@ -114,13 +115,17 @@ export function ScheduleMethodForm({ isOpen, onClose, onSuccess, initialData, ex
     try {
       if (isEdit) {
         const id = getId(initialData);
-        await updateScheduleMethod(id, {
+        const updateOutcome = await requestUpdate(
+          () => updateScheduleMethod(id, {
           scheduleMethodId: Number(id),
           scheduleMethodCode: trimmedCode,
           scheduleMethodName: trimmedName,
           isActive,
           modifiedBy: getCurrentUserId(),
-        });
+        }),
+          "Schedule Method"
+        );
+        if (!updateOutcome.confirmed) return;
         toast.success('Schedule Method updated successfully');
       } else {
         await createScheduleMethod({
@@ -210,6 +215,7 @@ export function ScheduleMethodForm({ isOpen, onClose, onSuccess, initialData, ex
             {isSubmitting ? (isEdit ? 'Updating...' : 'Saving...') : isEdit ? 'Update' : 'Save'}
           </button>
         </div>
+      {updateConfirmation}
       </form>
     </MasterModal>
   );

@@ -1,6 +1,6 @@
 import { useState, useEffect } from 'react';
 import toast from 'react-hot-toast';
-import { MasterModal } from '../../../components/masters/MasterModal/MasterModal';
+import { MasterModal, useMasterUpdateConfirmation } from '../../../components/masters/MasterModal/MasterModal';
 import { createLoanBranch, updateLoanBranch, getLoanBranchById } from '../../../api/masters/loanBranchApi';
 import { getCurrentUserId } from '../../../utils/authHelper';
 import { getErrorMessage } from '../../../utils/errorHelper';
@@ -31,6 +31,7 @@ export function LoanBranchForm({ isOpen, onClose, onSuccess, initialData, existi
   const [error, setError] = useState(null);
 
   const isEdit = Boolean(initialData);
+  const { requestUpdate, updateConfirmation } = useMasterUpdateConfirmation();
 
   useEffect(() => {
     if (!isOpen) return undefined;
@@ -114,13 +115,17 @@ export function LoanBranchForm({ isOpen, onClose, onSuccess, initialData, existi
     try {
       if (isEdit) {
         const id = getId(initialData);
-        await updateLoanBranch(id, {
+        const updateOutcome = await requestUpdate(
+          () => updateLoanBranch(id, {
           loanBranchId: Number(id),
           loanBranchCode: trimmedCode,
           loanBranchName: trimmedName,
           isActive,
           modifiedBy: getCurrentUserId(),
-        });
+        }),
+          "Loan Branch"
+        );
+        if (!updateOutcome.confirmed) return;
         toast.success('Loan Branch updated successfully');
       } else {
         await createLoanBranch({
@@ -210,6 +215,7 @@ export function LoanBranchForm({ isOpen, onClose, onSuccess, initialData, existi
             {isSubmitting ? (isEdit ? 'Updating...' : 'Saving...') : isEdit ? 'Update' : 'Save'}
           </button>
         </div>
+      {updateConfirmation}
       </form>
     </MasterModal>
   );

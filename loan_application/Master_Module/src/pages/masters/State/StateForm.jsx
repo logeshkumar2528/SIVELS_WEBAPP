@@ -1,6 +1,6 @@
 import { useState, useEffect } from 'react';
 import toast from 'react-hot-toast';
-import { MasterModal } from '../../../components/masters/MasterModal/MasterModal';
+import { MasterModal, useMasterUpdateConfirmation } from '../../../components/masters/MasterModal/MasterModal';
 import { createState, updateState, getStateById } from '../../../api/masters/stateApi';
 import { getCurrentUserId } from '../../../utils/authHelper';
 import { getErrorMessage } from '../../../utils/errorHelper';
@@ -19,6 +19,7 @@ export function StateForm({ isOpen, onClose, onSuccess, initialData }) {
   const [error, setError] = useState(null);
 
   const isEdit = Boolean(initialData);
+  const { requestUpdate, updateConfirmation } = useMasterUpdateConfirmation();
 
   useEffect(() => {
     if (!isOpen) return;
@@ -107,7 +108,11 @@ export function StateForm({ isOpen, onClose, onSuccess, initialData }) {
       if (isEdit) {
         payload.stateId = initialData.stateId;
         payload.modifiedBy = getCurrentUserId();
-        await updateState(initialData.stateId, payload);
+        const updateOutcome = await requestUpdate(
+          () => updateState(initialData.stateId, payload),
+          "State"
+        );
+        if (!updateOutcome.confirmed) return;
         toast.success('Updated successfully');
       } else {
         payload.createdBy = getCurrentUserId();
@@ -259,6 +264,7 @@ export function StateForm({ isOpen, onClose, onSuccess, initialData }) {
             {isSubmitting ? (isEdit ? 'Updating...' : 'Saving...') : (isEdit ? 'Update' : 'Save')}
           </button>
         </div>
+      {updateConfirmation}
       </form>
     </MasterModal>
   );

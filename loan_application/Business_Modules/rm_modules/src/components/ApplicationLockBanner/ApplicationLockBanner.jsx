@@ -18,7 +18,7 @@ export default function ApplicationLockBanner({ appId, applicationProductDetails
     canReplaceDocuments: false,
     documentReplacementScope: 'NONE',
     applicationReason: 'Edit permissions were not provided for this application.',
-    documentsReason: 'Document replacement permissions were not provided for this application.',
+    documentsReason: 'Document change permissions were not provided for this application.',
     reason: 'Edit permissions were not provided for this application.',
     enforced: true,
     loading: false,
@@ -85,7 +85,7 @@ export default function ApplicationLockBanner({ appId, applicationProductDetails
       {LockIcon && <LockIcon size={16} />}
       <div>
         <strong>{permissionCheckFailed ? 'Edit permissions could not be confirmed.' : documentOnlyCorrection ? 'Only rejected documents may be corrected.' : 'This application is read-only.'}</strong>
-        <span>{permissionCheckFailed ? error : (area === 'documents' ? (documentsReason || reason || 'Document replacement is restricted.') : (applicationReason || reason || 'It is locked at its current stage.'))}</span>
+        <span>{permissionCheckFailed ? error : (area === 'documents' ? (documentsReason || reason || 'Document changes are restricted.') : (applicationReason || reason || 'It is locked at its current stage.'))}</span>
         {permissionCheckFailed && (
           <button type="button" onClick={retry} style={{ marginTop: '6px' }}>
             Retry permission check

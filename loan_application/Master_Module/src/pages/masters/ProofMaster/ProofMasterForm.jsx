@@ -1,6 +1,6 @@
 import { useState, useEffect } from 'react';
 import toast from 'react-hot-toast';
-import { MasterModal } from '../../../components/masters/MasterModal/MasterModal';
+import { MasterModal, useMasterUpdateConfirmation } from '../../../components/masters/MasterModal/MasterModal';
 import { createProofMaster, updateProofMaster, getProofMasterById } from '../../../api/masters/proofMasterApi';
 import { getDocumentTypes } from '../../../api/masters/documentTypeApi';
 import { getErrorMessage } from '../../../utils/errorHelper';
@@ -22,6 +22,7 @@ export function ProofMasterForm({ isOpen, onClose, onSuccess, initialData }) {
   const [documentTypes, setDocumentTypes] = useState([]);
 
   const isEdit = Boolean(initialData);
+  const { requestUpdate, updateConfirmation } = useMasterUpdateConfirmation();
 
   useEffect(() => {
     if (!isOpen) return;
@@ -139,7 +140,11 @@ export function ProofMasterForm({ isOpen, onClose, onSuccess, initialData }) {
       };
 
       if (isEdit) {
-        await updateProofMaster(initialData.proofId, payload);
+        const updateOutcome = await requestUpdate(
+          () => updateProofMaster(initialData.proofId, payload),
+          "Proof"
+        );
+        if (!updateOutcome.confirmed) return;
         toast.success('Proof updated successfully');
       } else {
         await createProofMaster(payload);
@@ -259,6 +264,7 @@ export function ProofMasterForm({ isOpen, onClose, onSuccess, initialData }) {
               {isSubmitting ? 'Saving...' : isEdit ? 'Update' : 'Create'}
             </button>
           </div>
+        {updateConfirmation}
         </form>
       )}
     </MasterModal>

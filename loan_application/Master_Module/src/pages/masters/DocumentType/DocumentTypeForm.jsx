@@ -1,6 +1,6 @@
 import { useState, useEffect } from 'react';
 import toast from 'react-hot-toast';
-import { MasterModal } from '../../../components/masters/MasterModal/MasterModal';
+import { MasterModal, useMasterUpdateConfirmation } from '../../../components/masters/MasterModal/MasterModal';
 import { createDocumentType, updateDocumentType, getDocumentTypeById } from '../../../api/masters/documentTypeApi';
 import { getEmploymentTypes } from '../../../api/masters/employmentTypeApi';
 import { getCurrentUserId } from '../../../utils/authHelper';
@@ -24,6 +24,7 @@ export function DocumentTypeForm({ isOpen, onClose, onSuccess, initialData }) {
   const [employmentTypes, setEmploymentTypes] = useState([]);
 
   const isEdit = Boolean(initialData);
+  const { requestUpdate, updateConfirmation } = useMasterUpdateConfirmation();
 
   useEffect(() => {
     if (!isOpen) return;
@@ -138,7 +139,11 @@ export function DocumentTypeForm({ isOpen, onClose, onSuccess, initialData }) {
           modifiedBy: getCurrentUserId()
         };
         
-        await updateDocumentType(initialData.documentTypeId, payload);
+        const updateOutcome = await requestUpdate(
+          () => updateDocumentType(initialData.documentTypeId, payload),
+          "Document Type"
+        );
+        if (!updateOutcome.confirmed) return;
         toast.success('Updated successfully');
       } else {
         const payload = {
@@ -275,6 +280,7 @@ export function DocumentTypeForm({ isOpen, onClose, onSuccess, initialData }) {
             {isSubmitting ? (isEdit ? 'Updating...' : 'Saving...') : (isEdit ? 'Update' : 'Save')}
           </button>
         </div>
+      {updateConfirmation}
       </form>
     </MasterModal>
   );

@@ -1,6 +1,6 @@
 import { useState, useEffect } from 'react';
 import toast from 'react-hot-toast';
-import { MasterModal } from '../../../components/masters/MasterModal/MasterModal';
+import { MasterModal, useMasterUpdateConfirmation } from '../../../components/masters/MasterModal/MasterModal';
 import { createBankBranch, updateBankBranch, getBankBranchById } from '../../../api/masters/bankBranchApi';
 import { getBanks } from '../../../api/masters/bankApi';
 import { getCurrentUserId } from '../../../utils/authHelper';
@@ -26,6 +26,7 @@ export function BankBranchForm({ isOpen, onClose, onSuccess, initialData }) {
   const [error, setError] = useState(null);
 
   const isEdit = Boolean(initialData);
+  const { requestUpdate, updateConfirmation } = useMasterUpdateConfirmation();
 
   useEffect(() => {
     if (!isOpen) return;
@@ -145,7 +146,11 @@ export function BankBranchForm({ isOpen, onClose, onSuccess, initialData }) {
       if (isEdit) {
         payload.bankBranchId = initialData.bankBranchId;
         payload.modifiedBy = getCurrentUserId();
-        await updateBankBranch(initialData.bankBranchId, payload);
+        const updateOutcome = await requestUpdate(
+          () => updateBankBranch(initialData.bankBranchId, payload),
+          "Bank Branch"
+        );
+        if (!updateOutcome.confirmed) return;
         toast.success('Updated successfully');
       } else {
         payload.createdBy = getCurrentUserId();
@@ -348,6 +353,7 @@ export function BankBranchForm({ isOpen, onClose, onSuccess, initialData }) {
             {isSubmitting ? (isEdit ? 'Updating...' : 'Saving...') : (isEdit ? 'Update' : 'Save')}
           </button>
         </div>
+      {updateConfirmation}
       </form>
     </MasterModal>
   );

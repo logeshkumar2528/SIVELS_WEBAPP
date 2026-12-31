@@ -1,5 +1,6 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import toast from 'react-hot-toast';
+import { useMasterUpdateConfirmation } from '../../components/masters/MasterModal/MasterModal';
 import { ArrowLeft, Building2, Landmark, LoaderCircle, MapPin, Save, UserRound } from 'lucide-react';
 import { useNavigate } from 'react-router-dom';
 import { createInvestor, getInvestor, getInvestors, replaceInvestorProfileImage, updateInvestor, uploadInvestorFile } from '../../api/investorApi';
@@ -26,6 +27,7 @@ const fileBaseName = (path, fallback) => {
 };
 
 export default function InvestorCreate({ investorId = null, onSuccessRedirect = '/dashboard' }) {
+  const { requestUpdate, updateConfirmation } = useMasterUpdateConfirmation();
   const navigate = useNavigate();
   const [form, setForm] = useState(initial);
   const [master, setMaster] = useState({ genders: [], countries: [], states: [], districts: [], cities: [], branches: [] });
@@ -187,7 +189,14 @@ export default function InvestorCreate({ investorId = null, onSuccessRedirect = 
     setSaving(true);
     try {
       const payload = { ...form, genderId: Number(form.genderId || 0), countryId: Number(form.countryId), stateId: Number(form.stateId), districtId: Number(form.districtId), cityId: Number(form.cityId), isActive, accountNumber: String(form.accountNumber || '').trim() || null, ifscCode: String(form.ifscCode || '').trim().toUpperCase() || null };
-      const saved = investorId ? await updateInvestor(investorId, payload) : await createInvestor(payload);
+      let saved;
+      if (investorId) {
+        const updateOutcome = await requestUpdate(() => updateInvestor(investorId, payload), 'Investor');
+        if (!updateOutcome.confirmed) return;
+        saved = updateOutcome.result;
+      } else {
+        saved = await createInvestor(payload);
+      }
       const id = investorId || saved?.investorId || saved?.InvestorId || saved?.data?.investorId || saved?.id;
       if (!id) throw new Error('Investor was created but no investorId was returned.');
       for (const [kind, file] of Object.entries(files)) if (file) {
@@ -289,6 +298,7 @@ export default function InvestorCreate({ investorId = null, onSuccessRedirect = 
         </span>
       </label>
       {error && <p className="form-error-msg">{error}</p>}<div className="form-actions"><button type="button" className="masters-btn-secondary" onClick={() => navigate('/investors')} disabled={saving}><ArrowLeft size={17} /> Cancel</button><button className="masters-btn-primary" disabled={saving || !master.genders.length} type="submit">{saving ? <><LoaderCircle className="rm-spinner" size={17} /> {investorId ? 'Updating...' : 'Saving...'}</> : <><Save size={17} /> {investorId ? 'Update investor' : 'Create Investor'}</>}</button></div>
+    {updateConfirmation}
     </form>
     <DocumentPreviewModal isOpen={Boolean(previewDoc)} onClose={closePreview} doc={previewDoc} />
   </div>;

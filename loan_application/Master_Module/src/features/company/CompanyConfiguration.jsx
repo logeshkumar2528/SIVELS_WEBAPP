@@ -12,7 +12,7 @@ import { MasterTable } from '../../components/masters/MasterTable/MasterTable';
 import { MasterSearch } from '../../components/masters/MasterSearch/MasterSearch';
 import { MasterFilter } from '../../components/masters/MasterFilter/MasterFilter';
 import { MasterPagination } from '../../components/masters/MasterPagination/MasterPagination';
-import { MasterModal } from '../../components/masters/MasterModal/MasterModal';
+import { MasterModal, useMasterUpdateConfirmation } from '../../components/masters/MasterModal/MasterModal';
 import { MasterStatusBadge } from '../../components/masters/MasterStatusBadge/MasterStatusBadge';
 import { companyApis } from './companyApi';
 import { AUDIT_KEYS, COMPANY_CONFIG, COMPANY_GROUPS, SENSITIVE_KEYS, getDisplayValue, getRecordId } from './companyConfig';
@@ -109,9 +109,10 @@ const getLookupLabel = (options, option) => {
 function CompanyForm({ section, record, lookups, busy, serverError, onClose, onSubmit }) {
   const [values, setValues] = useState(() => makeInitialValues(section, record));
   const [validation, setValidation] = useState('');
+  const { requestUpdate, updateConfirmation } = useMasterUpdateConfirmation();
   const Icon = section.icon;
 
-  const submit = (event) => {
+  const submit = async (event) => {
     event.preventDefault();
     const missing = section.fields.find((field) => field.required && !String(values[field.name] ?? '').trim());
     if (missing) {
@@ -129,7 +130,12 @@ function CompanyForm({ section, record, lookups, busy, serverError, onClose, onS
     if (section.fields.some((field) => field.name === 'isActive') && payload.isActive === undefined) {
       payload.isActive = values.isActive === '' ? true : values.isActive;
     }
-    onSubmit(payload);
+    if (record) {
+      const updateOutcome = await requestUpdate(() => onSubmit(payload), section.singular);
+      if (!updateOutcome.confirmed) return;
+    } else {
+      onSubmit(payload);
+    }
   };
 
   return (
@@ -229,6 +235,7 @@ function CompanyForm({ section, record, lookups, busy, serverError, onClose, onS
             {busy ? (record ? 'Updating...' : 'Saving...') : (record ? 'Update' : 'Save')}
           </button>
         </div>
+        {updateConfirmation}
       </form>
     </MasterModal>
   );

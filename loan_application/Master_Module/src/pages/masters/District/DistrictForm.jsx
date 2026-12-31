@@ -1,6 +1,6 @@
 import { useState, useEffect } from 'react';
 import toast from 'react-hot-toast';
-import { MasterModal } from '../../../components/masters/MasterModal/MasterModal';
+import { MasterModal, useMasterUpdateConfirmation } from '../../../components/masters/MasterModal/MasterModal';
 import { createDistrict, updateDistrict, getDistrictById } from '../../../api/masters/districtApi';
 import { getStates } from '../../../api/masters/stateApi';
 import { getCurrentUserId } from '../../../utils/authHelper';
@@ -23,6 +23,7 @@ export function DistrictForm({ isOpen, onClose, onSuccess, initialData }) {
   const [error, setError] = useState(null);
 
   const isEdit = Boolean(initialData);
+  const { requestUpdate, updateConfirmation } = useMasterUpdateConfirmation();
 
   useEffect(() => {
     if (!isOpen) return;
@@ -119,7 +120,11 @@ export function DistrictForm({ isOpen, onClose, onSuccess, initialData }) {
       if (isEdit) {
         payload.districtId = initialData.districtId;
         payload.modifiedBy = getCurrentUserId();
-        await updateDistrict(initialData.districtId, payload);
+        const updateOutcome = await requestUpdate(
+          () => updateDistrict(initialData.districtId, payload),
+          "District"
+        );
+        if (!updateOutcome.confirmed) return;
         toast.success('Updated successfully');
       } else {
         payload.createdBy = getCurrentUserId();
@@ -264,6 +269,7 @@ export function DistrictForm({ isOpen, onClose, onSuccess, initialData }) {
             {isSubmitting ? (isEdit ? 'Updating...' : 'Saving...') : (isEdit ? 'Update' : 'Save')}
           </button>
         </div>
+      {updateConfirmation}
       </form>
     </MasterModal>
   );

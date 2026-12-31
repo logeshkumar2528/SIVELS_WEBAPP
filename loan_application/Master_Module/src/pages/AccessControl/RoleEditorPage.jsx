@@ -530,14 +530,14 @@ export function RoleEditorPage() {
       </div>
 
       {!isNew && (
-        <MasterModal isOpen={isSaveConfirmationOpen} onClose={cancelSaveConfirmation} title="Confirm Changes">
-          <p>Are you sure you want to save these changes?</p>
+        <MasterModal isOpen={isSaveConfirmationOpen} onClose={cancelSaveConfirmation} title="Confirm Update">
+          <p>Are you sure you want to update this role?</p>
           <div className="form-actions">
             <button type="button" className="masters-btn-secondary" onClick={cancelSaveConfirmation}>
               Cancel
             </button>
             <button type="button" className="masters-btn-primary" onClick={confirmSave}>
-              Yes, Save
+              Update
             </button>
           </div>
         </MasterModal>

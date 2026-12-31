@@ -1,6 +1,6 @@
 import { useState, useEffect } from 'react';
 import toast from 'react-hot-toast';
-import { MasterModal } from '../../../components/masters/MasterModal/MasterModal';
+import { MasterModal, useMasterUpdateConfirmation } from '../../../components/masters/MasterModal/MasterModal';
 import { createEmiDay, updateEmiDay, getEmiDayById } from '../../../api/masters/emiDayMasterApi';
 import { getCurrentUserId } from '../../../utils/authHelper';
 import { getErrorMessage } from '../../../utils/errorHelper';
@@ -25,6 +25,7 @@ export function EmiDayForm({ isOpen, onClose, onSuccess, initialData }) {
   const [error, setError] = useState(null);
   const [displayNameTouched, setDisplayNameTouched] = useState(false);
   const isEdit = Boolean(initialData);
+  const { requestUpdate, updateConfirmation } = useMasterUpdateConfirmation();
 
   useEffect(() => {
     if (!isOpen) return;
@@ -91,13 +92,17 @@ export function EmiDayForm({ isOpen, onClose, onSuccess, initialData }) {
     setIsSubmitting(true);
     try {
       if (isEdit) {
-        await updateEmiDay(initialData.emiDayMasterId, {
+        const updateOutcome = await requestUpdate(
+          () => updateEmiDay(initialData.emiDayMasterId, {
           emiDayMasterId: initialData.emiDayMasterId,
           dayOfMonth: day,
           displayName: trimmedName,
           modifiedBy: getCurrentUserId(),
           isActive,
-        });
+        }),
+          "Emi Day"
+        );
+        if (!updateOutcome.confirmed) return;
         toast.success('Updated successfully');
       } else {
         await createEmiDay({
@@ -191,6 +196,7 @@ export function EmiDayForm({ isOpen, onClose, onSuccess, initialData }) {
             {isSubmitting ? (isEdit ? 'Updating...' : 'Saving...') : (isEdit ? 'Update' : 'Save')}
           </button>
         </div>
+      {updateConfirmation}
       </form>
     </MasterModal>
   );

@@ -3402,7 +3402,7 @@ export default function KycDocuments() {
     const kycId = person?.kycDocumentId;
     const sequence = personType === 'applicant' ? 0 : personIndex + 1;
     if (!Number.isInteger(slotIdx) || slotIdx < 0) {
-      throw new Error('A valid manual document slot is required. The replacement was stopped.');
+      throw new Error('A valid manual document slot is required. The change was stopped.');
     }
     const freshState = await revalidateApplicationEditState(appId, resolvedProductDetailsId);
     if (!freshState.applicable || !canReplaceDocument({
@@ -3411,7 +3411,7 @@ export default function KycDocuments() {
       manualDocumentIndex: slotIdx,
       rejectedDocumentType: 'MANUAL',
     }, freshState)) {
-      throw new Error(freshState.documentsReason || 'This manual document cannot be replaced for the selected application.');
+      throw new Error(freshState.documentsReason || 'This manual document cannot be changed for the selected application.');
     }
     if (!kycId) {
       updatePerson(personType, 'identityDocumentRawFiles', (current) => {
@@ -3438,7 +3438,7 @@ export default function KycDocuments() {
     if (Number(liveKycId) !== Number(kycId)
       || Number(ownerProduct) !== Number(resolvedProductDetailsId)
       || Number(ownerSequence) !== sequence) {
-      throw new Error('The selected KYC record does not belong to this application and applicant. Reload before replacing the document.');
+      throw new Error('The selected KYC record does not belong to this application and applicant. Reload before changing the document.');
     }
     const beforeSlots = documentPaths(beforeRow.documentPath ?? beforeRow.DocumentPath);
     if (slotIdx >= beforeSlots.length || !beforeSlots[slotIdx]) {
@@ -3446,7 +3446,7 @@ export default function KycDocuments() {
     }
     if (expectedPath
       && String(beforeSlots[slotIdx]).replace(/\\/g, '/').trim() !== String(expectedPath).replace(/\\/g, '/').trim()) {
-      throw new Error('The selected manual document slot changed while it was open. Reload the documents and confirm the current slot before replacing it.');
+      throw new Error('The selected manual document slot changed while it was open. Reload the documents and confirm the current slot before changing it.');
     }
 
     const replaceUrl = `${API_BASE}/ApplicationKYCDocuments/${kycId}/manual/${slotIdx}`;
@@ -3464,7 +3464,7 @@ export default function KycDocuments() {
 
     if (!res.ok) {
       const errTxt = await res.text().catch(() => '');
-      const replaceError = new Error(`Failed to replace Manual Document ${slotIdx + 1} (${res.status}): ${errTxt || res.statusText}`);
+      const replaceError = new Error(`Failed to change Manual Document ${slotIdx + 1} (${res.status}): ${errTxt || res.statusText}`);
       if (res.status >= 500) replaceError.replacementUncertain = true;
       else replaceError.definite = true;
       throw replaceError;
@@ -3642,8 +3642,8 @@ export default function KycDocuments() {
     } catch {
       errorBody = { message: errText };
     }
-    const parsed = parseApiErrorBody(errorBody, `${label} could not be replaced (HTTP ${response.status}).`);
-    const error = new Error(parsed.message || `${label} could not be replaced (HTTP ${response.status}).`);
+      const parsed = parseApiErrorBody(errorBody, `${label} could not be changed (HTTP ${response.status}).`);
+      const error = new Error(parsed.message || `${label} could not be changed (HTTP ${response.status}).`);
     if (response.status >= 500) error.replacementUncertain = true;
     else error.definite = true;
     throw error;
@@ -3767,7 +3767,7 @@ export default function KycDocuments() {
     const pathMismatch = !responsePath
       || normalizeDocPath(String(newPath || '')).toLowerCase() !== responsePath.toLowerCase();
     if (!newPath || otherPathsChanged || pathMismatch) {
-      const uncertain = new Error('The server did not confirm that only this document was replaced. Review the documents before trying again.');
+      const uncertain = new Error('The server did not confirm that only this document was changed. Review the documents before trying again.');
       uncertain.replacementUncertain = true;
       throw uncertain;
     }
@@ -3869,7 +3869,7 @@ export default function KycDocuments() {
       && slots.every((path, index) => index === slot || path === beforeSlots[index]);
     if (!afterSlots[slot] || !sameOtherSlots(afterSlots)
       || responseSlots.length === 0 || responseSlots.join(',') !== afterSlots.join(',')) {
-      const uncertain = new Error('The server did not confirm that only this manual document was replaced. Review the documents before trying again.');
+      const uncertain = new Error('The server did not confirm that only this manual document was changed. Review the documents before trying again.');
       uncertain.replacementUncertain = true;
       throw uncertain;
     }
@@ -3899,7 +3899,7 @@ export default function KycDocuments() {
         setModalReplace((prev) => ({
           ...prev,
           busy: false,
-          error: freshState.documentsReason || freshState.error || 'This document can no longer be replaced for the selected application.',
+          error: freshState.documentsReason || freshState.error || 'This document can no longer be changed for the selected application.',
         }));
         return;
       }
@@ -3914,7 +3914,7 @@ export default function KycDocuments() {
       setModalReplace((prev) => ({
         ...EMPTY_MODAL_REPLACE,
         blockedDocIds: prev.blockedDocIds,
-        notice: `${doc.documentTypeName || 'Document'} was replaced.`,
+        notice: `${doc.documentTypeName || 'Document'} was changed.`,
       }));
       await reloadModal();
     } catch (error) {
@@ -3929,8 +3929,8 @@ export default function KycDocuments() {
         error.targetGone = true;
         error.definite = true;
         error.staleVersion = true;
-        error.message = 'This document was replaced by a newer version. The documents have been reloaded; ' +
-          'select Replace on the current document to continue.';
+        error.message = 'This document was superseded by a newer version. The documents have been reloaded; ' +
+          'select Change on the current document to continue.';
         invalidateAfterWrite();
       }
       const uncertain = !error?.definite && (isAgent ? isReplacementOutcomeUncertain(error) : true);
@@ -3938,7 +3938,7 @@ export default function KycDocuments() {
         ? parseApiErrorBody(error.response.data, error.message).message || error.message
         : error?.message;
       if (!uncertain && !error?.targetGone) {
-        setModalReplace((prev) => ({ ...prev, busy: false, error: message || 'The document could not be replaced.' }));
+       setModalReplace((prev) => ({ ...prev, busy: false, error: message || 'The document could not be changed.' }));
         return;
       }
       // The server may have stored the file: reload before any further attempt and never repeat it.
@@ -3949,7 +3949,7 @@ export default function KycDocuments() {
         ...prev,
         busy: false,
         error: uncertain
-          ? `${message || 'The replacement could not be confirmed.'} The documents have been reloaded; review them before trying again.`
+          ? `${message || 'The change could not be confirmed.'} The documents have been reloaded; review them before trying again.`
           : message,
         blockedDocIds: targetGone ? [...prev.blockedDocIds, doc.id] : prev.blockedDocIds,
       }));
@@ -4482,8 +4482,8 @@ export default function KycDocuments() {
               rejectedDocumentType: normalizeToCanonicalCategory(key),
             })) {
               setErrorPopup({
-                title: 'Document replacement is not authorized',
-                message: documentEditState.documentsReason || 'This document cannot be uploaded or replaced for the selected application.',
+                title: 'Document changes are not authorized',
+                message: documentEditState.documentsReason || 'This document cannot be uploaded or changed for the selected application.',
                 variant: 'error',
               });
               return;
@@ -4758,8 +4758,8 @@ export default function KycDocuments() {
               } : {}),
             })) {
               setErrorPopup({
-                title: 'Document replacement is not authorized',
-                message: documentEditState.documentsReason || 'This document cannot be uploaded or replaced for the selected application.',
+                title: 'Document changes are not authorized',
+                message: documentEditState.documentsReason || 'This document cannot be uploaded or changed for the selected application.',
                 variant: 'error',
               });
               return;
@@ -5317,7 +5317,7 @@ export default function KycDocuments() {
                       <div style={{ display: 'flex', flexDirection: 'column', gap: '6px', padding: '8px 10px 10px' }}>
                         {replaceable && selectedFile && (
                           <span className="kyc-doc-filename" title={selectedFile.name}>
-                            Replace with: {selectedFile.name}
+                            Change to: {selectedFile.name}
                           </span>
                         )}
                         {isTarget && modalReplace.error && (
@@ -5335,7 +5335,7 @@ export default function KycDocuments() {
                                   disabled={modalReplace.busy || modalReplace.fileInvalid}
                                   onClick={() => confirmModalReplacement(doc)}
                                 >
-                                  {modalReplace.busy ? 'Replacing...' : 'Confirm Replace'}
+                                  {modalReplace.busy ? 'Changing...' : 'Confirm Change'}
                                 </Button>
                                 <Button
                                   variant="outline"
@@ -5362,8 +5362,8 @@ export default function KycDocuments() {
                                 className="kyc-modal-delete-btn"
                                 disabled={modalReplace.busy}
                                 onClick={() => handlePickModalReplacement(doc)}
-                                title="Delete opens file selection to replace this document"
-                                aria-label="Delete document; choose a replacement file"
+                                title="Delete opens file selection to change this document"
+                                aria-label="Delete document; choose a new file for this document"
                               >
                                 Delete
                               </Button>
@@ -5390,8 +5390,8 @@ export default function KycDocuments() {
                 <p className="kyc-docs-empty-title">No updated documents</p>
                 <p className="kyc-docs-empty-desc">
                   {viewingDocsFor === 'applicant'
-                    ? 'No updated or replacement documents uploaded for this applicant.'
-                    : 'No updated or replacement documents uploaded for this Co-Applicant.'}
+                    ? 'No updated documents uploaded for this applicant.'
+                    : 'No updated documents uploaded for this Co-Applicant.'}
                 </p>
               </div>
             ) : (

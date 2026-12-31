@@ -38,6 +38,7 @@ import { isApplicantDocumentTuple } from '../KycDocuments/kycDocumentState';
 import { resolveApplicationOwnership } from '../../utils/ownershipHelper';
 import { getCurrentRMContext } from '../../utils/rmContext';
 import { rmCustomerService } from '../../services/rmCustomerService';
+import { getRmApplicationReadiness } from '../../services/rmSubmissionService';
 import { fetchRmSharedJson } from '../../services/rmSharedDataService';
 import { useOptionalApplicationWizard } from '../../state/ApplicationWizardContext';
 import { extractApiErrorMessage, extractApiValidationMessage } from '../../../../../Core/src/utils/apiErrorHandler';
@@ -2444,16 +2445,16 @@ export default function PdfView({ applicationApplicability = null } = {}) {
         await saveApplicationPdfToServer(pdf, fileName);
         setShowPdfReplaceModal(false);
         setErrorPopup({
-          title: 'Application PDF replaced',
-          message: 'The stored application PDF was replaced successfully.',
+          title: 'Application PDF changed',
+          message: 'The stored application PDF was changed successfully.',
           variant: 'success',
         });
-      }, { message: 'Replacing stored application PDF...' });
+      }, { message: 'Changing stored application PDF...' });
     } catch (err) {
       console.error('Error replacing application PDF:', err);
       setErrorPopup({
-        title: 'PDF replacement failed',
-        message: extractApiErrorMessage(err, err?.message || 'Failed to replace the stored application PDF. Please try again.'),
+        title: 'PDF change failed',
+        message: extractApiErrorMessage(err, err?.message || 'Failed to change the stored application PDF. Please try again.'),
         variant: 'error',
       });
     } finally {
@@ -3767,6 +3768,12 @@ export default function PdfView({ applicationApplicability = null } = {}) {
     setIsResubmitting(true);
 
     try {
+      const agentCustomerId = positiveReferenceId(applicationId || appData?.agentCustomerId);
+      const applicationProductDetailsId = positiveReferenceId(requestedProductDetailsId);
+      if (!agentCustomerId || !applicationProductDetailsId) {
+        throw new Error('The returned application customer and product could not be identified safely. Please reload the application.');
+      }
+
       if (isRmContext) await ensurePdfMutationAuthorized();
       const rmContext = getCurrentRMContext();
       const performedByUserId = Number(rmContext?.rmId);
@@ -3774,9 +3781,20 @@ export default function PdfView({ applicationApplicability = null } = {}) {
         throw new Error('Unable to identify the authenticated RM. Please log in again.');
       }
 
-      const agentCustomerId = Number(applicationId || appData?.agentCustomerId);
-      if (!Number.isFinite(agentCustomerId) || agentCustomerId <= 0) {
-        throw new Error('Invalid application ID for resubmission.');
+      const readiness = await getRmApplicationReadiness({
+        agentCustomerId,
+        applicationProductDetailsId,
+      });
+      const declarationCompleted = readiness?.declarationCompleted === true;
+      const rmSubmissionReady = readiness?.rmSubmissionReady === true;
+      if (!declarationCompleted || !rmSubmissionReady) {
+        const readinessError = new Error(
+          !declarationCompleted
+            ? 'Declaration must be completed again before resubmitting to Back Office.'
+            : 'The application is not ready for RM resubmission. Complete all mandatory FI requirements.',
+        );
+        readinessError.response = { status: 200, data: readiness };
+        throw readinessError;
       }
 
       const payload = {
@@ -4217,7 +4235,7 @@ export default function PdfView({ applicationApplicability = null } = {}) {
             disabled={isGeneratingPdf || !isPdfMediaReady}
             data-application-pdf-replacement="true"
           >
-            Replace Stored PDF
+            Change Stored PDF
           </Button>
         )}
         {isReturnedApplication && canMutatePdfActions ? (

@@ -513,10 +513,10 @@ export const replaceAgentCustomerDocument = async (
   const editorId = positiveId(modifiedBy);
   const expectedRoot = positiveId(rootDocumentId);
   if (!documentId || !customerId || !productId || !expectedRoot) {
-    throw new Error('The document, its lineage, customer and application product must be identified before replacing a document.');
+    throw new Error('The document, its lineage, customer and application product must be identified before changing a document.');
   }
   if (!editorId) throw new Error('No RM context found in session. Please sign in again.');
-  if (!file) throw new Error('Please select a replacement document file.');
+  if (!file) throw new Error('Please select a document to change.');
 
   const formData = new FormData();
   formData.append('file', file);
@@ -548,7 +548,7 @@ export const replaceAgentCustomerDocument = async (
     || replacedDocumentId !== documentId
     || (expectedType && returnedType && expectedType !== returnedType)) {
     throw uncertainReplacement(
-      'The server response did not confirm this replacement for the selected document and application. ' +
+      'The server response did not confirm this document change for the selected document and application. ' +
       'The documents have been reloaded; review them before trying again.'
     );
   }
@@ -564,7 +564,7 @@ export const replaceAgentCustomerDocument = async (
     if (current && positiveId(current.agentCustomerDocumentId) === newId) confirmed = current;
   } catch (reloadError) {
     throw uncertainReplacement(
-      'The replacement was sent, but the document list could not be reloaded to confirm it. ' +
+      'The document change was sent, but the document list could not be reloaded to confirm it. ' +
       'Review the documents before trying again.',
       reloadError
     );
@@ -572,7 +572,7 @@ export const replaceAgentCustomerDocument = async (
   const listedType = positiveId(confirmed?.customerDocumentTypeId);
   if (!confirmed || (expectedType && listedType && expectedType !== listedType)) {
     throw uncertainReplacement(
-      'The replacement was sent, but the reloaded document list did not confirm it as the current document. ' +
+      'The document change was sent, but the reloaded document list did not confirm it as the current document. ' +
       'Review the documents before trying again.'
     );
   }
@@ -826,7 +826,7 @@ export const uploadCorrectionForRejection = async (rejectionRow, file, { agentCu
     }, file);
   }
 
-  throw new Error('Customer documents must be replaced for the specific application. Please reopen the returned application and try again.');
+  throw new Error('Customer documents must be changed for the specific application. Please reopen the returned application and try again.');
 };
 
 /** Proof categories (DocumentTypeMaster) used to label CustomerDocumentProof rows. */

@@ -1,6 +1,6 @@
 import { useState, useEffect } from 'react';
 import toast from 'react-hot-toast';
-import { MasterModal } from '../../../components/masters/MasterModal/MasterModal';
+import { MasterModal, useMasterUpdateConfirmation } from '../../../components/masters/MasterModal/MasterModal';
 import {
   createCustomerDocumentType,
   updateCustomerDocumentType,
@@ -23,6 +23,7 @@ export function CustomerDocumentTypeForm({ isOpen, onClose, onSuccess, initialDa
   const [error, setError] = useState(null);
 
   const isEdit = Boolean(initialData);
+  const { requestUpdate, updateConfirmation } = useMasterUpdateConfirmation();
 
   useEffect(() => {
     if (!isOpen) return;
@@ -92,13 +93,17 @@ export function CustomerDocumentTypeForm({ isOpen, onClose, onSuccess, initialDa
 
     try {
       if (isEdit) {
-        await updateCustomerDocumentType(initialData.customerDocumentTypeId, {
+        const updateOutcome = await requestUpdate(
+          () => updateCustomerDocumentType(initialData.customerDocumentTypeId, {
           customerDocumentTypeId: initialData.customerDocumentTypeId,
           documentTypeCode: trimmedCode,
           documentTypeName: trimmedName,
           isActive: Boolean(formData.isActive),
           modifiedBy: userId,
-        });
+        }),
+          "Customer Document Type"
+        );
+        if (!updateOutcome.confirmed) return;
         toast.success('Updated successfully');
       } else {
         await createCustomerDocumentType({
@@ -193,6 +198,7 @@ export function CustomerDocumentTypeForm({ isOpen, onClose, onSuccess, initialDa
             {isSubmitting ? (isEdit ? 'Updating...' : 'Saving...') : (isEdit ? 'Update' : 'Save')}
           </button>
         </div>
+      {updateConfirmation}
       </form>
     </MasterModal>
   );

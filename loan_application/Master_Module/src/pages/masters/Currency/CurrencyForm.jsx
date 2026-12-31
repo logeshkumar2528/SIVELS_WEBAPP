@@ -1,6 +1,6 @@
 import { useState, useEffect } from 'react';
 import toast from 'react-hot-toast';
-import { MasterModal } from '../../../components/masters/MasterModal/MasterModal';
+import { MasterModal, useMasterUpdateConfirmation } from '../../../components/masters/MasterModal/MasterModal';
 import { createCurrency, updateCurrency, getCurrencyById } from '../../../api/masters/currencyApi';
 import { getCurrentUserId } from '../../../utils/authHelper';
 import { getErrorMessage } from '../../../utils/errorHelper';
@@ -32,6 +32,7 @@ export function CurrencyForm({ isOpen, onClose, onSuccess, initialData, existing
   const [error, setError] = useState(null);
 
   const isEdit = Boolean(initialData);
+  const { requestUpdate, updateConfirmation } = useMasterUpdateConfirmation();
 
   useEffect(() => {
     if (!isOpen) return undefined;
@@ -118,14 +119,18 @@ export function CurrencyForm({ isOpen, onClose, onSuccess, initialData, existing
     try {
       if (isEdit) {
         const id = getId(initialData);
-        await updateCurrency(id, {
+        const updateOutcome = await requestUpdate(
+          () => updateCurrency(id, {
           currencyId: Number(id),
           currencyCode: trimmedCode,
           currencyName: trimmedName,
           symbol: trimmedSymbol || null,
           isActive,
           modifiedBy: getCurrentUserId(),
-        });
+        }),
+          "Currency"
+        );
+        if (!updateOutcome.confirmed) return;
         toast.success('Currency updated successfully');
       } else {
         await createCurrency({
@@ -232,6 +237,7 @@ export function CurrencyForm({ isOpen, onClose, onSuccess, initialData, existing
             {isSubmitting ? (isEdit ? 'Updating...' : 'Saving...') : isEdit ? 'Update' : 'Save'}
           </button>
         </div>
+      {updateConfirmation}
       </form>
     </MasterModal>
   );
