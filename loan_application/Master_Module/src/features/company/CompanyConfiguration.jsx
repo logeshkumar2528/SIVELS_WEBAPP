@@ -16,6 +16,7 @@ import { MasterModal } from '../../components/masters/MasterModal/MasterModal';
 import { MasterStatusBadge } from '../../components/masters/MasterStatusBadge/MasterStatusBadge';
 import { companyApis } from './companyApi';
 import { AUDIT_KEYS, COMPANY_CONFIG, COMPANY_GROUPS, SENSITIVE_KEYS, getDisplayValue, getRecordId } from './companyConfig';
+import AppDatePicker from '../../../../Core/src/components/AppDatePicker/AppDatePicker';
 import './CompanyConfiguration.css';
 
 const unwrap = (value) => {
@@ -192,6 +193,17 @@ function CompanyForm({ section, record, lookups, busy, serverError, onClose, onS
                       );
                     })}
                 </select>
+              ) : field.type === 'date' ? (
+                <AppDatePicker
+                  id={`company-${field.name}`}
+                  value={values[field.name] ?? ''}
+                  disabled={busy}
+                  required={Boolean(field.required)}
+                  onChange={(next) => {
+                    setValues({ ...values, [field.name]: next });
+                    if (validation) setValidation('');
+                  }}
+                />
               ) : (
                 <input
                   id={`company-${field.name}`}

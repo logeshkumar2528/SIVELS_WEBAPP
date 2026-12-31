@@ -17,6 +17,7 @@ import { getCurrentUserId } from '../../utils/authHelper';
 import { DocumentPreviewModal, DocumentUploadCard, fetchDocumentBlobUrl, isPdfUrl } from '../../components/DocumentUpload/DocumentUploadSection';
 import { getProfileImageUrl, getDocumentUrl } from '../../utils/profileImageHelper';
 import { StaffRoleSelect, toRoleId } from '../../components/StaffRoleSelect/StaffRoleSelect';
+import AppDatePicker from '../../../../Core/src/components/AppDatePicker/AppDatePicker';
 import { getCountries } from '../../api/masters/countryApi';
 import '../RelationshipManager/RelationshipManagerCreate.css';
 import '../UserEdit/user-edit.css';
@@ -599,14 +600,14 @@ export default function CreditManagerCreate({ onSuccessRedirect = '/credit-manag
 
               <div className="form-group">
                 <label className="form-label" htmlFor="dateOfBirth">Date of Birth <b style={{ color: '#da1e28' }}>*</b></label>
-                <input
+                <AppDatePicker
                   id="dateOfBirth"
-                  type="date"
-                  className={`form-input ${fieldErrors.dateOfBirth ? 'rm-invalid' : ''}`}
                   value={form.dateOfBirth}
-                  onChange={(e) => update('dateOfBirth', e.target.value)}
+                  onChange={(next) => update('dateOfBirth', next)}
                   onBlur={() => validateField('dateOfBirth')}
                   disabled={saving}
+                  required
+                  error={Boolean(fieldErrors.dateOfBirth)}
                 />
                 {fieldErrors.dateOfBirth && <small className="rm-validation-error">{fieldErrors.dateOfBirth}</small>}
               </div>
@@ -692,14 +693,14 @@ export default function CreditManagerCreate({ onSuccessRedirect = '/credit-manag
 
               <div className="form-group">
                 <label className="form-label" htmlFor="dateJoined">Date Joined <b style={{ color: '#da1e28' }}>*</b></label>
-                <input
+                <AppDatePicker
                   id="dateJoined"
-                  type="date"
-                  className={`form-input ${fieldErrors.dateJoined ? 'rm-invalid' : ''}`}
                   value={form.dateJoined}
-                  onChange={(e) => update('dateJoined', e.target.value)}
+                  onChange={(next) => update('dateJoined', next)}
                   onBlur={() => validateField('dateJoined')}
                   disabled={saving}
+                  required
+                  error={Boolean(fieldErrors.dateJoined)}
                 />
                 {fieldErrors.dateJoined && <small className="rm-validation-error">{fieldErrors.dateJoined}</small>}
               </div>

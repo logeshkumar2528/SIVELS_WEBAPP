@@ -18,6 +18,7 @@ import { getCurrentUserId } from '../../utils/authHelper';
 import { DocumentPreviewModal, DocumentUploadCard, fetchDocumentBlobUrl, isPdfUrl } from '../../components/DocumentUpload/DocumentUploadSection';
 import { getProfileImageUrl } from '../../utils/profileImageHelper';
 import { getFileUrl, isPdfFile, getAadhaarPath, getPanPath, getProfilePath, getDocumentUrl } from '../Dashboard/Dashboard';
+import AppDatePicker from '../../../../Core/src/components/AppDatePicker/AppDatePicker';
 import { StaffRoleSelect, toRoleId } from '../../components/StaffRoleSelect/StaffRoleSelect';
 import { getCountries } from '../../api/masters/countryApi';
 import BackOfficeRmMappingSection from './BackOfficeRmMappingSection';
@@ -552,16 +553,26 @@ export default function BackOfficeCreate({ onSuccessRedirect = '/dashboard' } = 
                 return <option key={branch.branchId ?? branch.id ?? name} value={name}>{name}</option>;
               })}
         </select>
+      ) : type === 'date' ? (
+        <AppDatePicker
+          value={form[key]}
+          onChange={(next) => update(key, next)}
+          onBlur={() => validateField(key)}
+          disabled={saving || loadingRecord || (!isEditMode && key === 'dateJoined')}
+          readOnly={!isEditMode && key === 'dateJoined'}
+          required
+          error={Boolean(fieldErrors[key])}
+        />
       ) : (
         <input
-          className={`form-input ${key === 'backOfficeCode' ? 'rm-code-input' : ''} ${type === 'date' ? 'rm-date-input' : ''} ${fieldErrors[key] ? 'rm-invalid' : ''}`}
+          className={`form-input ${key === 'backOfficeCode' ? 'rm-code-input' : ''} ${fieldErrors[key] ? 'rm-invalid' : ''}`}
           type={type}
           value={key === 'backOfficeCode' && !isEditMode ? '' : form[key]}
           placeholder={key === 'backOfficeCode' && !isEditMode ? 'Auto-generated on creation' : ''}
           onBlur={() => validateField(key)}
           onChange={(event) => update(key, event.target.value)}
-          disabled={saving || loadingRecord || key === 'backOfficeCode' || (!isEditMode && key === 'dateJoined')}
-          readOnly={key === 'backOfficeCode' || (!isEditMode && key === 'dateJoined')}
+          disabled={saving || loadingRecord || key === 'backOfficeCode'}
+          readOnly={key === 'backOfficeCode'}
           required={key !== 'emailAddress' && key !== 'backOfficeCode'}
         />
       )}

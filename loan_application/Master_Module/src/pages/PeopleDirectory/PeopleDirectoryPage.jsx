@@ -24,7 +24,7 @@ import {
   X,
 } from 'lucide-react';
 import toast from 'react-hot-toast';
-import { formatDateTime, formatDateTimeFriendly } from '../../utils/dateHelper';
+import { formatDateTime, formatDateTimeFriendly, formatDdMmYyyy } from '../../utils/dateHelper';
 import { deactivateAgent, getAllAgents, getAgentById } from '../../api/agentApi';
 import { deactivateRelationshipManager, getAllRelationshipManagers, getRelationshipManager } from '../../api/rmApi';
 import { deactivateBackOffice, getAllBackOffice, getBackOfficeById } from '../../api/backOfficeApi';
@@ -215,16 +215,7 @@ const formatDistrictList = (districts) => {
   return names.length > 0 ? names.join(', ') : 'No districts assigned';
 };
 
-const formatDob = (dob) => {
-  if (!dob) return '—';
-  try {
-    const d = new Date(dob);
-    if (isNaN(d.getTime())) return String(dob).slice(0, 10);
-    return d.toLocaleDateString('en-GB', { day: '2-digit', month: 'short', year: 'numeric' });
-  } catch {
-    return String(dob);
-  }
-};
+const formatDob = (dob) => formatDdMmYyyy(dob);
 
 const isCustomerEditable = (record) => {
   if (!record) return false;

@@ -21,6 +21,7 @@ import { getCountries } from '../../api/masters/countryApi';
 import { masterService } from '../../../../Core/src/services/masterService';
 import { getCurrentUserId } from '../../utils/authHelper';
 import { usePermissions } from '../../../../Core/src/auth/permissions';
+import AppDatePicker from '../../../../Core/src/components/AppDatePicker/AppDatePicker';
 import {
   DocumentPreviewModal,
   DocumentUploadCard,
@@ -537,7 +538,7 @@ export default function OperationsUserCreate({ initialRoleCode = 'MAKER' } = {})
               </label>
               <label className="form-group">
                 <span className="form-label">Date of Birth <span className="text-danger">*</span></span>
-                <input type="date" className="form-input" value={form.dateOfBirth} onChange={(event) => updateField('dateOfBirth', event.target.value)} disabled={saving} />
+                <AppDatePicker value={form.dateOfBirth} onChange={(next) => updateField('dateOfBirth', next)} disabled={saving} required />
               </label>
               <label className="form-group">
                 <span className="form-label">Gender <span className="text-danger">*</span></span>
@@ -628,7 +629,7 @@ export default function OperationsUserCreate({ initialRoleCode = 'MAKER' } = {})
               </label>
               <label className="form-group">
                 <span className="form-label">Date Joined <span className="text-danger">*</span></span>
-                <input type="date" className="form-input" value={form.dateJoined} onChange={(event) => updateField('dateJoined', event.target.value)} disabled={saving || !isEditMode} />
+                <AppDatePicker value={form.dateJoined} onChange={(next) => updateField('dateJoined', next)} disabled={saving || !isEditMode} readOnly={!isEditMode} required />
               </label>
             </div>
           </section>

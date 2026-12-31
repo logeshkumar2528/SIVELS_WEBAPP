@@ -329,6 +329,37 @@
   box-shadow: 0 0 0 3px rgba(36, 161, 72, 0.15);
 }
 
+.company-config-page .app-date-picker .MuiPickersOutlinedInput-root,
+.company-form-modal .app-date-picker .MuiPickersOutlinedInput-root,
+.company-config-page .app-date-picker .MuiOutlinedInput-root,
+.company-form-modal .app-date-picker .MuiOutlinedInput-root {
+  min-height: 42px;
+  height: 42px;
+  border-radius: var(--border-radius-sm);
+  background: #fbfdff;
+  font-size: var(--font-size-sm);
+}
+
+.company-config-page .app-date-picker .MuiPickersOutlinedInput-notchedOutline,
+.company-form-modal .app-date-picker .MuiPickersOutlinedInput-notchedOutline {
+  border-color: var(--color-border);
+}
+
+.company-config-page .app-date-picker .MuiPickersOutlinedInput-root.Mui-focused .MuiPickersOutlinedInput-notchedOutline,
+.company-form-modal .app-date-picker .MuiPickersOutlinedInput-root.Mui-focused .MuiPickersOutlinedInput-notchedOutline {
+  border-color: var(--color-primary);
+  box-shadow: 0 0 0 3px rgba(36, 161, 72, 0.15);
+}
+
+.company-config-page .app-date-picker .MuiPickersInputBase-sectionsContainer,
+.company-form-modal .app-date-picker .MuiPickersInputBase-sectionsContainer,
+.company-config-page .app-date-picker .MuiPickersSectionList-sectionContent,
+.company-form-modal .app-date-picker .MuiPickersSectionList-sectionContent {
+  height: 40px;
+  font-size: var(--font-size-sm);
+  line-height: 40px;
+}
+
 .company-config-page .text-danger,
 .company-form-modal .text-danger {
   color: var(--color-danger);

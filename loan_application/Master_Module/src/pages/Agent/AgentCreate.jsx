@@ -37,6 +37,8 @@ import './AgentCreate.css';
 import '../UserEdit/user-edit.css';
 import { getCurrentUserId } from '../../utils/authHelper';
 import { StaffRoleSelect, toRoleId } from '../../components/StaffRoleSelect/StaffRoleSelect';
+import AppDatePicker from '../../../../Core/src/components/AppDatePicker/AppDatePicker';
+import { getIstTodayDateString } from '../../utils/dateHelper';
 import { getCountries } from '../../api/masters/countryApi';
 import { getStates } from '../../api/masters/stateApi';
 import { getDistricts } from '../../api/masters/districtApi';
@@ -742,12 +744,10 @@ export default function AgentCreate({ onSuccessRedirect, agentId: agentIdProp } 
                 <label className="agent-field-label">
                   Date of Birth <span className="req-star">*</span>
                 </label>
-                <input
-                  type="date"
-                  className="agent-input"
+                <AppDatePicker
                   value={formData.dateOfBirth}
-                  onChange={(e) => handleInputChange('dateOfBirth', e.target.value)}
-                  max={new Date().toISOString().split('T')[0]}
+                  onChange={(next) => handleInputChange('dateOfBirth', next)}
+                  max={getIstTodayDateString()}
                   required
                 />
               </div>
@@ -953,11 +953,9 @@ export default function AgentCreate({ onSuccessRedirect, agentId: agentIdProp } 
                 <label className="agent-field-label">
                   Date Joined <span className="req-star">*</span>
                 </label>
-                <input
-                  type="date"
-                  className="agent-input"
+                <AppDatePicker
                   value={formData.dateJoined}
-                  onChange={(e) => handleInputChange('dateJoined', e.target.value)}
+                  onChange={(next) => handleInputChange('dateJoined', next)}
                   required
                 />
               </div>

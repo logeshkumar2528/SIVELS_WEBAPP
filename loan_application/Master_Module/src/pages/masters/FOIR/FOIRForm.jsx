@@ -6,6 +6,7 @@ import { MasterStatusCheckbox } from '../../../components/masters/MasterStatusCh
 import { createFOIR, getFOIRById, updateFOIR } from '../../../api/masters/foirApi';
 import { getCurrentUserId } from '../../../utils/authHelper';
 import { getErrorMessage } from '../../../utils/errorHelper';
+import AppDatePicker from '../../../../../Core/src/components/AppDatePicker/AppDatePicker';
 import './FOIR.css';
 
 const getId = (row) => row?.foirId ?? row?.FoirId ?? row?.id;
@@ -118,11 +119,11 @@ export function FOIRForm({ isOpen, onClose, onSuccess, editingRecord, employment
         <div className="foir-date-grid">
           <div className="form-group">
             <label htmlFor="effectiveFrom" className="form-label">Effective From</label>
-            <input id="effectiveFrom" type="date" className="form-input" value={formData.effectiveFrom} onChange={(event) => update('effectiveFrom', event.target.value)} disabled={isSubmitting} />
+            <AppDatePicker id="effectiveFrom" value={formData.effectiveFrom} onChange={(next) => update('effectiveFrom', next)} disabled={isSubmitting} />
           </div>
           <div className="form-group">
             <label htmlFor="effectiveTo" className="form-label">Effective To</label>
-            <input id="effectiveTo" type="date" className="form-input" value={formData.effectiveTo} onChange={(event) => update('effectiveTo', event.target.value)} disabled={isSubmitting} />
+            <AppDatePicker id="effectiveTo" value={formData.effectiveTo} onChange={(next) => update('effectiveTo', next)} disabled={isSubmitting} />
           </div>
         </div>
         <MasterStatusCheckbox isActive={formData.isActive} onChange={(value) => update('isActive', value)} disabled={isSubmitting} />

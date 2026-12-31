@@ -398,6 +398,78 @@
   box-shadow: 0 0 0 3px rgba(220, 38, 38, 0.08) !important;
 }
 
+.aw-input-wrapper:has(.aw-date-picker) .aw-input-icon {
+  z-index: 3;
+}
+
+.aw-input-wrapper:has(.app-date-picker-invalid) .aw-input-icon {
+  color: var(--color-danger, #dc2626);
+}
+
+.aw-input-wrapper .app-date-picker-wrap,
+.aw-input-wrapper .aw-date-picker {
+  width: 100%;
+  min-width: 0;
+  flex: 1 1 auto;
+}
+
+.aw-date-picker {
+  width: 100%;
+  cursor: pointer;
+}
+
+.aw-date-picker .MuiPickersOutlinedInput-root,
+.aw-date-picker .MuiOutlinedInput-root {
+  height: 38px;
+  min-height: 38px;
+  padding: 0 12px 0 36px;
+  border-radius: 8px;
+  background: #ffffff;
+  font-size: 13.5px;
+  color: var(--color-text-primary, #0f172a);
+}
+
+.aw-date-picker .MuiPickersOutlinedInput-notchedOutline,
+.aw-date-picker .MuiOutlinedInput-notchedOutline {
+  border-color: var(--color-input-border, #94a3b8);
+  border-width: 1px;
+}
+
+.aw-date-picker .MuiPickersOutlinedInput-root:hover .MuiPickersOutlinedInput-notchedOutline,
+.aw-date-picker .MuiPickersOutlinedInput-root.Mui-focused .MuiPickersOutlinedInput-notchedOutline,
+.aw-date-picker .MuiOutlinedInput-root:hover .MuiOutlinedInput-notchedOutline,
+.aw-date-picker .MuiOutlinedInput-root.Mui-focused .MuiOutlinedInput-notchedOutline {
+  border-color: var(--color-primary);
+  border-width: 1px;
+  box-shadow: 0 0 0 3px rgba(15, 122, 76, 0.1);
+}
+
+.aw-date-picker .MuiPickersInputBase-sectionsContainer,
+.aw-date-picker .MuiPickersOutlinedInput-sectionsContainer,
+.aw-date-picker .MuiInputBase-input,
+.aw-date-picker .MuiPickersSectionList-root,
+.aw-date-picker .MuiPickersSectionList-section,
+.aw-date-picker .MuiPickersSectionList-sectionContent {
+  height: 38px;
+  box-sizing: border-box;
+  padding: 0;
+  color: var(--color-text-primary, #0f172a);
+  font-size: 13.5px;
+  font-weight: 400;
+  line-height: 38px;
+}
+
+.aw-date-picker.app-date-picker-invalid .MuiPickersOutlinedInput-notchedOutline,
+.aw-date-picker.app-date-picker-invalid .MuiOutlinedInput-notchedOutline {
+  border-color: var(--color-danger, #dc2626);
+  box-shadow: 0 0 0 3px rgba(220, 38, 38, 0.08);
+}
+
+.aw-input-wrapper:focus-within .aw-date-picker .MuiPickersOutlinedInput-notchedOutline,
+.aw-input-wrapper:focus-within .aw-date-picker .MuiOutlinedInput-notchedOutline {
+  border-color: var(--color-primary);
+}
+
 .aw-inline-alert {
   display: flex;
   align-items: flex-start;

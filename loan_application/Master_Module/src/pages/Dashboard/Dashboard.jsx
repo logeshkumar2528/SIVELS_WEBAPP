@@ -24,7 +24,7 @@ import {
   Users,
   X,
 } from 'lucide-react';
-import { formatDateTime, formatDateTimeFriendly } from '../../utils/dateHelper';
+import { formatDateTime, formatDateTimeFriendly, formatDdMmYyyy } from '../../utils/dateHelper';
 import { getAMSById, getAMSDistrictsByAmsId } from '../../api/amsApi';
 import { getAllBackOffice, getBackOfficeById } from '../../api/backOfficeApi';
 import { getRelationshipManager } from '../../api/rmApi';
@@ -174,16 +174,7 @@ export const formatDistrictList = (districts) => {
   return names.length > 0 ? names.join(', ') : 'No districts assigned';
 };
 
-const formatDob = (dob) => {
-  if (!dob) return '—';
-  try {
-    const d = new Date(dob);
-    if (isNaN(d.getTime())) return String(dob).slice(0, 10);
-    return d.toLocaleDateString('en-GB', { day: '2-digit', month: 'short', year: 'numeric' });
-  } catch {
-    return String(dob);
-  }
-};
+const formatDob = (dob) => formatDdMmYyyy(dob);
 
 const normalizeApplicationStatus = (value, statusName = '') => {
   const named = String(statusName || '').trim().toLowerCase();
@@ -1624,7 +1615,7 @@ export function Dashboard() {
                   <dl className="person-detail-grid">
                     <div>
                       <dt>Date Joined</dt>
-                      <dd>{formatDateTimeFriendly(selectedAms.dateJoined) || '—'}</dd>
+                      <dd>{formatDdMmYyyy(selectedAms.dateJoined)}</dd>
                     </div>
                     <div>
                       <dt>Status</dt>

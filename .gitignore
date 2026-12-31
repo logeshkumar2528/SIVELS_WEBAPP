@@ -1,3 +1,4 @@
 node_modules/ 
 loan_application/node_modules/ 
 dist/
+loan_application/temp/

@@ -9,7 +9,7 @@ import { getFOIRs } from '../../../api/masters/foirApi';
 import { getEmploymentTypes } from '../../../api/masters/employmentTypeApi';
 import { FOIRForm } from './FOIRForm';
 import { FOIRDeleteConfirm } from './FOIRDeleteConfirm';
-import { formatDateTime } from '../../../utils/dateHelper';
+import { formatDateTime, formatDdMmYyyy } from '../../../utils/dateHelper';
 import './FOIR.css';
 
 const getId = (row) => row?.foirId ?? row?.FoirId ?? row?.id;
@@ -24,7 +24,7 @@ const unwrap = (response) => Array.isArray(response)
 
 const isActiveValue = (value) => value === true || value === 1 || value === '1';
 
-const formatDate = (value) => value ? formatDateTime(value) : 'N/A';
+const formatDate = (value) => value ? formatDdMmYyyy(value, 'N/A') : 'N/A';
 
 export function FOIR() {
   const [data, setData] = useState([]);

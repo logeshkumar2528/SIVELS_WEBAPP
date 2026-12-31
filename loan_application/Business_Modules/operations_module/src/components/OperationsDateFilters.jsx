@@ -1,4 +1,5 @@
 import { useState } from 'react';
+import AppDatePicker from '../../../../Core/src/components/AppDatePicker/AppDatePicker';
 
 export default function OperationsDateFilters({
   fromDate,
@@ -9,8 +10,7 @@ export default function OperationsDateFilters({
 }) {
   const [rangeError, setRangeError] = useState('');
 
-  const handleFromDateChange = (event) => {
-    const nextValue = event.target.value;
+  const handleFromDateChange = (nextValue) => {
     if (toDate && nextValue && nextValue > toDate) {
       setRangeError('From Date cannot be after To Date.');
       return;
@@ -19,8 +19,7 @@ export default function OperationsDateFilters({
     onFromDateChange(nextValue);
   };
 
-  const handleToDateChange = (event) => {
-    const nextValue = event.target.value;
+  const handleToDateChange = (nextValue) => {
     if (fromDate && nextValue && nextValue < fromDate) {
       setRangeError('To Date cannot be before From Date.');
       return;
@@ -38,22 +37,20 @@ export default function OperationsDateFilters({
     <div className="operations-new-applications-date-filters">
       <label className="operations-new-applications-date-filter">
         <span className="operations-new-applications-filter-label">From Date</span>
-        <input
-          type="date"
+        <AppDatePicker
           value={fromDate}
           max={toDate || undefined}
           onChange={handleFromDateChange}
-          aria-label="Filter from date"
+          ariaLabel="Filter from date"
         />
       </label>
       <label className="operations-new-applications-date-filter">
         <span className="operations-new-applications-filter-label">To Date</span>
-        <input
-          type="date"
+        <AppDatePicker
           value={toDate}
           min={fromDate || undefined}
           onChange={handleToDateChange}
-          aria-label="Filter to date"
+          ariaLabel="Filter to date"
         />
       </label>
       <button

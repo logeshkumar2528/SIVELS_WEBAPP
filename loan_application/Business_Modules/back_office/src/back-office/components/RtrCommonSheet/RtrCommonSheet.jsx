@@ -2,6 +2,7 @@ import React, { useState, useEffect, useMemo, useCallback, useRef } from 'react'
 import iconMap from '../../config/iconMap';
 import backOfficeService from '../../api/backOfficeService';
 import { getBackOfficeAuth } from '../../auth/authStorage';
+import AppDatePicker from '../../../../../../Core/src/components/AppDatePicker/AppDatePicker';
 import './RtrCommonSheet.css';
 
 const PlusIcon = iconMap['Plus'] || iconMap['FilePlus'];
@@ -1040,15 +1041,15 @@ export default function RtrCommonSheet({
                   <th className="bo-rtr-th bo-rtr-th--comment">Comment on RTR</th>
                   <th className="bo-rtr-th bo-rtr-th--date">EMI Due Day</th>
                   {monthlyHeaders.map((month, index) => (
-                    <th className="bo-rtr-th bo-rtr-th--monthly" key={`monthly-head-${index}`}>
+                    <th className={`bo-rtr-th bo-rtr-th--monthly${index === 0 ? ' bo-rtr-th--month-start' : ''}`} key={`monthly-head-${index}`}>
                       {index === 0 ? (
                         <label className="bo-rtr-month-header-control">
-                          <input
-                            type="date"
+                          <AppDatePicker
+                            className="app-date-picker--compact"
                             value={rows[0]?.monthlyLatestMonth || ''}
-                            onChange={(e) => handleLatestMonthChange(e.target.value)}
+                            onChange={handleLatestMonthChange}
                             disabled={readOnly || obligationsSaving}
-                            aria-label="Select latest month"
+                            ariaLabel="Select latest month"
                           />
                           <strong>{formatMonthlyHeader(month, index)}</strong>
                         </label>
@@ -1211,23 +1212,23 @@ export default function RtrCommonSheet({
 
                     {/* 10. Start Date */}
                     <td className="bo-rtr-td bo-rtr-td--date">
-                      <input
-                        type="date"
-                        className="bo-rtr-input bo-rtr-input-date"
+                      <AppDatePicker
+                        className="app-date-picker--compact"
                         value={row.startDate}
-                        onChange={(e) => handleRowChange(row.id, 'startDate', e.target.value)}
+                        onChange={(nextDate) => handleRowChange(row.id, 'startDate', nextDate)}
                         disabled={readOnly || obligationsSaving}
+                        ariaLabel="Start date"
                       />
                     </td>
 
                     {/* 11. End Date */}
                     <td className="bo-rtr-td bo-rtr-td--date">
-                      <input
-                        type="date"
-                        className="bo-rtr-input bo-rtr-input-date"
+                      <AppDatePicker
+                        className="app-date-picker--compact"
                         value={row.endDate}
-                        onChange={(e) => handleRowChange(row.id, 'endDate', e.target.value)}
+                        onChange={(nextDate) => handleRowChange(row.id, 'endDate', nextDate)}
                         disabled={readOnly || obligationsSaving}
+                        ariaLabel="End date"
                       />
                     </td>
 
@@ -1346,7 +1347,7 @@ export default function RtrCommonSheet({
                     </td>
 
                     {monthlyHeaders.map((month, monthIndex) => (
-                      <td className="bo-rtr-td bo-rtr-td--monthly" key={`monthly-value-${row.id}-${monthIndex}`}>
+                      <td className={`bo-rtr-td bo-rtr-td--monthly${monthIndex === 0 ? ' bo-rtr-td--month-start' : ''}`} key={`monthly-value-${row.id}-${monthIndex}`}>
                         <input
                           type="number"
                           min="0"

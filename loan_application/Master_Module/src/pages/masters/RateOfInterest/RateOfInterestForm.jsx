@@ -6,6 +6,7 @@ import { MasterStatusCheckbox } from '../../../components/masters/MasterStatusCh
 import { createRateOfInterest, updateRateOfInterest, getRateOfInterestById } from '../../../api/masters/rateOfInterestApi';
 import { getCurrentUserId } from '../../../utils/authHelper';
 import { getErrorMessage } from '../../../utils/errorHelper';
+import AppDatePicker from '../../../../../Core/src/components/AppDatePicker/AppDatePicker';
 
 const getRateOfInterestId = (record) => record?.rateOfInterestId ?? record?.RateOfInterestId;
 const getLoanProductId = (record) => record?.loanProductId ?? record?.LoanProductId ?? '';
@@ -225,13 +226,11 @@ export function RateOfInterestForm({ isOpen, onClose, onSuccess, editingRecord, 
             <label htmlFor="effectiveFrom" className="form-label">
               Effective From
             </label>
-            <input
-              type="date"
+            <AppDatePicker
               id="effectiveFrom"
               name="effectiveFrom"
-              className="form-input"
               value={formData.effectiveFrom}
-              onChange={handleChange}
+              onChange={(next) => setFormData((prev) => ({ ...prev, effectiveFrom: next }))}
               disabled={isSubmitting || isLoading}
             />
           </div>
@@ -239,13 +238,11 @@ export function RateOfInterestForm({ isOpen, onClose, onSuccess, editingRecord, 
             <label htmlFor="effectiveTo" className="form-label">
               Effective To
             </label>
-            <input
-              type="date"
+            <AppDatePicker
               id="effectiveTo"
               name="effectiveTo"
-              className="form-input"
               value={formData.effectiveTo}
-              onChange={handleChange}
+              onChange={(next) => setFormData((prev) => ({ ...prev, effectiveTo: next }))}
               disabled={isSubmitting || isLoading}
             />
           </div>

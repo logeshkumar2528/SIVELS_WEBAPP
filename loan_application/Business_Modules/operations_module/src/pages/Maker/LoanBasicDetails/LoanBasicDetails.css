@@ -136,6 +136,35 @@
   box-shadow: 0 0 0 3px rgba(93, 157, 112, 0.12);
 }
 
+.operations-loan-field .app-date-picker .MuiPickersOutlinedInput-root,
+.operations-loan-field .app-date-picker .MuiOutlinedInput-root {
+  min-height: 38px;
+  height: 38px;
+  border-radius: 8px;
+  background: #fbfdfb;
+  font-size: 13px;
+  color: #263c2e;
+}
+
+.operations-loan-field .app-date-picker .MuiPickersOutlinedInput-notchedOutline,
+.operations-loan-field .app-date-picker .MuiOutlinedInput-notchedOutline {
+  border-color: #cdded1;
+}
+
+.operations-loan-field .app-date-picker .MuiPickersOutlinedInput-root.Mui-focused .MuiPickersOutlinedInput-notchedOutline {
+  border-color: #5d9d70;
+  box-shadow: 0 0 0 3px rgba(93, 157, 112, 0.12);
+}
+
+.operations-loan-field .app-date-picker .MuiPickersInputBase-sectionsContainer,
+.operations-loan-field .app-date-picker .MuiPickersSectionList-root,
+.operations-loan-field .app-date-picker .MuiPickersSectionList-sectionContent {
+  height: 36px;
+  font-size: 13px;
+  line-height: 36px;
+  color: #263c2e;
+}
+
 .operations-loan-radio-field {
   display: grid;
   grid-template-columns: repeat(2, max-content);

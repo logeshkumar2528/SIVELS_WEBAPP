@@ -25,6 +25,7 @@ import {
 import operationsFurtherDisbursementService from '../../../services/operationsFurtherDisbursementService';
 import { loadFurtherDisbursementEligibility } from '../../../components/FurtherDisbursement/furtherDisbursementEligibility';
 import { getCollection, getRequestParts, hasData, mergeCollections } from '../../../components/FurtherDisbursement/furtherDisbursementData';
+import AppDatePicker from '../../../../../../Core/src/components/AppDatePicker/AppDatePicker';
 import './Covenants.css';
 
 const OTC_STATUS = {
@@ -807,11 +808,11 @@ export function InitialCovenants({ requestMode = false } = {}) {
 
               <label className="operations-covenants-field">
                 <span className="operations-covenants-label">Creation Date <span className="operations-covenants-required">*</span></span>
-                <input
-                  className="operations-covenants-control"
-                  type="date"
+                <AppDatePicker
                   value={form.creationDate}
-                  onChange={(event) => updateFormField('creationDate', event.target.value)}
+                  onChange={(nextDate) => updateFormField('creationDate', nextDate)}
+                  error={Boolean(validationErrors.creationDate)}
+                  required
                 />
                 <FieldError message={validationErrors.creationDate} />
               </label>
@@ -906,11 +907,11 @@ export function InitialCovenants({ requestMode = false } = {}) {
                   </label>
                   <label className="operations-covenants-field">
                     <span className="operations-covenants-label">Expected Date <span className="operations-covenants-required">*</span></span>
-                    <input
-                      className="operations-covenants-control"
-                      type="date"
+                    <AppDatePicker
                       value={form.pddExpectedDate}
-                      onChange={(event) => updateFormField('pddExpectedDate', event.target.value)}
+                      onChange={(nextDate) => updateFormField('pddExpectedDate', nextDate)}
+                      error={Boolean(validationErrors.pddExpectedDate)}
+                      required
                     />
                     <FieldError message={validationErrors.pddExpectedDate} />
                   </label>

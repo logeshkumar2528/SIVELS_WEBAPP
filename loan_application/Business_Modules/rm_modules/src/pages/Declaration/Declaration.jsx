@@ -3,6 +3,7 @@ import { API_BASE_URL } from '../../../../../Core/src/api/apiConfig';
 import { useEffect, useState, useMemo, useCallback } from 'react';
 import { useLocation, useNavigate, useParams, useSearchParams } from 'react-router-dom';
 import { PenTool, Calendar, User, Briefcase, UserCheck, Phone, CheckCircle } from 'lucide-react';
+import AppDatePicker from '../../../../../Core/src/components/AppDatePicker/AppDatePicker';
 import iconMap from '../../config/iconMap';
 import Button from '../../components/Button/Button';
 import Modal from '../../components/Modal/Modal';
@@ -598,12 +599,15 @@ export default function Declaration() {
                   <label className="form-label">Date <span className="rm-required-star">*</span></label>
                   <div className="aw-input-wrapper">
                     <Calendar className="aw-input-icon" size={14} />
-                    <input
-                      type="date"
-                      className={`form-input aw-input aw-input--with-icon ${errors.applicantDate ? 'aw-input--invalid' : ''}`}
+                    <AppDatePicker
+                      className="aw-date-picker"
                       value={form.applicantDate}
-                      onChange={(e) => {
-                        persist({ ...form, applicantDate: e.target.value });
+                      error={Boolean(errors.applicantDate)}
+                      required
+                      openOnClick
+                      hideOpenPickerButton
+                      onChange={(nextDate) => {
+                        persist({ ...form, applicantDate: nextDate });
                         if (errors.applicantDate) {
                           setErrors((prev) => {
                             const next = { ...prev };
@@ -646,12 +650,15 @@ export default function Declaration() {
                     <label className="form-label">Date <span className="rm-required-star">*</span></label>
                     <div className="aw-input-wrapper">
                       <Calendar className="aw-input-icon" size={14} />
-                      <input
-                        type="date"
-                        className={`form-input aw-input aw-input--with-icon ${errors.applicantDate ? 'aw-input--invalid' : ''}`}
+                      <AppDatePicker
+                        className="aw-date-picker"
                         value={form.applicantDate}
-                        onChange={(e) => {
-                          persist({ ...form, applicantDate: e.target.value });
+                        error={Boolean(errors.applicantDate)}
+                        required
+                        openOnClick
+                        hideOpenPickerButton
+                        onChange={(nextDate) => {
+                          persist({ ...form, applicantDate: nextDate });
                           if (errors.applicantDate) {
                             setErrors((prev) => {
                               const next = { ...prev };
@@ -704,13 +711,16 @@ export default function Declaration() {
                       <label className="form-label">Date <span className="rm-required-star">*</span></label>
                       <div className="aw-input-wrapper">
                         <Calendar className="aw-input-icon" size={14} />
-                        <input
-                          type="date"
-                          className={`form-input aw-input aw-input--with-icon ${errors[`coApplicants.${index}.date`] ? 'aw-input--invalid' : ''}`}
+                        <AppDatePicker
+                          className="aw-date-picker"
                           value={coApp.date}
-                          onChange={(e) => {
+                          error={Boolean(errors[`coApplicants.${index}.date`])}
+                          required
+                          openOnClick
+                          hideOpenPickerButton
+                          onChange={(nextDate) => {
                             const updated = [...form.coApplicants];
-                            updated[index] = { ...updated[index], date: e.target.value };
+                            updated[index] = { ...updated[index], date: nextDate };
                             persist({
                               ...form,
                               coApplicants: updated,
@@ -793,12 +803,12 @@ export default function Declaration() {
                 <label className="form-label">Date of Receipt</label>
                 <div className="aw-input-wrapper">
                   <Calendar className="aw-input-icon" size={14} />
-                  <input
-                    type="date"
-                    className="form-input aw-input aw-input--with-icon"
+                  <AppDatePicker
+                    className="aw-date-picker"
                     value={form.ackDate}
                     readOnly
-                    onChange={(e) => persist({ ...form, ackDate: e.target.value })}
+                    hideOpenPickerButton
+                    onChange={(nextDate) => persist({ ...form, ackDate: nextDate })}
                   />
                 </div>
               </div>

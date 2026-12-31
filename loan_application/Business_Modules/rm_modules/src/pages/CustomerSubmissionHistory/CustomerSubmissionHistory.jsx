@@ -17,7 +17,7 @@ import {
 } from 'lucide-react';
 import Pagination from '../../components/Pagination/Pagination';
 import Select from '../../components/Select/Select';
-import DatePicker from '../../components/DatePicker/DatePicker';
+import AppDatePicker from '../../../../../Core/src/components/AppDatePicker/AppDatePicker';
 import ViewCustomerDrawer from './ViewCustomerDrawer';
 import { rmCustomerService } from '../../services/rmCustomerService';
 import { fetchRmSharedJson } from '../../services/rmSharedDataService';
@@ -786,24 +786,26 @@ export default function CustomerSubmissionHistory() {
 
           <div className="rm-csh-date-group">
             <div className="rm-csh-date-box">
-              <DatePicker
+              <AppDatePicker
+                className="rm-csh-date-picker"
                 value={fromDate}
                 max={toDate || undefined}
                 onChange={(date) => {
                   setFromDate(date);
                   setCurrentPage(1);
                 }}
-                placeholder="From Date"
+                ariaLabel="From Date"
               />
             </div>
             <div className="rm-csh-date-box">
-              <DatePicker
+              <AppDatePicker
+                className="rm-csh-date-picker"
                 value={toDate}
                 onChange={(date) => {
                   setToDate(date);
                   setCurrentPage(1);
                 }}
-                placeholder="To Date"
+                ariaLabel="To Date"
               />
             </div>
           </div>

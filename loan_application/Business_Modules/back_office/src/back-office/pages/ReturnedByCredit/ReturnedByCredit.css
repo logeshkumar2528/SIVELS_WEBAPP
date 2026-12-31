@@ -4,6 +4,16 @@
  * Additions on top of SubmitToCredit.css for the Returned by Credit Manager queue.
  */
 
+/* Returned From is longer than From Date. The shared 220px cap pushes the
+   calendar icon onto the field border, so this box sizes to its label and picker. */
+.sivels-listing-page .bo-listing-toolbar .stc-unified-date-box.rbc-returned-from-date {
+  flex: 0 0 auto;
+  width: max-content;
+  min-width: max-content;
+  max-width: none;
+  padding-right: 8px;
+}
+
 .rbc-remarks-cell {
   min-width: 220px;
   max-width: 340px;

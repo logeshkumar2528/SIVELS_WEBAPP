@@ -32,6 +32,7 @@ import { MasterStatusBadge } from '../../components/masters/MasterStatusBadge/Ma
 import { usePermissions } from '../../../../Core/src/auth/permissions';
 import { MasterPagination } from '../../components/masters/MasterPagination/MasterPagination';
 import AuthImage from '../../../../Core/src/auth/AuthImage';
+import { formatDdMmYyyy } from '../../utils/dateHelper';
 import '../../components/masters/MasterTable/MasterTable.css';
 import '../PeopleDirectory/PeopleDirectory.css';
 import '../Dashboard/Dashboard.css';
@@ -136,14 +137,7 @@ const errorMessage = (error, fallback) => {
 
 const documentName = (key) => key === 'profileImage' ? 'Profile Image' : key === 'aadhaar' ? 'Aadhaar' : 'PAN';
 
-const formatDate = (value) => {
-  if (!value || value === '—') return '—';
-  const dateText = String(value).slice(0, 10);
-  const date = new Date(`${dateText}T00:00:00`);
-  return Number.isNaN(date.getTime())
-    ? String(value)
-    : date.toLocaleDateString('en-GB', { day: '2-digit', month: 'short', year: 'numeric' });
-};
+const formatDate = (value) => formatDdMmYyyy(value);
 
 const initials = (name = '') => String(name)
   .split(/\s+/)

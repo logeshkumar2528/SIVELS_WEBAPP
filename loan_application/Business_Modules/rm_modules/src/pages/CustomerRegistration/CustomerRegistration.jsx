@@ -9,7 +9,7 @@ import InfoBar from '../../components/InfoBar/InfoBar';
 import WizardProgress from '../../components/WizardProgress/WizardProgress';
 import Button from '../../components/Button/Button';
 import Select from '../../components/Select/Select';
-import DatePicker from '../../components/DatePicker/DatePicker';
+import AppDatePicker from '../../../../../Core/src/components/AppDatePicker/AppDatePicker';
 import { ROUTES } from '../../config/routeConfig';
 import { useApplicationDraftStore, useApplicationEditState } from '../../state/ApplicationDraftContext';
 import { useApplicationWizard } from '../../state/ApplicationWizardContext';
@@ -486,13 +486,16 @@ function PersonCard({
               Date of Birth <span className="rm-required-star">*</span>
             </label>
             <div className="cr-input-wrapper">
-              <DatePicker
+              <Calendar className="cr-input-icon" size={14} />
+              <AppDatePicker
+                className="cr-date-picker"
                 error={!!errors.dateOfBirth}
                 value={person.dateOfBirth}
                 max={toIstDateInput()}
                 onChange={(val) => handleChange('dateOfBirth', val)}
-                calendarDate
-                placeholder="DD/MM/YYYY"
+                required
+                openOnClick
+                hideOpenPickerButton
               />
             </div>
             {errors.dateOfBirth && <span className="cr-field-error">{errors.dateOfBirth}</span>}

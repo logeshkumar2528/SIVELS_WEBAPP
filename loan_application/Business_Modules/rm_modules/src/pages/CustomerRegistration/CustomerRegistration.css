@@ -362,6 +362,70 @@
   box-shadow: 0 0 0 3px rgba(220, 38, 38, 0.08) !important;
 }
 
+.cr-input-wrapper:has(.cr-date-picker) .cr-input-icon {
+  z-index: 3;
+}
+
+.cr-date-picker {
+  width: 100%;
+  cursor: pointer;
+}
+
+.cr-date-picker .MuiPickersSectionList-root,
+.cr-date-picker .MuiPickersSectionList-section,
+.cr-date-picker .MuiPickersSectionList-sectionContent {
+  font-size: 13.5px;
+  font-weight: 400;
+  line-height: 38px;
+}
+
+.cr-date-picker .MuiPickersOutlinedInput-root,
+.cr-date-picker .MuiOutlinedInput-root {
+  height: 38px;
+  min-height: 38px;
+  padding: 0 12px 0 36px;
+  border-radius: 8px;
+  background: #ffffff;
+  font-size: 13.5px;
+  color: var(--color-text-primary, #0f172a);
+}
+
+.cr-date-picker .MuiPickersOutlinedInput-notchedOutline,
+.cr-date-picker .MuiOutlinedInput-notchedOutline {
+  border-color: var(--color-input-border, #cbd5e1);
+  border-width: 1px;
+}
+
+.cr-date-picker .MuiPickersOutlinedInput-root:hover .MuiPickersOutlinedInput-notchedOutline,
+.cr-date-picker .MuiPickersOutlinedInput-root.Mui-focused .MuiPickersOutlinedInput-notchedOutline,
+.cr-date-picker .MuiOutlinedInput-root:hover .MuiOutlinedInput-notchedOutline,
+.cr-date-picker .MuiOutlinedInput-root.Mui-focused .MuiOutlinedInput-notchedOutline {
+  border-color: var(--color-primary);
+  border-width: 1px;
+  box-shadow: 0 0 0 3px rgba(15, 122, 76, 0.1);
+}
+
+.cr-date-picker .MuiPickersInputBase-sectionsContainer,
+.cr-date-picker .MuiPickersOutlinedInput-sectionsContainer,
+.cr-date-picker .MuiInputBase-input {
+  height: 38px;
+  box-sizing: border-box;
+  padding: 0;
+  color: var(--color-text-primary, #0f172a);
+  font-size: 13.5px;
+}
+
+.cr-date-picker.app-date-picker-invalid .MuiPickersOutlinedInput-notchedOutline,
+.cr-date-picker.app-date-picker-invalid .MuiOutlinedInput-notchedOutline {
+  border-color: var(--color-danger, #dc2626);
+  box-shadow: 0 0 0 3px rgba(220, 38, 38, 0.08);
+}
+
+.cr-input-wrapper:focus-within .cr-date-picker .MuiPickersOutlinedInput-notchedOutline,
+.cr-input-wrapper:focus-within .cr-date-picker .MuiOutlinedInput-notchedOutline {
+  border-color: var(--color-primary);
+}
+
 .cr-field-error {
   font-size: 10.5px;
   color: var(--color-danger, #dc2626);

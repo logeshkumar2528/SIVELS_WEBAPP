@@ -3,6 +3,7 @@ import { useEffect, useMemo, useRef, useState } from 'react';
 import jsPDF from 'jspdf';
 import { Download, X } from 'lucide-react';
 import approvalDocumentService from '../../../../../../Core/src/features/approval-documents/services/approvalDocumentService';
+import { formatDdMmYyyy } from '../../../../../../Core/src/utils/dateHelper';
 import { BRAND_NAME, LogoImage } from '../../../../../back_office/src/back-office/components/CamReport/camShared';
 import {
   OPERATIONS_DOCUMENT_TYPES,
@@ -38,17 +39,7 @@ const TABLE = Object.freeze({
 });
 
 function formatDisplayDate(value) {
-  if (!value) return '—';
-  const raw = String(value).trim();
-  const match = raw.match(/^(\d{4})-(\d{2})-(\d{2})/);
-  if (match) return `${match[3]}-${match[2]}-${match[1]}`;
-  const parsed = new Date(value);
-  if (Number.isNaN(parsed.getTime())) return raw;
-  return [
-    String(parsed.getDate()).padStart(2, '0'),
-    String(parsed.getMonth() + 1).padStart(2, '0'),
-    parsed.getFullYear(),
-  ].join('-');
+  return formatDdMmYyyy(value);
 }
 
 function readDocumentId(document) {

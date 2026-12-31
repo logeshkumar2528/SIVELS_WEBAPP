@@ -181,10 +181,32 @@
 .operations-new-applications-date-filter {
   display: grid;
   gap: 3px;
-  flex: 0 0 132px;
-  width: 132px;
+  flex: 0 0 168px;
+  width: 168px;
   min-width: 0;
   color: var(--color-text-secondary);
+}
+
+.operations-new-applications-date-filter .app-date-picker .MuiPickersOutlinedInput-root,
+.operations-new-applications-date-filter .app-date-picker .MuiOutlinedInput-root {
+  min-height: 42px;
+  height: 42px;
+  border-radius: var(--radius-sm);
+  background: var(--color-surface);
+  font-size: 0.78rem;
+}
+
+.operations-new-applications-date-filter .app-date-picker .MuiPickersOutlinedInput-notchedOutline,
+.operations-new-applications-date-filter .app-date-picker .MuiOutlinedInput-notchedOutline {
+  border-color: var(--color-border);
+}
+
+.operations-new-applications-date-filter .app-date-picker .MuiPickersInputBase-sectionsContainer,
+.operations-new-applications-date-filter .app-date-picker .MuiPickersSectionList-root,
+.operations-new-applications-date-filter .app-date-picker .MuiPickersSectionList-sectionContent {
+  height: 40px;
+  font-size: 0.78rem;
+  line-height: 40px;
 }
 
 .operations-new-applications-date-filter input {
@@ -199,6 +221,14 @@
   font: inherit;
   font-size: 0.78rem;
   font-weight: 400;
+}
+
+.operations-new-applications-date-filter .app-date-picker input {
+  height: auto;
+  padding: 10px 12px;
+  border: 0;
+  background: transparent;
+  box-shadow: none;
 }
 
 .operations-new-applications-date-filter-error {
