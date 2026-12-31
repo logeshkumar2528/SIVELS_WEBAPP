@@ -1,7 +1,7 @@
 import { useEffect, useState } from 'react';
 import toast from 'react-hot-toast';
 import { Activity, ShieldAlert, ShieldCheck } from 'lucide-react';
-import { MasterModal } from '../../../components/masters/MasterModal/MasterModal';
+import { MasterModal, useMasterUpdateConfirmation } from '../../../components/masters/MasterModal/MasterModal';
 import { MasterStatusCheckbox } from '../../../components/masters/MasterStatusCheckbox/MasterStatusCheckbox';
 import { getLoanProducts } from '../../../api/masters/loanProductApi';
 import { deviationMasterApi } from '../../../api/masters/deviationMasterApi';
@@ -30,6 +30,7 @@ export function DeviationMasterForm({ isOpen, onClose, onSuccess, editingRecord,
   const [submitting, setSubmitting] = useState(false);
   const [error, setError] = useState('');
   const isEdit = Boolean(editingRecord);
+  const { requestUpdate, updateConfirmation } = useMasterUpdateConfirmation();
   const labels = type === 'general'
     ? { title: 'Deviation', icon: <ShieldCheck size={24} /> }
     : type === 'cir' ? { title: 'CIR Deviation', icon: <Activity size={24} /> }
@@ -76,7 +77,13 @@ export function DeviationMasterForm({ isOpen, onClose, onSuccess, editingRecord,
     const userId = getCurrentUserId();
     const payload = { ...form, ...(type === 'general' ? { loanProductId: Number(form.loanProductId) } : {}), isActive: form.isActive === true };
     try {
-      if (isEdit) await deviationMasterApi[type].update(getId(editingRecord, type), { ...payload, modifiedBy: userId });
+if (isEdit) {
+const updateOutcome = await requestUpdate(
+          () => deviationMasterApi[type].update(getId(editingRecord, type), { ...payload, modifiedBy: userId }),
+          labels.title
+        );
+        if (!updateOutcome.confirmed) return;
+      }
       else await deviationMasterApi[type].create({ ...payload, createdBy: userId });
       toast.success(`${labels.title} ${isEdit ? 'updated' : 'created'} successfully`);
       onSuccess();
@@ -101,6 +108,7 @@ export function DeviationMasterForm({ isOpen, onClose, onSuccess, editingRecord,
       <Field label="Approving Authority" value={form.approvingAuthority} onChange={(v) => update('approvingAuthority', v)} />
       <MasterStatusCheckbox isActive={form.isActive} onChange={(value) => update('isActive', value)} disabled={submitting} />
       <div className="form-actions"><button type="button" className="masters-btn-secondary" onClick={onClose} disabled={submitting}>Cancel</button><button type="submit" className="masters-btn-primary" disabled={submitting}>{submitting ? 'Saving...' : isEdit ? 'Update' : 'Create'}</button></div>
+    {updateConfirmation}
     </form>
   </MasterModal>;
 }

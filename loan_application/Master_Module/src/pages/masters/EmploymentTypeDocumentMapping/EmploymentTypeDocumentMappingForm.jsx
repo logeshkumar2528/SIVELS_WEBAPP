@@ -1,6 +1,6 @@
 import { useState, useEffect } from 'react';
 import toast from 'react-hot-toast';
-import { MasterModal } from '../../../components/masters/MasterModal/MasterModal';
+import { MasterModal, useMasterUpdateConfirmation } from '../../../components/masters/MasterModal/MasterModal';
 import { updateMapping, createMapping } from '../../../api/masters/employmentTypeDocumentMappingApi';
 import { getCurrentUserId } from '../../../utils/authHelper';
 import { getErrorMessage } from '../../../utils/errorHelper';
@@ -27,6 +27,7 @@ export function EmploymentTypeDocumentMappingForm({
   const [error, setError] = useState(null);
 
   const isEdit = Boolean(initialData);
+  const { requestUpdate, updateConfirmation } = useMasterUpdateConfirmation();
   const hasSavedCategory = isEdit && hasValue(initialData.customerDocumentTypeId);
   const activeCategories = customerDocumentTypes.filter((c) => c.isActive);
 
@@ -85,7 +86,11 @@ export function EmploymentTypeDocumentMappingForm({
           modifiedBy: getCurrentUserId()
         };
         
-        await updateMapping(initialData.employmentTypeDocumentMappingId, payload);
+        const updateOutcome = await requestUpdate(
+          () => updateMapping(initialData.employmentTypeDocumentMappingId, payload),
+          "Employment Type Document Mapping"
+        );
+        if (!updateOutcome.confirmed) return;
         toast.success('Mapping updated successfully');
       } else {
         const payload = {
@@ -216,6 +221,7 @@ export function EmploymentTypeDocumentMappingForm({
             {isSubmitting ? (isEdit ? 'Updating...' : 'Saving...') : (isEdit ? 'Update' : 'Save')}
           </button>
         </div>
+      {updateConfirmation}
       </form>
     </MasterModal>
   );

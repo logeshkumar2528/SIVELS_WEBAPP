@@ -1,7 +1,7 @@
 import { useEffect, useState } from 'react';
 import toast from 'react-hot-toast';
 import { Activity } from 'lucide-react';
-import { MasterModal } from '../../../components/masters/MasterModal/MasterModal';
+import { MasterModal, useMasterUpdateConfirmation } from '../../../components/masters/MasterModal/MasterModal';
 import { MasterStatusCheckbox } from '../../../components/masters/MasterStatusCheckbox/MasterStatusCheckbox';
 import {
   createHealthCheckType,
@@ -33,6 +33,7 @@ export function HealthCheckTypeForm({
   const [isLoading, setIsLoading] = useState(false);
   const [error, setError] = useState('');
   const isEdit = Boolean(editingRecord);
+  const { requestUpdate, updateConfirmation } = useMasterUpdateConfirmation();
 
   useEffect(() => {
     if (!isOpen) return undefined;
@@ -108,7 +109,11 @@ export function HealthCheckTypeForm({
           createdBy: editingRecord?.createdBy || currentUserId,
           modifiedBy: currentUserId,
         };
-        await updateHealthCheckType(recordId, payload);
+        const updateOutcome = await requestUpdate(
+          () => updateHealthCheckType(recordId, payload),
+          "Health Check Type"
+        );
+        if (!updateOutcome.confirmed) return;
         toast.success('Health Check Type updated successfully');
       } else {
         const payload = {
@@ -201,6 +206,7 @@ export function HealthCheckTypeForm({
               : 'Add Health Check Type'}
           </button>
         </div>
+      {updateConfirmation}
       </form>
     </MasterModal>
   );

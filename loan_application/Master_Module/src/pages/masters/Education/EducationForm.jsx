@@ -1,6 +1,6 @@
 import { useState, useEffect } from 'react';
 import toast from 'react-hot-toast';
-import { MasterModal } from '../../../components/masters/MasterModal/MasterModal';
+import { MasterModal, useMasterUpdateConfirmation } from '../../../components/masters/MasterModal/MasterModal';
 import { createEducation, updateEducation, getEducationById } from '../../../api/masters/educationApi';
 import { getCurrentUserId } from '../../../utils/authHelper';
 import { getErrorMessage } from '../../../utils/errorHelper';
@@ -18,6 +18,7 @@ export function EducationForm({ isOpen, onClose, onSuccess, initialData }) {
   const [error, setError] = useState(null);
 
   const isEdit = Boolean(initialData);
+  const { requestUpdate, updateConfirmation } = useMasterUpdateConfirmation();
 
   useEffect(() => {
     if (!isOpen) return;
@@ -99,7 +100,11 @@ export function EducationForm({ isOpen, onClose, onSuccess, initialData }) {
           modifiedBy: getCurrentUserId(),
           isActive,
         };
-        await updateEducation(initialData.educationId, payload);
+        const updateOutcome = await requestUpdate(
+          () => updateEducation(initialData.educationId, payload),
+          "Education"
+        );
+        if (!updateOutcome.confirmed) return;
         toast.success('Updated successfully');
       } else {
         const payload = {
@@ -228,6 +233,7 @@ export function EducationForm({ isOpen, onClose, onSuccess, initialData }) {
             {isSubmitting ? (isEdit ? 'Updating...' : 'Saving...') : (isEdit ? 'Update' : 'Save')}
           </button>
         </div>
+      {updateConfirmation}
       </form>
     </MasterModal>
   );

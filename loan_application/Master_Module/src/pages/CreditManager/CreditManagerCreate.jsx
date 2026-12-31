@@ -2,6 +2,7 @@ import { useEffect, useMemo, useRef, useState } from 'react';
 import { useNavigate, useParams } from 'react-router-dom';
 import { Landmark, LoaderCircle, MapPin, Save, UserRound } from 'lucide-react';
 import toast from 'react-hot-toast';
+import { useMasterUpdateConfirmation } from '../../components/masters/MasterModal/MasterModal';
 import {
   createCreditManager,
   extractCreditManagerId,
@@ -54,6 +55,7 @@ const isValidMobile = (value) => /^[6-9]\d{9}$/.test(String(value || '').trim())
 const isValidPincode = (value) => /^\d{6}$/.test(String(value || '').trim());
 
 export default function CreditManagerCreate({ onSuccessRedirect = '/credit-managers' } = {}) {
+  const { requestUpdate, updateConfirmation } = useMasterUpdateConfirmation();
   const navigate = useNavigate();
   const { cmId: cmIdParam } = useParams();
   const editCmId = cmIdParam || null;
@@ -460,7 +462,8 @@ export default function CreditManagerCreate({ onSuccessRedirect = '/credit-manag
           modifiedBy: currentAdminId,
         };
 
-        await updateCreditManager(editCmId, updatePayload);
+        const updateOutcome = await requestUpdate(() => updateCreditManager(editCmId, updatePayload), 'Credit Manager');
+        if (!updateOutcome.confirmed) return;
       } else {
         const createPayload = {
           fullName: form.fullName.trim(),
@@ -967,6 +970,7 @@ export default function CreditManagerCreate({ onSuccessRedirect = '/credit-manag
               )}
             </button>
           </div>
+        {updateConfirmation}
         </form>
       )}
 

@@ -1,5 +1,5 @@
 import { useState, useEffect } from 'react';
-import { MasterModal } from '../../../components/masters/MasterModal/MasterModal';
+import { MasterModal, useMasterUpdateConfirmation } from '../../../components/masters/MasterModal/MasterModal';
 import {
   createVerificationSection,
   updateVerificationSection,
@@ -21,6 +21,7 @@ export function VerificationSectionForm({
   loanTypes = [],
 }) {
   const isEdit = Boolean(initialData?.verificationSectionId);
+  const { requestUpdate, updateConfirmation } = useMasterUpdateConfirmation();
 
   const [verificationSectionId, setVerificationSectionId] = useState('');
   const [sectionCode, setSectionCode] = useState('');
@@ -127,7 +128,11 @@ export function VerificationSectionForm({
       };
 
       if (isEdit) {
-        await updateVerificationSection(parsedId, payload);
+        const updateOutcome = await requestUpdate(
+          () => updateVerificationSection(parsedId, payload),
+          "Verification Section"
+        );
+        if (!updateOutcome.confirmed) return;
       } else {
         await createVerificationSection(payload);
       }
@@ -340,6 +345,7 @@ export function VerificationSectionForm({
               {isSubmitting ? 'Saving...' : isEdit ? 'Update' : 'Create'}
             </button>
           </div>
+        {updateConfirmation}
         </form>
       )}
     </MasterModal>

@@ -1,6 +1,6 @@
 import { useState, useEffect } from 'react';
 import toast from 'react-hot-toast';
-import { MasterModal } from '../../../components/masters/MasterModal/MasterModal';
+import { MasterModal, useMasterUpdateConfirmation } from '../../../components/masters/MasterModal/MasterModal';
 import { createFrequency, updateFrequency, getFrequencyById } from '../../../api/masters/frequencyApi';
 import { getCurrentUserId } from '../../../utils/authHelper';
 import { getErrorMessage } from '../../../utils/errorHelper';
@@ -17,6 +17,7 @@ export function FrequencyForm({ isOpen, onClose, onSuccess, initialData }) {
   const [isLoading, setIsLoading] = useState(false);
   const [error, setError] = useState(null);
   const isEdit = Boolean(initialData);
+  const { requestUpdate, updateConfirmation } = useMasterUpdateConfirmation();
 
   useEffect(() => {
     if (!isOpen) return undefined;
@@ -74,13 +75,17 @@ export function FrequencyForm({ isOpen, onClose, onSuccess, initialData }) {
     try {
       if (isEdit) {
         const id = getId(initialData);
-        await updateFrequency(id, {
+        const updateOutcome = await requestUpdate(
+          () => updateFrequency(id, {
           frequencyId: Number(id),
           frequencyName: trimmedName,
           frequencyCode: trimmedCode,
           modifiedBy: getCurrentUserId(),
           isActive,
-        });
+        }),
+          "Frequency"
+        );
+        if (!updateOutcome.confirmed) return;
         toast.success('Updated successfully');
       } else {
         await createFrequency({
@@ -162,6 +167,7 @@ export function FrequencyForm({ isOpen, onClose, onSuccess, initialData }) {
             {isSubmitting ? (isEdit ? 'Updating...' : 'Saving...') : isEdit ? 'Update' : 'Save'}
           </button>
         </div>
+      {updateConfirmation}
       </form>
     </MasterModal>
   );

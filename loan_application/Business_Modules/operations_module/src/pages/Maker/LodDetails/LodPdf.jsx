@@ -451,8 +451,8 @@ export function LodPdf({
         {(documentStale || documentFreshnessUnknown) && (
           <div className="operations-lod-toast is-error" role="status">
             {documentStale
-              ? 'Saved LOD PDF may not include the latest document table changes. Use Replace LOD after saving the latest records.'
-              : 'Saved LOD PDF freshness could not be verified after reload. Review the records and replace it before sharing.'}
+              ? 'Saved LOD PDF may not include the latest document table changes. Use Change LOD after saving the latest records.'
+              : 'Saved LOD PDF freshness could not be verified after reload. Review the records and change it before sharing.'}
           </div>
         )}
         {statusError && <div className="operations-lod-toast is-error" role="alert">{statusError}</div>}

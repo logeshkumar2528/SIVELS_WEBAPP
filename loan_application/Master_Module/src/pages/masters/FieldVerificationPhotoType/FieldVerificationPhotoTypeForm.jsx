@@ -1,7 +1,7 @@
 import { useEffect, useState } from 'react';
 import toast from 'react-hot-toast';
 import { Camera, Save } from 'lucide-react';
-import { MasterModal } from '../../../components/masters/MasterModal/MasterModal';
+import { MasterModal, useMasterUpdateConfirmation } from '../../../components/masters/MasterModal/MasterModal';
 import { MasterStatusCheckbox } from '../../../components/masters/MasterStatusCheckbox/MasterStatusCheckbox';
 import {
   createFieldVerificationPhotoType,
@@ -25,6 +25,7 @@ export function FieldVerificationPhotoTypeForm({ isOpen, onClose, onSuccess, ini
   const [error, setError] = useState('');
 
   const isEdit = Boolean(initialData);
+  const { requestUpdate, updateConfirmation } = useMasterUpdateConfirmation();
 
   useEffect(() => {
     if (!isOpen) return undefined;
@@ -87,14 +88,18 @@ export function FieldVerificationPhotoTypeForm({ isOpen, onClose, onSuccess, ini
     try {
       const userId = getCurrentUserId();
       if (isEdit) {
-        await updateFieldVerificationPhotoType(initialData.fieldVerificationPhotoTypeId, {
+        const updateOutcome = await requestUpdate(
+          () => updateFieldVerificationPhotoType(initialData.fieldVerificationPhotoTypeId, {
           fieldVerificationPhotoTypeId: initialData.fieldVerificationPhotoTypeId,
           fieldVerificationTypeId: typeId,
           photoTypeCode: code,
           photoTypeName: name,
           isActive,
           modifiedBy: userId,
-        });
+        }),
+          "Field Verification Photo Type"
+        );
+        if (!updateOutcome.confirmed) return;
         toast.success('FI photo type updated successfully.');
       } else {
         await createFieldVerificationPhotoType({
@@ -216,6 +221,7 @@ export function FieldVerificationPhotoTypeForm({ isOpen, onClose, onSuccess, ini
               <span>{isSubmitting ? 'Saving...' : isEdit ? 'Update' : 'Create'}</span>
             </button>
           </div>
+        {updateConfirmation}
         </form>
     </MasterModal>
   );

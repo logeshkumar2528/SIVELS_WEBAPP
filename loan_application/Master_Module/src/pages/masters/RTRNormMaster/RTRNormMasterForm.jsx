@@ -1,7 +1,7 @@
 import { useEffect, useState } from 'react';
 import toast from 'react-hot-toast';
 import { FileSpreadsheet } from 'lucide-react';
-import { MasterModal } from '../../../components/masters/MasterModal/MasterModal';
+import { MasterModal, useMasterUpdateConfirmation } from '../../../components/masters/MasterModal/MasterModal';
 import { MasterStatusCheckbox } from '../../../components/masters/MasterStatusCheckbox/MasterStatusCheckbox';
 import {
   createRTRNormMaster,
@@ -70,6 +70,7 @@ export function RTRNormMasterForm({
   const [isLoading, setIsLoading] = useState(false);
   const [error, setError] = useState('');
   const isEdit = Boolean(editingRecord);
+  const { requestUpdate, updateConfirmation } = useMasterUpdateConfirmation();
 
   useEffect(() => {
     if (!isOpen) return undefined;
@@ -202,7 +203,11 @@ export function RTRNormMasterForm({
 
     try {
       if (isEdit) {
-        await updateRTRNormMaster(recordId, payload);
+        const updateOutcome = await requestUpdate(
+          () => updateRTRNormMaster(recordId, payload),
+          "RTRNorm"
+        );
+        if (!updateOutcome.confirmed) return;
         toast.success('RTR Norm Master updated successfully');
       } else {
         await createRTRNormMaster(payload);
@@ -391,6 +396,7 @@ export function RTRNormMasterForm({
               : 'Add RTR Norm'}
           </button>
         </div>
+      {updateConfirmation}
       </form>
     </MasterModal>
   );

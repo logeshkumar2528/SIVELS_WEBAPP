@@ -1,6 +1,6 @@
 import { useState, useEffect } from 'react';
 import toast from 'react-hot-toast';
-import { MasterModal } from '../../../components/masters/MasterModal/MasterModal';
+import { MasterModal, useMasterUpdateConfirmation } from '../../../components/masters/MasterModal/MasterModal';
 import { createCountry, updateCountry, getCountryById } from '../../../api/masters/countryApi';
 import { getCurrentUserId } from '../../../utils/authHelper';
 import { getErrorMessage } from '../../../utils/errorHelper';
@@ -21,6 +21,7 @@ export function CountryForm({ isOpen, onClose, onSuccess, initialData }) {
   const [error, setError] = useState(null);
 
   const isEdit = Boolean(initialData);
+  const { requestUpdate, updateConfirmation } = useMasterUpdateConfirmation();
 
   useEffect(() => {
     if (!isOpen) return;
@@ -110,7 +111,11 @@ export function CountryForm({ isOpen, onClose, onSuccess, initialData }) {
       if (isEdit) {
         payload.countryId = initialData.countryId;
         payload.modifiedBy = getCurrentUserId();
-        await updateCountry(initialData.countryId, payload);
+        const updateOutcome = await requestUpdate(
+          () => updateCountry(initialData.countryId, payload),
+          "Country"
+        );
+        if (!updateOutcome.confirmed) return;
         toast.success('Updated successfully');
       } else {
         payload.createdBy = getCurrentUserId();
@@ -284,6 +289,7 @@ export function CountryForm({ isOpen, onClose, onSuccess, initialData }) {
             {isSubmitting ? (isEdit ? 'Updating...' : 'Saving...') : (isEdit ? 'Update' : 'Save')}
           </button>
         </div>
+      {updateConfirmation}
       </form>
     </MasterModal>
   );

@@ -1,6 +1,6 @@
 import { useState, useEffect } from 'react';
 import toast from 'react-hot-toast';
-import { MasterModal } from '../../../components/masters/MasterModal/MasterModal';
+import { MasterModal, useMasterUpdateConfirmation } from '../../../components/masters/MasterModal/MasterModal';
 import {
   createOperationsInterestRate,
   updateOperationsInterestRate,
@@ -19,6 +19,7 @@ export function OperationsInterestRateForm({ isOpen, onClose, onSuccess, initial
   const [isLoading, setIsLoading] = useState(false);
   const [error, setError] = useState(null);
   const isEdit = Boolean(initialData);
+  const { requestUpdate, updateConfirmation } = useMasterUpdateConfirmation();
 
   useEffect(() => {
     if (!isOpen) return;
@@ -76,13 +77,17 @@ export function OperationsInterestRateForm({ isOpen, onClose, onSuccess, initial
     setIsSubmitting(true);
     try {
       if (isEdit) {
-        await updateOperationsInterestRate(initialData.operationsInterestRateId, {
+        const updateOutcome = await requestUpdate(
+          () => updateOperationsInterestRate(initialData.operationsInterestRateId, {
           operationsInterestRateId: initialData.operationsInterestRateId,
           interestRateName: trimmedName,
           interestRateCode: trimmedCode,
           modifiedBy: getCurrentUserId(),
           isActive,
-        });
+        }),
+          "Operations Interest Rate"
+        );
+        if (!updateOutcome.confirmed) return;
         toast.success('Updated successfully');
       } else {
         await createOperationsInterestRate({
@@ -169,6 +174,7 @@ export function OperationsInterestRateForm({ isOpen, onClose, onSuccess, initial
             {isSubmitting ? (isEdit ? 'Updating...' : 'Saving...') : (isEdit ? 'Update' : 'Save')}
           </button>
         </div>
+      {updateConfirmation}
       </form>
     </MasterModal>
   );

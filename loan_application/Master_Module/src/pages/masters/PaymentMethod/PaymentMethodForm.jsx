@@ -1,6 +1,6 @@
 import { useState, useEffect } from 'react';
 import toast from 'react-hot-toast';
-import { MasterModal } from '../../../components/masters/MasterModal/MasterModal';
+import { MasterModal, useMasterUpdateConfirmation } from '../../../components/masters/MasterModal/MasterModal';
 import {
   createPaymentMethod,
   updatePaymentMethod,
@@ -23,6 +23,7 @@ export function PaymentMethodForm({ isOpen, onClose, onSuccess, initialData }) {
   const [error, setError] = useState(null);
 
   const isEdit = Boolean(initialData);
+  const { requestUpdate, updateConfirmation } = useMasterUpdateConfirmation();
 
   useEffect(() => {
     if (!isOpen) return undefined;
@@ -86,14 +87,18 @@ export function PaymentMethodForm({ isOpen, onClose, onSuccess, initialData }) {
     try {
       if (isEdit) {
         const id = getId(initialData);
-        await updatePaymentMethod(id, {
+        const updateOutcome = await requestUpdate(
+          () => updatePaymentMethod(id, {
           paymentMethodId: Number(id),
           paymentMethodName: trimmedName,
           paymentMethodCode: trimmedCode,
           description: trimmedDescription || null,
           modifiedBy: getCurrentUserId(),
           isActive,
-        });
+        }),
+          "Payment Method"
+        );
+        if (!updateOutcome.confirmed) return;
         toast.success('Updated successfully');
       } else {
         await createPaymentMethod({
@@ -196,6 +201,7 @@ export function PaymentMethodForm({ isOpen, onClose, onSuccess, initialData }) {
             {isSubmitting ? (isEdit ? 'Updating...' : 'Saving...') : isEdit ? 'Update' : 'Save'}
           </button>
         </div>
+      {updateConfirmation}
       </form>
     </MasterModal>
   );

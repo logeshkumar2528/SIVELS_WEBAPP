@@ -1,7 +1,7 @@
 import { useState, useEffect } from 'react';
 import toast from 'react-hot-toast';
 import { UserCheck, Save } from 'lucide-react';
-import { MasterModal } from '../../../components/masters/MasterModal/MasterModal';
+import { MasterModal, useMasterUpdateConfirmation } from '../../../components/masters/MasterModal/MasterModal';
 import { createPDVerificationType, updatePDVerificationType, getPDVerificationTypeById } from '../../../api/masters/pdVerificationTypeApi';
 import { getCurrentUserId } from '../../../utils/authHelper';
 import { getErrorMessage } from '../../../utils/errorHelper';
@@ -16,6 +16,7 @@ export function PDVerificationTypeForm({ isOpen, onClose, onSuccess, initialData
   const [error, setError] = useState(null);
 
   const isEdit = Boolean(initialData);
+  const { requestUpdate, updateConfirmation } = useMasterUpdateConfirmation();
 
   useEffect(() => {
     if (!isOpen) return;
@@ -88,7 +89,11 @@ export function PDVerificationTypeForm({ isOpen, onClose, onSuccess, initialData
           modifiedBy: getCurrentUserId(),
           isActive
         };
-        await updatePDVerificationType(initialData.pdVerificationTypeId, payload);
+        const updateOutcome = await requestUpdate(
+          () => updatePDVerificationType(initialData.pdVerificationTypeId, payload),
+          "PD Verification Type"
+        );
+        if (!updateOutcome.confirmed) return;
         toast.success('Updated successfully');
       } else {
         const payload = {
@@ -198,6 +203,7 @@ export function PDVerificationTypeForm({ isOpen, onClose, onSuccess, initialData
             {isSubmitting ? (isEdit ? 'Updating...' : 'Saving...') : (isEdit ? 'Update' : 'Save')}
           </button>
         </div>
+      {updateConfirmation}
       </form>
     </MasterModal>
   );

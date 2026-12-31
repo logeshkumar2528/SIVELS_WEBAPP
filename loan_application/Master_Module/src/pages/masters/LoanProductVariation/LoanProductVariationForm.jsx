@@ -1,6 +1,6 @@
 import { useState, useEffect } from 'react';
 import toast from 'react-hot-toast';
-import { MasterModal } from '../../../components/masters/MasterModal/MasterModal';
+import { MasterModal, useMasterUpdateConfirmation } from '../../../components/masters/MasterModal/MasterModal';
 import { MasterStatusCheckbox } from '../../../components/masters/MasterStatusCheckbox/MasterStatusCheckbox';
 import { getLoanProducts } from '../../../api/masters/loanProductApi';
 import { createLoanProductVariation, updateLoanProductVariation } from '../../../api/masters/loanProductVariationApi';
@@ -20,6 +20,7 @@ export function LoanProductVariationForm({ isOpen, onClose, onSuccess, initialDa
   const [loanProducts, setLoanProducts] = useState([]);
 
   const isEdit = Boolean(initialData);
+  const { requestUpdate, updateConfirmation } = useMasterUpdateConfirmation();
 
   useEffect(() => {
     if (!isOpen) return;
@@ -89,7 +90,12 @@ export function LoanProductVariationForm({ isOpen, onClose, onSuccess, initialDa
           isActive,
           modifiedBy: getCurrentUserId()
         };
-        const response = await updateLoanProductVariation(initialData.loanProductVariationId, payload);
+        const updateOutcome = await requestUpdate(
+          () => updateLoanProductVariation(initialData.loanProductVariationId, payload),
+          "Loan Product Variation"
+        );
+        if (!updateOutcome.confirmed) return;
+        const response = updateOutcome.result;
         const msg = response?.message || 'Updated successfully';
         toast.success(msg);
       } else {
@@ -214,6 +220,7 @@ export function LoanProductVariationForm({ isOpen, onClose, onSuccess, initialDa
             {isSubmitting ? (isEdit ? 'Updating...' : 'Saving...') : (isEdit ? 'Update Variation' : 'Save Variation')}
           </button>
         </div>
+      {updateConfirmation}
       </form>
     </MasterModal>
   );

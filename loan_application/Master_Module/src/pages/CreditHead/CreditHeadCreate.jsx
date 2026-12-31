@@ -2,6 +2,7 @@ import { useEffect, useMemo, useRef, useState } from 'react';
 import { useNavigate, useParams } from 'react-router-dom';
 import { FileText, Landmark, LoaderCircle, MapPin, Save, UserRound } from 'lucide-react';
 import toast from 'react-hot-toast';
+import { useMasterUpdateConfirmation } from '../../components/masters/MasterModal/MasterModal';
 import {
   createCreditHead,
   extractCreditHeadId,
@@ -54,6 +55,7 @@ const isValidMobile = (value) => /^[6-9]\d{9}$/.test(String(value || '').trim())
 const isValidPincode = (value) => /^\d{6}$/.test(String(value || '').trim());
 
 export default function CreditHeadCreate({ onSuccessRedirect = '/credit-heads' } = {}) {
+  const { requestUpdate, updateConfirmation } = useMasterUpdateConfirmation();
   const navigate = useNavigate();
   const { chId: chIdParam } = useParams();
   const editChId = chIdParam || null;
@@ -490,7 +492,8 @@ export default function CreditHeadCreate({ onSuccessRedirect = '/credit-heads' }
           modifiedBy: currentAdminId,
         };
 
-        await updateCreditHead(editChId, updatePayload);
+        const updateOutcome = await requestUpdate(() => updateCreditHead(editChId, updatePayload), 'Credit Head');
+        if (!updateOutcome.confirmed) return;
       } else {
         const createPayload = {
           fullName: form.fullName.trim(),
@@ -974,6 +977,7 @@ export default function CreditHeadCreate({ onSuccessRedirect = '/credit-heads' }
               )}
             </button>
           </div>
+        {updateConfirmation}
         </form>
       )}
 

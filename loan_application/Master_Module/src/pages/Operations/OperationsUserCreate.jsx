@@ -1,6 +1,7 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { ArrowLeft, LoaderCircle, MapPin, Save, ShieldCheck, UserRound } from 'lucide-react';
 import toast from 'react-hot-toast';
+import { useMasterUpdateConfirmation } from '../../components/masters/MasterModal/MasterModal';
 import { useNavigate, useParams } from 'react-router-dom';
 import { getRoles } from '../../api/accessControlApi';
 import {
@@ -106,6 +107,7 @@ const documentConfig = {
 };
 
 export default function OperationsUserCreate({ initialRoleCode = 'MAKER' } = {}) {
+  const { requestUpdate, updateConfirmation } = useMasterUpdateConfirmation();
   const navigate = useNavigate();
   const { operationsUserId } = useParams();
   const { can } = usePermissions();
@@ -428,7 +430,8 @@ export default function OperationsUserCreate({ initialRoleCode = 'MAKER' } = {})
       const payload = buildPayload();
       let targetId = operationsUserId;
       if (isEditMode) {
-        await updateOperationsUser(operationsUserId, payload);
+        const updateOutcome = await requestUpdate(() => updateOperationsUser(operationsUserId, payload), 'Operations User');
+        if (!updateOutcome.confirmed) return;
       } else {
         const response = await createOperationsUser(payload);
         targetId = extractOperationsUserId(response);
@@ -671,6 +674,7 @@ export default function OperationsUserCreate({ initialRoleCode = 'MAKER' } = {})
             onClose={() => setPreviewDoc(null)}
             doc={previewDoc}
           />
+        {updateConfirmation}
         </form>
       )}
     </div>

@@ -1,7 +1,7 @@
 import { useState, useEffect } from 'react';
 import toast from 'react-hot-toast';
 import { Percent, Save } from 'lucide-react';
-import { MasterModal } from '../../../components/masters/MasterModal/MasterModal';
+import { MasterModal, useMasterUpdateConfirmation } from '../../../components/masters/MasterModal/MasterModal';
 import { createInterestType, updateInterestType, getInterestTypeById } from '../../../api/masters/interestTypeApi';
 import { getCurrentUserId } from '../../../utils/authHelper';
 import { getErrorMessage } from '../../../utils/errorHelper';
@@ -17,6 +17,7 @@ export function InterestTypeForm({ isOpen, onClose, onSuccess, initialData }) {
   const [error, setError] = useState(null);
 
   const isEdit = Boolean(initialData);
+  const { requestUpdate, updateConfirmation } = useMasterUpdateConfirmation();
 
   useEffect(() => {
     if (!isOpen) return;
@@ -89,7 +90,11 @@ export function InterestTypeForm({ isOpen, onClose, onSuccess, initialData }) {
           modifiedBy: getCurrentUserId(),
           isActive
         };
-        await updateInterestType(initialData.interestTypeId, payload);
+        const updateOutcome = await requestUpdate(
+          () => updateInterestType(initialData.interestTypeId, payload),
+          "Interest Type"
+        );
+        if (!updateOutcome.confirmed) return;
         toast.success('Updated successfully');
       } else {
         const payload = {
@@ -197,6 +202,7 @@ export function InterestTypeForm({ isOpen, onClose, onSuccess, initialData }) {
             {isSubmitting ? 'Saving...' : 'Save'}
           </button>
         </div>
+      {updateConfirmation}
       </form>
     </MasterModal>
   );

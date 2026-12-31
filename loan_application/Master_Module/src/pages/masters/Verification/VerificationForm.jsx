@@ -1,6 +1,6 @@
 import { useState, useEffect } from 'react';
 import toast from 'react-hot-toast';
-import { MasterModal } from '../../../components/masters/MasterModal/MasterModal';
+import { MasterModal, useMasterUpdateConfirmation } from '../../../components/masters/MasterModal/MasterModal';
 import { createVerification, updateVerification, getVerificationById } from '../../../api/masters/verificationApi';
 import { getCurrentUserId } from '../../../utils/authHelper';
 import { getErrorMessage } from '../../../utils/errorHelper';
@@ -15,6 +15,7 @@ export function VerificationForm({ isOpen, onClose, onSuccess, initialData }) {
   const [error, setError] = useState(null);
 
   const isEdit = Boolean(initialData);
+  const { requestUpdate, updateConfirmation } = useMasterUpdateConfirmation();
 
   useEffect(() => {
     if (!isOpen) return;
@@ -84,7 +85,11 @@ export function VerificationForm({ isOpen, onClose, onSuccess, initialData }) {
           verificationCode: trimmedCode,
           modifiedBy: getCurrentUserId(),
         };
-        await updateVerification(initialData.verificationId, payload);
+        const updateOutcome = await requestUpdate(
+          () => updateVerification(initialData.verificationId, payload),
+          "Verification"
+        );
+        if (!updateOutcome.confirmed) return;
         toast.success('Updated successfully');
       } else {
         const payload = {
@@ -186,6 +191,7 @@ export function VerificationForm({ isOpen, onClose, onSuccess, initialData }) {
             {isSubmitting ? (isEdit ? 'Updating...' : 'Saving...') : (isEdit ? 'Update' : 'Save')}
           </button>
         </div>
+      {updateConfirmation}
       </form>
     </MasterModal>
   );

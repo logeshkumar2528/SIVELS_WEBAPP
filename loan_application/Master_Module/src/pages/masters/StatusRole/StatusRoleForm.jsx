@@ -1,6 +1,6 @@
 import { useState, useEffect } from 'react';
 import toast from 'react-hot-toast';
-import { MasterModal } from '../../../components/masters/MasterModal/MasterModal';
+import { MasterModal, useMasterUpdateConfirmation } from '../../../components/masters/MasterModal/MasterModal';
 import { createStatusRole, updateStatusRole, getStatusRoleById } from '../../../api/masters/statusRoleApi';
 import { getCurrentUserId } from '../../../utils/authHelper';
 import { getErrorMessage } from '../../../utils/errorHelper';
@@ -16,6 +16,7 @@ export function StatusRoleForm({ isOpen, onClose, onSuccess, initialData }) {
   const [error, setError] = useState(null);
 
   const isEdit = Boolean(initialData);
+  const { requestUpdate, updateConfirmation } = useMasterUpdateConfirmation();
 
   useEffect(() => {
     if (!isOpen) return;
@@ -88,7 +89,11 @@ export function StatusRoleForm({ isOpen, onClose, onSuccess, initialData }) {
           modifiedBy: getCurrentUserId(),
           isActive
         };
-        await updateStatusRole(initialData.statusRoleId, payload);
+        const updateOutcome = await requestUpdate(
+          () => updateStatusRole(initialData.statusRoleId, payload),
+          "Status Role"
+        );
+        if (!updateOutcome.confirmed) return;
         toast.success('Updated successfully');
       } else {
         const payload = {
@@ -192,6 +197,7 @@ export function StatusRoleForm({ isOpen, onClose, onSuccess, initialData }) {
             {isSubmitting ? (isEdit ? 'Updating...' : 'Saving...') : (isEdit ? 'Update' : 'Save')}
           </button>
         </div>
+      {updateConfirmation}
       </form>
     </MasterModal>
   );

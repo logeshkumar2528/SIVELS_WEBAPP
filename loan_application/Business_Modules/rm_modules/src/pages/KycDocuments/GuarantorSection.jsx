@@ -977,7 +977,7 @@ const GuarantorSection = forwardRef(function GuarantorSection({
         return;
       }
       if (!res.ok) {
-        const msg = await readErrorMessage(res, 'Failed to replace guarantor document.');
+        const msg = await readErrorMessage(res, 'Failed to change guarantor document.');
         setBanner({ type: 'error', text: msg });
         return;
       }
@@ -987,9 +987,9 @@ const GuarantorSection = forwardRef(function GuarantorSection({
         guarantorId: guarantor.guarantorId,
       });
       await loadDocuments(guarantor.guarantorId);
-      setBanner({ type: 'success', text: 'Guarantor document replaced.' });
+      setBanner({ type: 'success', text: 'Guarantor document changed.' });
     } catch (err) {
-      setBanner({ type: 'error', text: err?.message || 'Failed to replace guarantor document.' });
+      setBanner({ type: 'error', text: err?.message || 'Failed to change guarantor document.' });
     } finally {
       setReplacingDocId(null);
       if (replaceInputRef.current) replaceInputRef.current.value = '';
@@ -1936,8 +1936,8 @@ const GuarantorSection = forwardRef(function GuarantorSection({
                                       variant="outline"
                                       size="sm"
                                       className="new-apps-action-btn"
-                                      title="Replace document"
-                                      aria-label={`Replace ${documentLabel}`}
+                                      title="Change document"
+                                      aria-label={`Change ${documentLabel}`}
                                       disabled={docBusy}
                                       onClick={() => {
                                         setReplacingDocId(id);

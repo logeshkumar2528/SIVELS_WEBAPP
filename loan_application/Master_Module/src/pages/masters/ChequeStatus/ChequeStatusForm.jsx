@@ -1,6 +1,6 @@
 import { useState, useEffect } from 'react';
 import toast from 'react-hot-toast';
-import { MasterModal } from '../../../components/masters/MasterModal/MasterModal';
+import { MasterModal, useMasterUpdateConfirmation } from '../../../components/masters/MasterModal/MasterModal';
 import { createChequeStatus, updateChequeStatus, getChequeStatusById } from '../../../api/masters/chequeStatusMasterApi';
 import { getCurrentUserId } from '../../../utils/authHelper';
 import { getErrorMessage } from '../../../utils/errorHelper';
@@ -15,6 +15,7 @@ export function ChequeStatusForm({ isOpen, onClose, onSuccess, initialData }) {
   const [isLoading, setIsLoading] = useState(false);
   const [error, setError] = useState(null);
   const isEdit = Boolean(initialData);
+  const { requestUpdate, updateConfirmation } = useMasterUpdateConfirmation();
 
   useEffect(() => {
     if (!isOpen) return;
@@ -70,13 +71,17 @@ export function ChequeStatusForm({ isOpen, onClose, onSuccess, initialData }) {
     setIsSubmitting(true);
     try {
       if (isEdit) {
-        await updateChequeStatus(initialData.chequeStatusId, {
+        const updateOutcome = await requestUpdate(
+          () => updateChequeStatus(initialData.chequeStatusId, {
           chequeStatusId: initialData.chequeStatusId,
           chequeStatusName: trimmedName,
           chequeStatusCode: trimmedCode,
           modifiedBy: getCurrentUserId(),
           isActive,
-        });
+        }),
+          "Cheque Status"
+        );
+        if (!updateOutcome.confirmed) return;
         toast.success('Updated successfully');
       } else {
         await createChequeStatus({
@@ -163,6 +168,7 @@ export function ChequeStatusForm({ isOpen, onClose, onSuccess, initialData }) {
             {isSubmitting ? (isEdit ? 'Updating...' : 'Saving...') : (isEdit ? 'Update' : 'Save')}
           </button>
         </div>
+      {updateConfirmation}
       </form>
     </MasterModal>
   );

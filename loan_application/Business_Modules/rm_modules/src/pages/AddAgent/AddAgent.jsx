@@ -922,7 +922,7 @@ export default function AddAgent({ onSuccessRedirect, agentId: agentIdProp } = {
                   </span>
                   <span className="upload-subtitle">
                     {isEditMode
-                      ? 'Upload a new PAN card image to replace the existing one (optional on edit)'
+                      ? 'Upload a new PAN card image to change the existing one (optional on edit)'
                       : 'Upload clear image of PAN Card (mandatory)'}
                   </span>
                   <span className="upload-format-note">JPG, PNG or PDF (Max. 10MB)</span>

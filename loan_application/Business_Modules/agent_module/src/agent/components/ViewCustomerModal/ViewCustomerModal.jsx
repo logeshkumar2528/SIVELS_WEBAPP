@@ -643,7 +643,7 @@ function ViewCustomerModal({ customer, onClose, profileImageUrl, onProfileImageE
                 ) : (
                   updatedDocs.length === 0 ? (
                     <div style={{ color: '#64748b', fontSize: '13px', padding: '12px 0', textAlign: 'center' }}>
-                      No updated or replacement documents uploaded for this applicant.
+                      No updated documents uploaded for this applicant.
                     </div>
                   ) : (
                     updatedDocs.map((doc, idx) => {

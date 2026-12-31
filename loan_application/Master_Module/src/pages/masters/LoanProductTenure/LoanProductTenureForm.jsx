@@ -1,6 +1,6 @@
 import { useState, useEffect } from 'react';
 import toast from 'react-hot-toast';
-import { MasterModal } from '../../../components/masters/MasterModal/MasterModal';
+import { MasterModal, useMasterUpdateConfirmation } from '../../../components/masters/MasterModal/MasterModal';
 import { createLoanProductTenure, updateLoanProductTenure, getLoanProductTenureById } from '../../../api/masters/loanProductTenureApi';
 import { getLoanProducts } from '../../../api/masters/loanProductApi';
 import { getCurrentUserId } from '../../../utils/authHelper';
@@ -21,6 +21,7 @@ export function LoanProductTenureForm({ isOpen, onClose, onSuccess, initialData,
   const [error, setError] = useState(null);
 
   const isEdit = Boolean(initialData);
+  const { requestUpdate, updateConfirmation } = useMasterUpdateConfirmation();
 
   useEffect(() => {
     if (!isOpen) return;
@@ -117,7 +118,11 @@ export function LoanProductTenureForm({ isOpen, onClose, onSuccess, initialData,
           modifiedBy: getCurrentUserId(),
           isActive
         };
-        await updateLoanProductTenure(recordId, payload);
+        const updateOutcome = await requestUpdate(
+          () => updateLoanProductTenure(recordId, payload),
+          "Loan Product Tenure"
+        );
+        if (!updateOutcome.confirmed) return;
         toast.success('Updated successfully');
       } else {
         const payload = {
@@ -275,6 +280,7 @@ export function LoanProductTenureForm({ isOpen, onClose, onSuccess, initialData,
             {isSubmitting ? (isEdit ? 'Updating...' : 'Saving...') : (isEdit ? 'Update' : 'Save')}
           </button>
         </div>
+      {updateConfirmation}
       </form>
     </MasterModal>
   );

@@ -1149,7 +1149,7 @@ export default function AgentCreate({ onSuccessRedirect, agentId: agentIdProp } 
           >
             <div className="doc-modal-header">
               <span className="doc-modal-title">
-                {isEditMode ? 'Confirm Agent Update' : 'Confirm Agent Creation'}
+                {isEditMode ? 'Confirm Update' : 'Confirm Agent Creation'}
               </span>
               <button
                 type="button"
@@ -1164,7 +1164,7 @@ export default function AgentCreate({ onSuccessRedirect, agentId: agentIdProp } 
               <div style={{ display: 'flex', gap: '10px', alignItems: 'center' }}>
                 <CheckCircle2 size={24} color="#16a34a" />
                 <div>
-                  <strong>{isEditMode ? 'Update this agent profile?' : 'Ready to create this agent?'}</strong>
+                  <strong>{isEditMode ? 'Are you sure you want to update this Agent?' : 'Ready to create this agent?'}</strong>
                   <p style={{ margin: 0, fontSize: '12px', color: '#64748b' }}>
                     Agent and documents will be saved to the database.
                   </p>
@@ -1191,7 +1191,7 @@ export default function AgentCreate({ onSuccessRedirect, agentId: agentIdProp } 
                 onClick={confirmCreateAgent}
                 disabled={isSaving}
               >
-                {isSaving ? 'Processing...' : (isEditMode ? 'Yes, Update' : 'Yes, Create Agent')}
+                {isSaving ? 'Processing...' : (isEditMode ? 'Update' : 'Yes, Create Agent')}
               </button>
             </div>
           </div>

@@ -1,6 +1,6 @@
 import { apiFetch } from '../../../../../Core/src/api/apiFetch';
 import { API_BASE_URL } from '../../../../../Core/src/api/apiConfig';
-import { useEffect, useState, useMemo, useCallback } from 'react';
+import { useEffect, useState, useMemo, useCallback, useRef } from 'react';
 import { useLocation, useNavigate, useParams, useSearchParams } from 'react-router-dom';
 import { PenTool, Calendar, User, Briefcase, UserCheck, Phone, CheckCircle } from 'lucide-react';
 import AppDatePicker from '../../../../../Core/src/components/AppDatePicker/AppDatePicker';
@@ -21,8 +21,9 @@ import { useApplicationWizard } from '../../state/ApplicationWizardContext';
 import WizardSectionLayout from '../../components/WizardSectionLayout/WizardSectionLayout';
 import ErrorPopup from '../../components/ErrorPopup/ErrorPopup';
 import {
-  markDeclarationOtpComplete,
+  completeRmDeclaration,
 } from '../../services/rmSubmissionService';
+import { extractApiValidationMessage } from '../../../../../Core/src/utils/apiErrorHandler';
 import { buildApplicationDisplayId, buildSectionUpdate, getSectionState, getApplicantCount, createArray, resolveApplicantName } from '../applicationWizard/flowUtils';
 
 const API_BASE = API_BASE_URL;
@@ -267,6 +268,7 @@ export default function Declaration() {
   const [otpStep, setOtpStep] = useState('initial');
   const [verificationList, setVerificationList] = useState([]);
   const [errorPopup, setErrorPopup] = useState(null);
+  const declarationCompletionInFlightRef = useRef(false);
 
   useEffect(() => {
     ensureApplication(appId);
@@ -423,19 +425,31 @@ export default function Declaration() {
     );
   };
 
-  const completeOtpAndReturn = () => {
-    const completed = markDeclarationOtpComplete(appId, applicationProductDetailsId);
-    if (!completed) {
+  const completeOtpAndReturn = async () => {
+    if (declarationCompletionInFlightRef.current) return;
+    declarationCompletionInFlightRef.current = true;
+    try {
+      await completeRmDeclaration({
+        agentCustomerId: appData?.agentCustomerId
+          || appData?.AgentCustomerId
+          || appData?.rmCustomerId
+          || appId,
+        applicationProductDetailsId,
+      });
+      setShowSubmitModal(false);
+      setOtpStep('initial');
+      navigate(location.state?.returnTo || ROUTES.PENDING_APPLICATIONS, { replace: true });
+    } catch (error) {
       setErrorPopup({
-        title: 'Unable to continue',
-        message: 'This RM session could not retain the OTP completion state. Please retry the OTP step before leaving the wizard.',
+        title: 'Unable to complete Declaration',
+        message: extractApiValidationMessage(
+          error,
+          'The Declaration could not be confirmed by the server. Please retry the OTP step.',
+        ),
         variant: 'error',
       });
-      return;
+      declarationCompletionInFlightRef.current = false;
     }
-    setShowSubmitModal(false);
-    setOtpStep('initial');
-    navigate(location.state?.returnTo || ROUTES.PENDING_APPLICATIONS, { replace: true });
   };
 
   const handleVerifyPerson = (personId) => {
@@ -459,7 +473,7 @@ export default function Declaration() {
     });
 
     if (shouldFinalize) {
-      completeOtpAndReturn();
+      void completeOtpAndReturn();
     }
   };
 

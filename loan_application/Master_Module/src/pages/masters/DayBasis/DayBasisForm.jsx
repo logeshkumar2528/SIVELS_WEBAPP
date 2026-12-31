@@ -1,6 +1,6 @@
 import { useState, useEffect } from 'react';
 import toast from 'react-hot-toast';
-import { MasterModal } from '../../../components/masters/MasterModal/MasterModal';
+import { MasterModal, useMasterUpdateConfirmation } from '../../../components/masters/MasterModal/MasterModal';
 import { createDayBasis, updateDayBasis, getDayBasisById } from '../../../api/masters/dayBasisApi';
 import { getCurrentUserId } from '../../../utils/authHelper';
 import { getErrorMessage } from '../../../utils/errorHelper';
@@ -31,6 +31,7 @@ export function DayBasisForm({ isOpen, onClose, onSuccess, initialData, existing
   const [error, setError] = useState(null);
 
   const isEdit = Boolean(initialData);
+  const { requestUpdate, updateConfirmation } = useMasterUpdateConfirmation();
 
   useEffect(() => {
     if (!isOpen) return undefined;
@@ -114,13 +115,17 @@ export function DayBasisForm({ isOpen, onClose, onSuccess, initialData, existing
     try {
       if (isEdit) {
         const id = getId(initialData);
-        await updateDayBasis(id, {
+        const updateOutcome = await requestUpdate(
+          () => updateDayBasis(id, {
           dayBasisId: Number(id),
           dayBasisCode: trimmedCode,
           dayBasisName: trimmedName,
           isActive,
           modifiedBy: getCurrentUserId(),
-        });
+        }),
+          "Day Basis"
+        );
+        if (!updateOutcome.confirmed) return;
         toast.success('Day Basis updated successfully');
       } else {
         await createDayBasis({
@@ -210,6 +215,7 @@ export function DayBasisForm({ isOpen, onClose, onSuccess, initialData, existing
             {isSubmitting ? (isEdit ? 'Updating...' : 'Saving...') : isEdit ? 'Update' : 'Save'}
           </button>
         </div>
+      {updateConfirmation}
       </form>
     </MasterModal>
   );

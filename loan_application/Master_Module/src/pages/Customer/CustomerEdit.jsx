@@ -17,6 +17,7 @@ import {
   UserCheck,
 } from 'lucide-react';
 import toast from 'react-hot-toast';
+import { useMasterUpdateConfirmation } from '../../components/masters/MasterModal/MasterModal';
 import { agentCustomerService } from '../../../../Core/src/services/agentCustomerService';
 import { getCurrentUserId } from '../../utils/authHelper';
 import { formatDateTime, formatDateTimeFriendly } from '../../utils/dateHelper';
@@ -74,6 +75,7 @@ const isValidEmail = (value) => {
 const isValidMobile = (value) => /^[6-9]\d{9}$/.test(String(value || '').trim());
 
 export default function CustomerEdit({ onSuccessRedirect = '/customers' } = {}) {
+  const { requestUpdate, updateConfirmation } = useMasterUpdateConfirmation();
   const navigate = useNavigate();
   const { customerId } = useParams();
   const numericCustomerId = customerId ? Number(customerId) : null;
@@ -272,7 +274,11 @@ export default function CustomerEdit({ onSuccessRedirect = '/customers' } = {}) 
 
     setSaving(true);
     try {
-      await agentCustomerService.updateCustomer(numericCustomerId, payload);
+      const updateOutcome = await requestUpdate(
+        () => agentCustomerService.updateCustomer(numericCustomerId, payload),
+        'Customer'
+      );
+      if (!updateOutcome.confirmed) return;
       toast.success('Customer profile updated successfully.');
       navigate(onSuccessRedirect);
     } catch (err) {
@@ -605,6 +611,7 @@ export default function CustomerEdit({ onSuccessRedirect = '/customers' } = {}) 
             </button>
           </div>
         </div>
+      {updateConfirmation}
       </form>
     </main>
   );

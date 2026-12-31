@@ -715,7 +715,7 @@ function CorrectionDraft({ draft, onFileChange, onChange, onSave, onCancel, isBu
   return (
     <div className="fv-gps-correction-draft">
       <div className="fv-gps-correction-draft__header">
-        <strong>{draft.action === 'replace' ? `Replace Photo${slotLabel}` : `Add Photo${slotLabel}`}</strong>
+        <strong>{draft.action === 'replace' ? `Change Photo${slotLabel}` : `Add Photo${slotLabel}`}</strong>
         <Button variant="secondary" size="sm" onClick={onCancel} disabled={isBusy}>Cancel</Button>
       </div>
       {!photo ? (
@@ -747,7 +747,7 @@ function CorrectionDraft({ draft, onFileChange, onChange, onSave, onCancel, isBu
             <EditableStampField className="fv-gps-field--note" field="stampNote" value={photo.stampNote} parsed={photo.parsedFlags.stampNote} onChange={(value) => onChange('stampNote', value)} disabled={photo.status === 'extracting' || isBusy} multiline />
           </div>
           <div className="fv-gps-correction-draft__actions">
-            <Button variant="primary" size="sm" onClick={onSave} disabled={isBusy || photo.status !== 'ready'}>{isBusy ? 'Saving...' : (draft.action === 'replace' ? 'Replace Photo' : 'Save Photo')}</Button>
+            <Button variant="primary" size="sm" onClick={onSave} disabled={isBusy || photo.status !== 'ready'}>{isBusy ? 'Saving...' : (draft.action === 'replace' ? 'Change Photo' : 'Save Photo')}</Button>
           </div>
         </>
       )}
@@ -1348,7 +1348,7 @@ function SavedVerification({
                   <div className="fv-gps-saved-card-heading__actions">
                     <span className="fv-gps-status fv-gps-status--saved">Photo {index + 1}</span>
                     {!readOnly && <>
-                      <Button variant="outline" size="sm" onClick={() => onReplacePhoto(verification, image)} disabled={correctionLocked}>Replace</Button>
+                      <Button variant="outline" size="sm" onClick={() => onReplacePhoto(verification, image)} disabled={correctionLocked}>Change</Button>
                       <Button variant="secondary" size="sm" onClick={() => onDeletePhoto(verification, image)} disabled={correctionLocked || !canDelete}>Delete</Button>
                     </>}
                   </div>

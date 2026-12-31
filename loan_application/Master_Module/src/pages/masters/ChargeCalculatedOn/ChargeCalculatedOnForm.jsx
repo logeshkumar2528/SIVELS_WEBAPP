@@ -1,6 +1,6 @@
 import { useState, useEffect } from 'react';
 import toast from 'react-hot-toast';
-import { MasterModal } from '../../../components/masters/MasterModal/MasterModal';
+import { MasterModal, useMasterUpdateConfirmation } from '../../../components/masters/MasterModal/MasterModal';
 import {
   createChargeCalculatedOn,
   updateChargeCalculatedOn,
@@ -19,6 +19,7 @@ export function ChargeCalculatedOnForm({ isOpen, onClose, onSuccess, initialData
   const [isLoading, setIsLoading] = useState(false);
   const [error, setError] = useState(null);
   const isEdit = Boolean(initialData);
+  const { requestUpdate, updateConfirmation } = useMasterUpdateConfirmation();
 
   useEffect(() => {
     if (!isOpen) return;
@@ -76,13 +77,17 @@ export function ChargeCalculatedOnForm({ isOpen, onClose, onSuccess, initialData
     setIsSubmitting(true);
     try {
       if (isEdit) {
-        await updateChargeCalculatedOn(initialData.chargeCalculatedOnId, {
+        const updateOutcome = await requestUpdate(
+          () => updateChargeCalculatedOn(initialData.chargeCalculatedOnId, {
           chargeCalculatedOnId: initialData.chargeCalculatedOnId,
           chargeCalculatedOnName: trimmedName,
           chargeCalculatedOnCode: trimmedCode,
           modifiedBy: getCurrentUserId(),
           isActive,
-        });
+        }),
+          "Charge Calculated On"
+        );
+        if (!updateOutcome.confirmed) return;
         toast.success('Updated successfully');
       } else {
         await createChargeCalculatedOn({
@@ -173,6 +178,7 @@ export function ChargeCalculatedOnForm({ isOpen, onClose, onSuccess, initialData
             {isSubmitting ? (isEdit ? 'Updating...' : 'Saving...') : (isEdit ? 'Update' : 'Save')}
           </button>
         </div>
+      {updateConfirmation}
       </form>
     </MasterModal>
   );

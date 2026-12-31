@@ -2271,8 +2271,8 @@ export function InitialChequeDetails({ requestMode = false } = {}) {
                         type="button"
                         className="operations-cheque-row-action"
                         onClick={() => beginFileSelection(record.frontendId)}
-                        aria-label={`Upload or replace document for cheque ${record.serialNumber}`}
-                        title="Upload or replace document"
+                        aria-label={`Upload or change document for cheque ${record.serialNumber}`}
+                        title="Upload or change document"
                         disabled={controlsDisabled || uploadingFrontendId === record.frontendId}
                       >
                         <Upload size={15} aria-hidden="true" />

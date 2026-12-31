@@ -13,6 +13,7 @@ import {
   extractAmsId,
   saveAMSDistrictMapping,
 } from '../../api/amsApi';
+import { useMasterUpdateConfirmation } from '../../components/masters/MasterModal/MasterModal';
 import { getBankBranches } from '../../api/masters/bankBranchApi';
 import { masterService } from '../../../../Core/src/services/masterService';
 import { getCurrentUserId } from '../../utils/authHelper';
@@ -75,6 +76,7 @@ const FIELD_GROUPS = [
 ];
 
 export default function AMSCreate() {
+  const { requestUpdate, updateConfirmation } = useMasterUpdateConfirmation();
   const navigate = useNavigate();
   const { amsId: amsIdParam } = useParams();
   const editAmsId = amsIdParam || null;
@@ -642,10 +644,11 @@ export default function AMSCreate() {
 
       if (isEditMode) {
         setSubmittingStep('Updating ASM...');
-        await updateAMS(targetAmsId, {
+        const updateOutcome = await requestUpdate(() => updateAMS(targetAmsId, {
           ...payload,
           amsId: Number(targetAmsId),
-        });
+        }), 'ASM');
+        if (!updateOutcome.confirmed) return;
       } else {
         setSubmittingStep('Creating ASM...');
         const response = await createAMS(payload);
@@ -1072,6 +1075,7 @@ export default function AMSCreate() {
             )}
           </button>
         </div>
+        {updateConfirmation}
         </form>
       )}
       <DocumentPreviewModal

@@ -607,13 +607,13 @@ export function InitialLodDetails() {
                             className="operations-lod-button operations-lod-button--primary"
                             onClick={onGenerate}
                             disabled={disabled || saving || loadState.status === 'loading'}
-                            title={hasStoredPdf ? 'Replace the saved LOD PDF after freshness review' : 'Generate and save LOD PDF'}
+                            title={hasStoredPdf ? 'Change the saved LOD PDF after freshness review' : 'Generate and save LOD PDF'}
                           >
                             <FileDown size={15} aria-hidden="true" />
                             {isExporting && exportAction === 'save'
                               ? 'Saving…'
                               : hasStoredPdf
-                                ? 'Replace LOD'
+                                ? 'Change LOD'
                                 : 'Generate LOD'}
                           </button>
                         )}

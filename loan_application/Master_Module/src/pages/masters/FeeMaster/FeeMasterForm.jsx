@@ -1,6 +1,6 @@
 import { useState, useEffect } from 'react';
 import toast from 'react-hot-toast';
-import { MasterModal } from '../../../components/masters/MasterModal/MasterModal';
+import { MasterModal, useMasterUpdateConfirmation } from '../../../components/masters/MasterModal/MasterModal';
 import { createFee, updateFee, getFeeById } from '../../../api/masters/feeMasterApi';
 import { getCurrentUserId } from '../../../utils/authHelper';
 import { getErrorMessage } from '../../../utils/errorHelper';
@@ -30,6 +30,7 @@ export function FeeMasterForm({ isOpen, onClose, onSuccess, initialData, existin
   const [error, setError] = useState(null);
 
   const isEdit = Boolean(initialData);
+  const { requestUpdate, updateConfirmation } = useMasterUpdateConfirmation();
 
   useEffect(() => {
     if (!isOpen) return undefined;
@@ -113,13 +114,17 @@ export function FeeMasterForm({ isOpen, onClose, onSuccess, initialData, existin
     try {
       if (isEdit) {
         const id = getId(initialData);
-        await updateFee(id, {
+        const updateOutcome = await requestUpdate(
+          () => updateFee(id, {
           feeId: Number(id),
           feeCode: trimmedCode,
           feeName: trimmedName,
           isActive,
           modifiedBy: getCurrentUserId(),
-        });
+        }),
+          "Fee"
+        );
+        if (!updateOutcome.confirmed) return;
         toast.success('Fee updated successfully');
       } else {
         await createFee({
@@ -209,6 +214,7 @@ export function FeeMasterForm({ isOpen, onClose, onSuccess, initialData, existin
             {isSubmitting ? (isEdit ? 'Updating...' : 'Saving...') : isEdit ? 'Update' : 'Save'}
           </button>
         </div>
+      {updateConfirmation}
       </form>
     </MasterModal>
   );

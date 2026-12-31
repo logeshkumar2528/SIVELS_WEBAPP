@@ -1,6 +1,6 @@
 import { useState, useEffect } from 'react';
 import toast from 'react-hot-toast';
-import { MasterModal } from '../../../components/masters/MasterModal/MasterModal';
+import { MasterModal, useMasterUpdateConfirmation } from '../../../components/masters/MasterModal/MasterModal';
 import { createChargeType, updateChargeType, getChargeTypeById } from '../../../api/masters/chargeTypeMasterApi';
 import { getCurrentUserId } from '../../../utils/authHelper';
 import { getErrorMessage } from '../../../utils/errorHelper';
@@ -15,6 +15,7 @@ export function ChargeTypeForm({ isOpen, onClose, onSuccess, initialData }) {
   const [isLoading, setIsLoading] = useState(false);
   const [error, setError] = useState(null);
   const isEdit = Boolean(initialData);
+  const { requestUpdate, updateConfirmation } = useMasterUpdateConfirmation();
 
   useEffect(() => {
     if (!isOpen) return;
@@ -70,13 +71,17 @@ export function ChargeTypeForm({ isOpen, onClose, onSuccess, initialData }) {
     setIsSubmitting(true);
     try {
       if (isEdit) {
-        await updateChargeType(initialData.chargeTypeId, {
+        const updateOutcome = await requestUpdate(
+          () => updateChargeType(initialData.chargeTypeId, {
           chargeTypeId: initialData.chargeTypeId,
           chargeTypeName: trimmedName,
           chargeTypeCode: trimmedCode,
           modifiedBy: getCurrentUserId(),
           isActive,
-        });
+        }),
+          "Charge Type"
+        );
+        if (!updateOutcome.confirmed) return;
         toast.success('Updated successfully');
       } else {
         await createChargeType({
@@ -163,6 +168,7 @@ export function ChargeTypeForm({ isOpen, onClose, onSuccess, initialData }) {
             {isSubmitting ? (isEdit ? 'Updating...' : 'Saving...') : (isEdit ? 'Update' : 'Save')}
           </button>
         </div>
+      {updateConfirmation}
       </form>
     </MasterModal>
   );

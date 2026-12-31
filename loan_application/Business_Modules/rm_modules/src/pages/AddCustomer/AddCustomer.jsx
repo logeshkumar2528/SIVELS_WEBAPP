@@ -1308,7 +1308,7 @@ export default function AddCustomer() {
                                 ? 'Add More'
                                 : 'Change'
                               : isUploaded
-                              ? 'Replace Document'
+                              ? 'Change Document'
                               : isMultiple
                               ? 'Choose Files'
                               : 'Upload Document'}

@@ -1,6 +1,6 @@
 import { useState, useEffect, useMemo } from 'react';
 import toast from 'react-hot-toast';
-import { MasterModal } from '../../../components/masters/MasterModal/MasterModal';
+import { MasterModal, useMasterUpdateConfirmation } from '../../../components/masters/MasterModal/MasterModal';
 import { createCity, updateCity, getCityById } from '../../../api/masters/cityApi';
 import { getStates } from '../../../api/masters/stateApi';
 import { getDistricts } from '../../../api/masters/districtApi';
@@ -31,6 +31,7 @@ export function CityForm({ isOpen, onClose, onSuccess, initialData }) {
   const [error, setError] = useState(null);
 
   const isEdit = Boolean(initialData);
+  const { requestUpdate, updateConfirmation } = useMasterUpdateConfirmation();
 
   useEffect(() => {
     if (!isOpen) return;
@@ -167,7 +168,11 @@ export function CityForm({ isOpen, onClose, onSuccess, initialData }) {
       if (isEdit) {
         payload.cityId = initialData.cityId;
         payload.modifiedBy = getCurrentUserId();
-        await updateCity(initialData.cityId, payload);
+        const updateOutcome = await requestUpdate(
+          () => updateCity(initialData.cityId, payload),
+          "City"
+        );
+        if (!updateOutcome.confirmed) return;
         toast.success('Updated successfully');
       } else {
         payload.createdBy = getCurrentUserId();
@@ -373,6 +378,7 @@ export function CityForm({ isOpen, onClose, onSuccess, initialData }) {
             {isSubmitting ? (isEdit ? 'Updating...' : 'Saving...') : (isEdit ? 'Update' : 'Save')}
           </button>
         </div>
+      {updateConfirmation}
       </form>
     </MasterModal>
   );

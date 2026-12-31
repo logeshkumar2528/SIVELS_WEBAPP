@@ -3473,10 +3473,9 @@ export function PeopleDirectoryPage({ roleKey = 'agent' }) {
         isOpen={Boolean(deactivationTarget)}
         onClose={() => !deactivating && setDeactivationTarget(null)}
         title={`Deactivate ${DEACTIVATE_ENTITY_LABEL[roleKey] || 'User'}`}
-        subtitle="This action changes the user's active status."
         icon={<Power size={20} />}
       >
-        <p style={{ color: '#475569', marginTop: 0 }}>
+        <p className="master-modal-confirmation-message" style={{ color: '#475569', marginTop: 0 }}>
           Are you sure you want to deactivate{' '}
           <strong>{deactivationTarget?.fullName || deactivationTarget?.name || 'this user'}</strong>?
         </p>

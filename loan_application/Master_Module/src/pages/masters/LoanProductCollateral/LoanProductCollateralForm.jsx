@@ -1,6 +1,6 @@
 import { useState, useEffect } from 'react';
 import toast from 'react-hot-toast';
-import { MasterModal } from '../../../components/masters/MasterModal/MasterModal';
+import { MasterModal, useMasterUpdateConfirmation } from '../../../components/masters/MasterModal/MasterModal';
 import {
   createLoanProductCollateral,
   updateLoanProductCollateral,
@@ -21,6 +21,7 @@ export function LoanProductCollateralForm({ isOpen, onClose, onSuccess, initialD
   const [error, setError] = useState(null);
 
   const isEdit = Boolean(initialData);
+  const { requestUpdate, updateConfirmation } = useMasterUpdateConfirmation();
 
   // Fetch Loan Products for Dropdown
   useEffect(() => {
@@ -114,7 +115,11 @@ export function LoanProductCollateralForm({ isOpen, onClose, onSuccess, initialD
           isCollateralRequired: collateralBool,
           modifiedBy: getCurrentUserId(),
         };
-        await updateLoanProductCollateral(initialData.loanProductCollateralId, payload);
+        const updateOutcome = await requestUpdate(
+          () => updateLoanProductCollateral(initialData.loanProductCollateralId, payload),
+          "Loan Product Collateral"
+        );
+        if (!updateOutcome.confirmed) return;
         toast.success('Updated successfully');
       } else {
         const payload = {
@@ -234,6 +239,7 @@ export function LoanProductCollateralForm({ isOpen, onClose, onSuccess, initialD
               : 'Save'}
           </button>
         </div>
+      {updateConfirmation}
       </form>
     </MasterModal>
   );

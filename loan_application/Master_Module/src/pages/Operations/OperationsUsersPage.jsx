@@ -589,8 +589,8 @@ export default function OperationsUsersPage() {
 
       <DocumentPreviewModal isOpen={Boolean(previewDoc)} onClose={() => setPreviewDoc(null)} doc={previewDoc} />
 
-      <MasterModal isOpen={Boolean(deactivationTarget)} onClose={() => !deactivating && setDeactivationTarget(null)} title="Deactivate Operations User" subtitle="This action changes the user's active status." icon={<Power size={20} />}>
-        <p style={{ color: '#475569', marginTop: 0 }}>Are you sure you want to deactivate <strong>{deactivationTarget?.fullName || 'this user'}</strong>?</p>
+      <MasterModal isOpen={Boolean(deactivationTarget)} onClose={() => !deactivating && setDeactivationTarget(null)} title="Deactivate Operations User" icon={<Power size={20} />}>
+        <p className="master-modal-confirmation-message" style={{ color: '#475569', marginTop: 0 }}>Are you sure you want to deactivate <strong>{deactivationTarget?.fullName || 'this user'}</strong>?</p>
         <div className="form-actions">
           <button type="button" className="masters-btn-secondary" onClick={() => setDeactivationTarget(null)} disabled={deactivating}>Cancel</button>
           <button type="button" className="masters-btn-danger" onClick={confirmDeactivation} disabled={deactivating}>{deactivating ? <RefreshCw size={16} className="master-spin" /> : <Power size={16} />} Deactivate</button>

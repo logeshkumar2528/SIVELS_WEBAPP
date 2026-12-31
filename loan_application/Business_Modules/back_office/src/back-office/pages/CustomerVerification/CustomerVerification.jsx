@@ -12843,7 +12843,7 @@ export default function CustomerVerification({
           fileUrl: null,
           loading: false,
           error: null,
-          successMsg: 'Document replaced successfully',
+          successMsg: 'Document changed successfully',
         }));
 
         fetchBackOfficeDocuments();
@@ -13124,7 +13124,7 @@ export default function CustomerVerification({
       : (currentStep === 12 && technicalValue.backOfficeApplicationDocumentId ? technicalValue : null));
 
     if (existingDoc && existingDoc.backOfficeApplicationDocumentId) {
-      const existingWarningMsg = `A ${docTitle} already exists. Use the Replace icon to change the document.`;
+      const existingWarningMsg = `A ${docTitle} already exists. Use the Change icon to update the document.`;
       setNewUploadError(existingWarningMsg);
       setNewUploadSuccess('');
       return;
@@ -13213,7 +13213,7 @@ export default function CustomerVerification({
     );
 
     if (!appProdId) {
-      setNewUploadError('Application Product Details ID is missing. Cannot replace document.');
+      setNewUploadError('Application Product Details ID is missing. Cannot change document.');
       e.target.value = '';
       return;
     }
@@ -13247,7 +13247,7 @@ export default function CustomerVerification({
     );
 
     if (!rmId) {
-      setNewUploadError('Unable to identify assigned Relationship Manager. Cannot replace document.');
+      setNewUploadError('Unable to identify assigned Relationship Manager. Cannot change document.');
       e.target.value = '';
       return;
     }
@@ -13281,10 +13281,10 @@ export default function CustomerVerification({
 
       await fetchBackOfficeDocuments();
       invalidateStep13Readiness();
-      setNewUploadSuccess('Document replaced successfully.');
+      setNewUploadSuccess('Document changed successfully.');
     } catch (err) {
       console.error('Error replacing document:', err);
-      setNewUploadError(err?.response?.data?.message || err?.message || 'Failed to replace document. Please try again.');
+      setNewUploadError(err?.response?.data?.message || err?.message || 'Failed to change document. Please try again.');
     } finally {
       setIsSavingNewDoc(false);
       e.target.value = '';
@@ -19094,7 +19094,7 @@ export default function CustomerVerification({
                         ) : finalSelectedMethodCode ? (
                           <p className="bo-cv-elig-final-summary-note">
                             {isCreditManager
-                              ? 'Designated for loan sanction. You can retain this selection or replace it with another completed method.'
+                              ? 'Designated for loan sanction. You can retain this selection or change it to another completed method.'
                               : 'Designated for loan sanction. To change, select another completed method.'}
                           </p>
                         ) : (

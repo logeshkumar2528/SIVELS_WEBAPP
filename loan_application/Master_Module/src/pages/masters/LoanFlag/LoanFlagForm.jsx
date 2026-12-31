@@ -1,6 +1,6 @@
 import { useState, useEffect } from 'react';
 import toast from 'react-hot-toast';
-import { MasterModal } from '../../../components/masters/MasterModal/MasterModal';
+import { MasterModal, useMasterUpdateConfirmation } from '../../../components/masters/MasterModal/MasterModal';
 import { createLoanFlag, updateLoanFlag, getLoanFlagById } from '../../../api/masters/loanFlagApi';
 import { getCurrentUserId } from '../../../utils/authHelper';
 import { getErrorMessage } from '../../../utils/errorHelper';
@@ -17,6 +17,7 @@ export function LoanFlagForm({ isOpen, onClose, onSuccess, initialData }) {
   const [isLoading, setIsLoading] = useState(false);
   const [error, setError] = useState(null);
   const isEdit = Boolean(initialData);
+  const { requestUpdate, updateConfirmation } = useMasterUpdateConfirmation();
 
   useEffect(() => {
     if (!isOpen) return undefined;
@@ -74,13 +75,17 @@ export function LoanFlagForm({ isOpen, onClose, onSuccess, initialData }) {
     try {
       if (isEdit) {
         const id = getId(initialData);
-        await updateLoanFlag(id, {
+        const updateOutcome = await requestUpdate(
+          () => updateLoanFlag(id, {
           loanFlagId: Number(id),
           loanFlagName: trimmedName,
           loanFlagCode: trimmedCode,
           modifiedBy: getCurrentUserId(),
           isActive,
-        });
+        }),
+          "Loan Flag"
+        );
+        if (!updateOutcome.confirmed) return;
         toast.success('Updated successfully');
       } else {
         await createLoanFlag({
@@ -162,6 +167,7 @@ export function LoanFlagForm({ isOpen, onClose, onSuccess, initialData }) {
             {isSubmitting ? (isEdit ? 'Updating...' : 'Saving...') : isEdit ? 'Update' : 'Save'}
           </button>
         </div>
+      {updateConfirmation}
       </form>
     </MasterModal>
   );

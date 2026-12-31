@@ -1,7 +1,7 @@
 import { useEffect, useState } from 'react';
 import toast from 'react-hot-toast';
 import { Percent } from 'lucide-react';
-import { MasterModal } from '../../../components/masters/MasterModal/MasterModal';
+import { MasterModal, useMasterUpdateConfirmation } from '../../../components/masters/MasterModal/MasterModal';
 import { MasterStatusCheckbox } from '../../../components/masters/MasterStatusCheckbox/MasterStatusCheckbox';
 import { createFOIR, getFOIRById, updateFOIR } from '../../../api/masters/foirApi';
 import { getCurrentUserId } from '../../../utils/authHelper';
@@ -19,6 +19,7 @@ export function FOIRForm({ isOpen, onClose, onSuccess, editingRecord, employment
   const [isLoading, setIsLoading] = useState(false);
   const [error, setError] = useState('');
   const isEdit = Boolean(editingRecord);
+  const { requestUpdate, updateConfirmation } = useMasterUpdateConfirmation();
 
   useEffect(() => {
     if (!isOpen) return undefined;
@@ -77,7 +78,13 @@ export function FOIRForm({ isOpen, onClose, onSuccess, editingRecord, employment
     };
 
     try {
-      if (isEdit) await updateFOIR(getId(editingRecord), payload);
+if (isEdit) {
+const updateOutcome = await requestUpdate(
+          () => updateFOIR(getId(editingRecord), payload),
+          "FOIR"
+        );
+        if (!updateOutcome.confirmed) return;
+      }
       else await createFOIR(payload);
       toast.success(isEdit ? 'FOIR updated successfully' : 'FOIR created successfully');
       onSuccess();
@@ -131,6 +138,7 @@ export function FOIRForm({ isOpen, onClose, onSuccess, editingRecord, employment
           <button type="button" className="masters-btn-secondary" onClick={onClose} disabled={isSubmitting}>Cancel</button>
           <button type="submit" className="masters-btn-primary" disabled={isSubmitting}>{isSubmitting ? (isEdit ? 'Updating...' : 'Saving...') : (isEdit ? 'Update FOIR' : 'Save FOIR')}</button>
         </div>
+      {updateConfirmation}
       </form>
     </MasterModal>
   );

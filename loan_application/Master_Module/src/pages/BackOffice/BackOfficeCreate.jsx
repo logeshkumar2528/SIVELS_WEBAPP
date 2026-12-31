@@ -2,6 +2,7 @@ import { useEffect, useMemo, useRef, useState } from 'react';
 import { useNavigate, useParams } from 'react-router-dom';
 import { ArrowLeft, Building2, LoaderCircle, MapPin, Save, UserRound } from 'lucide-react';
 import toast from 'react-hot-toast';
+import { useMasterUpdateConfirmation } from '../../components/masters/MasterModal/MasterModal';
 import {
   createBackOffice,
   extractBackOfficeId,
@@ -57,6 +58,7 @@ const isValidMobile = (value) => /^[6-9]\d{9}$/.test(String(value || '').trim())
 const isValidPincode = (value) => /^\d{6}$/.test(String(value || '').trim());
 
 export default function BackOfficeCreate({ onSuccessRedirect = '/dashboard' } = {}) {
+  const { requestUpdate, updateConfirmation } = useMasterUpdateConfirmation();
   const navigate = useNavigate();
   const { backOfficeId: backOfficeIdParam } = useParams();
   const editBackOfficeId = backOfficeIdParam || null;
@@ -451,7 +453,11 @@ export default function BackOfficeCreate({ onSuccessRedirect = '/dashboard' } = 
       let targetBackOfficeId = editBackOfficeId || null;
 
       if (isEditMode) {
-        await updateBackOffice(editBackOfficeId, { ...payload, backOfficeId: Number(editBackOfficeId) });
+        const updateOutcome = await requestUpdate(
+          () => updateBackOffice(editBackOfficeId, { ...payload, backOfficeId: Number(editBackOfficeId) }),
+          'Back Office'
+        );
+        if (!updateOutcome.confirmed) return;
       } else {
         const response = await createBackOffice(payload);
         targetBackOfficeId = extractBackOfficeId(response);
@@ -763,6 +769,7 @@ export default function BackOfficeCreate({ onSuccessRedirect = '/dashboard' } = 
               )}
             </button>
           </div>
+        {updateConfirmation}
         </form>
       )}
 
