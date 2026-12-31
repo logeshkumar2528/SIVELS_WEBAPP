@@ -1124,15 +1124,16 @@ export function Dashboard() {
 
             <div className="master-department-card-grid">
               {[
-                { key: 'sales', title: 'Sales', subtitle: 'Relationship Managers and ASM', icon: Users, count: departmentCount(['relationshipManagers', 'ams'], { relationshipManagers: rms.length, ams: amsList.length }) },
-                { key: 'credit', title: 'Credit', subtitle: 'Back Office, Credit Managers and Credit Heads', icon: Landmark, count: departmentCount(['backOffice', 'creditManagers', 'creditHeads'], { backOffice: backOfficeList.length, creditManagers: creditManagers.length, creditHeads: creditHeads.length }) },
-                { key: 'operations', title: 'Operations', subtitle: 'Maker and Checker', icon: Settings2, count: operationsCount },
-                { key: 'collection', title: 'Collection', subtitle: 'Not configured yet', icon: Building2, count: '—' },
-                { key: 'agents', title: 'Agents', subtitle: 'Separate agent directory', icon: BriefcaseBusiness, count: countLabel('agents', agents.length) },
+                { key: 'sales', title: 'Sales', path: '/departments/sales', icon: Users, count: departmentCount(['relationshipManagers', 'ams'], { relationshipManagers: rms.length, ams: amsList.length }) },
+                { key: 'credit', title: 'Credit', path: '/departments/credit', icon: Landmark, count: departmentCount(['backOffice', 'creditManagers', 'creditHeads'], { backOffice: backOfficeList.length, creditManagers: creditManagers.length, creditHeads: creditHeads.length }) },
+                { key: 'operations', title: 'Operations', path: '/departments/operations', icon: Settings2, count: operationsCount },
+                { key: 'collection', title: 'Collection', path: '/departments/collection', icon: Building2, count: '—' },
+                { key: 'agents', title: 'Agents', path: '/agents', icon: BriefcaseBusiness, count: countLabel('agents', agents.length) },
+                { key: 'customers', title: 'Customers', path: '/customers', icon: UserRound, count: countLabel('customers', applications.length) },
               ].map((department) => {
                 const Icon = department.icon;
                 return (
-                  <button type="button" className="master-department-card" key={department.key} onClick={() => navigate(`/departments/${department.key}`)}>
+                  <button type="button" className="master-department-card" key={department.key} onClick={() => navigate(department.path)}>
                     <span className="master-department-card-icon"><Icon size={21} /></span>
                     <span className="master-department-card-info">
                       <strong>{department.title}</strong>
@@ -1141,24 +1142,6 @@ export function Dashboard() {
                   </button>
                 );
               })}
-            </div>
-          </div>
-
-          <div className="dashboard-section-card master-other-directories">
-            <div className="admin-unified-subheading">
-              <div className="admin-subheading-left"><h2>Other Directories</h2></div>
-            </div>
-            <div className="people-role-card-grid">
-              <button type="button" className="people-role-card" onClick={() => navigate('/customers')}>
-                <div className="people-role-icon"><UserRound size={20} /></div>
-                <div className="people-role-info"><h3 className="people-role-title">Customers</h3></div>
-                <ChevronRight size={19} className="master-department-card-chevron" />
-              </button>
-              <button type="button" className="people-role-card" onClick={() => navigate('/investors')}>
-                <div className="people-role-icon"><Coins size={20} /></div>
-                <div className="people-role-info"><h3 className="people-role-title">Investors</h3></div>
-                <ChevronRight size={19} className="master-department-card-chevron" />
-              </button>
             </div>
           </div>
 

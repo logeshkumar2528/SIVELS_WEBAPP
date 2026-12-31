@@ -238,11 +238,6 @@ export function RTRNormMasterForm({
       onClose={onClose}
       title={isEdit ? 'Edit RTR Norm' : 'Add RTR Norm'}
       icon={<FileSpreadsheet size={24} />}
-      subtitle={
-        isEdit
-          ? 'Update Repayment Track Record norm parameters'
-          : 'Configure a new Repayment Track Record norm'
-      }
     >
       <form onSubmit={handleSubmit} className="masters-form" noValidate>
         {error && <div className="form-error-banner">{error}</div>}

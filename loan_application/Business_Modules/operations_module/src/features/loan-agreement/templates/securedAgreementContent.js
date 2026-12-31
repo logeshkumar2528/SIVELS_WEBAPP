@@ -20,11 +20,20 @@ export const SECURED_CONTENT_ENTRIES = [
 export function buildSecuredAgreementPages(fields) {
   const lender = agreementField(fields, 'lenderName', '[VERIFIED LENDER IDENTITY REQUIRED]');
   const lenderAddress = agreementField(fields, 'lenderAddress', '[VERIFIED REGISTERED ADDRESS REQUIRED]');
-  const borrowers = borrowerRows(fields);
   const property = agreementField(fields, 'propertyDescription');
   const borrowerName = agreementField(fields, 'borrowerNameAddress');
   const coBorrowerName = agreementField(fields, 'coBorrowerNameAddress', 'Not applicable');
   const guarantorName = agreementField(fields, 'guarantorNameAddress', 'Not applicable');
+  const schedulePartyRows = borrowerRows(fields);
+  if (fields?.guarantor?.name) {
+    schedulePartyRows.push([
+      'Guarantor',
+      fields.guarantor.name,
+      fields.guarantor.age || '',
+      fields.guarantor.relation || '',
+      fields.guarantor.address || '',
+    ]);
+  }
 
   return [
     {
@@ -154,7 +163,16 @@ export function buildSecuredAgreementPages(fields) {
           ['Due Date / Frequency', agreementField(fields, 'emiDay', '____ day of every month') + (fields?.paymentFrequency ? ` / ${fields.paymentFrequency}` : '')],
           ['Repayment Mode', agreementField(fields, 'repaymentMode', '[REPAYMENT MODE NOT AVAILABLE]')],
           ['Repayable on Demand (Y/N)', agreementField(fields, 'repayableOnDemand')],
-        ], { widths: [60, 118] }),
+        ], { widths: [60, 118], hideHeader: true, labelColumn: true }),
+      ],
+    },
+    {
+      heading: 'SCHEDULE I - CONTINUED',
+      blocks: [
+        p('SMA/NPA Classification: The Loan account shall be classified SMA-0 (up to 30 days overdue), SMA-1 (31-60 days), SMA-2 (61-90 days), and NPA (beyond 90 days overdue), reckoned from the due date of the earliest unpaid Instalment, per extant RBI norms. Upgradation from NPA requires clearance of all arrears in full.'),
+        p('I/We have read and understood the terms of this Agreement, including this Schedule I, and confirm my/our acceptance of the same of my/our own free will, without any coercion.'),
+        t(['Party', 'Name', 'Relationship', 'Address'], schedulePartyRows.map((row) => [row[0], row[1], row[3], row[4]]), { widths: [30, 43, 43, 62] }),
+        s(['Borrower/Mortgagor*', 'Co-Borrower 1*', 'Guarantor*']),
       ],
     },
     {
@@ -170,15 +188,6 @@ export function buildSecuredAgreementPages(fields) {
         p('7. Furnishing of certified copies of board/authority resolutions, where the Borrower/Mortgagor is not an individual;'),
         p('8. No Event of Default subsisting; and'),
         p('9. Such other condition as the Lender may reasonably direct by Notice.'),
-      ],
-    },
-    {
-      heading: 'SCHEDULE I - CONTINUED',
-      blocks: [
-        p('SMA/NPA Classification: The Loan account shall be classified SMA-0 (up to 30 days overdue), SMA-1 (31-60 days), SMA-2 (61-90 days), and NPA (beyond 90 days overdue), reckoned from the due date of the earliest unpaid Instalment, per extant RBI norms. Upgradation from NPA requires clearance of all arrears in full.'),
-        p('I/We have read and understood the terms of this Agreement, including this Schedule I, and confirm my/our acceptance of the same of my/our own free will, without any coercion.'),
-        t(['Party', 'Name', 'Relationship', 'Address'], borrowers.map((row) => [row[0], row[1], row[3], row[4]]), { widths: [30, 43, 43, 62] }),
-        s(['Borrower/Mortgagor*', 'Co-Borrower 1*', 'Guarantor*']),
       ],
     },
     {

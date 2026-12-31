@@ -161,12 +161,14 @@ export function RTRNormMaster() {
 
       <div className="masters-page-content">
         <div className="masters-page-toolbar">
-          <MasterSearch
-            value={searchTerm}
-            onChange={setSearchTerm}
-            placeholder="Search MOB, multiplier, bounce count..."
-          />
-          <div className="masters-page-toolbar-actions">
+          <div className="masters-page-search-area">
+            <MasterSearch
+              value={searchTerm}
+              onChange={setSearchTerm}
+              placeholder="Search MOB, multiplier, bounce count..."
+            />
+          </div>
+          <div className="masters-page-actions-area">
             <MasterFilter value={filterStatus} onChange={setFilterStatus} />
             <button
               type="button"

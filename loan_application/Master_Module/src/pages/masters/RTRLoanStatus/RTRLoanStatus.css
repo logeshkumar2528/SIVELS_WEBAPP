@@ -45,12 +45,6 @@
   min-width: 250px;
 }
 
-.masters-page-toolbar-actions {
-  display: flex;
-  align-items: center;
-  gap: var(--spacing-sm);
-}
-
 /* Buttons */
 .masters-btn-primary,
 .masters-btn-secondary {
@@ -205,11 +199,6 @@
     align-items: stretch;
   }
 
-  .masters-page-toolbar-actions {
-    width: 100%;
-    flex-wrap: wrap;
-  }
-  
   .masters-btn-primary {
     width: 100%;
   }

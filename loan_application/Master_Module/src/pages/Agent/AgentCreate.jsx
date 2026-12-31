@@ -34,6 +34,7 @@ import { getProfileImageUrl } from '../../utils/profileImageHelper';
 import { getFileUrl, isPdfFile, getAadhaarPath, getPanPath, getProfilePath, getDocumentUrl } from '../Dashboard/Dashboard';
 import '../RelationshipManager/RelationshipManagerCreate.css';
 import './AgentCreate.css';
+import '../UserEdit/user-edit.css';
 import { getCurrentUserId } from '../../utils/authHelper';
 import { StaffRoleSelect, toRoleId } from '../../components/StaffRoleSelect/StaffRoleSelect';
 import { getCountries } from '../../api/masters/countryApi';
@@ -656,7 +657,7 @@ export default function AgentCreate({ onSuccessRedirect, agentId: agentIdProp } 
   };
 
   return (
-    <div className="agent-master-create-page">
+    <div className={`agent-master-create-page ${isEditMode ? 'user-edit-page' : ''}`}>
       {errorMessage && (
         <div className="agent-alert agent-alert-danger" role="alert">
           <span>{errorMessage}</span>
@@ -695,9 +696,6 @@ export default function AgentCreate({ onSuccessRedirect, agentId: agentIdProp } 
                   <h2 className="agent-section-heading">
                     {isEditMode ? 'Edit Agent' : 'Agent Information'}
                   </h2>
-                  <p className="agent-section-sub">
-                    Personal and location details for this agent.
-                  </p>
                 </div>
               </div>
               <button
@@ -723,9 +721,7 @@ export default function AgentCreate({ onSuccessRedirect, agentId: agentIdProp } 
                   readOnly
                   disabled
                 />
-                <small className="rm-field-hint">
-                  {isEditMode ? 'System code' : 'Auto-generated on creation'}
-                </small>
+                {!isEditMode && <small className="rm-field-hint">Auto-generated on creation</small>}
               </div>
 
               <div className="agent-field-group">
@@ -997,9 +993,6 @@ export default function AgentCreate({ onSuccessRedirect, agentId: agentIdProp } 
               <Building2 size={20} className="agent-section-icon" />
               <div>
                 <h2 className="agent-section-heading">Required Documents</h2>
-                <p className="agent-section-sub">
-                  Upload verification documents and photographs for this agent account.
-                </p>
               </div>
             </div>
 
@@ -1008,11 +1001,6 @@ export default function AgentCreate({ onSuccessRedirect, agentId: agentIdProp } 
               <DocumentUploadCard
                 title="Aadhaar Card"
                 required={!isEditMode && !existingAadhaarUrl}
-                subtitle={
-                  isEditMode && existingAadhaarUrl
-                    ? 'Existing document uploaded. Select new file to replace.'
-                    : 'Upload clear image of Aadhaar Card'
-                }
                 note="JPG, PNG or PDF (Max. 10MB)"
                 accept=".pdf,.jpg,.jpeg,.png"
                 icon="document"
@@ -1044,11 +1032,6 @@ export default function AgentCreate({ onSuccessRedirect, agentId: agentIdProp } 
               <DocumentUploadCard
                 title="PAN Card"
                 required={!isEditMode && !existingPanUrl}
-                subtitle={
-                  isEditMode && existingPanUrl
-                    ? 'Existing document uploaded. Select new file to replace.'
-                    : 'Upload clear image of PAN Card (mandatory)'
-                }
                 note="JPG, PNG or PDF (Max. 10MB)"
                 accept=".pdf,.jpg,.jpeg,.png"
                 icon="document"
@@ -1080,11 +1063,6 @@ export default function AgentCreate({ onSuccessRedirect, agentId: agentIdProp } 
               <DocumentUploadCard
                 title="Profile Image"
                 required={!isEditMode && !existingProfileUrl}
-                subtitle={
-                  isEditMode && existingProfileUrl
-                    ? 'Existing photo uploaded. Select new image to replace.'
-                    : 'Upload clear image of Profile Image'
-                }
                 note="JPG, PNG (Max. 5MB)"
                 accept=".jpg,.jpeg,.png"
                 icon="camera"
@@ -1148,7 +1126,7 @@ export default function AgentCreate({ onSuccessRedirect, agentId: agentIdProp } 
                 </>
               ) : (
                 <>
-                  <Save size={16} /> {isEditMode ? 'Update Agent' : 'Save Agent'}
+                  <Save size={16} /> {isEditMode ? 'Update Agent' : 'Create Agent'}
                 </>
               )}
             </button>
