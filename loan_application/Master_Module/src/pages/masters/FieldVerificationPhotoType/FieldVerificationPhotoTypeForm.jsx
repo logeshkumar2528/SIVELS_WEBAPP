@@ -130,7 +130,6 @@ export function FieldVerificationPhotoTypeForm({ isOpen, onClose, onSuccess, ini
       isOpen={isOpen}
       onClose={onClose}
       title={isEdit ? 'Edit FI Photo Type' : 'Add FI Photo Type'}
-      subtitle="Enter the FI photo type details below."
       icon={<Camera size={24} />}
     >
         <form onSubmit={handleSubmit} className="field-verification-type-form">

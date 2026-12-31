@@ -26,7 +26,7 @@ export function ProofMaster() {
   const [searchTerm, setSearchTerm] = useState('');
   const [filterStatus, setFilterStatus] = useState('All');
   const [currentPage, setCurrentPage] = useState(1);
-  const [pageSize, setPageSize] = useState(10);
+  const [pageSize, setPageSize] = useState(5);
 
   // Form State
   const [isFormOpen, setIsFormOpen] = useState(false);
@@ -219,24 +219,26 @@ export function ProofMaster() {
         </div>
       </div>
 
-      <MasterTable
-        columns={COLUMNS}
-        data={paginatedData}
-        isLoading={isLoading}
-        isError={isError}
-        onEdit={handleEdit}
-        onDelete={handleDelete}
-        emptyMessage="No proofs found."
-      />
+      <div className="masters-page-content">
+        <MasterTable
+          columns={COLUMNS}
+          data={paginatedData}
+          isLoading={isLoading}
+          isError={isError}
+          onEdit={handleEdit}
+          onDelete={handleDelete}
+          emptyMessage="No proofs found."
+        />
 
-      <MasterPagination
-        currentPage={currentPage}
-        totalPages={totalPages}
-        pageSize={pageSize}
-        totalRecords={filteredData.length}
-        onPageChange={setCurrentPage}
-        onPageSizeChange={setPageSize}
-      />
+        <MasterPagination
+          currentPage={currentPage}
+          totalPages={totalPages}
+          pageSize={pageSize}
+          totalRecords={filteredData.length}
+          onPageChange={setCurrentPage}
+          onPageSizeChange={setPageSize}
+        />
+      </div>
 
       <ProofMasterForm
         isOpen={isFormOpen}

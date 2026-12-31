@@ -1,5 +1,5 @@
-import { useCallback, useEffect, useState } from 'react';
-import { ArrowLeft, Eye, Pencil, Plus, Power, RefreshCw, Search, Users, X } from 'lucide-react';
+import { useCallback, useEffect, useMemo, useState } from 'react';
+import { Eye, Pencil, Plus, Power, RefreshCw, Search, Users, X } from 'lucide-react';
 import toast from 'react-hot-toast';
 import { useNavigate } from 'react-router-dom';
 import { apiFetch } from '../../../../Core/src/api/apiFetch';
@@ -13,6 +13,7 @@ import { ExecutiveEmployeeRecordModal } from '../PeopleDirectory/PeopleDirectory
 import '../PeopleDirectory/PeopleDirectory.css';
 import '../masters/StatusRole/StatusRole.css';
 import './InvestorDirectory.css';
+import { MasterPagination } from '../../components/masters/MasterPagination/MasterPagination';
 
 const unwrap = (v) => (Array.isArray(v) ? v : v?.data || v?.value || []);
 const read = (r, keys, fallback = '—') =>
@@ -46,6 +47,8 @@ export default function InvestorDirectory() {
   const [previewImage, setPreviewImage] = useState(null);
   const [deactivationTarget, setDeactivationTarget] = useState(null);
   const [deactivating, setDeactivating] = useState(false);
+  const [currentPage, setCurrentPage] = useState(1);
+  const [pageSize, setPageSize] = useState(5);
 
   const loadInvestors = useCallback(async () => {
     setLoading(true);
@@ -75,6 +78,16 @@ export default function InvestorDirectory() {
       .toLowerCase()
       .includes(query.toLowerCase())
   );
+  const totalPages = Math.max(1, Math.ceil(filtered.length / pageSize));
+  const safePage = Math.min(currentPage, totalPages);
+  const visibleRecords = useMemo(
+    () => filtered.slice((safePage - 1) * pageSize, safePage * pageSize),
+    [filtered, pageSize, safePage]
+  );
+
+  useEffect(() => {
+    setCurrentPage(1);
+  }, [query]);
 
   const normalize = (r) => ({
     ...r,
@@ -119,15 +132,6 @@ export default function InvestorDirectory() {
 
   return (
     <div className="people-directory-page investor-directory-page sivels-page sivels-listing-page">
-      <button
-        type="button"
-        className="people-dir-back-btn"
-        onClick={() => navigate('/dashboard')}
-        aria-label="Back to Dashboard"
-      >
-        <ArrowLeft size={16} /> Back to Dashboard
-      </button>
-
       <div className="people-directory-card">
         <div className="people-dir-header">
           <div className="people-dir-heading-row">
@@ -143,13 +147,6 @@ export default function InvestorDirectory() {
               </div>
             </div>
 
-            <button
-              type="button"
-              className="primary-button"
-              onClick={() => navigate('/create-user?type=investor')}
-            >
-              <Plus size={16} /> Add user
-            </button>
           </div>
 
           <div className="people-dir-controls">
@@ -177,6 +174,13 @@ export default function InvestorDirectory() {
                 Filtered: {filtered.length} of {records.length}
               </span>
             ) : null}
+            <button
+              type="button"
+              className="primary-button"
+              onClick={() => navigate('/create-user?type=investor')}
+            >
+              <Plus size={16} /> Add user
+            </button>
           </div>
         </div>
 
@@ -204,8 +208,8 @@ export default function InvestorDirectory() {
                     Loading investor records…
                   </td>
                 </tr>
-              ) : filtered.length ? (
-                filtered.map((r, i) => {
+              ) : visibleRecords.length ? (
+                visibleRecords.map((r, i) => {
                   const active = resolveIsActive(r);
                   return (
                     <tr key={read(r, ['investorId', 'InvestorId', 'id'], i)}>
@@ -228,28 +232,34 @@ export default function InvestorDirectory() {
                           <button
                             type="button"
                             className="details-button"
+                            title="View"
+                            aria-label="View"
                             onClick={() => setSelected(normalize(r))}
                           >
-                            <Eye size={15} /> View
+                            <Eye size={15} />
                           </button>
                           <button
                             type="button"
                             className="details-button edit-button"
+                            title="Edit"
+                            aria-label="Edit"
                             onClick={() =>
                               navigate(
                                 `/create-user?type=investor&investorId=${read(r, ['investorId', 'InvestorId', 'id'], '')}`
                               )
                             }
                           >
-                            <Pencil size={15} /> Edit
+                            <Pencil size={15} />
                           </button>
                           {active && (
                             <button
                               type="button"
                               className="details-button deactivate-button"
+                              title="Deactivate"
+                              aria-label="Deactivate"
                               onClick={() => setDeactivationTarget(r)}
                             >
-                              <Power size={15} /> Deactivate
+                              <Power size={15} />
                             </button>
                           )}
                         </div>
@@ -267,6 +277,17 @@ export default function InvestorDirectory() {
             </tbody>
           </table>
         </div>
+
+        {!loading && filtered.length > 0 && (
+          <MasterPagination
+            currentPage={currentPage}
+            totalPages={totalPages}
+            onPageChange={setCurrentPage}
+            totalItems={filtered.length}
+            pageSize={pageSize}
+            onPageSizeChange={(size) => { setPageSize(size); setCurrentPage(1); }}
+          />
+        )}
       </div>
 
       {selected ? (

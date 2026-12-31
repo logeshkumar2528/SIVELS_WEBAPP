@@ -1,10 +1,13 @@
 .people-directory-page {
+  box-sizing: border-box;
   display: flex;
   flex-direction: column;
-  gap: 20px;
   max-width: 1440px;
-  margin: 0 auto;
-  padding: 28px max(24px, calc((100vw - 1440px) / 2 + 24px)) 40px;
+  margin: 72px max(24px, calc((100vw - 1440px) / 2 + 24px)) 40px;
+  padding: 24px;
+  background: #ffffff;
+  border: 1px solid #e0e0e0;
+  border-radius: 12px;
 }
 
 .details-button.deactivate-button {
@@ -38,10 +41,10 @@
 }
 
 .people-directory-card {
-  background: #ffffff;
-  border: 1px solid #e0e0e0;
-  border-radius: 12px;
-  padding: 24px;
+  background: transparent;
+  border: 0;
+  border-radius: 0;
+  padding: 0;
 }
 
 .people-dir-header {
@@ -51,9 +54,36 @@
   margin-bottom: 20px;
 }
 
+@media (min-width: 1100px) {
+  .people-dir-header {
+    display: grid;
+    grid-template-columns: minmax(240px, auto) minmax(0, 1fr);
+    align-items: center;
+    column-gap: 12px;
+    row-gap: 16px;
+  }
+
+  .people-dir-heading-row {
+    grid-column: 1;
+    grid-row: 1;
+    align-items: center;
+  }
+
+  .people-dir-title-wrap {
+    min-width: 0;
+  }
+
+  .people-dir-controls {
+    grid-column: 2;
+    grid-row: 1;
+    justify-content: flex-end;
+    margin-top: 0;
+  }
+}
+
 .people-dir-heading-row {
   display: flex;
-  align-items: flex-start;
+  align-items: center;
   justify-content: space-between;
   gap: 16px;
   flex-wrap: wrap;
@@ -101,15 +131,16 @@
 
 .people-dir-subtitle {
   margin: 4px 0 0;
-  color: #6f6f6f;
+  color: var(--sivels-text-inverse, #ffffff);
   font-size: 13px;
 }
 
 .people-dir-controls {
   display: flex;
   align-items: center;
-  gap: 12px;
-  margin-top: 4px;
+  justify-content: flex-end;
+  gap: 10px;
+  margin-top: 0;
   flex-wrap: wrap;
 }
 
@@ -175,18 +206,90 @@
   text-align: left;
   text-transform: uppercase;
   letter-spacing: 0.6px;
-  color: #6f6f6f;
+  color: #ffffff;
   font-size: 11px;
   font-weight: 600;
   padding: 12px 14px;
   border-bottom: 1px solid #e0e0e0;
-  background: #fafafa;
+  background: var(--sivels-primary, #0f7a4c);
+}
+
+.people-dir-table-wrap th:last-child,
+.people-dir-table-wrap td:last-child {
+  text-align: center;
 }
 
 .people-dir-table-wrap td {
-  padding: 14px;
-  border-bottom: 1px solid #f0f0f0;
-  color: #393939;
+  padding: 8px 10px;
+  border-bottom: 1px solid var(--sivels-border-light, #e4eee8);
+  color: var(--sivels-text-secondary, #52645b);
+  font-size: var(--sivels-font-sm, 0.875rem);
+  vertical-align: middle;
+}
+
+.people-dir-table-wrap tbody tr:nth-child(even) {
+  background: var(--sivels-primary-light, #eef8f1);
+}
+
+.people-dir-table-wrap tbody tr:hover {
+  background: var(--sivels-surface-hover, #f6fbf7);
+}
+
+.people-dir-table-wrap .action-buttons,
+.people-dir-table-wrap .master-table-actions {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  flex-wrap: wrap;
+}
+
+.people-dir-table-wrap .action-buttons .details-button {
+  display: inline-flex;
+  align-items: center;
+  width: 32px;
+  height: 32px;
+  min-width: 32px;
+  padding: 0;
+  justify-content: center;
+  border-radius: 6px;
+  font-size: 0;
+  line-height: 1;
+}
+
+.people-dir-table-wrap .action-buttons .details-button:not(.edit-button):not(.deactivate-button) {
+  color: var(--sivels-primary, #0f7a4c);
+  border-color: #b7dec6;
+  background: #eef8f1;
+}
+
+.people-dir-table-wrap .action-buttons .details-button.edit-button {
+  color: #2563eb;
+  border-color: #bfdbfe;
+  background: #eff6ff;
+}
+
+.people-dir-table-wrap .action-buttons .details-button.edit-button:hover {
+  background: #dbeafe;
+}
+
+.people-dir-table-wrap .action-buttons .details-button svg {
+  flex-shrink: 0;
+}
+
+.people-dir-table-wrap .action-buttons .details-button:focus-visible {
+  outline: 2px solid var(--sivels-primary);
+  outline-offset: 2px;
+}
+
+.people-directory-page .master-action-btn.directory-edit-btn {
+  color: #2563eb;
+  background: #eff6ff;
+  border-color: #bfdbfe;
+}
+
+.people-directory-page .master-action-btn.directory-edit-btn:hover {
+  background: #dbeafe;
 }
 
 .people-dir-pagination-bar {
@@ -272,6 +375,7 @@
 
 @media (max-width: 768px) {
   .people-directory-page {
+    margin: 48px 16px 32px;
     padding: 16px;
   }
 

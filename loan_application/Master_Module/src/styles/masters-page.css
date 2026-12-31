@@ -1,8 +1,25 @@
 /* Standard Master listings and forms. Imported by matching page stylesheets
  * so specialised editors keep their own defaults. The shell lives in AppLayout.css.
  * :where() limits generic form classes without increasing their specificity. */
+@import '../components/masters/MasterTable/MasterTable.css';
+
 .masters-page-header {
+  display: flex;
+  align-items: center;
+  gap: var(--spacing-md);
   margin-bottom: var(--spacing-xl);
+}
+
+.masters-page-header-icon {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  width: 48px;
+  height: 48px;
+  flex: 0 0 48px;
+  background-color: var(--color-primary-light, #e8f5e9);
+  color: var(--color-primary, #24a148);
+  border-radius: var(--border-radius-md, 0.5rem);
 }
 
 .masters-page-title {
@@ -35,6 +52,38 @@
   display: flex;
   align-items: center;
   gap: var(--spacing-sm);
+}
+
+/* Keep the common heading and toolbar on one row when the page has room. */
+@media (min-width: 1100px) {
+  .masters-page:has(> .masters-page-header):has(> .masters-page-toolbar) {
+    display: grid;
+    grid-template-columns: minmax(240px, auto) minmax(0, 1fr);
+    column-gap: var(--spacing-xl);
+    row-gap: var(--spacing-md);
+    align-items: center;
+  }
+
+  .masters-page:has(> .masters-page-header):has(> .masters-page-toolbar) > .masters-page-header {
+    grid-column: 1;
+    margin-bottom: var(--spacing-sm);
+  }
+
+  .masters-page:has(> .masters-page-header):has(> .masters-page-toolbar) > .masters-page-toolbar {
+    grid-column: 2;
+    justify-content: flex-end;
+    margin-bottom: var(--spacing-sm);
+  }
+
+  .masters-page:has(> .masters-page-header):has(> .masters-page-toolbar) > .masters-page-toolbar .masters-page-search-area {
+    flex: 0 1 320px;
+    min-width: 220px;
+  }
+
+  .masters-page:has(> .masters-page-header):has(> .masters-page-toolbar) > .masters-page-content {
+    grid-column: 1 / -1;
+  }
+
 }
 
 /* Buttons */
@@ -111,6 +160,35 @@
   border: 1px solid var(--color-border);
   border-radius: var(--border-radius-sm);
   transition: all 0.2s ease;
+}
+
+/* MasterModal forms only; independent user-management forms are unaffected. */
+.master-modal-body > form {
+  display: flex;
+  flex-direction: column;
+  gap: 1rem;
+}
+
+.master-modal-body > form .form-group {
+  gap: 0.375rem;
+}
+
+.master-modal-body > form .form-label {
+  line-height: 1.25;
+}
+
+.master-modal-body > form .form-input,
+.master-modal-body > form select.form-input {
+  width: 100%;
+  min-height: 2.5rem;
+  box-sizing: border-box;
+  padding: 0.625rem 0.75rem;
+  border-radius: 0.375rem;
+}
+
+.master-modal-body > form .form-actions {
+  align-items: center;
+  margin-top: 0.5rem;
 }
 
 :where(.app-layout) .form-input:focus {

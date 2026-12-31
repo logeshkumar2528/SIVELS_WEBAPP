@@ -171,7 +171,7 @@ export function EmploymentTypeDocumentMapping() {
             onChange={(e) => setSelectedEmploymentTypeId(e.target.value)}
             style={{ width: '100%', maxWidth: '300px' }}
           >
-            <option value="">Select Employment Type ▼</option>
+            <option value="">Select Employment Type</option>
             {employmentTypes.map((emp) => (
               <option key={emp.employmentTypeId} value={emp.employmentTypeId}>
                 {emp.employmentTypeName}

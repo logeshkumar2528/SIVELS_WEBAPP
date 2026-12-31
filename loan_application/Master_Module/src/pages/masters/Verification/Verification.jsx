@@ -28,7 +28,7 @@ export function Verification() {
 
   const [searchTerm, setSearchTerm] = useState('');
   const [currentPage, setCurrentPage] = useState(1);
-  const [pageSize, setPageSize] = useState(10);
+  const [pageSize, setPageSize] = useState(5);
 
   // Form State
   const [isFormOpen, setIsFormOpen] = useState(false);

@@ -4,6 +4,7 @@ import { MasterTable } from '../../../components/masters/MasterTable/MasterTable
 import { MasterSearch } from '../../../components/masters/MasterSearch/MasterSearch';
 import { MasterFilter } from '../../../components/masters/MasterFilter/MasterFilter';
 import { MasterPagination } from '../../../components/masters/MasterPagination/MasterPagination';
+import { MasterDescriptionPopover } from '../../../components/masters/MasterDescriptionPopover/MasterDescriptionPopover';
 import { MasterStatusBadge } from '../../../components/masters/MasterStatusBadge/MasterStatusBadge';
 import { getPaymentMethods } from '../../../api/masters/paymentMethodApi';
 import { PaymentMethodForm } from './PaymentMethodForm';
@@ -21,7 +22,7 @@ const getModifiedAt = (row) => row?.modifiedAt ?? row?.ModifiedAt ?? row?.modifi
 const COLUMNS = [
   { key: 'paymentMethodCode', label: 'Code', render: (row) => getCode(row) || '—' },
   { key: 'paymentMethodName', label: 'Payment Method', render: (row) => getName(row) || '—' },
-  { key: 'description', label: 'Description', render: (row) => getDescription(row) || '—' },
+  { key: 'description', label: 'Description', render: (row) => <MasterDescriptionPopover title={getName(row)} description={getDescription(row)} /> },
   { key: 'createdAt', label: 'Created Date', render: (row) => formatDateTime(getCreatedAt(row)) },
   { key: 'modifiedAt', label: 'Modified Date', render: (row) => formatDateTime(getModifiedAt(row)) },
   { key: 'isActive', label: 'Status', render: (row) => <MasterStatusBadge status={row.isActive ?? row.IsActive} /> },
@@ -40,7 +41,7 @@ export function PaymentMethod() {
   const [searchTerm, setSearchTerm] = useState('');
   const [filterStatus, setFilterStatus] = useState('All');
   const [currentPage, setCurrentPage] = useState(1);
-  const [pageSize, setPageSize] = useState(10);
+  const [pageSize, setPageSize] = useState(5);
   const [isFormOpen, setIsFormOpen] = useState(false);
   const [editingRecord, setEditingRecord] = useState(null);
   const [isDeleteOpen, setIsDeleteOpen] = useState(false);

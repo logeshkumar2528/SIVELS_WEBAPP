@@ -27,7 +27,7 @@ export function VerificationSection() {
   const [searchTerm, setSearchTerm] = useState('');
   const [statusFilter, setStatusFilter] = useState('All');
   const [currentPage, setCurrentPage] = useState(1);
-  const [pageSize, setPageSize] = useState(15);
+  const [pageSize, setPageSize] = useState(5);
 
   const [isFormOpen, setIsFormOpen] = useState(false);
   const [editingRecord, setEditingRecord] = useState(null);
@@ -247,21 +247,23 @@ export function VerificationSection() {
         </div>
       </div>
 
-      <MasterTable columns={columns} data={tableData} isLoading={isLoading} isError={isError} />
+      <div className="masters-page-content">
+        <MasterTable columns={columns} data={tableData} isLoading={isLoading} isError={isError} />
 
-      {!isLoading && !isError && filteredSections.length > 0 && (
-        <MasterPagination
-          currentPage={currentPage}
-          totalPages={totalPages}
-          pageSize={pageSize}
-          totalItems={filteredSections.length}
-          onPageChange={setCurrentPage}
-          onPageSizeChange={(size) => {
-            setPageSize(size);
-            setCurrentPage(1);
-          }}
-        />
-      )}
+        {!isLoading && !isError && filteredSections.length > 0 && (
+          <MasterPagination
+            currentPage={currentPage}
+            totalPages={totalPages}
+            pageSize={pageSize}
+            totalItems={filteredSections.length}
+            onPageChange={setCurrentPage}
+            onPageSizeChange={(size) => {
+              setPageSize(size);
+              setCurrentPage(1);
+            }}
+          />
+        )}
+      </div>
 
       <VerificationSectionForm
         isOpen={isFormOpen}

@@ -53,7 +53,7 @@ export function IndustryType() {
   const [searchTerm, setSearchTerm] = useState('');
   const [filterStatus, setFilterStatus] = useState('All');
   const [currentPage, setCurrentPage] = useState(1);
-  const [pageSize, setPageSize] = useState(10);
+  const [pageSize, setPageSize] = useState(5);
 
   // Form State
   const [isFormOpen, setIsFormOpen] = useState(false);

@@ -131,7 +131,6 @@ export function InterestTypeForm({ isOpen, onClose, onSuccess, initialData }) {
       isOpen={isOpen} 
       onClose={onClose} 
       title={isEdit ? 'Edit Interest Type' : 'Add Interest Type'}
-      subtitle="Enter the interest type details below."
       icon={<Percent size={24} />}
     >
       <form onSubmit={handleSubmit} className="interest-type-form">
@@ -151,7 +150,6 @@ export function InterestTypeForm({ isOpen, onClose, onSuccess, initialData }) {
             placeholder="e.g. Fixed Rate"
             disabled={isSubmitting}
           />
-          {!error && <span className="form-helper-text">Enter a descriptive name for the interest type.</span>}
           {error && <span className="form-error-msg">{error}</span>}
         </div>
 
@@ -171,7 +169,6 @@ export function InterestTypeForm({ isOpen, onClose, onSuccess, initialData }) {
             placeholder="e.g. FI"
             disabled={isSubmitting}
           />
-          <span className="form-helper-text">Enter a short code for the interest type.</span>
         </div>
 
         <MasterStatusCheckbox 

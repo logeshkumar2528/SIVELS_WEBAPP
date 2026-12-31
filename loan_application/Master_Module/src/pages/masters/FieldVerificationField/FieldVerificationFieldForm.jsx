@@ -191,7 +191,6 @@ export function FieldVerificationFieldForm({ isOpen, onClose, onSuccess, initial
       isOpen={isOpen}
       onClose={onClose}
       title={isEdit ? 'Edit FI Question' : 'Add FI Question'}
-      subtitle="Enter the FI question details below."
       icon={<ListChecks size={24} />}
     >
         <form onSubmit={handleSubmit} className="field-verification-type-form">

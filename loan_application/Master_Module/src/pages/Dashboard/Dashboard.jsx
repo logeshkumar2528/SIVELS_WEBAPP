@@ -9,6 +9,7 @@ import {
   BriefcaseBusiness,
   Building2,
   Camera,
+  ChevronRight,
   Coins,
   Eye,
   FileText,
@@ -30,7 +31,7 @@ import { getRelationshipManager } from '../../api/rmApi';
 import { getAgentById } from '../../api/agentApi';
 import { getAllCreditManagers, getCreditManagerById } from '../../api/creditManagerApi';
 import { getAllCreditHeads } from '../../api/creditHeadApi';
-import { getAllOperationsUsers } from '../../api/operationsUserApi';
+import { getAllOperationsUsers, normalizeOperationsUser } from '../../api/operationsUserApi';
 import { getProfileImageUrl, getDocumentUrl, buildFileUrl } from '../../utils/profileImageHelper';
 import { resolveApplicationOwnership } from '../../../../Core/src/utils/ownershipHelper';
 import './Dashboard.css';
@@ -42,17 +43,10 @@ import {
 } from '../../services/masterDashboardDataService';
 
 const API_BASE = API_BASE_URL;
-const DIRECTORY_CARD_KEYS = [
-  'agents',
-  'relationship-managers',
-  'back-office',
-  'ams',
-  'credit-managers',
-  'credit-heads',
-  'customers',
-  'investors',
-  'operations-users',
-];
+const DIRECTORY_AVAILABILITY_KEYS = ['agents', 'customers', 'relationshipManagers', 'ams', 'backOffice', 'creditManagers', 'creditHeads', 'investors', 'operationsUsers'];
+const INITIAL_DIRECTORY_AVAILABILITY = Object.freeze(
+  Object.fromEntries(DIRECTORY_AVAILABILITY_KEYS.map((key) => [key, 'loading'])),
+);
 const unwrap = (response) => {
   if (Array.isArray(response)) return response;
   if (Array.isArray(response?.data)) return response.data;
@@ -63,6 +57,7 @@ const unwrap = (response) => {
 const read = (record, keys, fallback = '') => keys.map((key) => record?.[key]).find((value) => value !== undefined && value !== null && value !== '') ?? fallback;
 const status = (value, fallback = 'Active') => typeof value === 'boolean' ? (value ? 'Active' : 'Inactive') : String(value || fallback).replace(/^./, (letter) => letter.toUpperCase());
 const initials = (name = '') => name.split(/\s+/).filter(Boolean).slice(0, 2).map((part) => part[0]).join('').toUpperCase() || 'A';
+const operationRoleCode = (record) => String(record?.roleCode ?? record?.RoleCode ?? record?.baseRoleCode ?? record?.BaseRoleCode ?? '').trim().toUpperCase();
 
 function MasterAvatar({ role, id, name, className = 'role-avatar', style, version = null }) {
   const [error, setError] = useState(false);
@@ -248,6 +243,7 @@ export function Dashboard() {
   const [applicationStatusFilter, setApplicationStatusFilter] = useState('All');
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState('');
+  const [directoryAvailability, setDirectoryAvailability] = useState(INITIAL_DIRECTORY_AVAILABILITY);
   const [updatedAt, setUpdatedAt] = useState(null);
   const [selectedPerson, setSelectedPerson] = useState(null);
   const [selectedApplication, setSelectedApplication] = useState(null);
@@ -269,6 +265,7 @@ export function Dashboard() {
     setImageVersion(Date.now());
     setLoading(true);
     setError('');
+    setDirectoryAvailability(INITIAL_DIRECTORY_AVAILABILITY);
     try {
       const results = await loadMasterDashboardSnapshot(() => {
         const headers = authHeaders();
@@ -288,6 +285,17 @@ export function Dashboard() {
       if (requestId !== dashboardRequestRef.current) return;
 
       const [agentResult, applicationResult, rmResult, amsResult, backOfficeResult, cmResult, chResult, investorResult, operationsUsersResult] = results;
+      setDirectoryAvailability({
+        agents: agentResult.status === 'fulfilled' ? 'ready' : 'unavailable',
+        customers: applicationResult.status === 'fulfilled' ? 'ready' : 'unavailable',
+        relationshipManagers: rmResult.status === 'fulfilled' ? 'ready' : 'unavailable',
+        ams: amsResult.status === 'fulfilled' ? 'ready' : 'unavailable',
+        backOffice: backOfficeResult.status === 'fulfilled' ? 'ready' : 'unavailable',
+        creditManagers: cmResult.status === 'fulfilled' ? 'ready' : 'unavailable',
+        creditHeads: chResult.status === 'fulfilled' ? 'ready' : 'unavailable',
+        investors: investorResult.status === 'fulfilled' ? 'ready' : 'unavailable',
+        operationsUsers: operationsUsersResult.status === 'fulfilled' ? 'ready' : 'unavailable',
+      });
 
       const hasRejectedResult = [agentResult, applicationResult, rmResult, amsResult, backOfficeResult, cmResult, chResult, investorResult, operationsUsersResult]
         .some((result) => result.status === 'rejected');
@@ -300,7 +308,7 @@ export function Dashboard() {
       const operationsUserRows = operationsUsersResult.status === 'fulfilled' ? operationsUsersResult.value : [];
       setInvestors((current) => investorResult.status === 'fulfilled' ? investorRows : current);
       setOperationsUsers((current) => operationsUsersResult.status === 'fulfilled'
-        ? (Array.isArray(operationsUserRows) ? operationsUserRows : unwrap(operationsUserRows))
+        ? (Array.isArray(operationsUserRows) ? operationsUserRows : unwrap(operationsUserRows)).map(normalizeOperationsUser)
         : current);
       const liveRms = rmRows.map((rm) => {
         const id = read(rm, ['rmId', 'RMId', 'id', 'Id']);
@@ -524,6 +532,7 @@ export function Dashboard() {
     } catch {
       if (requestId !== dashboardRequestRef.current) return;
       setError('Live dashboard data is unavailable. Check your connection and try again.');
+      setDirectoryAvailability(Object.fromEntries(DIRECTORY_AVAILABILITY_KEYS.map((key) => [key, 'unavailable'])));
     } finally {
       if (requestId === dashboardRequestRef.current) {
         setLoading(false);
@@ -1072,7 +1081,23 @@ export function Dashboard() {
       setPreviewDoc((prev) => (prev ? { ...prev, loading: false } : null));
     }
   };
-
+  const countLabel = (key, count) => directoryAvailability[key] === 'ready' ? count : '—';
+  const departmentCount = (keys, counts) => (
+    keys.every((key) => directoryAvailability[key] === 'ready')
+      ? keys.reduce((total, key) => total + counts[key], 0)
+      : '—'
+  );
+  const operationRoleCounts = operationsUsers.reduce((counts, user) => {
+    const roleCode = operationRoleCode(user);
+    if (roleCode === 'MAKER') counts.maker += 1;
+    if (roleCode === 'CHECKER') counts.checker += 1;
+    return counts;
+  }, { maker: 0, checker: 0 });
+  const operationsRoleDataAvailable = directoryAvailability.operationsUsers === 'ready'
+    && operationsUsers.every((user) => ['MAKER', 'CHECKER'].includes(operationRoleCode(user)));
+  const operationsCount = operationsRoleDataAvailable
+    ? operationRoleCounts.maker + operationRoleCounts.checker
+    : '—';
 
   return (
     <>
@@ -1095,180 +1120,45 @@ export function Dashboard() {
               <div className="admin-subheading-left">
                 <h2>User Management</h2>
               </div>
-              <span className="admin-subheading-badge">{DIRECTORY_CARD_KEYS.length} Directories</span>
             </div>
 
+            <div className="master-department-card-grid">
+              {[
+                { key: 'sales', title: 'Sales', subtitle: 'Relationship Managers and ASM', icon: Users, count: departmentCount(['relationshipManagers', 'ams'], { relationshipManagers: rms.length, ams: amsList.length }) },
+                { key: 'credit', title: 'Credit', subtitle: 'Back Office, Credit Managers and Credit Heads', icon: Landmark, count: departmentCount(['backOffice', 'creditManagers', 'creditHeads'], { backOffice: backOfficeList.length, creditManagers: creditManagers.length, creditHeads: creditHeads.length }) },
+                { key: 'operations', title: 'Operations', subtitle: 'Maker and Checker', icon: Settings2, count: operationsCount },
+                { key: 'collection', title: 'Collection', subtitle: 'Not configured yet', icon: Building2, count: '—' },
+                { key: 'agents', title: 'Agents', subtitle: 'Separate agent directory', icon: BriefcaseBusiness, count: countLabel('agents', agents.length) },
+              ].map((department) => {
+                const Icon = department.icon;
+                return (
+                  <button type="button" className="master-department-card" key={department.key} onClick={() => navigate(`/departments/${department.key}`)}>
+                    <span className="master-department-card-icon"><Icon size={21} /></span>
+                    <span className="master-department-card-info">
+                      <strong>{department.title}</strong>
+                    </span>
+                    <ChevronRight size={19} className="master-department-card-chevron" />
+                  </button>
+                );
+              })}
+            </div>
+          </div>
+
+          <div className="dashboard-section-card master-other-directories">
+            <div className="admin-unified-subheading">
+              <div className="admin-subheading-left"><h2>Other Directories</h2></div>
+            </div>
             <div className="people-role-card-grid">
-          {/* 1. AGENTS */}
-          <button
-            type="button"
-            className="people-role-card"
-            onClick={() => navigate('/agents')}
-          >
-            <div className="people-role-icon">
-              <BriefcaseBusiness size={20} />
-            </div>
-            <div className="people-role-info">
-              <h3 className="people-role-title">Agents</h3>
-              <span className="people-role-subtitle">Directory records</span>
-            </div>
-            <div className="people-role-metric">
-              <span className="people-role-count">{agents.length}</span>
-              <ArrowUpRight size={16} className="people-role-arrow" />
-            </div>
-          </button>
-
-          {/* 2. RELATIONSHIP MANAGERS */}
-          <button
-            type="button"
-            className="people-role-card"
-            onClick={() => navigate('/relationship-managers')}
-          >
-            <div className="people-role-icon">
-              <Users size={20} />
-            </div>
-            <div className="people-role-info">
-              <h3 className="people-role-title">Relationship Managers</h3>
-              <span className="people-role-subtitle">Directory records</span>
-            </div>
-            <div className="people-role-metric">
-              <span className="people-role-count">{rms.length}</span>
-              <ArrowUpRight size={16} className="people-role-arrow" />
-            </div>
-          </button>
-
-          {/* 3. BACK OFFICE */}
-          <button
-            type="button"
-            className="people-role-card"
-            onClick={() => navigate('/back-office')}
-          >
-            <div className="people-role-icon">
-              <Building2 size={20} />
-            </div>
-            <div className="people-role-info">
-              <h3 className="people-role-title">Back Office</h3>
-              <span className="people-role-subtitle">Directory records</span>
-            </div>
-            <div className="people-role-metric">
-              <span className="people-role-count">{backOfficeList.length}</span>
-              <ArrowUpRight size={16} className="people-role-arrow" />
-            </div>
-          </button>
-
-          {/* 4. AMS */}
-          <button
-            type="button"
-            className="people-role-card"
-            onClick={() => navigate('/ams')}
-          >
-            <div className="people-role-icon">
-              <ShieldCheck size={20} />
-            </div>
-            <div className="people-role-info">
-              <h3 className="people-role-title">ASM</h3>
-              <span className="people-role-subtitle">Directory records</span>
-            </div>
-            <div className="people-role-metric">
-              <span className="people-role-count">{amsList.length}</span>
-              <ArrowUpRight size={16} className="people-role-arrow" />
-            </div>
-          </button>
-
-          {/* 5. CREDIT MANAGERS */}
-          <button
-            type="button"
-            className="people-role-card"
-            onClick={() => navigate('/credit-managers')}
-          >
-            <div className="people-role-icon">
-              <Building2 size={20} />
-            </div>
-            <div className="people-role-info">
-              <h3 className="people-role-title">Credit Managers</h3>
-              <span className="people-role-subtitle">Directory records</span>
-            </div>
-            <div className="people-role-metric">
-              <span className="people-role-count">{creditManagers.length}</span>
-              <ArrowUpRight size={16} className="people-role-arrow" />
-            </div>
-          </button>
-
-          {/* 6. CREDIT HEADS */}
-          <button
-            type="button"
-            className="people-role-card"
-            onClick={() => navigate('/credit-heads')}
-          >
-            <div className="people-role-icon">
-              <Landmark size={20} />
-            </div>
-            <div className="people-role-info">
-              <h3 className="people-role-title">Credit Heads</h3>
-              <span className="people-role-subtitle">Directory records</span>
-            </div>
-            <div className="people-role-metric">
-              <span className="people-role-count">{creditHeads.length}</span>
-              <ArrowUpRight size={16} className="people-role-arrow" />
-            </div>
-          </button>
-
-          {/* 7. CUSTOMERS */}
-          <button
-            type="button"
-            className="people-role-card"
-            onClick={() => navigate('/customers')}
-          >
-            <div className="people-role-icon">
-              <UserRound size={20} />
-            </div>
-            <div className="people-role-info">
-              <h3 className="people-role-title">Customers</h3>
-              <span className="people-role-subtitle">Directory records</span>
-            </div>
-            <div className="people-role-metric">
-              <span className="people-role-count">{applications.length}</span>
-              <ArrowUpRight size={16} className="people-role-arrow" />
-            </div>
-          </button>
-
-          {/* 8. INVESTORS */}
-          <button
-            type="button"
-            className="people-role-card"
-            onClick={() => navigate('/investors')}
-          >
-            <div className="people-role-icon">
-              <Coins size={20} />
-            </div>
-            <div className="people-role-info">
-              <h3 className="people-role-title">Investors</h3>
-              <span className="people-role-subtitle">Directory records</span>
-            </div>
-            <div className="people-role-metric">
-              <span className="people-role-count">{investors.length}</span>
-              <ArrowUpRight size={16} className="people-role-arrow" />
-            </div>
-          </button>
-
-          {/* 9. OPERATIONS USERS */}
-          <button
-            type="button"
-            className="people-role-card"
-            onClick={() => navigate('/operations-users')}
-          >
-            <div className="people-role-icon">
-              <Settings2 size={20} />
-            </div>
-            <div className="people-role-info">
-              <h3 className="people-role-title">Operations Users</h3>
-              <span className="people-role-subtitle">Directory records</span>
-            </div>
-            <div className="people-role-metric">
-              <span className="people-role-count">{operationsUsers.length}</span>
-              <ArrowUpRight size={16} className="people-role-arrow" />
-            </div>
-          </button>
+              <button type="button" className="people-role-card" onClick={() => navigate('/customers')}>
+                <div className="people-role-icon"><UserRound size={20} /></div>
+                <div className="people-role-info"><h3 className="people-role-title">Customers</h3></div>
+                <ChevronRight size={19} className="master-department-card-chevron" />
+              </button>
+              <button type="button" className="people-role-card" onClick={() => navigate('/investors')}>
+                <div className="people-role-icon"><Coins size={20} /></div>
+                <div className="people-role-info"><h3 className="people-role-title">Investors</h3></div>
+                <ChevronRight size={19} className="master-department-card-chevron" />
+              </button>
             </div>
           </div>
 
@@ -1287,7 +1177,6 @@ export function Dashboard() {
               </div>
               <div className="people-role-info">
                 <h3 className="people-role-title">Aadhaar API Wallet</h3>
-                <span className="people-role-subtitle">Manage Aadhaar verification wallet</span>
               </div>
               <div className="people-role-metric">
                 <ArrowUpRight size={16} className="people-role-arrow" />
