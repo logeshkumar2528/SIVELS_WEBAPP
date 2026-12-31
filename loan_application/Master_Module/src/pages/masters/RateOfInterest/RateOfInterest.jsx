@@ -9,7 +9,7 @@ import { getRateOfInterests } from '../../../api/masters/rateOfInterestApi';
 import { getLoanProducts } from '../../../api/masters/loanProductApi';
 import { RateOfInterestForm } from './RateOfInterestForm';
 import { RateOfInterestDeleteConfirm } from './RateOfInterestDeleteConfirm';
-import { formatDateTime } from '../../../utils/dateHelper';
+import { formatDateTime, formatDdMmYyyy } from '../../../utils/dateHelper';
 import './RateOfInterest.css';
 
 const getRateOfInterestId = (record) => record?.rateOfInterestId ?? record?.RateOfInterestId;
@@ -95,12 +95,12 @@ export function RateOfInterest() {
     { 
       key: 'effectiveFrom', 
       label: 'Valid From',
-      render: (item) => item.effectiveFrom || item.EffectiveFrom ? formatDateTime(getEffectiveFrom(item)) : 'N/A'
+      render: (item) => item.effectiveFrom || item.EffectiveFrom ? formatDdMmYyyy(getEffectiveFrom(item), 'N/A') : 'N/A'
     },
     { 
       key: 'effectiveTo', 
       label: 'Valid To',
-      render: (item) => item.effectiveTo || item.EffectiveTo ? formatDateTime(getEffectiveTo(item)) : 'N/A'
+      render: (item) => item.effectiveTo || item.EffectiveTo ? formatDdMmYyyy(getEffectiveTo(item), 'N/A') : 'N/A'
     },
     { 
       key: 'isActive', 

@@ -2,6 +2,7 @@ import React from 'react';
 import { StrictMode } from 'react';
 import { createRoot } from 'react-dom/client';
 import App from './App';
+import DateLocalization from '../../../Core/src/components/AppDatePicker/DateLocalization.jsx';
 
 import '../../../Core/src/styles/reset.css';
 import '../../../Core/src/styles/variables.css';
@@ -17,6 +18,8 @@ import './styles/operations.css';
 
 createRoot(document.getElementById('root')).render(
   <StrictMode>
-    <App />
+    <DateLocalization>
+      <App />
+    </DateLocalization>
   </StrictMode>,
 );

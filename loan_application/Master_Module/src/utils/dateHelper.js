@@ -4,9 +4,12 @@
  */
 export {
   formatDate,
+  formatDdMmYyyy,
   formatTime,
   formatDateTimeSlash as formatDateTime,
   formatDateTime as formatDateTimeFriendly,
   toIstDateInput,
   getDateTimestamp,
+  getIstTodayDateString,
+  normalizeDateOfBirth,
 } from '../../../Core/src/utils/dateHelper';

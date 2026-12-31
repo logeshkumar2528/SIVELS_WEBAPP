@@ -22,6 +22,7 @@ import {
   getIstTodayDateString,
   getIstNDaysAgoDateString,
 } from '../../../../../../Core/src/utils/dateHelper';
+import AppDatePicker from '../../../../../../Core/src/components/AppDatePicker/AppDatePicker';
 import '../DistrictOverview/DistrictOverview.css';
 import '../RMMonitoring/RMMonitoring.css';
 import './CustomerMonitoring.css';
@@ -170,7 +171,6 @@ export default function CustomerMonitoring() {
   const ArrowRightIcon = iconMap['ArrowRight'];
   const AlertTriangleIcon = iconMap['AlertTriangle'] || iconMap['AlertCircle'];
   const RefreshCwIcon = iconMap['RefreshCw'] || iconMap['RotateCcw'];
-  const CalendarIcon = iconMap['Calendar'] || iconMap['Clock'];
 
   // 5. Dynamic Dropdown Options Derived from Real Customers List
   const districtOptions = useMemo(() => {
@@ -401,31 +401,27 @@ export default function CustomerMonitoring() {
           </div>
 
           {/* Date Range Inputs */}
-          <label className="bo-unified-date-box">
-            {CalendarIcon && <CalendarIcon size={14} className="bo-date-icon" />}
+          <div className="bo-unified-date-box">
             <span className="bo-date-prefix">From Date:</span>
-            <input
-              type="date"
+            <AppDatePicker
+              className="bo-date-picker"
               value={fromDate}
               max={toDate || undefined}
-              onChange={(e) => setFromDate(e.target.value)}
-              className="bo-date-input"
-              aria-label="From Date"
+              onChange={setFromDate}
+              ariaLabel="From Date"
             />
-          </label>
+          </div>
 
-          <label className="bo-unified-date-box">
-            {CalendarIcon && <CalendarIcon size={14} className="bo-date-icon" />}
+          <div className="bo-unified-date-box">
             <span className="bo-date-prefix">To Date:</span>
-            <input
-              type="date"
+            <AppDatePicker
+              className="bo-date-picker"
               value={toDate}
               min={fromDate || undefined}
-              onChange={(e) => setToDate(e.target.value)}
-              className="bo-date-input"
-              aria-label="To Date"
+              onChange={setToDate}
+              ariaLabel="To Date"
             />
-          </label>
+          </div>
 
           {(searchTerm || fromDate || toDate || districtFilter !== 'All' || rmFilter !== 'All' || agentFilter !== 'All' || statusFilter !== 'All') && (
             <button

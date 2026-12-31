@@ -95,8 +95,58 @@
 }
 
 .rm-csh-date-box {
-  width: 145px;
+  width: 168px;
   flex-shrink: 0;
+}
+
+.rm-csh-date-box .app-date-picker .MuiPickersOutlinedInput-root,
+.rm-csh-date-box .app-date-picker .MuiOutlinedInput-root {
+  min-height: 38px;
+  height: 38px;
+  padding: 0 6px 0 10px;
+  border-radius: 8px;
+  background: #ffffff;
+  font-size: 13px;
+}
+
+.rm-csh-date-box .app-date-picker .MuiPickersOutlinedInput-notchedOutline {
+  border-color: #D5DDE5;
+}
+
+.rm-csh-date-box .app-date-picker .MuiPickersOutlinedInput-root.Mui-focused .MuiPickersOutlinedInput-notchedOutline {
+  border-color: var(--sivels-primary);
+  box-shadow: 0 0 0 3px color-mix(in srgb, var(--sivels-primary) 12%, transparent);
+}
+
+.rm-csh-date-box .app-date-picker .MuiPickersInputBase-sectionsContainer,
+.rm-csh-date-box .app-date-picker .MuiPickersSectionList-root,
+.rm-csh-date-box .app-date-picker .MuiPickersSectionList-sectionContent {
+  width: auto !important;
+  min-width: 0 !important;
+  flex: 1 1 auto !important;
+  height: 36px;
+  overflow: hidden;
+  font-size: 13px;
+  line-height: 36px;
+}
+
+.rm-csh-date-box .app-date-picker .MuiInputAdornment-positionEnd {
+  margin-left: 2px;
+  margin-right: 0 !important;
+}
+
+.rm-csh-date-box .app-date-picker .MuiIconButton-root,
+.rm-csh-date-box .app-date-picker .MuiIconButton-edgeEnd {
+  width: 22px;
+  height: 22px;
+  padding: 2px;
+  margin-right: 0 !important;
+}
+
+.rm-csh-date-box .app-date-picker .MuiSvgIcon-root {
+  width: 16px;
+  height: 16px;
+  font-size: 16px;
 }
 
 .rm-csh-status-box {

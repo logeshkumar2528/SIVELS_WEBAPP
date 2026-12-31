@@ -35,6 +35,7 @@ import {
   validateLoanBasicDetailsForm,
 } from './loanBasicDetailsPayload';
 import { getRequestLoanBasicSources, getRequestParts, hasData } from '../../../components/FurtherDisbursement/furtherDisbursementData';
+import AppDatePicker from '../../../../../../Core/src/components/AppDatePicker/AppDatePicker';
 import './LoanBasicDetails.css';
 
 const INITIAL_FORM = {
@@ -532,6 +533,24 @@ function Field({ field, value, onChange, options = EMPTY_OPTIONS }) {
           <span>{field.label}</span>
         </label>
       </div>
+    );
+  }
+
+  if (field.type === 'date') {
+    return (
+      <label className="operations-loan-field">
+        <span className="operations-loan-field-label">
+          {field.label}
+          {field.required && <span className="operations-loan-required">*</span>}
+        </span>
+        <AppDatePicker
+          value={displayValue == null ? '' : displayValue}
+          onChange={(nextDate) => onChange(field.name, nextDate)}
+          disabled={field.disabled}
+          readOnly={field.readOnly}
+          required={field.required}
+        />
+      </label>
     );
   }
 

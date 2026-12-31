@@ -7,9 +7,12 @@ import '../../Core/src/styles/sivels-design-tokens.css';
 import '../../Core/src/styles/sivels-status-tokens.css';
 import '../../Core/src/styles/sivels-primitives.css';
 import App from './App.jsx';
+import DateLocalization from '../../Core/src/components/AppDatePicker/DateLocalization.jsx';
 
 createRoot(document.getElementById('root')).render(
   <StrictMode>
-    <App />
+    <DateLocalization>
+      <App />
+    </DateLocalization>
   </StrictMode>
 );

@@ -145,6 +145,35 @@
   box-shadow: 0 0 0 3px rgba(93, 157, 112, 0.12);
 }
 
+.operations-covenants-field .app-date-picker .MuiPickersOutlinedInput-root,
+.operations-covenants-field .app-date-picker .MuiOutlinedInput-root {
+  min-height: 34px;
+  height: 34px;
+  border-radius: 8px;
+  background: #fbfdfb;
+  font-size: 12px;
+  color: #263c2e;
+}
+
+.operations-covenants-field .app-date-picker .MuiPickersOutlinedInput-notchedOutline,
+.operations-covenants-field .app-date-picker .MuiOutlinedInput-notchedOutline {
+  border-color: #cdded1;
+}
+
+.operations-covenants-field .app-date-picker .MuiPickersOutlinedInput-root.Mui-focused .MuiPickersOutlinedInput-notchedOutline {
+  border-color: #5d9d70;
+  box-shadow: 0 0 0 3px rgba(93, 157, 112, 0.12);
+}
+
+.operations-covenants-field .app-date-picker .MuiPickersInputBase-sectionsContainer,
+.operations-covenants-field .app-date-picker .MuiPickersSectionList-root,
+.operations-covenants-field .app-date-picker .MuiPickersSectionList-sectionContent {
+  height: 32px;
+  font-size: 12px;
+  line-height: 32px;
+  color: #263c2e;
+}
+
 .operations-covenants-control--textarea {
   min-height: 72px;
   resize: vertical;

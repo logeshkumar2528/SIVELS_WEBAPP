@@ -83,6 +83,7 @@ import { buildNormalIncomeSummary } from '../../utils/normalIncomeSheetParser';
 import { extractApiErrorMessage, extractApiValidationMessage } from '../../../../../../Core/src/utils/apiErrorHandler';
 import { extractWorkflowStatus } from '../../../../../../Core/src/utils/applicationWorkflowStatus';
 import { resolveApplicationOwnership } from '../../../../../../Core/src/utils/ownershipHelper';
+import AppDatePicker from '../../../../../../Core/src/components/AppDatePicker/AppDatePicker';
 import './CustomerVerification.css';
 
 const API_BASE = API_BASE_URL;
@@ -8739,12 +8740,11 @@ export default function CustomerVerification({
                         </div>
                       </td>
                       <td>
-                        <input
-                          type="date"
-                          className="bo-cv-health-checks-input"
+                        <AppDatePicker
+                          className="app-date-picker--compact"
                           value={row.dateOfCheck}
-                          onChange={(e) => updateHealthCheck(typeId, 'dateOfCheck', e.target.value, step)}
-                          aria-label={`${label} date of check`}
+                          onChange={(nextDate) => updateHealthCheck(typeId, 'dateOfCheck', nextDate, step)}
+                          ariaLabel={`${label} date of check`}
                           disabled={isSavingHealthChecks || !isSectionEditable}
                         />
                       </td>
@@ -16874,10 +16874,9 @@ export default function CustomerVerification({
                         <span className="bo-cv-pd-field-label">
                           <span className="bo-cv-pd-field-num">1</span> Date of PD Visit
                         </span>
-                        <input
-                          type="date"
+                        <AppDatePicker
                           value={sheet.pdVisitDate}
-                          onChange={(e) => updateRecommendationSheet(sheet.id, 'pdVisitDate', e.target.value)}
+                          onChange={(nextDate) => updateRecommendationSheet(sheet.id, 'pdVisitDate', nextDate)}
                         />
                       </label>
 

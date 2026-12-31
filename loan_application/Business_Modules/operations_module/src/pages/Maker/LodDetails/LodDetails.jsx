@@ -2,7 +2,8 @@ import { ArrowLeft, ArrowRight, Eye, FileDown, Plus, Save, Share2, Trash2, X } f
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { buildOperationsRoute, getOperationsWorkflowRoute, ROUTES } from '../../../config/routeConfig';
-import { getIstTodayDateString } from '../../../../../../Core/src/utils/dateHelper';
+import { formatDdMmYyyy, getIstTodayDateString } from '../../../../../../Core/src/utils/dateHelper';
+import AppDatePicker from '../../../../../../Core/src/components/AppDatePicker/AppDatePicker';
 import { useOperationsApplication } from '../../../context/OperationsApplicationContext';
 import OperationsLayout from '../../../layouts/OperationsLayout';
 import OperationsWorkflowSteps from '../../../components/OperationsWorkflowSteps';
@@ -101,12 +102,6 @@ function readPointId(record) {
   return Number.isFinite(numeric) && numeric > 0 ? numeric : null;
 }
 
-function formatDateDisplay(value) {
-  const dateValue = toDateInputValue(value);
-  if (!dateValue) return '—';
-  const [year, month, day] = dateValue.split('-');
-  return `${day}-${month}-${year}`;
-}
 
 export function InitialLodDetails() {
   const navigate = useNavigate();
@@ -679,16 +674,16 @@ export function InitialLodDetails() {
                         <td className="operations-lod-table__sno">{index + 1}</td>
                         <td className="operations-lod-table__date">
                           {isEditMode ? (
-                            <input
-                              type="date"
-                              className={['operations-lod-table-control', point.error && !point.lodDate ? 'is-error' : ''].join(' ').trim()}
+                            <AppDatePicker
+                              className={`app-date-picker--compact${point.error && !point.lodDate ? ' app-date-picker-invalid' : ''}`}
                               value={point.lodDate || ''}
                               max={getIstTodayDateString()}
                               disabled={saving}
-                              onChange={(event) => updateDraftPoint(point.localKey, { lodDate: event.target.value })}
-                              aria-label={`Collected date for document ${index + 1}`}
+                              error={Boolean(point.error && !point.lodDate)}
+                              onChange={(nextDate) => updateDraftPoint(point.localKey, { lodDate: nextDate })}
+                              ariaLabel={`Collected date for document ${index + 1}`}
                             />
-                          ) : formatDateDisplay(point.lodDate)}
+                          ) : formatDdMmYyyy(point.lodDate)}
                         </td>
                         <td className="operations-lod-table__description">
                           {isEditMode ? (

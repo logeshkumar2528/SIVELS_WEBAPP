@@ -5,7 +5,7 @@ import { APPLICATION_LOCKED_CODE, handleSessionExpired } from '../../../../../Co
 import { PERMISSIONS_CHANGED_EVENT } from '../../../../../Core/src/auth/permissions';
 import { useState, useMemo, useEffect, useCallback, useRef } from 'react';
 import { useLocation, useNavigate } from 'react-router-dom';
-import { FileText, Eye, Pencil, Calendar } from 'lucide-react';
+import { FileText, Eye, Pencil } from 'lucide-react';
 import iconMap from '../../config/iconMap';
 import DataTable from '../../components/DataTable/DataTable';
 import StatusBadge from '../../components/StatusBadge/StatusBadge';
@@ -27,6 +27,7 @@ import { resolveApplicationOwnership } from '../../utils/ownershipHelper';
 import { fetchRmSharedJson, resolveCurrentRmProfileWithStatus } from '../../services/rmSharedDataService';
 import { clearLockForcedView } from '../../utils/lockForcedView';
 import rmCustomerService from '../../services/rmCustomerService';
+import AppDatePicker from '../../../../../Core/src/components/AppDatePicker/AppDatePicker';
 import './NewApplications.css';
 import { buildApplicationDisplayId, invalidateApplicationAgentDocuments } from '../applicationWizard/flowUtils';
 import { resolveDocumentTypeId, validateApplicantDocumentFile } from '../../../../../Core/src/utils/documentTypeHelper';
@@ -2323,37 +2324,33 @@ export default function NewApplications({ initialFilter = 'All', fieldVerificati
           </div>
 
           <div className="flex-align-center gap-2" style={{ flexWrap: 'wrap' }}>
-            <label className="filter-unified-date-box">
-              <Calendar size={14} className="filter-date-icon" />
+            <div className="filter-unified-date-box">
               <span className="filter-date-prefix">From Date:</span>
-              <input
-                type="date"
-                className="filter-date-input"
+              <AppDatePicker
+                className="filter-date-picker"
                 value={fromDate}
                 max={toDate || undefined}
-                onChange={(e) => {
-                  setFromDate(e.target.value);
+                onChange={(nextDate) => {
+                  setFromDate(nextDate);
                   setCurrentPage(1);
                 }}
-                aria-label="From Date"
+                ariaLabel="From Date"
               />
-            </label>
+            </div>
 
-            <label className="filter-unified-date-box">
-              <Calendar size={14} className="filter-date-icon" />
+            <div className="filter-unified-date-box">
               <span className="filter-date-prefix">To Date:</span>
-              <input
-                type="date"
-                className="filter-date-input"
+              <AppDatePicker
+                className="filter-date-picker"
                 value={toDate}
                 min={fromDate || undefined}
-                onChange={(e) => {
-                  setToDate(e.target.value);
+                onChange={(nextDate) => {
+                  setToDate(nextDate);
                   setCurrentPage(1);
                 }}
-                aria-label="To Date"
+                ariaLabel="To Date"
               />
-            </label>
+            </div>
 
             <div style={{ width: '160px' }}>
               <Select

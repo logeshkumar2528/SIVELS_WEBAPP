@@ -246,6 +246,87 @@
   box-shadow: none;
 }
 
+.filter-unified-date-box .app-date-picker-wrap,
+.filter-unified-date-box .app-date-picker {
+  width: 128px;
+  min-width: 128px;
+  height: 36px;
+  flex: 0 0 auto;
+  display: flex;
+  align-items: center;
+}
+
+.filter-unified-date-box .app-date-picker .MuiPickersOutlinedInput-root,
+.filter-unified-date-box .app-date-picker .MuiOutlinedInput-root {
+  min-height: 36px;
+  height: 36px;
+  padding: 0 2px 0 0;
+  border-radius: 6px;
+  background: transparent;
+  box-shadow: none;
+  font-size: 12px;
+  align-items: center;
+}
+
+.filter-unified-date-box .app-date-picker .MuiPickersOutlinedInput-notchedOutline,
+.filter-unified-date-box .app-date-picker .MuiOutlinedInput-notchedOutline {
+  border: 0;
+}
+
+.filter-unified-date-box .app-date-picker .MuiPickersOutlinedInput-root.Mui-focused .MuiPickersOutlinedInput-notchedOutline,
+.filter-unified-date-box .app-date-picker .MuiOutlinedInput-root.Mui-focused .MuiOutlinedInput-notchedOutline {
+  border: 0;
+  box-shadow: none;
+}
+
+.filter-unified-date-box .app-date-picker .MuiPickersInputBase-sectionsContainer,
+.filter-unified-date-box .app-date-picker .MuiPickersOutlinedInput-sectionsContainer,
+.filter-unified-date-box .app-date-picker .MuiPickersSectionList-root {
+  width: auto !important;
+  min-width: 0 !important;
+  flex: 1 1 auto !important;
+  height: 36px;
+  padding: 0 !important;
+  overflow: hidden;
+  display: flex;
+  align-items: center;
+  font-size: 12px;
+  line-height: 1;
+}
+
+.filter-unified-date-box .app-date-picker .MuiPickersSectionList-section,
+.filter-unified-date-box .app-date-picker .MuiPickersSectionList-sectionContent {
+  flex: 0 0 auto !important;
+  width: auto !important;
+  height: auto;
+  padding: 0;
+  font-size: 12px;
+  line-height: 1;
+}
+
+.filter-unified-date-box .app-date-picker .MuiInputAdornment-positionEnd {
+  margin-left: 2px;
+  margin-right: 0 !important;
+}
+
+.filter-unified-date-box .app-date-picker .MuiIconButton-root,
+.filter-unified-date-box .app-date-picker .MuiIconButton-edgeEnd {
+  width: 22px;
+  height: 22px;
+  padding: 2px;
+  margin-right: 0 !important;
+}
+
+.filter-unified-date-box .app-date-picker .MuiSvgIcon-root {
+  width: 16px;
+  height: 16px;
+  font-size: 16px;
+}
+
+.filter-unified-date-box .app-date-picker .clearButton {
+  display: none;
+}
+
 .btn-reset-filter {
   display: inline-flex;
   align-items: center;

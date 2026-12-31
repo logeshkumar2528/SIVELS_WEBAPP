@@ -14,6 +14,7 @@ import '../RelationshipManager/RelationshipManagerCreate.css';
 import { getDocumentUrl, getProfileImageUrl } from '../../../../Core/src/utils/profileImageHelper';
 import { DocumentPreviewModal, DocumentUploadCard, fetchDocumentBlobUrl, isPdfUrl } from '../../components/DocumentUpload/DocumentUploadSection';
 import { getAadhaarPath, getPanPath } from '../Dashboard/Dashboard';
+import AppDatePicker from '../../../../Core/src/components/AppDatePicker/AppDatePicker';
 
 const initial = { investorCode: '', fullName: '', dateOfBirth: '', genderId: '', countryId: '', stateId: '', districtId: '', cityId: '', address: '', pincode: '', mobileNumber: '', emailAddress: '', branch: '', dateJoined: '', accountNumber: '', ifscCode: '' };
 const rows = (v) => Array.isArray(v) ? v : (v?.data || v?.value || []);
@@ -204,7 +205,7 @@ export default function InvestorCreate({ investorId = null, onSuccessRedirect = 
       <section className="rm-section"><div className="rm-section-heading"><UserRound size={19} /><div><h2>Personal details</h2><p>Basic information used to identify the investor.</p></div></div><div className="rm-form-grid">
         <label className="form-group"><span className="form-label">Investor Code <b className="text-danger">*</b></span><input className="form-input" value={form.investorCode} onChange={e => change('investorCode', e.target.value)} placeholder="Enter investor code" required disabled={saving} /></label>
         <label className="form-group"><span className="form-label">Full Name <b className="text-danger">*</b></span><input className="form-input" value={form.fullName} onChange={e => change('fullName', e.target.value)} required disabled={saving} /></label>
-        <label className="form-group"><span className="form-label">Date of Birth</span><input className="form-input" type="date" value={form.dateOfBirth} onChange={e => change('dateOfBirth', e.target.value)} disabled={saving} /></label>
+        <label className="form-group"><span className="form-label">Date of Birth</span><AppDatePicker value={form.dateOfBirth} onChange={next => change('dateOfBirth', next)} disabled={saving} /></label>
         {select('genderId', 'Gender', master.genders, 'genderId', 'genderName')}
       </div></section>
       <section className="rm-section"><div className="rm-section-heading"><MapPin size={19} /><div><h2>Location & contact</h2><p>Where the investor is located and how they can be reached.</p></div></div><div className="rm-form-grid">
@@ -212,7 +213,7 @@ export default function InvestorCreate({ investorId = null, onSuccessRedirect = 
         <label className="form-group"><span className="form-label">Pincode <b className="text-danger">*</b></span><input className="form-input" value={form.pincode} onChange={e => change('pincode', e.target.value)} required disabled={saving} /></label><label className="form-group"><span className="form-label">Mobile Number <b className="text-danger">*</b></span><input className="form-input" value={form.mobileNumber} onChange={e => change('mobileNumber', e.target.value)} required disabled={saving} /></label><label className="form-group"><span className="form-label">Email Address <b className="text-danger">*</b></span><input className="form-input" type="email" value={form.emailAddress} onChange={e => change('emailAddress', e.target.value)} required disabled={saving} /></label>
       </div></section>
       <section className="rm-section"><div className="rm-section-heading"><Landmark size={19} /><div><h2>Work details</h2><p>Branch and joining details for the investor.</p></div></div><div className="rm-form-grid">
-        <label className="form-group"><span className="form-label">Branch <b className="text-danger">*</b></span><select className="form-input" value={form.branch} disabled={saving} onChange={e => change('branch', e.target.value)}><option value="">Select branch</option>{master.branches.map(x => <option key={idOf(x, 'branchId')} value={nameOf(x, 'branchName')}>{nameOf(x, 'branchName')}</option>)}</select></label><label className="form-group"><span className="form-label">Date Joined</span><input className="form-input" type="date" value={form.dateJoined} onChange={e => change('dateJoined', e.target.value)} disabled={saving} /></label>
+        <label className="form-group"><span className="form-label">Branch <b className="text-danger">*</b></span><select className="form-input" value={form.branch} disabled={saving} onChange={e => change('branch', e.target.value)}><option value="">Select branch</option>{master.branches.map(x => <option key={idOf(x, 'branchId')} value={nameOf(x, 'branchName')}>{nameOf(x, 'branchName')}</option>)}</select></label><label className="form-group"><span className="form-label">Date Joined</span><AppDatePicker value={form.dateJoined} onChange={next => change('dateJoined', next)} disabled={saving} /></label>
       </div></section>
       <section className="rm-section">
         <div className="rm-section-heading">

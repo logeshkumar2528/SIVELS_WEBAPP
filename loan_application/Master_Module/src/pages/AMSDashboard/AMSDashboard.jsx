@@ -45,6 +45,7 @@ import { fetchLocationLookups } from '../PeopleDirectory/PeopleDirectoryPage';
 import '../PeopleDirectory/PeopleDirectory.css';
 import './AMSDashboard.css';
 import AuthImage from '../../../../Core/src/auth/AuthImage';
+import { formatDdMmYyyy } from '../../utils/dateHelper';
 
 const unwrap = (response) => {
   if (!response) return [];
@@ -89,16 +90,7 @@ const initials = (name = '') =>
     .map((part) => part[0].toUpperCase())
     .join('') || 'AM';
 
-const formatDob = (dob) => {
-  if (!dob) return '—';
-  try {
-    const d = new Date(dob);
-    if (isNaN(d.getTime())) return String(dob).slice(0, 10);
-    return d.toLocaleDateString('en-GB', { day: '2-digit', month: 'short', year: 'numeric' });
-  } catch {
-    return String(dob);
-  }
-};
+const formatDob = (dob) => formatDdMmYyyy(dob);
 
 const formatPhone = (phone = '') => {
   if (!phone) return '—';

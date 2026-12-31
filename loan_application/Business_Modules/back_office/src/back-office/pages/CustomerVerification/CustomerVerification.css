@@ -2629,6 +2629,44 @@
   color: #94a3b8;
 }
 
+.bo-cv-pd-field .app-date-picker .MuiPickersOutlinedInput-root,
+.bo-cv-pd-field .app-date-picker .MuiOutlinedInput-root {
+  min-height: 40px;
+  height: auto;
+  padding: 0 8px 0 12px;
+  border-radius: 7px;
+  background: #ffffff;
+  font-size: 13px;
+  color: #0f172a;
+}
+
+.bo-cv-pd-field .app-date-picker .MuiPickersOutlinedInput-notchedOutline,
+.bo-cv-pd-field .app-date-picker .MuiOutlinedInput-notchedOutline {
+  border-color: #cbd5e1;
+  border-width: 1px;
+}
+
+.bo-cv-pd-field .app-date-picker .MuiPickersOutlinedInput-root.Mui-focused .MuiPickersOutlinedInput-notchedOutline,
+.bo-cv-pd-field .app-date-picker .MuiOutlinedInput-root.Mui-focused .MuiOutlinedInput-notchedOutline {
+  border-color: var(--sivels-primary);
+  border-width: 1px;
+  box-shadow: 0 0 0 3px rgba(15, 122, 76, 0.12);
+}
+
+.bo-cv-pd-field .app-date-picker .MuiPickersInputBase-sectionsContainer,
+.bo-cv-pd-field .app-date-picker .MuiPickersSectionList-root,
+.bo-cv-pd-field .app-date-picker .MuiPickersSectionList-sectionContent,
+.bo-cv-pd-field .app-date-picker input,
+.bo-cv-pd-field .app-date-picker input:focus {
+  height: 38px;
+  border: 0;
+  box-shadow: none;
+  padding: 0;
+  background: transparent;
+  font-size: 13px;
+  line-height: 38px;
+}
+
 /* Item 10: Proposed Collateral & Legal/Technical Subfields */
 .bo-cv-pd-collateral-group {
   padding: 14px;
@@ -3858,6 +3896,59 @@
   outline: none;
   border-color: var(--sivels-primary);
   box-shadow: 0 0 0 3px rgba(15, 122, 76, 0.14);
+}
+
+.bo-cv-health-checks-table .app-date-picker--compact .MuiPickersOutlinedInput-root,
+.bo-cv-health-checks-table .app-date-picker--compact .MuiOutlinedInput-root {
+  min-height: 34px;
+  height: 34px;
+  padding: 0 8px 0 10px;
+  border-radius: 8px;
+  background: #ffffff;
+  font-size: 12.5px;
+}
+
+.bo-cv-health-checks-table .app-date-picker--compact .MuiPickersOutlinedInput-notchedOutline,
+.bo-cv-health-checks-table .app-date-picker--compact .MuiOutlinedInput-notchedOutline {
+  border-color: #dbe3ee;
+}
+
+.bo-cv-health-checks-table .app-date-picker--compact .MuiPickersOutlinedInput-root.Mui-focused .MuiPickersOutlinedInput-notchedOutline {
+  border-color: var(--sivels-primary);
+  box-shadow: 0 0 0 3px rgba(15, 122, 76, 0.14);
+}
+
+.bo-cv-health-checks-table .app-date-picker--compact .MuiPickersInputBase-sectionsContainer,
+.bo-cv-health-checks-table .app-date-picker--compact .MuiPickersSectionList-root,
+.bo-cv-health-checks-table .app-date-picker--compact .MuiPickersSectionList-sectionContent {
+  width: auto !important;
+  min-width: 0 !important;
+  flex: 1 1 auto !important;
+  height: 32px;
+  overflow: hidden;
+  font-size: 12.5px;
+  line-height: 32px;
+}
+
+.bo-cv-health-checks-table .app-date-picker--compact .MuiInputAdornment-positionEnd {
+  flex: 0 0 auto;
+  margin-left: 4px;
+  margin-right: 0 !important;
+  height: 22px;
+}
+
+.bo-cv-health-checks-table .app-date-picker--compact .MuiIconButton-root,
+.bo-cv-health-checks-table .app-date-picker--compact .MuiIconButton-edgeEnd {
+  width: 22px;
+  height: 22px;
+  padding: 2px;
+  margin-right: 0 !important;
+}
+
+.bo-cv-health-checks-table .app-date-picker--compact .MuiSvgIcon-root {
+  width: 16px;
+  height: 16px;
+  font-size: 16px;
 }
 
 .bo-cv-health-findings-trigger {

@@ -106,6 +106,30 @@ export function formatDateOfBirth(value, fallback = '—') {
 }
 
 /**
+ * DD/MM/YYYY display value for the whole application.
+ * Call this one function wherever a calendar date is shown.
+ */
+export function formatDdMmYyyy(value, fallback = '—') {
+  if (value === null || value === undefined || value === '') return fallback;
+
+  const raw = String(value).trim();
+  const slashDate = raw.match(/^(\d{2})\/(\d{2})\/(\d{4})$/);
+  if (slashDate) {
+    const day = Number(slashDate[1]);
+    const month = Number(slashDate[2]);
+    const year = Number(slashDate[3]);
+    if (isValidCalendarParts(year, month, day)) {
+      return `${slashDate[1]}/${slashDate[2]}/${slashDate[3]}`;
+    }
+  }
+
+  const normalized = normalizeDateOfBirth(value);
+  if (!normalized) return fallback;
+  const [year, month, day] = normalized.split('-');
+  return `${day}/${month}/${year}`;
+}
+
+/**
  * Keeps the existing API timestamp shape while serializing a canonical DOB.
  * Date-only values are represented at UTC midnight so their calendar date is
  * stable across clients and the existing backend field contract is preserved.

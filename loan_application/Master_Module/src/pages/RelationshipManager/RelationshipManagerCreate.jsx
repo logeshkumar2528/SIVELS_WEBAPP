@@ -18,6 +18,7 @@ import { getCurrentUserId } from '../../utils/authHelper';
 import { DocumentUploadCard, DocumentPreviewModal, fetchDocumentBlobUrl, isPdfUrl } from '../../components/DocumentUpload/DocumentUploadSection';
 import { getProfileImageUrl, getRmDocumentDownloadUrl, buildFileUrl, getDocumentUrl } from '../../utils/profileImageHelper';
 import { isPdfFile, getAadhaarPath, getPanPath, getProfilePath } from '../Dashboard/Dashboard';
+import AppDatePicker from '../../../../Core/src/components/AppDatePicker/AppDatePicker';
 import { StaffRoleSelect, toRoleId } from '../../components/StaffRoleSelect/StaffRoleSelect';
 import { getCountries } from '../../api/masters/countryApi';
 import { getStates } from '../../api/masters/stateApi';
@@ -489,16 +490,27 @@ export default function RelationshipManagerCreate() {
             <option key={branch.bankBranchId} value={branch.branchName}>{branch.branchName}</option>
           ))}
         </select>
+      ) : type === 'date' ? (
+        <AppDatePicker
+          value={form[key]}
+          onChange={(next) => update(key, next)}
+          onBlur={() => validateField(key)}
+          disabled={saving || loadingRecord || (!isEditMode && key === 'dateJoined')}
+          readOnly={!isEditMode && key === 'dateJoined'}
+          required
+          error={Boolean(fieldErrors[key])}
+          max={key === 'dateOfBirth' ? applicationDate() : undefined}
+        />
       ) : (
         <input
-          className={`form-input ${key === 'rmCode' ? 'rm-code-input' : ''} ${type === 'date' ? 'rm-date-input' : ''} ${fieldErrors[key] ? 'rm-invalid' : ''}`}
+          className={`form-input ${key === 'rmCode' ? 'rm-code-input' : ''} ${fieldErrors[key] ? 'rm-invalid' : ''}`}
           type={type}
           value={key === 'rmCode' && !isEditMode ? '' : form[key]}
           placeholder={key === 'rmCode' && !isEditMode ? 'Auto-generated on creation' : ''}
           onBlur={() => validateField(key)}
           onChange={(event) => update(key, event.target.value)}
-          disabled={saving || loadingRecord || key === 'rmCode' || (!isEditMode && key === 'dateJoined')}
-          readOnly={key === 'rmCode' || (!isEditMode && key === 'dateJoined')}
+          disabled={saving || loadingRecord || key === 'rmCode'}
+          readOnly={key === 'rmCode'}
           required={key !== 'rmCode'}
         />
       )}

@@ -2,6 +2,7 @@ import {
   Banknote, BriefcaseBusiness, CalendarDays, Contact, FileBadge, Fingerprint,
   Hash, Landmark, Mail, MapPinned, Settings2, ShieldCheck, Smartphone, WalletCards
 } from 'lucide-react';
+import { formatDdMmYyyy } from '../../utils/dateHelper';
 
 const text = (name, label, required = false, type = 'text') => ({ name, label, required, type });
 const select = (name, label, options, required = false) => ({ name, label, required, type: 'select', options });
@@ -169,11 +170,24 @@ export const getRecordId = (record, resource) => {
   const inferredId = Object.keys(record || {}).find((key) => /id$/i.test(key) && key !== 'companyId');
   return inferredId ? record[inferredId] : record?.companyId;
 };
+const DATE_DISPLAY_KEYS = new Set([
+  'dateOfIncorporation',
+  'financialYearStart',
+  'financialYearEnd',
+  'validFrom',
+  'validTo',
+  'issueDate',
+  'expiryDate',
+  'holidayDate',
+]);
+
 export const getDisplayValue = (record, key) => {
   const aliases = { companyName: ['companyName', 'name'], companyTypeName: ['companyTypeName', 'name'], companyAddressTypeName: ['companyAddressTypeName', 'addressTypeName', 'name'] };
   let found = (aliases[key] || [key]).find((item) => record?.[item] !== undefined && record?.[item] !== null);
   if (!found && key === 'description') {
     found = Object.keys(record || {}).find((item) => /description|desc$/i.test(item) && !SENSITIVE_KEYS.has(item));
   }
-  return found ? String(record[found]) : '-';
+  if (!found) return '-';
+  if (DATE_DISPLAY_KEYS.has(key)) return formatDdMmYyyy(record[found], '-');
+  return String(record[found]);
 };

@@ -18,6 +18,7 @@ import { masterService } from '../../../../Core/src/services/masterService';
 import { getCurrentUserId } from '../../utils/authHelper';
 import { DocumentUploadCard, DocumentPreviewModal, fetchDocumentBlobUrl, isPdfUrl } from '../../components/DocumentUpload/DocumentUploadSection';
 import { getProfileImageUrl } from '../../utils/profileImageHelper';
+import AppDatePicker from '../../../../Core/src/components/AppDatePicker/AppDatePicker';
 import { getFileUrl, isPdfFile, getAadhaarPath, getPanPath, getDocumentUrl } from '../Dashboard/Dashboard';
 import { StaffRoleSelect, toRoleId } from '../../components/StaffRoleSelect/StaffRoleSelect';
 import { getCountries } from '../../api/masters/countryApi';
@@ -821,17 +822,25 @@ export default function AMSCreate() {
                   );
                 })}
           </select>
+        ) : type === 'date' ? (
+          <AppDatePicker
+            value={form[key]}
+            onChange={(next) => update(key, next)}
+            onBlur={() => validateField(key)}
+            readOnly={key === 'dateJoined'}
+            disabled={key === 'dateJoined'}
+            required
+            error={isInvalid}
+          />
         ) : (
           <input
-            className={`form-input ${key === 'amsCode' ? 'rm-code-input' : ''} ${
-              type === 'date' ? 'rm-date-input' : ''
-            } ${isInvalid ? 'rm-invalid' : ''}`}
+            className={`form-input ${key === 'amsCode' ? 'rm-code-input' : ''} ${isInvalid ? 'rm-invalid' : ''}`}
             type={type}
             value={key === 'amsCode' && !isEditMode ? '' : form[key]}
             placeholder={key === 'amsCode' && !isEditMode ? 'Auto-generated on creation' : ''}
             onChange={(event) => update(key, event.target.value)}
             onBlur={() => validateField(key)}
-            readOnly={key === 'amsCode' || key === 'dateJoined'}
+            readOnly={key === 'amsCode'}
           />
         )}
         {key === 'amsCode' && <small className="rm-field-hint">{isEditMode ? 'System code' : 'Auto-generated on creation'}</small>}

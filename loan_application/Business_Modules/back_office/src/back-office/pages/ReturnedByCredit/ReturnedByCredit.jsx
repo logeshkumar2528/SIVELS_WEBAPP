@@ -26,6 +26,7 @@ import { getReturnItemStep } from '../../config/creditReturnFields';
 import { RETURN_ITEM_STATUS, RETURN_ITEM_STATUS_META, mapCreditReturnItem } from '../../mappers/creditReturnMapper';
 import { describeFailedChecks } from '../../utils/readinessHelper';
 import { hasPermission } from '../../../../../../Core/src/auth/permissions';
+import AppDatePicker from '../../../../../../Core/src/components/AppDatePicker/AppDatePicker';
 import '../SubmitToCredit/SubmitToCredit.css';
 import '../../components/CreditReturnPanel/CreditReturnPanel.css';
 import './ReturnedByCredit.css';
@@ -374,7 +375,6 @@ export default function ReturnedByCredit() {
   const [successMessage, setSuccessMessage] = useState('');
 
   const SearchIcon = iconMap['Search'];
-  const CalendarIcon = iconMap['Calendar'];
   const RefreshCwIcon = iconMap['RefreshCw'];
   const Edit3Icon = iconMap['Edit3'];
   const SendIcon = iconMap['Send'];
@@ -486,31 +486,27 @@ export default function ReturnedByCredit() {
             </select>
           </div>
 
-          <label className="stc-unified-date-box">
-            {CalendarIcon && <CalendarIcon size={14} className="stc-date-icon" />}
+          <div className="stc-unified-date-box rbc-returned-from-date">
             <span className="stc-date-prefix">Returned From:</span>
-            <input
-              type="date"
+            <AppDatePicker
+              className="stc-date-picker"
               value={fromDate}
               max={toDate || undefined}
-              onChange={(e) => setFromDate(e.target.value)}
-              className="stc-date-input"
-              aria-label="Returned From Date"
+              onChange={setFromDate}
+              ariaLabel="Returned From Date"
             />
-          </label>
+          </div>
 
-          <label className="stc-unified-date-box">
-            {CalendarIcon && <CalendarIcon size={14} className="stc-date-icon" />}
+          <div className="stc-unified-date-box">
             <span className="stc-date-prefix">To:</span>
-            <input
-              type="date"
+            <AppDatePicker
+              className="stc-date-picker"
               value={toDate}
               min={fromDate || undefined}
-              onChange={(e) => setToDate(e.target.value)}
-              className="stc-date-input"
-              aria-label="Returned To Date"
+              onChange={setToDate}
+              ariaLabel="Returned To Date"
             />
-          </label>
+          </div>
 
           {hasFilters && (
             <button

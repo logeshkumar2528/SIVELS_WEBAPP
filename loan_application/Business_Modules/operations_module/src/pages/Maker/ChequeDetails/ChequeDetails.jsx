@@ -16,6 +16,7 @@ import {
   extractWorkflowStatus,
   isFinalOperationsStatus,
 } from '../../../../../../Core/src/utils/applicationWorkflowStatus';
+import AppDatePicker from '../../../../../../Core/src/components/AppDatePicker/AppDatePicker';
 import { buildApplicationRoute, ROUTES } from '../../../config/routeConfig';
 import { useOperationsApplication } from '../../../context/OperationsApplicationContext';
 import OperationsWorkflowSteps from '../../../components/OperationsWorkflowSteps';
@@ -2234,12 +2235,11 @@ export function InitialChequeDetails({ requestMode = false } = {}) {
                     <td className="operations-cheque-cell--string">{record.accountNumber}</td>
                     <td>{record.ifsc || '—'}</td>
                     <td>
-                      <input
-                        className="operations-cheque-row-control"
-                        type="date"
+                      <AppDatePicker
+                        className="app-date-picker--compact"
                         value={record.dueDate}
-                        onChange={(event) => updateChequeField(record.frontendId, 'dueDate', event.target.value)}
-                        aria-label={`Due date for cheque ${record.serialNumber}`}
+                        onChange={(nextDate) => updateChequeField(record.frontendId, 'dueDate', nextDate)}
+                        ariaLabel={`Due date for cheque ${record.serialNumber}`}
                         disabled={controlsDisabled}
                       />
                     </td>

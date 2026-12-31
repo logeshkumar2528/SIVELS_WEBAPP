@@ -186,6 +186,33 @@
   border-radius: 0.375rem;
 }
 
+.master-modal-body .app-date-picker .MuiPickersOutlinedInput-root,
+.master-modal-body .app-date-picker .MuiOutlinedInput-root {
+  min-height: 2.5rem;
+  height: 2.5rem;
+  border-radius: 0.375rem;
+  background: var(--color-surface);
+  font-size: var(--font-size-sm);
+}
+
+.master-modal-body .app-date-picker .MuiPickersOutlinedInput-notchedOutline,
+.master-modal-body .app-date-picker .MuiOutlinedInput-notchedOutline {
+  border-color: var(--color-border);
+}
+
+.master-modal-body .app-date-picker .MuiPickersOutlinedInput-root.Mui-focused .MuiPickersOutlinedInput-notchedOutline {
+  border-color: var(--color-primary);
+  box-shadow: 0 0 0 2px rgba(36, 161, 72, 0.2);
+}
+
+.master-modal-body .app-date-picker .MuiPickersInputBase-sectionsContainer,
+.master-modal-body .app-date-picker .MuiPickersSectionList-root,
+.master-modal-body .app-date-picker .MuiPickersSectionList-sectionContent {
+  height: calc(2.5rem - 2px);
+  font-size: var(--font-size-sm);
+  line-height: calc(2.5rem - 2px);
+}
+
 .master-modal-body > form .form-actions {
   align-items: center;
   margin-top: 0.5rem;

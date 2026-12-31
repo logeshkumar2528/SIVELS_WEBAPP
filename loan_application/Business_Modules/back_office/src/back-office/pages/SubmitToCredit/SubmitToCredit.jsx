@@ -18,6 +18,7 @@ import { buildRoute } from '../../config/routeConfig';
 import { useCustomerQueue } from '../../hooks/useCustomerQueue';
 import Pagination from '../../components/Pagination/Pagination';
 import { matchesListingDateCriteria } from '../../../../../../Core/src/utils/dateHelper';
+import AppDatePicker from '../../../../../../Core/src/components/AppDatePicker/AppDatePicker';
 import { getSivelsStatusClassName } from '../../../../../../Core/src/utils/statusPresentation';
 import './SubmitToCredit.css';
 
@@ -141,7 +142,6 @@ export default function SubmitToCredit() {
 
   // Icons
   const SearchIcon = iconMap['Search'];
-  const CalendarIcon = iconMap['Calendar'];
   const ArrowRightIcon = iconMap['ArrowRight'];
   const RefreshCwIcon = iconMap['RefreshCw'];
   const AlertTriangleIcon = iconMap['AlertTriangle'];
@@ -360,31 +360,27 @@ export default function SubmitToCredit() {
           </div>
 
           {/* Unified Date Range Controls */}
-          <label className="stc-unified-date-box">
-            {CalendarIcon && <CalendarIcon size={14} className="stc-date-icon" />}
+          <div className="stc-unified-date-box">
             <span className="stc-date-prefix">From Date:</span>
-            <input
-              type="date"
+            <AppDatePicker
+              className="stc-date-picker"
               value={fromDate}
               max={toDate || undefined}
-              onChange={(e) => setFromDate(e.target.value)}
-              className="stc-date-input"
-              aria-label="From Date"
+              onChange={setFromDate}
+              ariaLabel="From Date"
             />
-          </label>
+          </div>
 
-          <label className="stc-unified-date-box">
-            {CalendarIcon && <CalendarIcon size={14} className="stc-date-icon" />}
+          <div className="stc-unified-date-box">
             <span className="stc-date-prefix">To Date:</span>
-            <input
-              type="date"
+            <AppDatePicker
+              className="stc-date-picker"
               value={toDate}
               min={fromDate || undefined}
-              onChange={(e) => setToDate(e.target.value)}
-              className="stc-date-input"
-              aria-label="To Date"
+              onChange={setToDate}
+              ariaLabel="To Date"
             />
-          </label>
+          </div>
 
           {(searchTerm || fromDate || toDate || districtFilter !== 'All' || rmFilter !== 'All' || agentFilter !== 'All' || statusFilter !== 'All') && (
             <button

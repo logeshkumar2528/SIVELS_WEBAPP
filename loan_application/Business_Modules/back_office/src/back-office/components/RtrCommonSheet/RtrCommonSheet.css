@@ -469,14 +469,20 @@
 
 .bo-rtr-th--date,
 .bo-rtr-td--date {
-  width: 135px;
-  min-width: 135px;
+  width: 158px;
+  min-width: 158px;
 }
 
 .bo-rtr-th--monthly,
 .bo-rtr-td--monthly {
   width: 112px;
   min-width: 112px;
+}
+
+.bo-rtr-th--month-start,
+.bo-rtr-td--month-start {
+  width: 156px;
+  min-width: 156px;
 }
 
 .bo-rtr-td--monthly .bo-rtr-month-latest {
@@ -504,6 +510,121 @@
   border: 1px solid #cbd5e1;
   border-radius: 4px;
   font-size: 10px;
+}
+
+.bo-rtr-td--date .app-date-picker-wrap,
+.bo-rtr-month-header-control .app-date-picker-wrap,
+.bo-rtr-td--date .app-date-picker,
+.bo-rtr-month-header-control .app-date-picker {
+  width: 100%;
+  min-width: 0;
+  max-width: 100%;
+}
+
+.bo-rtr-td--date .app-date-picker--compact .MuiPickersOutlinedInput-root,
+.bo-rtr-td--date .app-date-picker--compact .MuiOutlinedInput-root {
+  min-height: 34px;
+  height: 34px;
+  padding: 0 6px 0 8px;
+  border-radius: 6px;
+  background: #ffffff;
+  font-size: 12px;
+  min-width: 0;
+  max-width: 100%;
+  box-sizing: border-box;
+}
+
+.bo-rtr-td--date .app-date-picker--compact .MuiPickersOutlinedInput-notchedOutline,
+.bo-rtr-month-header-control .app-date-picker--compact .MuiPickersOutlinedInput-notchedOutline {
+  border-color: #cbd5e1;
+}
+
+.bo-rtr-td--date .app-date-picker--compact .MuiPickersOutlinedInput-root.Mui-focused .MuiPickersOutlinedInput-notchedOutline,
+.bo-rtr-month-header-control .app-date-picker--compact .MuiPickersOutlinedInput-root.Mui-focused .MuiPickersOutlinedInput-notchedOutline {
+  border-color: var(--sivels-primary);
+  box-shadow: 0 0 0 3px rgba(15, 122, 76, 0.12);
+}
+
+.bo-rtr-td--date .app-date-picker--compact .MuiPickersInputBase-sectionsContainer,
+.bo-rtr-td--date .app-date-picker--compact .MuiPickersSectionList-root,
+.bo-rtr-td--date .app-date-picker--compact .MuiPickersSectionList-sectionContent,
+.bo-rtr-month-header-control .app-date-picker--compact .MuiPickersInputBase-sectionsContainer,
+.bo-rtr-month-header-control .app-date-picker--compact .MuiPickersSectionList-root,
+.bo-rtr-month-header-control .app-date-picker--compact .MuiPickersSectionList-sectionContent {
+  width: auto !important;
+  min-width: 0 !important;
+  flex: 1 1 auto !important;
+  overflow: hidden;
+}
+
+.bo-rtr-td--date .app-date-picker--compact .MuiInputAdornment-positionEnd,
+.bo-rtr-month-header-control .app-date-picker--compact .MuiInputAdornment-positionEnd {
+  flex: 0 0 auto;
+  margin-left: 2px;
+  margin-right: 0 !important;
+}
+
+.bo-rtr-td--date .app-date-picker--compact .MuiIconButton-root,
+.bo-rtr-td--date .app-date-picker--compact .MuiIconButton-edgeEnd,
+.bo-rtr-month-header-control .app-date-picker--compact .MuiIconButton-root,
+.bo-rtr-month-header-control .app-date-picker--compact .MuiIconButton-edgeEnd {
+  width: 22px;
+  height: 22px;
+  padding: 2px;
+  margin-right: 0 !important;
+}
+
+.bo-rtr-td--date .app-date-picker--compact .MuiSvgIcon-root,
+.bo-rtr-month-header-control .app-date-picker--compact .MuiSvgIcon-root {
+  width: 16px;
+  height: 16px;
+  font-size: 16px;
+}
+
+.bo-rtr-month-header-control {
+  max-width: 100%;
+  min-width: 0;
+}
+
+.bo-rtr-month-header-control .app-date-picker--compact .MuiPickersOutlinedInput-root {
+  min-height: 28px;
+  height: 28px;
+  padding: 0 4px 0 6px;
+  border-radius: 4px;
+  font-size: 11px;
+  min-width: 0;
+  max-width: 100%;
+  box-sizing: border-box;
+}
+
+.bo-rtr-month-header-control .app-date-picker--compact .MuiPickersInputBase-sectionsContainer,
+.bo-rtr-month-header-control .app-date-picker--compact .MuiPickersSectionList-root,
+.bo-rtr-month-header-control .app-date-picker--compact .MuiPickersSectionList-section,
+.bo-rtr-month-header-control .app-date-picker--compact .MuiPickersSectionList-sectionContent {
+  height: 26px;
+  font-size: 11px;
+  line-height: 26px;
+  overflow: visible;
+}
+
+.bo-rtr-month-header-control .app-date-picker--compact .MuiIconButton-root,
+.bo-rtr-month-header-control .app-date-picker--compact .MuiIconButton-edgeEnd {
+  width: 18px;
+  height: 18px;
+  padding: 1px;
+}
+
+.bo-rtr-month-header-control .app-date-picker--compact .MuiSvgIcon-root {
+  width: 14px;
+  height: 14px;
+  font-size: 14px;
+}
+
+.bo-rtr-month-header-control .app-date-picker input,
+.bo-rtr-td--date .app-date-picker input {
+  border: 0;
+  box-shadow: none;
+  background: transparent;
 }
 
 .bo-rtr-month-header-control strong {

@@ -224,6 +224,74 @@
   box-shadow: 0 0 0 2px rgba(13, 107, 70, .12);
 }
 
+.operations-cheque-table td .app-date-picker-wrap,
+.operations-cheque-table td .app-date-picker {
+  width: 100%;
+  min-width: 0;
+  max-width: 100%;
+}
+
+.operations-cheque-row-control.app-date-picker,
+td .app-date-picker--compact .MuiPickersOutlinedInput-root,
+td .app-date-picker--compact .MuiOutlinedInput-root {
+  min-height: 34px;
+  height: 34px;
+  padding: 0 6px 0 8px;
+  border-radius: 5px;
+  background: #fff;
+  font-size: 12px;
+  color: #223e30;
+  min-width: 0;
+  max-width: 100%;
+  box-sizing: border-box;
+}
+
+td .app-date-picker--compact .MuiPickersOutlinedInput-notchedOutline {
+  border-color: #cddbd2;
+}
+
+td .app-date-picker--compact .MuiPickersOutlinedInput-root.Mui-focused .MuiPickersOutlinedInput-notchedOutline {
+  border-color: #0d6b46;
+  box-shadow: 0 0 0 2px rgba(13, 107, 70, .12);
+}
+
+td .app-date-picker--compact .MuiPickersInputBase-sectionsContainer,
+td .app-date-picker--compact .MuiPickersSectionList-root,
+td .app-date-picker--compact .MuiPickersSectionList-sectionContent {
+  width: auto !important;
+  min-width: 0 !important;
+  flex: 1 1 auto !important;
+  height: 32px;
+  overflow: hidden;
+  font-size: 12px;
+  line-height: 32px;
+}
+
+td .app-date-picker--compact .MuiInputAdornment-positionEnd {
+  flex: 0 0 auto;
+  margin-left: 2px;
+  margin-right: 0 !important;
+  height: 22px;
+}
+
+td .app-date-picker--compact .MuiIconButton-root,
+td .app-date-picker--compact .MuiIconButton-edgeEnd {
+  width: 22px;
+  height: 22px;
+  padding: 2px;
+  margin-right: 0 !important;
+}
+
+td .app-date-picker--compact .MuiSvgIcon-root {
+  width: 16px;
+  height: 16px;
+  font-size: 16px;
+}
+
+.operations-cheque-table .app-date-picker .clearButton {
+  display: none;
+}
+
 .operations-cheque-control[readonly] {
   background: #f4f7f5;
   color: #6c7d74;
@@ -361,7 +429,7 @@
 .operations-cheque-table th:nth-child(6),
 .operations-cheque-table td:nth-child(6) { width: 110px; }
 .operations-cheque-table th:nth-child(7),
-.operations-cheque-table td:nth-child(7) { width: 135px; }
+.operations-cheque-table td:nth-child(7) { width: 158px; }
 .operations-cheque-table th:nth-child(8),
 .operations-cheque-table td:nth-child(8) { width: 70px; }
 .operations-cheque-table th:nth-child(9),

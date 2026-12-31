@@ -1,0 +1,126 @@
+.app-date-picker {
+  width: 100%;
+}
+
+.app-date-picker-wrap,
+.app-date-picker-open-on-click {
+  width: 100%;
+  min-width: 0;
+  flex: 1 1 auto;
+}
+
+.app-date-picker .MuiPickersOutlinedInput-root,
+.app-date-picker .MuiOutlinedInput-root {
+  min-height: 43px;
+  height: 43px;
+  padding: 0 8px 0 12px;
+  border-radius: 10px;
+  background: #fbfdff;
+  font-size: 14px;
+  color: #172033;
+}
+
+.app-date-picker .MuiPickersOutlinedInput-notchedOutline,
+.app-date-picker .MuiOutlinedInput-notchedOutline {
+  border-color: #dbe3ef;
+  border-width: 1px;
+}
+
+.app-date-picker .MuiPickersOutlinedInput-root:hover .MuiPickersOutlinedInput-notchedOutline,
+.app-date-picker .MuiOutlinedInput-root:hover .MuiOutlinedInput-notchedOutline {
+  border-color: #24a148;
+}
+
+.app-date-picker .MuiPickersOutlinedInput-root.Mui-focused .MuiPickersOutlinedInput-notchedOutline,
+.app-date-picker .MuiOutlinedInput-root.Mui-focused .MuiOutlinedInput-notchedOutline {
+  border-color: #24a148;
+  border-width: 1px;
+  box-shadow: 0 0 0 3px #24a1481a;
+}
+
+.app-date-picker .MuiPickersOutlinedInput-root,
+.app-date-picker .MuiPickersInputBase-root {
+  display: flex;
+  align-items: center;
+  min-width: 0;
+}
+
+.app-date-picker .MuiPickersInputBase-sectionsContainer,
+.app-date-picker .MuiPickersOutlinedInput-sectionsContainer,
+.app-date-picker .MuiPickersSectionList-root,
+.app-date-picker .MuiInputBase-input {
+  width: auto !important;
+  max-width: 100%;
+  min-width: 0 !important;
+  flex: 1 1 auto !important;
+  height: 41px;
+  box-sizing: border-box;
+  padding: 0;
+  overflow: hidden;
+  color: #172033;
+  font-size: 14px;
+}
+
+.app-date-picker .MuiInputAdornment-root,
+.app-date-picker .MuiInputAdornment-positionEnd,
+.app-date-picker .MuiIconButton-root {
+  flex: 0 0 auto;
+  margin-left: 4px;
+}
+
+.app-date-picker .MuiPickersSectionList-root,
+.app-date-picker .MuiPickersSectionList-section,
+.app-date-picker .MuiPickersSectionList-sectionContent {
+  font-size: inherit;
+  line-height: 41px;
+}
+
+.app-date-picker-invalid .MuiPickersOutlinedInput-notchedOutline,
+.app-date-picker-invalid .MuiOutlinedInput-notchedOutline {
+  border-color: #d92d20;
+}
+
+.agent-field-group .app-date-picker .MuiPickersOutlinedInput-root,
+.agent-field-group .app-date-picker .MuiOutlinedInput-root {
+  min-height: 42px;
+  height: 42px;
+  border-radius: 8px;
+  background: #fbfdff;
+  font-size: 13px;
+}
+
+.agent-field-group .app-date-picker .MuiPickersInputBase-sectionsContainer,
+.agent-field-group .app-date-picker .MuiPickersSectionList-root,
+.agent-field-group .app-date-picker .MuiPickersSectionList-sectionContent {
+  height: 40px;
+  line-height: 40px;
+  font-size: 13px;
+}
+
+.app-date-picker--compact .MuiPickersOutlinedInput-root,
+.app-date-picker--compact .MuiOutlinedInput-root {
+  min-height: 34px;
+  height: 34px;
+  padding: 0 4px 0 8px;
+  border-radius: 6px;
+  font-size: 12px;
+}
+
+.app-date-picker--compact .MuiPickersInputBase-sectionsContainer,
+.app-date-picker--compact .MuiPickersOutlinedInput-sectionsContainer,
+.app-date-picker--compact .MuiInputBase-input {
+  height: 32px;
+  padding: 0;
+  font-size: 12px;
+}
+
+.app-date-picker--compact .MuiPickersSectionList-root,
+.app-date-picker--compact .MuiPickersSectionList-section,
+.app-date-picker--compact .MuiPickersSectionList-sectionContent {
+  font-size: 12px;
+  line-height: 32px;
+}
+
+.app-date-picker--compact .MuiIconButton-root {
+  padding: 4px;
+}
