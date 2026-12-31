@@ -23,7 +23,7 @@ export function EmiDay() {
   const [searchTerm, setSearchTerm] = useState('');
   const [filterStatus, setFilterStatus] = useState('All');
   const [currentPage, setCurrentPage] = useState(1);
-  const [pageSize, setPageSize] = useState(10);
+  const [pageSize, setPageSize] = useState(5);
   const [isFormOpen, setIsFormOpen] = useState(false);
   const [editingRecord, setEditingRecord] = useState(null);
   const [isDeleteOpen, setIsDeleteOpen] = useState(false);
@@ -142,7 +142,7 @@ export function EmiDay() {
             <p className="master-table-empty">No EMI day records found.</p>
           </div>
         ) : (
-          <div className="master-table-container">
+          <div className="master-table-container sivels-page sivels-listing-page">
             <table className="master-table">
               <thead>
                 <tr>

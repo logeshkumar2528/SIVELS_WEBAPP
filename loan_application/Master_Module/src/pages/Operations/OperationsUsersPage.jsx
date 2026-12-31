@@ -1,6 +1,5 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import {
-  ArrowLeft,
   BriefcaseBusiness,
   Camera,
   ChevronLeft,
@@ -16,7 +15,7 @@ import {
   X,
 } from 'lucide-react';
 import toast from 'react-hot-toast';
-import { useNavigate } from 'react-router-dom';
+import { useNavigate, useSearchParams } from 'react-router-dom';
 import {
   deactivateOperationsUser,
   getAllOperationsUsers,
@@ -31,6 +30,7 @@ import { DocumentPreviewModal, isPdfUrl } from '../../components/DocumentUpload/
 import { MasterModal } from '../../components/masters/MasterModal/MasterModal';
 import { MasterStatusBadge } from '../../components/masters/MasterStatusBadge/MasterStatusBadge';
 import { usePermissions } from '../../../../Core/src/auth/permissions';
+import { MasterPagination } from '../../components/masters/MasterPagination/MasterPagination';
 import AuthImage from '../../../../Core/src/auth/AuthImage';
 import '../../components/masters/MasterTable/MasterTable.css';
 import '../PeopleDirectory/PeopleDirectory.css';
@@ -302,12 +302,15 @@ function OperationsDetailsModal({
 
 export default function OperationsUsersPage() {
   const navigate = useNavigate();
+  const [searchParams] = useSearchParams();
   const { can } = usePermissions();
   const canView = can('MASTERS.VIEW');
   const canEdit = can('MASTERS.EDIT');
+  const requestedRoleCode = String(searchParams.get('roleCode') || '').trim().toUpperCase();
+  const isRoleScoped = requestedRoleCode === 'MAKER' || requestedRoleCode === 'CHECKER';
   const [records, setRecords] = useState([]);
   const [search, setSearch] = useState('');
-  const [roleFilter, setRoleFilter] = useState('');
+  const [roleFilter, setRoleFilter] = useState(isRoleScoped ? requestedRoleCode : '');
   const [currentPage, setCurrentPage] = useState(1);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState('');
@@ -322,13 +325,18 @@ export default function OperationsUsersPage() {
   const objectUrlsRef = useRef([]);
   const lookupCacheRef = useRef(new Map());
   const detailsRequestRef = useRef(0);
-  const pageSize = 10;
+  const [pageSize, setPageSize] = useState(5);
+  const effectiveRoleFilter = isRoleScoped ? requestedRoleCode : roleFilter;
+
+  useEffect(() => {
+    setRoleFilter(isRoleScoped ? requestedRoleCode : '');
+  }, [isRoleScoped, requestedRoleCode]);
 
   const load = async () => {
     setLoading(true);
     setError('');
     try {
-      const response = await getAllOperationsUsers({ roleCode: roleFilter || undefined });
+      const response = await getAllOperationsUsers({ roleCode: effectiveRoleFilter || undefined });
       setRecords(response.map(normalizeOperationsUser));
       setCurrentPage(1);
     } catch (requestError) {
@@ -342,7 +350,7 @@ export default function OperationsUsersPage() {
     if (!canView) return;
     load();
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [roleFilter, canView]);
+  }, [effectiveRoleFilter, canView]);
 
   useEffect(() => () => {
     objectUrlsRef.current.forEach((url) => URL.revokeObjectURL(url));
@@ -495,26 +503,16 @@ export default function OperationsUsersPage() {
 
   return (
     <div className="people-directory-page sivels-page sivels-listing-page">
-      <button type="button" className="people-dir-back-btn" onClick={() => navigate('/dashboard')}>
-        <ArrowLeft size={16} /> Back to Dashboard
-      </button>
-
       <section className="people-directory-card">
         <div className="people-dir-header">
           <div className="people-dir-heading-row">
             <div className="people-dir-title-wrap">
               <div className="people-dir-title-badge">
                 <span className="people-dir-icon" style={{ background: '#defbe6', color: '#198038' }}><ShieldCheck size={20} /></span>
-                <h1>Operations Users</h1>
+                <h1>{requestedRoleCode === 'MAKER' ? 'Operations Maker' : requestedRoleCode === 'CHECKER' ? 'Operations Checker' : 'Operations Users'}</h1>
                 <span className="people-dir-count-badge">{records.length}</span>
               </div>
-              <p className="people-dir-subtitle">Manage Operations Maker and Checker accounts.</p>
             </div>
-            {canEdit && (
-              <button type="button" className="masters-btn-primary" onClick={() => navigate('/create-user?type=operationsMaker')}>
-                <Plus size={17} /> Add Operations User
-              </button>
-            )}
           </div>
 
           <div className="people-dir-controls">
@@ -523,10 +521,17 @@ export default function OperationsUsersPage() {
               <input value={search} onChange={(event) => { setSearch(event.target.value); setCurrentPage(1); }} placeholder="Search users..." aria-label="Search Operations users" />
               {search && <button type="button" className="people-dir-search-clear" onClick={() => { setSearch(''); setCurrentPage(1); }} aria-label="Clear search"><X size={14} /></button>}
             </label>
-            <select className="form-input access-select" value={roleFilter} onChange={(event) => setRoleFilter(event.target.value)} aria-label="Filter Operations users by role">
-              {ROLE_FILTERS.map((filter) => <option key={filter.value} value={filter.value}>{filter.label}</option>)}
-            </select>
+            {!isRoleScoped && (
+              <select className="form-input access-select" value={roleFilter} onChange={(event) => setRoleFilter(event.target.value)} aria-label="Filter Operations users by role">
+                {ROLE_FILTERS.map((filter) => <option key={filter.value} value={filter.value}>{filter.label}</option>)}
+              </select>
+            )}
             <span className="people-dir-search-badge">{filteredRecords.length} matching users</span>
+            {canEdit && (
+              <button type="button" className="masters-btn-primary" onClick={() => navigate(`/create-user?type=${requestedRoleCode === 'CHECKER' ? 'operationsChecker' : 'operationsMaker'}`)}>
+                <Plus size={17} /> {isRoleScoped ? `Add ${requestedRoleCode === 'MAKER' ? 'Maker' : 'Checker'}` : 'Add Operations User'}
+              </button>
+            )}
           </div>
         </div>
 
@@ -554,9 +559,9 @@ export default function OperationsUsersPage() {
                       <td><MasterStatusBadge status={record.isActive} /></td>
                       <td>
                         <div className="master-table-actions">
-                          <button type="button" className="master-action-btn edit-btn" style={{ width: 'auto', height: '2rem', padding: '0 0.55rem', gap: '0.25rem', whiteSpace: 'nowrap' }} onClick={() => openDetails(record)}><Eye size={15} /> View</button>
-                          {canEdit && <button type="button" className="master-action-btn edit-btn" style={{ width: 'auto', height: '2rem', padding: '0 0.55rem', gap: '0.25rem', whiteSpace: 'nowrap' }} onClick={() => navigate(`/edit-operations-user/${record.operationsUserId}`)}><Pencil size={15} /> Edit</button>}
-                          {canEdit && record.isActive !== false && <button type="button" className="master-action-btn delete-btn" style={{ width: 'auto', height: '2rem', padding: '0 0.55rem', gap: '0.25rem', whiteSpace: 'nowrap' }} onClick={() => setDeactivationTarget(record)}><Power size={15} /> Deactivate</button>}
+                          <button type="button" className="master-action-btn edit-btn" onClick={() => openDetails(record)} title="View" aria-label="View"><Eye size={15} /></button>
+                          {canEdit && <button type="button" className="master-action-btn directory-edit-btn" onClick={() => navigate(`/edit-operations-user/${record.operationsUserId}`)} title="Edit" aria-label="Edit"><Pencil size={15} /></button>}
+                          {canEdit && record.isActive !== false && <button type="button" className="master-action-btn delete-btn" onClick={() => setDeactivationTarget(record)} title="Deactivate" aria-label="Deactivate"><Power size={15} /></button>}
                         </div>
                       </td>
                     </tr>
@@ -565,14 +570,14 @@ export default function OperationsUsersPage() {
               </table>
             </div>
 
-            <div className="people-dir-pagination-bar">
-              <span className="people-dir-pagination-info">Showing {filteredRecords.length ? (safePage - 1) * pageSize + 1 : 0} to {Math.min(safePage * pageSize, filteredRecords.length)} of {filteredRecords.length} users</span>
-              <div className="people-dir-pagination-controls">
-                <button type="button" className="people-dir-page-btn" onClick={() => setCurrentPage((page) => Math.max(1, page - 1))} disabled={safePage <= 1}><ChevronLeft size={15} /> Previous</button>
-                <div className="people-dir-page-numbers"><button type="button" className="people-dir-page-number active">{safePage}</button><span>of {totalPages}</span></div>
-                <button type="button" className="people-dir-page-btn" onClick={() => setCurrentPage((page) => Math.min(totalPages, page + 1))} disabled={safePage >= totalPages}>Next <ChevronRight size={15} /></button>
-              </div>
-            </div>
+            <MasterPagination
+              currentPage={currentPage}
+              totalPages={totalPages}
+              onPageChange={setCurrentPage}
+              totalItems={filteredRecords.length}
+              pageSize={pageSize}
+              onPageSizeChange={(size) => { setPageSize(size); setCurrentPage(1); }}
+            />
           </>
         )}
       </section>

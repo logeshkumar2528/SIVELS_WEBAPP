@@ -43,7 +43,7 @@
 /* Actions */
 .master-table-actions-th,
 .master-table-actions-td {
-  text-align: right;
+  text-align: center;
   width: 1%;
   white-space: nowrap;
 }
@@ -51,8 +51,8 @@
 .master-table-actions {
   display: flex;
   align-items: center;
-  justify-content: flex-end;
-  gap: 0.5rem;
+  justify-content: center;
+  gap: 0.375rem;
 }
 
 .master-action-btn {

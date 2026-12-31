@@ -135,7 +135,6 @@ export function AssessmentMethodForm({ isOpen, onClose, onSuccess, initialData }
       isOpen={isOpen} 
       onClose={onClose} 
       title={isEdit ? 'Edit Assessment Method' : 'Add Assessment Method'}
-      subtitle="Enter the assessment method details below."
       icon={<Calculator size={24} />}
     >
       <form onSubmit={handleSubmit} className="assessment-method-form">

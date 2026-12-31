@@ -4,7 +4,6 @@ import { getAccessToken } from '../../../../Core/src/auth/tokenStore';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 import {
-  ArrowLeft,
   ArrowUpRight,
   BriefcaseBusiness,
   Building2,
@@ -47,6 +46,7 @@ import '../Dashboard/Dashboard.css';
 import '../masters/StatusRole/StatusRole.css';
 import AuthImage from '../../../../Core/src/auth/AuthImage';
 import { useAuthedObjectUrl } from '../../../../Core/src/auth/useAuthedObjectUrl';
+import { MasterPagination } from '../../components/masters/MasterPagination/MasterPagination';
 
 const DEACTIVATE_ENTITY_LABEL = {
   agent: 'Agent',
@@ -1396,7 +1396,7 @@ export function PeopleDirectoryPage({ roleKey = 'agent' }) {
   const [error, setError] = useState('');
   const [searchQuery, setSearchQuery] = useState('');
   const [currentPage, setCurrentPage] = useState(1);
-  const pageSize = 10;
+  const [pageSize, setPageSize] = useState(5);
 
   const [selectedPerson, setSelectedPerson] = useState(null);
   const [selectedApplication, setSelectedApplication] = useState(null);
@@ -2029,7 +2029,8 @@ export function PeopleDirectoryPage({ roleKey = 'agent' }) {
 
   const totalRecords = filteredRecords.length;
   const totalPages = Math.max(1, Math.ceil(totalRecords / pageSize));
-  const startIndex = (currentPage - 1) * pageSize;
+  const safePage = Math.min(currentPage, totalPages);
+  const startIndex = (safePage - 1) * pageSize;
   const endIndex = Math.min(startIndex + pageSize, totalRecords);
   const visibleRecords = useMemo(
     () => filteredRecords.slice(startIndex, startIndex + pageSize),
@@ -2418,15 +2419,6 @@ export function PeopleDirectoryPage({ roleKey = 'agent' }) {
 
   return (
     <div className="people-directory-page sivels-page sivels-listing-page">
-      <button
-        type="button"
-        className="people-dir-back-btn"
-        onClick={() => navigate('/dashboard')}
-        aria-label="Back to Dashboard"
-      >
-        <ArrowLeft size={16} /> Back to Dashboard
-      </button>
-
       <div className="people-directory-card">
         <div className="people-dir-header">
           <div className="people-dir-heading-row">
@@ -2442,15 +2434,6 @@ export function PeopleDirectoryPage({ roleKey = 'agent' }) {
               </div>
             </div>
 
-            {meta.createUserType ? (
-              <button
-                type="button"
-                className="primary-button"
-                onClick={() => navigate(`/create-user?type=${encodeURIComponent(meta.createUserType)}`)}
-              >
-                <Plus size={16} /> {meta.addLabel}
-              </button>
-            ) : null}
           </div>
 
           <div className="people-dir-controls">
@@ -2478,6 +2461,15 @@ export function PeopleDirectoryPage({ roleKey = 'agent' }) {
                 Filtered: {totalRecords} of {records.length}
               </span>
             )}
+            {meta.createUserType ? (
+              <button
+                type="button"
+                className="primary-button"
+                onClick={() => navigate(`/create-user?type=${encodeURIComponent(meta.createUserType)}`)}
+              >
+                <Plus size={16} /> {meta.addLabel}
+              </button>
+            ) : null}
           </div>
         </div>
 
@@ -2542,6 +2534,8 @@ export function PeopleDirectoryPage({ roleKey = 'agent' }) {
                           <button
                             type="button"
                             className="details-button"
+                            title="View"
+                            aria-label="View"
                             onClick={() => handleOpenPersonDetails(agent, 'Agent')}
                           >
                             <Eye size={15} /> View
@@ -2549,6 +2543,8 @@ export function PeopleDirectoryPage({ roleKey = 'agent' }) {
                           <button
                             type="button"
                             className="details-button edit-button"
+                            title="Edit"
+                            aria-label="Edit"
                             onClick={() => navigate(`/edit-agent/${agent.id}`)}
                           >
                             <Pencil size={15} /> Edit
@@ -2557,6 +2553,8 @@ export function PeopleDirectoryPage({ roleKey = 'agent' }) {
                             <button
                               type="button"
                               className="details-button deactivate-button"
+                              title="Deactivate"
+                              aria-label="Deactivate"
                               onClick={() => setDeactivationTarget(agent)}
                             >
                               <Power size={15} /> Deactivate
@@ -2669,6 +2667,8 @@ export function PeopleDirectoryPage({ roleKey = 'agent' }) {
                           <button
                             type="button"
                             className="details-button"
+                            title="View"
+                            aria-label="View"
                             onClick={() => handleOpenPersonDetails(rm, 'Relationship manager')}
                           >
                             <Eye size={15} /> View
@@ -2676,6 +2676,8 @@ export function PeopleDirectoryPage({ roleKey = 'agent' }) {
                           <button
                             type="button"
                             className="details-button edit-button"
+                            title="Edit"
+                            aria-label="Edit"
                             onClick={() => navigate(`/edit-relationship-manager/${rm.id}`)}
                           >
                             <Pencil size={15} /> Edit
@@ -2684,6 +2686,8 @@ export function PeopleDirectoryPage({ roleKey = 'agent' }) {
                             <button
                               type="button"
                               className="details-button deactivate-button"
+                              title="Deactivate"
+                              aria-label="Deactivate"
                               onClick={() => setDeactivationTarget(rm)}
                             >
                               <Power size={15} /> Deactivate
@@ -2749,6 +2753,8 @@ export function PeopleDirectoryPage({ roleKey = 'agent' }) {
                             <button
                               type="button"
                               className="details-button"
+                            title="View"
+                            aria-label="View"
                               onClick={() => handleOpenPersonDetails(backOffice, 'Back Office')}
                             >
                               <Eye size={15} /> View
@@ -2756,6 +2762,8 @@ export function PeopleDirectoryPage({ roleKey = 'agent' }) {
                             <button
                               type="button"
                               className="details-button edit-button"
+                            title="Edit"
+                            aria-label="Edit"
                               onClick={() => navigate(`/edit-back-office/${boId}`)}
                             >
                               <Pencil size={15} /> Edit
@@ -2764,6 +2772,8 @@ export function PeopleDirectoryPage({ roleKey = 'agent' }) {
                               <button
                                 type="button"
                                 className="details-button deactivate-button"
+                              title="Deactivate"
+                              aria-label="Deactivate"
                                 onClick={() => setDeactivationTarget(backOffice)}
                               >
                                 <Power size={15} /> Deactivate
@@ -2835,6 +2845,8 @@ export function PeopleDirectoryPage({ roleKey = 'agent' }) {
                             <button
                               type="button"
                               className="details-button"
+                            title="View"
+                            aria-label="View"
                               onClick={() => handleOpenAmsDetails(ams)}
                             >
                               <Eye size={15} /> View
@@ -2842,6 +2854,8 @@ export function PeopleDirectoryPage({ roleKey = 'agent' }) {
                             <button
                               type="button"
                               className="details-button edit-button"
+                            title="Edit"
+                            aria-label="Edit"
                               onClick={() => navigate(`/edit-ams/${amsId}`)}
                             >
                               <Pencil size={15} /> Edit
@@ -2850,6 +2864,8 @@ export function PeopleDirectoryPage({ roleKey = 'agent' }) {
                               <button
                                 type="button"
                                 className="details-button deactivate-button"
+                              title="Deactivate"
+                              aria-label="Deactivate"
                                 onClick={() => setDeactivationTarget(ams)}
                               >
                                 <Power size={15} /> Deactivate
@@ -2922,6 +2938,8 @@ export function PeopleDirectoryPage({ roleKey = 'agent' }) {
                             <button
                               type="button"
                               className="details-button"
+                            title="View"
+                            aria-label="View"
                               onClick={() => handleOpenPersonDetails(cm, 'Credit Manager')}
                             >
                               <Eye size={15} /> View
@@ -2929,6 +2947,8 @@ export function PeopleDirectoryPage({ roleKey = 'agent' }) {
                             <button
                               type="button"
                               className="details-button edit-button"
+                            title="Edit"
+                            aria-label="Edit"
                               onClick={() => navigate(`/edit-credit-manager/${cmId}`)}
                             >
                               <Pencil size={15} /> Edit
@@ -2937,6 +2957,8 @@ export function PeopleDirectoryPage({ roleKey = 'agent' }) {
                               <button
                                 type="button"
                                 className="details-button deactivate-button"
+                              title="Deactivate"
+                              aria-label="Deactivate"
                                 onClick={() => setDeactivationTarget(cm)}
                               >
                                 <Power size={15} /> Deactivate
@@ -3009,6 +3031,8 @@ export function PeopleDirectoryPage({ roleKey = 'agent' }) {
                             <button
                               type="button"
                               className="details-button"
+                            title="View"
+                            aria-label="View"
                               onClick={() => handleOpenPersonDetails(ch, 'Credit Head')}
                             >
                               <Eye size={15} /> View
@@ -3016,6 +3040,8 @@ export function PeopleDirectoryPage({ roleKey = 'agent' }) {
                             <button
                               type="button"
                               className="details-button edit-button"
+                            title="Edit"
+                            aria-label="Edit"
                               onClick={() => navigate(`/edit-credit-head/${chId}`)}
                             >
                               <Pencil size={15} /> Edit
@@ -3024,6 +3050,8 @@ export function PeopleDirectoryPage({ roleKey = 'agent' }) {
                               <button
                                 type="button"
                                 className="details-button deactivate-button"
+                              title="Deactivate"
+                              aria-label="Deactivate"
                                 onClick={() => setDeactivationTarget(ch)}
                               >
                                 <Power size={15} /> Deactivate
@@ -3093,6 +3121,8 @@ export function PeopleDirectoryPage({ roleKey = 'agent' }) {
                           <button
                             type="button"
                             className="details-button"
+                            title="View"
+                            aria-label="View"
                             onClick={() => setSelectedApplication(customer)}
                           >
                             <Eye size={15} /> View details
@@ -3100,6 +3130,7 @@ export function PeopleDirectoryPage({ roleKey = 'agent' }) {
                           <button
                             type="button"
                             className={`details-button edit-button ${!isCustomerEditable(customer) ? 'disabled' : ''}`}
+                            aria-label="Edit"
                             disabled={!isCustomerEditable(customer)}
                             title={
                               !isCustomerEditable(customer)
@@ -3130,49 +3161,15 @@ export function PeopleDirectoryPage({ roleKey = 'agent' }) {
           )}
         </div>
 
-        {/* Client-side Pagination Footer */}
-        {totalRecords > 0 && (
-          <div className="people-dir-pagination-bar">
-            <span className="people-dir-pagination-info">
-              Showing {startIndex + 1}–{endIndex} of {totalRecords} records
-            </span>
-            <div className="people-dir-pagination-controls">
-              <button
-                type="button"
-                className="people-dir-page-btn"
-                onClick={() => setCurrentPage((p) => Math.max(1, p - 1))}
-                disabled={currentPage <= 1}
-                aria-label="Previous page"
-              >
-                <ChevronLeft size={16} /> Previous
-              </button>
-
-              <div className="people-dir-page-numbers">
-                {Array.from({ length: totalPages }, (_, i) => i + 1).map((pageNum) => (
-                  <button
-                    key={pageNum}
-                    type="button"
-                    className={`people-dir-page-number ${pageNum === currentPage ? 'active' : ''}`}
-                    onClick={() => setCurrentPage(pageNum)}
-                    aria-label={`Go to page ${pageNum}`}
-                    aria-current={pageNum === currentPage ? 'page' : undefined}
-                  >
-                    {pageNum}
-                  </button>
-                ))}
-              </div>
-
-              <button
-                type="button"
-                className="people-dir-page-btn"
-                onClick={() => setCurrentPage((p) => Math.min(totalPages, p + 1))}
-                disabled={currentPage >= totalPages}
-                aria-label="Next page"
-              >
-                Next <ChevronRight size={16} />
-              </button>
-            </div>
-          </div>
+        {!loading && totalRecords > 0 && (
+          <MasterPagination
+            currentPage={currentPage}
+            totalPages={totalPages}
+            onPageChange={setCurrentPage}
+            totalItems={totalRecords}
+            pageSize={pageSize}
+            onPageSizeChange={(size) => { setPageSize(size); setCurrentPage(1); }}
+          />
         )}
       </div>
 

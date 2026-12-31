@@ -25,7 +25,7 @@ export function Property() {
   const [searchTerm, setSearchTerm] = useState('');
   const [filterStatus, setFilterStatus] = useState('All');
   const [currentPage, setCurrentPage] = useState(1);
-  const [pageSize, setPageSize] = useState(10);
+  const [pageSize, setPageSize] = useState(5);
 
   // Form State
   const [isFormOpen, setIsFormOpen] = useState(false);
@@ -175,7 +175,7 @@ export function Property() {
             <p className="master-table-empty">No property records found.</p>
           </div>
         ) : (
-          <div className="master-table-container">
+          <div className="master-table-container sivels-page sivels-listing-page">
             <table className="master-table">
               <thead>
                 <tr>

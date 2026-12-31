@@ -136,7 +136,6 @@ export function FieldVerificationTypeForm({ isOpen, onClose, onSuccess, initialD
       isOpen={isOpen}
       onClose={onClose}
       title={isEdit ? 'Edit Field Verification Type' : 'Add Field Verification Type'}
-      subtitle="Enter the field verification type details below."
       icon={<ShieldCheck size={24} />}
     >
       <form onSubmit={handleSubmit} className="field-verification-type-form">

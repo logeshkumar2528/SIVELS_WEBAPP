@@ -48,6 +48,8 @@
   display: flex;
   align-items: center;
   gap: 0.25rem;
+  flex-wrap: wrap;
+  justify-content: flex-end;
 }
 
 .master-pagination-btn {
@@ -81,4 +83,31 @@
   opacity: 0.5;
   cursor: not-allowed;
   color: #94a3b8;
+}
+
+.master-pagination-ellipsis {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-width: 1.25rem;
+  height: 2rem;
+  color: #64748b;
+  user-select: none;
+}
+
+@media (max-width: 640px) {
+  .master-pagination {
+    align-items: flex-start;
+    flex-direction: column;
+    gap: 0.75rem;
+  }
+
+  .master-pagination-left {
+    flex-wrap: wrap;
+  }
+
+  .master-pagination-controls {
+    width: 100%;
+    justify-content: flex-start;
+  }
 }

@@ -26,7 +26,6 @@ export function MasterStatusCheckbox({ isActive, onChange, disabled }) {
           </div>
           <div className="status-radio-text">
             <span className="status-radio-title">Active</span>
-            <span className="status-radio-subtitle">Enable this interest type</span>
           </div>
         </label>
 
@@ -48,7 +47,6 @@ export function MasterStatusCheckbox({ isActive, onChange, disabled }) {
           </div>
           <div className="status-radio-text">
             <span className="status-radio-title">Inactive</span>
-            <span className="status-radio-subtitle">Disable this interest type</span>
           </div>
         </label>
       </div>

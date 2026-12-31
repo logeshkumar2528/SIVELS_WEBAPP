@@ -9,6 +9,7 @@ import { getRoles, getStaffRoles } from '../../api/accessControlApi';
 import { StaffRoleDialog } from './StaffRoleDialog';
 import '../masters/StatusRole/StatusRole.css';
 import './AccessControl.css';
+import { MasterPagination } from '../../components/masters/MasterPagination/MasterPagination';
 
 const TYPE_LABELS = {
   Agent: 'Agent',
@@ -54,6 +55,8 @@ export function StaffRolesPage() {
   const [isLoading, setIsLoading] = useState(true);
   const [isError, setIsError] = useState(false);
   const [editing, setEditing] = useState(null);
+  const [currentPage, setCurrentPage] = useState(1);
+  const [pageSize, setPageSize] = useState(5);
 
   const load = async () => {
     setIsLoading(true);
@@ -83,13 +86,18 @@ export function StaffRolesPage() {
     );
   }, [staff, search]);
 
+  const totalPages = Math.max(1, Math.ceil(filtered.length / pageSize));
+  const safePage = Math.min(currentPage, totalPages);
+  const paginatedStaff = filtered.slice((safePage - 1) * pageSize, safePage * pageSize);
+
+  useEffect(() => {
+    setCurrentPage(1);
+  }, [search, roleFilter]);
+
   return (
     <div className="masters-page">
       <header className="masters-page-header">
         <h1 className="masters-page-title">Staff roles</h1>
-        <p className="masters-page-description">
-          Each person can only get roles based on their staff type. A change applies at their next login.
-        </p>
       </header>
 
       <div className="masters-page-toolbar">
@@ -119,12 +127,23 @@ export function StaffRolesPage() {
       <div className="masters-page-content">
         <MasterTable
           columns={COLUMNS}
-          data={filtered.map((s) => ({ ...s, id: s.staffId }))}
+          data={paginatedStaff.map((s) => ({ ...s, id: s.staffId }))}
           isLoading={isLoading}
           isError={isError}
           onEdit={can('ROLES.EDIT') ? (row) => setEditing(row) : undefined}
         />
       </div>
+
+      {!isLoading && filtered.length > 0 && (
+        <MasterPagination
+          currentPage={currentPage}
+          totalPages={totalPages}
+          onPageChange={setCurrentPage}
+          totalItems={filtered.length}
+          pageSize={pageSize}
+          onPageSizeChange={(size) => { setPageSize(size); setCurrentPage(1); }}
+        />
+      )}
 
       <StaffRoleDialog
         staff={editing}

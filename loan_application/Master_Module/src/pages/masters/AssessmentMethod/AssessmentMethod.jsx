@@ -5,6 +5,7 @@ import { MasterSearch } from '../../../components/masters/MasterSearch/MasterSea
 import { MasterFilter } from '../../../components/masters/MasterFilter/MasterFilter';
 import { MasterPagination } from '../../../components/masters/MasterPagination/MasterPagination';
 import { MasterStatusBadge } from '../../../components/masters/MasterStatusBadge/MasterStatusBadge';
+import { MasterDescriptionPopover } from '../../../components/masters/MasterDescriptionPopover/MasterDescriptionPopover';
 import { getAssessmentMethods } from '../../../api/masters/assessmentMethodApi';
 import { AssessmentMethodForm } from './AssessmentMethodForm';
 import { AssessmentMethodDeleteConfirm } from './AssessmentMethodDeleteConfirm';
@@ -21,7 +22,7 @@ const COLUMNS = [
   { 
     key: 'description', 
     label: 'Description',
-    render: (row) => <span>{row.description || '—'}</span>
+    render: (row) => <MasterDescriptionPopover title={row.methodName} description={row.description} />
   },
   { 
     key: 'createdAt', 
@@ -67,7 +68,7 @@ export function AssessmentMethod() {
   const [searchTerm, setSearchTerm] = useState('');
   const [filterStatus, setFilterStatus] = useState('All');
   const [currentPage, setCurrentPage] = useState(1);
-  const [pageSize, setPageSize] = useState(10);
+  const [pageSize, setPageSize] = useState(5);
 
   // Form State
   const [isFormOpen, setIsFormOpen] = useState(false);

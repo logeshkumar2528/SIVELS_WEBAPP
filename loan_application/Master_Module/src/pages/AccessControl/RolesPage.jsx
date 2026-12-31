@@ -10,6 +10,7 @@ import { Can, usePermissions } from '../../../../Core/src/auth/permissions';
 import { deactivateRole, getRoles } from '../../api/accessControlApi';
 import { getErrorMessage } from '../../utils/errorHelper';
 import { formatApprovalRange } from './approvalLimits';
+import { MasterPagination } from '../../components/masters/MasterPagination/MasterPagination';
 import '../masters/StatusRole/StatusRole.css';
 import './AccessControl.css';
 
@@ -53,6 +54,8 @@ export function RolesPage() {
   const [search, setSearch] = useState('');
   const [deleting, setDeleting] = useState(null);
   const [isDeletingBusy, setIsDeletingBusy] = useState(false);
+  const [currentPage, setCurrentPage] = useState(1);
+  const [pageSize, setPageSize] = useState(5);
 
   const load = async () => {
     setIsLoading(true);
@@ -79,6 +82,14 @@ export function RolesPage() {
     );
   }, [roles, search]);
 
+  const totalPages = Math.max(1, Math.ceil(filtered.length / pageSize));
+  const safePage = Math.min(currentPage, totalPages);
+  const paginatedRoles = filtered.slice((safePage - 1) * pageSize, safePage * pageSize);
+
+  useEffect(() => {
+    setCurrentPage(1);
+  }, [search]);
+
   const confirmDeactivate = async () => {
     if (!deleting) return;
     setIsDeletingBusy(true);
@@ -98,10 +109,6 @@ export function RolesPage() {
     <div className="masters-page">
       <header className="masters-page-header">
         <h1 className="masters-page-title">Roles and permissions</h1>
-        <p className="masters-page-description">
-          System roles match today&apos;s access. New roles are based on a system role and can only have
-          fewer permissions than it.
-        </p>
       </header>
 
       <div className="masters-page-toolbar">
@@ -124,7 +131,7 @@ export function RolesPage() {
       <div className="masters-page-content">
         <MasterTable
           columns={COLUMNS}
-          data={filtered.map((r) => ({ ...r, id: r.roleId }))}
+          data={paginatedRoles.map((r) => ({ ...r, id: r.roleId }))}
           isLoading={isLoading}
           isError={isError}
           onEdit={(row) => navigate(`/roles/${row.roleId}`)}
@@ -132,6 +139,17 @@ export function RolesPage() {
           canDelete={(row) => !row.isSystemRole && row.isActive}
         />
       </div>
+
+      {!isLoading && filtered.length > 0 && (
+        <MasterPagination
+          currentPage={currentPage}
+          totalPages={totalPages}
+          onPageChange={setCurrentPage}
+          totalItems={filtered.length}
+          pageSize={pageSize}
+          onPageSizeChange={(size) => { setPageSize(size); setCurrentPage(1); }}
+        />
+      )}
 
       <MasterModal
         isOpen={Boolean(deleting)}

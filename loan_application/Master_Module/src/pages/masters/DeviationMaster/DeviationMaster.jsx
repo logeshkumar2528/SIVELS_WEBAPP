@@ -14,6 +14,7 @@ import './DeviationMaster.css';
 import { DeviationMasterForm } from './DeviationMasterForm';
 import { deviationMasterApi } from '../../../api/masters/deviationMasterApi';
 import { MasterModal } from '../../../components/masters/MasterModal/MasterModal';
+import { MasterDescriptionPopover } from '../../../components/masters/MasterDescriptionPopover/MasterDescriptionPopover';
 
 const read = (row, keys, fallback = '—') => {
   for (const key of keys) {
@@ -46,6 +47,13 @@ const unwrapProduct = (value) => typeof value === 'object' && value !== null
   ? read(value, ['loanProductName', 'LoanProductName', 'productName', 'ProductName', 'name', 'Name'])
   : value;
 
+const descriptionCell = (titleKeys, descriptionKeys) => (row) => (
+  <MasterDescriptionPopover
+    title={read(row, titleKeys, 'Description')}
+    description={read(row, descriptionKeys, '')}
+  />
+);
+
 const configs = {
   general: {
     title: 'Deviation List',
@@ -56,7 +64,7 @@ const configs = {
       { key: 'loanProduct', label: 'Loan Product', render: (row) => unwrapProduct(getProduct(row)) },
       { key: 'programSection', label: 'Program / Section', render: (row) => read(row, ['programSection', 'ProgramSection', 'program', 'Program', 'section', 'Section']) },
       { key: 'deviationNorms', label: 'Deviation Norms', render: (row) => read(row, ['deviationNorms', 'DeviationNorms', 'deviationNorm', 'DeviationNorm', 'norms', 'Norms']) },
-      { key: 'description', label: 'Deviation Description', render: (row) => read(row, ['deviationDescription', 'DeviationDescription', 'description', 'Description']) },
+      { key: 'description', label: 'Deviation Description', render: descriptionCell(['deviationNorms', 'DeviationNorms', 'programSection', 'ProgramSection'], ['deviationDescription', 'DeviationDescription', 'description', 'Description']) },
       { key: 'authority', label: 'Approving Authority', render: (row) => getAuthority(row) },
     ],
     searchFields: ['loanProductName', 'LoanProductName', 'programSection', 'ProgramSection', 'deviationNorms', 'DeviationNorms', 'deviationDescription', 'DeviationDescription', 'approvingAuthority', 'ApprovingAuthority'],
@@ -67,7 +75,7 @@ const configs = {
     icon: Activity,
     load: getCIRDeviationMasters,
     columns: [
-      { key: 'description', label: 'CIR Deviation Description', render: (row) => read(row, ['cirDeviationDescription', 'CIRDeviationDescription', 'deviationDescription', 'DeviationDescription', 'description', 'Description']) },
+      { key: 'description', label: 'CIR Deviation Description', render: descriptionCell(['category', 'Category'], ['cirDeviationDescription', 'CIRDeviationDescription', 'deviationDescription', 'DeviationDescription', 'description', 'Description']) },
       { key: 'authority', label: 'Approving Authority', render: (row) => getAuthority(row) },
     ],
     searchFields: ['cirDeviationDescription', 'CIRDeviationDescription', 'deviationDescription', 'DeviationDescription', 'approvingAuthority', 'ApprovingAuthority'],
@@ -79,7 +87,7 @@ const configs = {
     load: getNegativeFIDeviationMasters,
     columns: [
       { key: 'category', label: 'Category', render: (row) => read(row, ['category', 'Category', 'negativeFICategory', 'NegativeFICategory']) },
-      { key: 'description', label: 'Reason Description', render: (row) => read(row, ['reasonDescription', 'ReasonDescription', 'negativeFIDescription', 'NegativeFIDescription', 'description', 'Description']) },
+      { key: 'description', label: 'Reason Description', render: descriptionCell(['category', 'Category'], ['reasonDescription', 'ReasonDescription', 'negativeFIDescription', 'NegativeFIDescription', 'description', 'Description']) },
       { key: 'authority', label: 'Approving Authority', render: (row) => getAuthority(row) },
     ],
     searchFields: ['category', 'Category', 'reasonDescription', 'ReasonDescription', 'negativeFIDescription', 'NegativeFIDescription', 'approvingAuthority', 'ApprovingAuthority'],
@@ -93,7 +101,7 @@ export function DeviationMaster({ type = 'general' }) {
   const [searchTerm, setSearchTerm] = useState('');
   const [filterStatus, setFilterStatus] = useState('All');
   const [currentPage, setCurrentPage] = useState(1);
-  const [pageSize, setPageSize] = useState(10);
+  const [pageSize, setPageSize] = useState(5);
   const [isLoading, setIsLoading] = useState(true);
   const [isError, setIsError] = useState(false);
   const [isFormOpen, setIsFormOpen] = useState(false);

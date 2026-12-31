@@ -23,11 +23,9 @@ const MASTERS_MENU = [
   { label: 'Customer Document Type', path: '/masters/customer-document-type', icon: FileCheck },
   { label: 'Loan Type', path: '/masters/loan-type', icon: CreditCard },
   { label: 'Loan Product', path: '/masters/loan-product', icon: Package },
-  { label: 'Loan Purpose', path: '/masters/loan-purpose', icon: Target },
   { label: 'Loan Transaction Type', path: '/masters/loan-transaction-type', icon: Repeat },
   { label: 'Gender', path: '/masters/gender', icon: User },
   { label: 'Marital Status', path: '/masters/marital-status', icon: Heart },
-  { label: 'Bank Branch', path: '/masters/bank-branch', icon: Building },
   { label: 'State', path: '/masters/state', icon: Map },
   { label: 'City', path: '/masters/city', icon: Building2 },
   { label: 'Employment Type', path: '/masters/employment-type', icon: Briefcase },
@@ -101,7 +99,6 @@ const MASTER_CATEGORIES = [
     items: [
       MASTERS_BY_PATH['/masters/loan-type'],
       MASTERS_BY_PATH['/masters/loan-product'],
-      MASTERS_BY_PATH['/masters/loan-purpose'],
       MASTERS_BY_PATH['/masters/loan-transaction-type'],
       MASTERS_BY_PATH['/masters/loan-product-variation'],
       MASTERS_BY_PATH['/masters/loan-product-tenure'],
@@ -142,7 +139,6 @@ const MASTER_CATEGORIES = [
     title: 'BANKING & LOCATION',
     items: [
       MASTERS_BY_PATH['/masters/bank'],
-      MASTERS_BY_PATH['/masters/bank-branch'],
       MASTERS_BY_PATH['/masters/cheque-type'],
       MASTERS_BY_PATH['/masters/cheque-status'],
       MASTERS_BY_PATH['/masters/account-type'],
@@ -260,33 +256,27 @@ export function Navbar() {
     matchingCategories.reduce((sum, cat) => sum + cat.items.length, 0) +
     (isCompanyMatching ? 1 : 0);
 
-  const goBack = () => window.history.length > 1 ? navigate(-1) : navigate('/dashboard');
+  const normalizedPath = location.pathname.replace(/\/+$/, '') || '/';
+  const directoryBackTarget = (() => {
+    if (/\/departments\/[^/]+$/.test(normalizedPath)) return '/dashboard';
+    if (normalizedPath.endsWith('/agents') || normalizedPath.endsWith('/customers') || normalizedPath.endsWith('/investors')) return '/dashboard';
+    if (normalizedPath.endsWith('/relationship-managers') || normalizedPath.endsWith('/ams')) return '/departments/sales';
+    if (normalizedPath.endsWith('/back-office') || normalizedPath.endsWith('/credit-managers') || normalizedPath.endsWith('/credit-heads')) return '/departments/credit';
+    if (normalizedPath.endsWith('/operations-users')) return '/departments/operations';
+    return null;
+  })();
+
+  const goBack = () => {
+    if (directoryBackTarget) {
+      navigate(directoryBackTarget);
+      return;
+    }
+    window.history.length > 1 ? navigate(-1) : navigate('/dashboard');
+  };
 
   const isAmsDashboard = location.pathname.includes('ams-dashboard');
 
-  const directoryRoutes = [
-    '/agents',
-    '/relationship-managers',
-    '/back-office',
-    '/ams',
-    '/credit-managers',
-    '/credit-heads',
-    '/customers',
-    '/operations-users',
-    '/master/agents',
-    '/master/relationship-managers',
-    '/master/back-office',
-    '/master/ams',
-    '/master/credit-managers',
-    '/master/credit-heads',
-    '/master/customers'
-  ];
-
-  const normalizedPath = location.pathname.replace(/\/+$/, '');
-
-  const isDirectoryPage = directoryRoutes.includes(normalizedPath);
-
-  const showNavBack = location.pathname !== '/dashboard' && !location.pathname.endsWith('/dashboard') && !isDirectoryPage;
+  const showNavBack = location.pathname !== '/dashboard' && !location.pathname.endsWith('/dashboard');
 
   return (
     <nav className="top-navbar">
@@ -296,6 +286,11 @@ export function Navbar() {
             <div className="navbar-brand">
               Sivels Finance
             </div>
+            {showNavBack && (
+              <button className="nav-back" onClick={goBack}>
+                <ArrowLeft size={16} /> Back
+              </button>
+            )}
           </div>
         )}
 
@@ -311,11 +306,6 @@ export function Navbar() {
 
         {!isAmsDashboard && (
           <div className={`navbar-navigation ${isMobileMenuOpen ? 'mobile-open' : ''}`}>
-            {showNavBack && (
-              <button className="nav-back" onClick={goBack}>
-                <ArrowLeft size={16} /> Back
-              </button>
-            )}
             <NavLink
               to="/dashboard"
               className={({ isActive }) => `nav-link ${isActive ? 'active' : ''}`}

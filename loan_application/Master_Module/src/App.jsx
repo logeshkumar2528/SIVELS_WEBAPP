@@ -86,6 +86,7 @@ const Application360 = lazyNamed(() => import('./pages/Application360/Applicatio
 const PeopleDirectoryPage = lazyNamed(() => import('./pages/PeopleDirectory/PeopleDirectoryPage'), 'PeopleDirectoryPage');
 const OperationsUserCreate = lazy(() => import('./pages/Operations/OperationsUserCreate'));
 const OperationsUsersPage = lazy(() => import('./pages/Operations/OperationsUsersPage'));
+const DepartmentDirectoryPage = lazy(() => import('./pages/DepartmentDirectory/DepartmentDirectoryPage'));
 const RolesPage = lazyNamed(() => import('./pages/AccessControl/RolesPage'), 'RolesPage');
 const RoleEditorPage = lazyNamed(() => import('./pages/AccessControl/RoleEditorPage'), 'RoleEditorPage');
 const StaffRolesPage = lazyNamed(() => import('./pages/AccessControl/StaffRolesPage'), 'StaffRolesPage');
@@ -135,6 +136,7 @@ function App() {
             <Route path="/" element={<AppLayout />}>
               <Route index element={<Navigate to="dashboard" replace />} />
               <Route path="dashboard" element={<Dashboard />} />
+              <Route path="departments/:departmentKey" element={<DepartmentDirectoryPage />} />
               <Route path="agents" element={<PeopleDirectoryPage roleKey="agent" />} />
               <Route path="relationship-managers" element={<PeopleDirectoryPage roleKey="rm" />} />
               <Route path="back-office" element={<PeopleDirectoryPage roleKey="backOffice" />} />

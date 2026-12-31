@@ -64,6 +64,19 @@ const TYPE_GROUPS = {
   operationsChecker: ['operationsMaker', 'operationsChecker'],
 };
 
+const DEPARTMENT_OPTIONS = [
+  { value: 'sales', label: 'Sales', types: ['rm', 'ams'] },
+  { value: 'credit', label: 'Credit', types: ['backOffice', 'creditManager', 'creditHead'] },
+  { value: 'operations', label: 'Operations', types: ['operationsMaker', 'operationsChecker'] },
+  { value: 'agents', label: 'Agents', types: ['agent'] },
+  { value: 'collection', label: 'Collection', types: [] },
+  { value: 'other', label: 'Other Directories', types: ['investor'] },
+];
+
+const TYPE_TO_DEPARTMENT = Object.fromEntries(
+  DEPARTMENT_OPTIONS.flatMap((department) => department.types.map((type) => [type, department.value])),
+);
+
 const getAllowedTypes = (requestedType) => {
   if (!requestedType || !USER_TYPES[requestedType]) return Object.keys(USER_TYPES);
   return TYPE_GROUPS[requestedType] || [requestedType];
@@ -75,39 +88,54 @@ export default function CreateUser() {
   const requestedInvestorId = searchParams.get('investorId') || '';
   const allowedTypes = useMemo(() => getAllowedTypes(requestedType), [requestedType]);
   const isScopedFromDirectory = Boolean(requestedType && USER_TYPES[requestedType]);
+  const [department, setDepartment] = useState(() => TYPE_TO_DEPARTMENT[requestedType] || '');
   const [userType, setUserType] = useState(
     requestedType && USER_TYPES[requestedType] ? requestedType : ''
   );
 
   const selectableTypes = useMemo(
-    () => allowedTypes.filter((key) => USER_TYPES[key]),
-    [allowedTypes]
+    () => {
+      if (isScopedFromDirectory) return allowedTypes.filter((key) => USER_TYPES[key]);
+      const departmentTypes = DEPARTMENT_OPTIONS.find((item) => item.value === department)?.types || [];
+      return departmentTypes.filter((key) => USER_TYPES[key]);
+    },
+    [allowedTypes, department, isScopedFromDirectory]
   );
 
   const renderContent = () => {
     if (!userType) {
+      if (department === 'collection') {
+        return (
+          <div className="create-user-empty">
+            <p className="create-user-empty-title">Collection user creation is not configured</p>
+            <p className="create-user-empty-copy">No supported Collection roles are available yet.</p>
+          </div>
+        );
+      }
       return (
         <div className="create-user-empty">
-          <p className="create-user-empty-title">Choose a profile type to get started</p>
+          <p className="create-user-empty-title">{department ? 'Choose a user type to get started' : 'Choose a department to get started'}</p>
           <p className="create-user-empty-copy">
-            Select one of the options below. The appropriate creation form will appear here.
+            {department ? 'Select one of the roles below. The existing creation form will appear here.' : 'Select a department first.'}
           </p>
-          <div className="create-user-options">
-            {selectableTypes.map((key) => {
-              const option = USER_TYPES[key];
-              const Icon = option.icon;
-              return (
-                <button key={key} type="button" onClick={() => setUserType(key)}>
-                  <Icon size={20} />
-                  <span>
-                    <strong>{option.title}</strong>
-                    <small>{option.description}</small>
-                  </span>
-                  <b>→</b>
-                </button>
-              );
-            })}
-          </div>
+          {department && (
+            <div className="create-user-options">
+              {selectableTypes.map((key) => {
+                const option = USER_TYPES[key];
+                const Icon = option.icon;
+                return (
+                  <button key={key} type="button" onClick={() => setUserType(key)}>
+                    <Icon size={20} />
+                    <span>
+                      <strong>{option.title}</strong>
+                      <small>{option.description}</small>
+                    </span>
+                    <b>→</b>
+                  </button>
+                );
+              })}
+            </div>
+          )}
         </div>
       );
     }
@@ -134,20 +162,42 @@ export default function CreateUser() {
   return (
     <main className="create-user-page">
       <section className="create-user-selector">
-        <label htmlFor="user-type">What would you like to create?</label>
-        <select
-          id="user-type"
-          value={userType}
-          onChange={(event) => setUserType(event.target.value)}
-          disabled={isScopedFromDirectory && selectableTypes.length === 1}
-        >
-          {!isScopedFromDirectory && <option value="">Select user type</option>}
-          {selectableTypes.map((key) => (
-            <option key={key} value={key}>
-              {USER_TYPES[key].title}
-            </option>
-          ))}
-        </select>
+        {!isScopedFromDirectory && (
+          <>
+            <label htmlFor="user-department">Department</label>
+            <select
+              id="user-department"
+              value={department}
+              onChange={(event) => {
+                setDepartment(event.target.value);
+                setUserType('');
+              }}
+            >
+              <option value="">Select department</option>
+              {DEPARTMENT_OPTIONS.map((option) => (
+                <option key={option.value} value={option.value}>{option.label}</option>
+              ))}
+            </select>
+          </>
+        )}
+        {(isScopedFromDirectory || (department && department !== 'collection')) && (
+          <>
+            <label htmlFor="user-type">User type</label>
+            <select
+              id="user-type"
+              value={userType}
+              onChange={(event) => setUserType(event.target.value)}
+              disabled={isScopedFromDirectory && selectableTypes.length === 1}
+            >
+              {!isScopedFromDirectory && <option value="">Select user type</option>}
+              {selectableTypes.map((key) => (
+                <option key={key} value={key}>
+                  {USER_TYPES[key].title}
+                </option>
+              ))}
+            </select>
+          </>
+        )}
       </section>
 
       {!userType && renderContent()}
