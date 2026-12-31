@@ -1,5 +1,5 @@
 import { buildSecuredAgreementPages, SECURED_CONTENT_ENTRIES } from '../templates/securedAgreementContent';
-import { renderAgreementDocument } from './agreementPdfShared';
+import { renderAgreementDocument, SECURED_LAYOUT_PROFILE } from './agreementPdfShared';
 
 export async function generateSecuredAgreementPdf(resolverResult, options = {}) {
   const fields = resolverResult?.fields || {};
@@ -13,8 +13,9 @@ export async function generateSecuredAgreementPdf(resolverResult, options = {}) 
     fileName: options.fileName || `Secured_Loan_Agreement_${account}.pdf`,
     title: 'LOAN AGREEMENT – SECURED LOAN AGAINST IMMOVABLE PROPERTY',
     subtitle: 'Loan Against Property / Home Loan / Housing Loan / Mortgage Loan',
-    headerText: 'Lighthouse Financial Services Private Limited – Secured Loan (Against Property) Agreement | Ver 1 – Nov 2026',
+    headerText: 'Lighthouse Financial Services Private Limited – Secured Loan (Against Property) Agreement | Ver 2 – Nov 2026',
     contents: SECURED_CONTENT_ENTRIES,
+    layoutProfile: SECURED_LAYOUT_PROFILE,
   });
 }
 
