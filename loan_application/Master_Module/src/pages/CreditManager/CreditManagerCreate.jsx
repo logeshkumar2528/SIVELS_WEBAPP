@@ -48,10 +48,8 @@ const normalise = (response) => {
 };
 
 const isValidEmail = (value) => /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(String(value || '').trim());
-const isValidIfsc = (value) => /^[A-Z]{4}0[A-Z0-9]{6}$/i.test(String(value || '').trim());
 const isValidMobile = (value) => /^[6-9]\d{9}$/.test(String(value || '').trim());
 const isValidPincode = (value) => /^\d{6}$/.test(String(value || '').trim());
-const isValidAccount = (value) => /^\d{9,18}$/.test(String(value || '').trim());
 
 export default function CreditManagerCreate({ onSuccessRedirect = '/credit-managers' } = {}) {
   const navigate = useNavigate();
@@ -357,10 +355,6 @@ export default function CreditManagerCreate({ onSuccessRedirect = '/credit-manag
       message = 'Enter a valid email address.';
     } else if (key === 'pincode' && !isValidPincode(text)) {
       message = 'Pincode must contain exactly 6 digits.';
-    } else if (key === 'accountNumber' && !isValidAccount(text)) {
-      message = 'Account number must contain 9-18 digits.';
-    } else if (key === 'ifscCode' && !isValidIfsc(text)) {
-      message = 'Enter a valid IFSC code.';
     }
 
     setFieldErrors((current) => ({ ...current, [key]: message }));
@@ -382,8 +376,6 @@ export default function CreditManagerCreate({ onSuccessRedirect = '/credit-manag
       'mobileNumber',
       'branch',
       'dateJoined',
-      'accountNumber',
-      'ifscCode',
     ];
 
     const nextErrors = {};
@@ -458,8 +450,8 @@ export default function CreditManagerCreate({ onSuccessRedirect = '/credit-manag
           emailAddress: form.emailAddress.trim() || null,
           branch: form.branch.trim(),
           dateJoined: form.dateJoined,
-          accountNumber: form.accountNumber.trim(),
-          ifscCode: form.ifscCode.trim().toUpperCase(),
+          accountNumber: String(form.accountNumber || '').trim() || null,
+          ifscCode: String(form.ifscCode || '').trim().toUpperCase() || null,
           userId: null,
           isActive,
           roleId: toRoleId(staffRoleId),
@@ -486,8 +478,8 @@ export default function CreditManagerCreate({ onSuccessRedirect = '/credit-manag
           emailAddress: form.emailAddress.trim() || null,
           branch: form.branch.trim(),
           dateJoined: form.dateJoined,
-          accountNumber: form.accountNumber.trim(),
-          ifscCode: form.ifscCode.trim().toUpperCase(),
+          accountNumber: String(form.accountNumber || '').trim() || null,
+          ifscCode: String(form.ifscCode || '').trim().toUpperCase() || null,
           userId: null,
           isActive,
           roleId: toRoleId(staffRoleId),
@@ -845,52 +837,7 @@ export default function CreditManagerCreate({ onSuccessRedirect = '/credit-manag
             </div>
           </section>
 
-          {/* Section 3: Banking Details */}
-          <section className="rm-section">
-            <div className="rm-section-heading">
-              <Landmark size={19} />
-              <div>
-                <h2>Banking Details</h2>
-                <p>Salary account and payment processing details.</p>
-              </div>
-            </div>
-
-            <div className="rm-form-grid">
-              <div className="form-group">
-                <label className="form-label" htmlFor="accountNumber">Account Number <b style={{ color: '#da1e28' }}>*</b></label>
-                <input
-                  id="accountNumber"
-                  type="text"
-                  placeholder="9 to 18-digit bank account number"
-                  maxLength={18}
-                  className={`form-input ${fieldErrors.accountNumber ? 'rm-invalid' : ''}`}
-                  value={form.accountNumber}
-                  onChange={(e) => update('accountNumber', e.target.value.replace(/\D/g, '').slice(0, 18))}
-                  onBlur={() => validateField('accountNumber')}
-                  disabled={saving}
-                />
-                {fieldErrors.accountNumber && <small className="rm-validation-error">{fieldErrors.accountNumber}</small>}
-              </div>
-
-              <div className="form-group">
-                <label className="form-label" htmlFor="ifscCode">IFSC Code <b style={{ color: '#da1e28' }}>*</b></label>
-                <input
-                  id="ifscCode"
-                  type="text"
-                  placeholder="e.g. HDFC0001234"
-                  maxLength={11}
-                  className={`form-input ${fieldErrors.ifscCode ? 'rm-invalid' : ''}`}
-                  value={form.ifscCode}
-                  onChange={(e) => update('ifscCode', e.target.value.toUpperCase().slice(0, 11))}
-                  onBlur={() => validateField('ifscCode')}
-                  disabled={saving}
-                />
-                {fieldErrors.ifscCode && <small className="rm-validation-error">{fieldErrors.ifscCode}</small>}
-              </div>
-            </div>
-          </section>
-
-          {/* Section 4: Documents & KYC */}
+          {/* Section 3: Documents & KYC */}
           <section className="rm-section">
             <div className="rm-section-heading">
               <Landmark size={19} />

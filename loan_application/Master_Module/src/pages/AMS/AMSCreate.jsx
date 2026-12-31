@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
-import { ArrowLeft, CheckSquare2, Landmark, MapPin, MapPinned, Save, ShieldCheck, UserRound, Building2, LoaderCircle } from 'lucide-react';
+import { ArrowLeft, CheckSquare2, MapPin, MapPinned, Save, ShieldCheck, UserRound, Building2, LoaderCircle } from 'lucide-react';
 import { useNavigate, useParams } from 'react-router-dom';
 import toast from 'react-hot-toast';
 import {
@@ -70,15 +70,6 @@ const FIELD_GROUPS = [
       ['emailAddress', 'Email Address', 'email'],
       ['branch', 'Branch', 'select'],
       ['dateJoined', 'Date Joined', 'date'],
-    ],
-  },
-  {
-    title: 'Banking details',
-    description: 'Payment details for the area sourcing manager (ASM).',
-    icon: Landmark,
-    fields: [
-      ['accountNumber', 'Account Number', 'text'],
-      ['ifscCode', 'IFSC Code', 'text'],
     ],
   },
 ];
@@ -251,7 +242,7 @@ export default function AMSCreate() {
           branch: record.branch || record.Branch || record.branchName || '',
           dateJoined: record.dateJoined ? String(record.dateJoined).slice(0, 10) : new Date().toISOString().slice(0, 10),
           accountNumber: record.accountNumber || record.AccountNumber || '',
-          ifscCode: record.ifscCode || record.IfscCode || '',
+          ifscCode: record.ifscCode || record.IfscCode || record.IFSCCode || '',
         });
         setIsActive(record.isActive !== false && record.IsActive !== false);
 
@@ -571,10 +562,6 @@ export default function AMSCreate() {
       message = 'Enter a valid email address.';
     } else if (key === 'pincode' && !/^\d{6}$/.test(text)) {
       message = 'Pincode must contain exactly 6 digits.';
-    } else if (key === 'accountNumber' && !/^\d{9,18}$/.test(text)) {
-      message = 'Account number must contain 9–18 digits.';
-    } else if (key === 'ifscCode' && !/^[A-Z]{4}0[A-Z0-9]{6}$/i.test(text)) {
-      message = 'Enter a valid IFSC code (e.g. SBIN0001234).';
     }
 
     setFieldErrors((current) => ({ ...current, [key]: message }));
@@ -597,8 +584,6 @@ export default function AMSCreate() {
       'emailAddress',
       'branch',
       'dateJoined',
-      'accountNumber',
-      'ifscCode',
     ];
 
     const errors = {};
@@ -644,8 +629,8 @@ export default function AMSCreate() {
         emailAddress: form.emailAddress.trim(),
         branch: form.branch.trim(),
         dateJoined: form.dateJoined,
-        accountNumber: form.accountNumber.trim(),
-        ifscCode: form.ifscCode.trim().toUpperCase(),
+        accountNumber: String(form.accountNumber || '').trim() || null,
+        ifscCode: String(form.ifscCode || '').trim().toUpperCase() || null,
         isActive,
         roleId: toRoleId(staffRoleId),
         createdBy: getCurrentUserId(),

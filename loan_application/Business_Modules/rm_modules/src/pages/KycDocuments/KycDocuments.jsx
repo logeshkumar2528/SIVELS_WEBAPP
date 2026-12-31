@@ -2,7 +2,6 @@ import { apiFetch } from '../../../../../Core/src/api/apiFetch';
 import { API_BASE_URL } from '../../../../../Core/src/api/apiConfig';
 import { getAccessToken } from '../../../../../Core/src/auth/tokenStore';
 import { APPLICATION_LOCKED_CODE } from '../../../../../Core/src/auth/authEvents';
-import { needsAuthedFetch } from '../../../../../Core/src/auth/useAuthedObjectUrl';
 import { invalidateApplicationDocumentHistory } from '../../../../../Core/src/services/applicationDocumentHistoryService';
 import {
   applicationAgentDocumentsPath,
@@ -62,7 +61,7 @@ import { resolveDocumentTypeId, getDocumentApplicability, validateApplicantDocum
 import { resolveVerificationIdByCodeOrName } from '../../../../../Core/src/utils/verificationHelper';
 import { getCurrentRMContext } from '../../utils/rmContext';
 import rmCustomerService from '../../services/rmCustomerService';
-import { replaceManualDocument, documentPaths, uploadResponsePaths, overlayPendingManualDocument, syncManualDocuments, isApplicantDocumentTuple, isExactApplicantDocumentTuple, persistManualUploads, KYC_CATEGORIES, storedCategoryDocuments, updateApplicantSlot, clearUploadedSlot, slotReference, persistIdentitySlot, overlayPendingDocuments, documentHistoryKey } from './kycDocumentState';
+import { documentPaths, uploadResponsePaths, overlayPendingManualDocument, syncManualDocuments, isApplicantDocumentTuple, isExactApplicantDocumentTuple, KYC_CATEGORIES, storedCategoryDocuments, updateApplicantSlot, clearUploadedSlot, slotReference, persistIdentitySlot, overlayPendingDocuments, documentHistoryKey } from './kycDocumentState';
 import CustomerProofModal from './CustomerProofModal';
 import GuarantorSection from './GuarantorSection';
 import './KycDocuments.css';
@@ -159,17 +158,6 @@ function readAadhaarShareCode(value) {
   return '';
 }
 
-function formatFileSize(bytes) {
-  if (!bytes || isNaN(bytes) || bytes <= 0) return '';
-  if (bytes < 1024) return `${bytes} B`;
-  const kb = bytes / 1024;
-  if (kb < 1024) return `${kb.toFixed(1)} KB`;
-  const mb = kb / 1024;
-  if (mb < 1024) return `${mb.toFixed(1)} MB`;
-  const gb = mb / 1024;
-  return `${gb.toFixed(1)} GB`;
-}
-
 const PROFILE_IMAGE_MIMES = new Set(['image/jpeg', 'image/jpg', 'image/png']);
 
 /**
@@ -221,17 +209,6 @@ async function normalizeProfileImageFile(file) {
 
   const baseName = originalName.replace(/\.[^.]+$/, '') || 'profile-image';
   return new File([file], `${baseName}.${normalizedExt}`, { type: normalizedMime });
-}
-
-function getFileIcon(fileName = '') {
-  const ext = String(fileName).split('.').pop()?.toLowerCase();
-  if (ext === 'zip' || ext === 'rar' || ext === '7z' || ext === 'tar' || ext === 'gz') {
-    return <FolderOpen size={16} color="#d97706" />;
-  }
-  if (ext === 'jpg' || ext === 'jpeg' || ext === 'png' || ext === 'webp' || ext === 'gif') {
-    return <ImageIcon size={16} color="#2563eb" />;
-  }
-  return <FileText size={16} color="#0F7A4C" />;
 }
 
 function formatUploadDate(dateStr) {
@@ -452,39 +429,8 @@ function validateKyc(person) {
     errors.panCardNo = 'PAN card number must be 10 characters';
   }
 
-  if (!person?.identityDocumentType) {
-    errors.identityDocumentType = 'Verification document type is required';
-  }
-
   if (!person?.verificationStatus) {
     errors.verificationStatus = 'Verification status is required';
-  }
-
-  const numDocs = person?.numberOfDocuments !== undefined && person?.numberOfDocuments !== null
-    ? Math.max(0, parseInt(person.numberOfDocuments, 10) || 0)
-    : 0;
-
-  const persistedPaths = documentPaths(person?.documentPath);
-  const rawFiles = Array.isArray(person?.identityDocumentRawFiles) ? person.identityDocumentRawFiles : [];
-
-  if (numDocs < persistedPaths.length) {
-    errors.numberOfDocuments = `Number of documents cannot be less than the ${persistedPaths.length} document${persistedPaths.length > 1 ? 's' : ''} already uploaded.`;
-  }
-
-  if (person?.identityDocumentType && numDocs > 0) {
-    let occupiedCount = 0;
-    for (let i = 0; i < numDocs; i++) {
-      const hasStaged = rawFiles[i] && typeof File !== 'undefined' && rawFiles[i] instanceof File;
-      const hasPersisted = Boolean(persistedPaths[i]);
-      if (hasStaged || hasPersisted) {
-        occupiedCount++;
-      }
-    }
-
-    if (occupiedCount < numDocs) {
-      errors.manualDocuments = `Please upload all ${numDocs} manual ${numDocs === 1 ? 'document' : 'documents'}.`;
-      errors.identityDocumentFiles = errors.manualDocuments;
-    }
   }
 
   return errors;
@@ -561,39 +507,14 @@ function KycCard({
   errors,
   onViewDocuments,
   onOpenCustomerProof,
-  isCoApplicant,
   documentTypeOptions = [],
   verificationOptions = [],
   isLoadingMasters = false,
-  coApplicantDocs,
-  coApplicantPersistedDocs,
-  onCoApplicantDocChange,
-  onCoApplicantDocRemove,
-  applicantDocs,
-  applicantPersistedDocs,
-  agentSourceDocs,
-  onApplicantDocChange,
-  onApplicantDocRemove,
-  onViewLocalFile,
-  onViewPersistedDoc,
-  onViewAgentDoc,
-  onReplacePersistedSlot,
-  employmentTypeDocMappings = [],
-  coApplicantEmploymentTypeId = null,
   isReadOnly = false,
-  isDocumentReadOnly = false,
-  applicantSequence = 0,
-  canReplaceDocument = () => false,
   onEnsureKycRecordId,
 }) {
   const [otpStep, setOtpStep] = useState(person.verificationStatus === 'Verified' ? 'verified' : 'idle');
   const [otpValue, setOtpValue] = useState('');
-  const [fileSizeError, setFileSizeError] = useState('');
-  const [countError, setCountError] = useState('');
-  const [replacingSlot, setReplacingSlot] = useState(null);
-  const [slotError, setSlotError] = useState({});
-  const fileInputRefs = useRef([]);
-
   useEffect(() => {
     if (person.verificationStatus !== 'Verified' && otpStep === 'verified') {
       setOtpStep('idle');
@@ -681,155 +602,6 @@ function KycCard({
   };
 
   const isAadhaarComplete = aadhaarNumber.length === 12;
-
-  const selectedDocumentRawFiles = Array.isArray(person.identityDocumentRawFiles) ? person.identityDocumentRawFiles : [];
-
-  const persistedFiles = useMemo(() => {
-    const list = [];
-
-    if (person.documentPath) {
-      const rawPaths = documentPaths(person.documentPath);
-      rawPaths.forEach((path, i) => {
-        const cleanName = path.split('/').pop() || path.split('\\').pop() || `Document ${i + 1}`;
-        list.push({
-          path,
-          fileName: cleanName,
-          size: person.fileSize || null,
-          isPersisted: true,
-        });
-      });
-    }
-
-    return list;
-  }, [person.documentPath, person.fileSize]);
-
-  const numberOfDocs = person?.numberOfDocuments !== undefined && person?.numberOfDocuments !== null
-    ? Math.max(0, parseInt(person.numberOfDocuments, 10) || 0)
-    : 0;
-
-  const handleNumberOfDocumentsChange = (newVal) => {
-    const rawCount = newVal === '' ? 0 : parseInt(newVal, 10);
-    if (isNaN(rawCount)) return;
-    const count = Math.max(0, rawCount);
-    const persistedCount = persistedFiles.length;
-    if (count < persistedCount) {
-      setCountError(`Number of documents cannot be less than the ${persistedCount} document${persistedCount > 1 ? 's' : ''} already uploaded.`);
-      return;
-    }
-    setCountError('');
-    onChange('numberOfDocuments', (current) => {
-      const rawFiles = Array.isArray(current.identityDocumentRawFiles) ? [...current.identityDocumentRawFiles] : [];
-      const resizedRaw = rawFiles.slice(0, count);
-      return {
-        ...current,
-        numberOfDocuments: count,
-        identityDocumentCount: String(count),
-        identityDocumentRawFiles: resizedRaw,
-      };
-    });
-  };
-
-  const handleDownloadPersisted = async (fileObj) => {
-    if (!fileObj || !fileObj.path) return;
-    const path = fileObj.path;
-    const fileName = fileObj.fileName || path.split('/').pop() || path.split('\\').pop() || 'document.zip';
-
-    let downloadUrl = path;
-    if (!downloadUrl.startsWith('http://') && !downloadUrl.startsWith('https://')) {
-      const cleanPath = path.replace(/\\/g, '/').replace(/^\/+/, '');
-      downloadUrl = `${API_BASE}/ApplicationKYCDocuments/download?path=${encodeURIComponent(cleanPath)}`;
-    }
-
-    try {
-      const token = getAccessToken();
-      const headers = {};
-      if (token) headers['Authorization'] = `Bearer ${token}`;
-
-      const res = await apiFetch(downloadUrl, { headers });
-      if (res.ok) {
-        const blob = await res.blob();
-        const blobUrl = URL.createObjectURL(blob);
-        const a = document.createElement('a');
-        a.href = blobUrl;
-        a.download = fileName;
-        document.body.appendChild(a);
-        a.click();
-        document.body.removeChild(a);
-        setTimeout(() => URL.revokeObjectURL(blobUrl), 1000);
-        return;
-      }
-    } catch (err) {
-      console.warn('Direct fetch download failed, fallback to direct window open:', err);
-    }
-
-    if (!needsAuthedFetch(downloadUrl)) window.open(downloadUrl, '_blank');
-  };
-
-  const handleDocumentTypeChange = (value) => {
-    onChange('identityDocumentType', value);
-  };
-
-  const canEditManualSlot = (slotIdx) => !isDocumentReadOnly && canReplaceDocument({
-    kycDocumentId: person?.kycDocumentId,
-    applicantSequence,
-    manualDocumentIndex: slotIdx,
-    rejectedDocumentType: 'MANUAL',
-  });
-
-  const handleSlotFileChange = async (slotIdx, event) => {
-    const file = event.target.files?.[0];
-    if (!file) return;
-    if (!canEditManualSlot(slotIdx)) {
-      event.target.value = '';
-      setSlotError((prev) => ({ ...prev, [slotIdx]: 'This manual document cannot be uploaded or replaced for the selected application.' }));
-      return;
-    }
-
-    if (file.size > 150 * 1024 * 1024) {
-      setFileSizeError(`File "${file.name}" exceeds the 150 MB limit`);
-      event.target.value = '';
-      return;
-    }
-    setFileSizeError('');
-    setSlotError((prev) => ({ ...prev, [slotIdx]: null }));
-
-    const isPersistedSlot = Boolean(persistedFiles[slotIdx]);
-    if (isPersistedSlot && person?.kycDocumentId && onReplacePersistedSlot) {
-      setReplacingSlot(slotIdx);
-      try {
-        await onReplacePersistedSlot(slotIdx, file);
-      } catch (err) {
-        // A locked application was already reported by the central 409 handler.
-        if (!err?.applicationLocked) {
-          setSlotError((prev) => ({ ...prev, [slotIdx]: err.message || 'Failed to replace file.' }));
-        }
-      } finally {
-        setReplacingSlot(null);
-      }
-    } else {
-      onChange('identityDocumentRawFiles', (current) => {
-        const rawFiles = Array.isArray(current.identityDocumentRawFiles) ? [...current.identityDocumentRawFiles] : [];
-        rawFiles[slotIdx] = file;
-        return {
-          ...current,
-          identityDocumentRawFiles: rawFiles,
-        };
-      });
-    }
-
-    event.target.value = '';
-  };
-
-  const handleRemoveStagedSlotFile = (slotIdx) => {
-    onChange('identityDocumentRawFiles', (current) => {
-      const rawFiles = Array.isArray(current.identityDocumentRawFiles) ? [...current.identityDocumentRawFiles] : [];
-      rawFiles[slotIdx] = null;
-      return {
-        ...current,
-        identityDocumentRawFiles: rawFiles,
-      };
-    });
-  };
 
   return (
     <div className="aw-mini-card">
@@ -986,7 +758,10 @@ function KycCard({
               <Button
                 variant="secondary"
                 size="sm"
-                onClick={() => onOpenCustomerProof(resolveCustomerProofVerification(person.identityDocumentType, documentTypeOptions))}
+                onClick={() => onOpenCustomerProof(resolveCustomerProofVerification(
+                  person.identityDocumentType || resolveDocumentTypeId(documentTypeOptions, 'Aadhaar Card'),
+                  documentTypeOptions
+                ))}
                 icon={<FileCheck size={14} />}
                 title="Upload customer documents"
                 style={{
@@ -1003,175 +778,6 @@ function KycCard({
             </div>
           )}
 
-          <div className="aw-field">
-            <label className="form-label">Verification Documents <span className="rm-required-star">*</span></label>
-            <div className="aw-input-wrapper">
-              <Select
-                value={person.identityDocumentType}
-                onChange={handleDocumentTypeChange}
-                options={documentTypeOptions}
-                placeholder={isLoadingMasters ? 'Loading...' : 'Select document type'}
-                disabled={isLoadingMasters || isReadOnly}
-                className={errors.identityDocumentType ? 'aw-input--invalid' : ''}
-              />
-            </div>
-            {errors.identityDocumentType && <span className="aw-field-error">{errors.identityDocumentType}</span>}
-          </div>
-
-          {person.identityDocumentType && (
-            <div className="aw-field">
-              <label className="form-label">Additional Documents</label>
-              <div className="aw-input-wrapper">
-                <input
-                  type="number"
-                  min={persistedFiles.length || 0}
-                  step="1"
-                  className={`form-input aw-input ${countError || errors.numberOfDocuments ? 'aw-input--invalid' : ''}`}
-                  aria-label="Additional documents"
-                  disabled={isReadOnly}
-                  value={person.numberOfDocuments !== undefined && person.numberOfDocuments !== null ? person.numberOfDocuments : 0}
-                  onChange={(e) => handleNumberOfDocumentsChange(e.target.value)}
-                />
-              </div>
-              {(countError || errors.numberOfDocuments) && (
-                <span className="aw-field-error">{countError || errors.numberOfDocuments}</span>
-              )}
-            </div>
-          )}
-
-          {person.identityDocumentType && numberOfDocs > 0 && (
-            <div className="aw-field aw-upload-field">
-              <label className="form-label">
-                Upload Manual Document (ZIP / Image / PDF) <span className="rm-required-star">*</span>
-              </label>
-              <div className="kyc-upload-container">
-                {Array.from({ length: numberOfDocs }).map((_, slotIdx) => {
-                  const stagedFile = selectedDocumentRawFiles[slotIdx];
-                  const persistedFile = persistedFiles[slotIdx];
-                  const slotLabel = numberOfDocs > 1 ? `Manual Document ${slotIdx + 1}` : 'Manual Document 1';
-
-                  const slotCanEdit = canEditManualSlot(slotIdx);
-
-                  return (
-                    <div className="kyc-doc-slot" key={`manual-slot-${slotIdx}`}>
-                      <div className="kyc-doc-slot-header">
-                        <span className="kyc-doc-slot-title">{slotLabel}</span>
-                      </div>
-
-                      {stagedFile instanceof File ? (
-                        <div className="kyc-selected-file-row">
-                          <div className="kyc-selected-file-main">
-                            <div className="kyc-existing-file-icon">
-                              {getFileIcon(stagedFile.name)}
-                            </div>
-                            <span className="kyc-selected-label">New:</span>
-                            <span className="kyc-selected-name" title={stagedFile.name}>
-                              {stagedFile.name}
-                            </span>
-                            <span className="kyc-selected-size">
-                              • {formatFileSize(stagedFile.size)}
-                            </span>
-                          </div>
-                          <div style={{ display: 'flex', alignItems: 'center', gap: '8px' }}>
-                            <button
-                              type="button"
-                              className="co-doc-btn co-doc-btn--view"
-                              onClick={() => onViewLocalFile?.(stagedFile, `${title} - ${slotLabel}`)}
-                              title="View document"
-                            >
-                              <Eye size={12} />
-                              <span>View</span>
-                            </button>
-                            <button
-                              type="button"
-                              onClick={() => handleRemoveStagedSlotFile(slotIdx)}
-                              className="kyc-clear-file-btn"
-                              title="Remove selected file"
-                              aria-label={`Remove ${stagedFile.name}`}
-                            >
-                              <X size={14} />
-                            </button>
-                          </div>
-                        </div>
-                      ) : persistedFile ? (
-                        <div className="kyc-existing-file-row">
-                          <div className="kyc-existing-file-main">
-                            <div className="kyc-existing-file-icon">
-                              {getFileIcon(persistedFile.fileName)}
-                            </div>
-                            <div className="kyc-existing-file-details">
-                              <span className="kyc-existing-file-name" title={persistedFile.fileName}>
-                                {persistedFile.fileName}
-                              </span>
-                              <span className="kyc-existing-file-status">
-                                {persistedFile.size ? `${formatFileSize(persistedFile.size)} • ` : ''}Uploaded successfully
-                              </span>
-                            </div>
-                          </div>
-                          <div style={{ display: 'flex', alignItems: 'center', gap: '8px' }}>
-                            <button
-                              type="button"
-                              className="kyc-download-btn"
-                              onClick={() => handleDownloadPersisted(persistedFile)}
-                              title={`Download ${persistedFile.fileName}`}
-                            >
-                              <Download size={12} />
-                              <span>Download</span>
-                            </button>
-                            {slotCanEdit && (
-                              <button
-                                type="button"
-                                className="co-doc-btn co-doc-btn--replace"
-                                onClick={() => fileInputRefs.current[slotIdx]?.click()}
-                                disabled={replacingSlot === slotIdx}
-                                title="Replace document"
-                              >
-                                <RefreshCw size={12} className={replacingSlot === slotIdx ? 'aw-spin' : ''} />
-                                <span>{replacingSlot === slotIdx ? 'Replacing...' : 'Replace'}</span>
-                              </button>
-                            )}
-                            <input
-                              ref={(el) => {
-                                fileInputRefs.current[slotIdx] = el;
-                              }}
-                              type="file"
-                              style={{ display: 'none' }}
-                              accept=".zip,.rar,.7z,image/*,application/pdf"
-                              aria-label={`Replace ${slotLabel}`}
-                              onChange={(e) => handleSlotFileChange(slotIdx, e)}
-                            />
-                          </div>
-                        </div>
-                      ) : slotCanEdit ? (
-                        <div className="kyc-file-input-wrapper">
-                          <input
-                            ref={(el) => {
-                              fileInputRefs.current[slotIdx] = el;
-                            }}
-                            type="file"
-                            className="form-input aw-input kyc-compact-file-input"
-                            accept=".zip,.rar,.7z,image/*,application/pdf"
-                            aria-label={`Upload ${slotLabel}`}
-                            onChange={(e) => handleSlotFileChange(slotIdx, e)}
-                          />
-                        </div>
-                      ) : null}
-                      {slotError[slotIdx] && (
-                        <span className="aw-field-error" style={{ marginTop: '4px', display: 'block' }}>
-                          {slotError[slotIdx]}
-                        </span>
-                      )}
-                    </div>
-                  );
-                })}
-              </div>
-              {(fileSizeError || errors.manualDocuments || errors.identityDocumentFiles) && (
-                <span className="aw-field-error">
-                  {fileSizeError || errors.manualDocuments || errors.identityDocumentFiles}
-                </span>
-              )}
-            </div>
-          )}
         </div>
 
         {/*
@@ -1214,42 +820,6 @@ export default function KycDocuments() {
   const [agentSourceDocsError, setAgentSourceDocsError] = useState('');
   const [agentDocumentsNonce, setAgentDocumentsNonce] = useState(0);
 
-  const handleViewAgentDoc = async (agentDoc, docLabel) => {
-    if (!agentDoc) return;
-    const docId = agentDoc.agentCustomerDocumentId || agentDoc.id;
-    try {
-      const token = getAccessToken();
-      const headers = {};
-      if (token) headers['Authorization'] = `Bearer ${token}`;
-      const res = await apiFetch(`${API_BASE}/AgentCustomerDocument/download/${docId}`, { headers });
-      if (!res.ok) throw new Error(`Download failed with HTTP ${res.status}`);
-      const blob = await res.blob();
-      if (!blob || blob.size === 0) throw new Error('File is empty');
-      const fileName = agentDoc.fileName || `${docLabel}.jpg`;
-      const isPdf = blob.type === 'application/pdf' || fileName.toLowerCase().endsWith('.pdf');
-      let mimeType = blob.type || (isPdf ? 'application/pdf' : 'image/jpeg');
-      if (/\.(jpg|jpeg)$/i.test(fileName)) mimeType = 'image/jpeg';
-      else if (/\.png$/i.test(fileName)) mimeType = 'image/png';
-      else if (/\.webp$/i.test(fileName)) mimeType = 'image/webp';
-      const typedBlob = new Blob([blob], { type: mimeType });
-      const blobUrl = URL.createObjectURL(typedBlob);
-      activeBlobUrlsRef.current.push(blobUrl);
-      setSelectedPreviewDoc({
-        documentTypeName: docLabel,
-        fileName,
-        fileType: isPdf ? 'pdf' : 'image',
-        previewUrl: blobUrl,
-      });
-    } catch (err) {
-      console.error('Failed to view agent document:', err);
-      setErrorPopup({
-        title: 'Preview Error',
-        message: err.message || 'Unable to download Agent document preview.',
-        variant: 'error',
-      });
-    }
-  };
-
   // Co-Applicant document local state (keyed by coApplicant index: { [index]: { aadhaar: File|null, pan: File|null, profile: File|null, salarySlip: File|null, bankStatement: File|null } })
   const [coApplicantDocs, setCoApplicantDocs] = useState({});
   const coDocumentRevisionRef = useRef({});
@@ -1260,59 +830,6 @@ export default function KycDocuments() {
   // Supplementary KYC records discovered from server for dynamic resolution
   const [kycRecordsList, setKycRecordsList] = useState([]);
   const [kycRecordsLoaded, setKycRecordsLoaded] = useState(false);
-
-  const handleApplicantDocChange = (docType, file) => {
-    setApplicantDocs((prev) => ({
-      ...prev,
-      [docType]: file,
-    }));
-  };
-
-  const handleApplicantDocRemove = (docType) => {
-    setApplicantDocs((prev) => ({
-      ...prev,
-      [docType]: null,
-    }));
-  };
-
-  const handleCoApplicantDocChange = (index, docType, file) => {
-    setCoApplicantDocs((prev) => updateApplicantSlot(prev, index, docType, file));
-  };
-
-  const handleCoApplicantDocRemove = (index, docType) => {
-    // Cancelling a pending replacement reveals the saved document in this slot.
-    setCoApplicantDocs((prev) => updateApplicantSlot(prev, index, docType, null));
-  };
-
-  const handleViewLocalFile = (file, docLabel) => {
-    if (!file) return;
-    const isPdf = file.type === 'application/pdf' || file.name.toLowerCase().endsWith('.pdf');
-    const url = URL.createObjectURL(file);
-    activeBlobUrlsRef.current.push(url);
-    setSelectedPreviewDoc({
-      documentTypeName: docLabel,
-      fileName: file.name,
-      fileType: isPdf ? 'pdf' : 'image',
-      previewUrl: url,
-    });
-  };
-
-  const handleViewPersistedDoc = async (persistedDoc, docLabel) => {
-    if (!persistedDoc) return;
-    let previewUrl = persistedDoc.blobUrl;
-    if (!previewUrl && persistedDoc.documentPath) {
-      const preview = await fetchCoAppDocBlobByPath(persistedDoc.documentPath, persistedDoc.fileName);
-      if (preview.error) {
-        setErrorPopup({ title: 'Preview unavailable', message: preview.error, variant: 'error' });
-        return;
-      }
-      previewUrl = preview.url;
-    }
-    if (!previewUrl) return;
-    setSelectedPreviewDoc({ documentTypeName: docLabel, fileName: persistedDoc.fileName,
-      fileType: persistedDoc.mimeType === 'application/pdf' || /\.pdf$/i.test(persistedDoc.fileName) ? 'pdf' : 'image',
-      previewUrl });
-  };
 
   // Document viewing state
   const [viewingDocsFor, setViewingDocsFor] = useState(null); // 'applicant' | number (coApplicant index)
@@ -1507,12 +1024,6 @@ export default function KycDocuments() {
   const applicationFieldsReadOnly = isViewMode || (
     documentEditState.applicable && documentEditState.canEditApplication !== true
   );
-  const documentPermissionUnavailable = documentEditState.applicable && (
-    documentEditState.loading
-    || Boolean(documentEditState.error)
-    || documentEditState.canReplaceDocuments !== true
-    || !['ALL', 'REJECTED_ONLY', 'NONE'].includes(String(documentEditState.documentReplacementScope || '').toUpperCase())
-  );
   // Owner of an existing ApplicationKYCDocuments primary row, taken only from the
   // server-loaded KYC list. Unknown rows resolve to no owner and are rejected.
   const kycRowOwner = useCallback((kycDocumentId) => {
@@ -1555,7 +1066,6 @@ export default function KycDocuments() {
         applicantSequence: descriptor.applicantSequence,
       });
   }, [isViewMode, documentEditState, canReplaceDocument]);
-  const canReplaceCustomerProof = useCallback((descriptor = {}) => canReplaceDocument(descriptor), [canReplaceDocument]);
   const canRemoveCustomerProof = useCallback((descriptor = {}) => {
     if (isViewMode) return false;
     if (!documentEditState.applicable) return true;
@@ -3823,11 +3333,9 @@ export default function KycDocuments() {
     if (!verificationId) {
       throw new Error('Verification statuses are still loading. Please try again in a moment.');
     }
-    const documentTypeId =
-      (person?.identityDocumentType ? Number(person.identityDocumentType) : null) ||
-      resolveDocumentTypeId(documentTypeOptions, 'Aadhaar Card');
+    const documentTypeId = resolveDocumentTypeId(documentTypeOptions, 'Aadhaar Card');
     if (!documentTypeId) {
-      throw new Error('Please select a Document Type before sending the Aadhaar OTP.');
+      throw new Error('Aadhaar Card could not be found in Document Type Master. Please refresh the page and try again.');
     }
 
     const payload = {
@@ -4598,6 +4106,16 @@ export default function KycDocuments() {
       return;
     }
 
+    const aadhaarDocumentTypeId = resolveDocumentTypeId(documentTypeOptions, 'Aadhaar Card');
+    if (!aadhaarDocumentTypeId) {
+      setErrorPopup({
+        title: 'Master data unavailable',
+        message: 'Aadhaar Card could not be found in Document Type Master. Please refresh the page and try again before saving KYC documents.',
+        variant: 'error',
+      });
+      return;
+    }
+
     // Live application id only. `appData.id` is deliberately NOT accepted as a fallback:
     // it is the route/customer identifier and must never stand in for an
     // ApplicationProductDetailsId.
@@ -4772,23 +4290,28 @@ export default function KycDocuments() {
           person.aadharDocumentPath = latest.aadharDocumentPath ?? latest.AadharDocumentPath ?? null;
           person.panCardPath = latest.panCardPath ?? latest.PanCardPath ?? null;
           person.profileImagePath = latest.profileImagePath ?? latest.ProfileImagePath ?? null;
-          if (documentOnlyCorrection) {
-            // Manual document metadata comes from the server row, not from the form.
-            person.documentPath = latest.documentPath ?? latest.DocumentPath ?? null;
-            person.numberOfDocuments = latest.numberOfDocuments ?? latest.NumberOfDocuments ?? 0;
-            person.fileSize = latest.fileSize ?? latest.FileSize ?? person.fileSize;
-          }
+          person.documentPath = latest.documentPath ?? latest.DocumentPath ?? null;
+          person.numberOfDocuments = latest.numberOfDocuments ?? latest.NumberOfDocuments ?? 0;
+          person.fileSize = latest.fileSize ?? latest.FileSize ?? person.fileSize;
+          const latestDocumentTypeId = Number(latest.documentTypeId ?? latest.DocumentTypeId);
+          person.identityDocumentType = latestDocumentTypeId > 0
+            ? String(latestDocumentTypeId)
+            : String(aadhaarDocumentTypeId);
         }
 
-        const numDocs = Number(person.numberOfDocuments) >= 0 ? Number(person.numberOfDocuments) : 0;
+        // Hidden on this page. A new row is stored as Aadhaar Card with no manual files.
+        // An existing row keeps the document type and count returned by GET.
+        const savedDocumentTypeId = Number(person.identityDocumentType);
+        const documentTypeId = isUpdate && savedDocumentTypeId > 0 ? savedDocumentTypeId : Number(aadhaarDocumentTypeId);
+        const numDocs = isUpdate && Number(person.numberOfDocuments) >= 0 ? Number(person.numberOfDocuments) : 0;
+        person.identityDocumentType = String(documentTypeId);
+        person.numberOfDocuments = numDocs;
         // Existing rows carry the authoritative comma-separated path. Preserve it byte-for-byte
         // on unrelated whole-row updates; only staged/new rows use the backend-compatible parser.
         const authoritativeDocumentPath = isUpdate
           ? (latestRow?.documentPath ?? latestRow?.DocumentPath ?? null)
-          : person.documentPath;
-        const safeDocumentPath = isUpdate
-          ? (authoritativeDocumentPath || null)
-          : (documentPaths(authoritativeDocumentPath).join(',') || null);
+          : null;
+        const safeDocumentPath = isUpdate ? (authoritativeDocumentPath || null) : null;
         person.documentPath = safeDocumentPath;
 
         const payload = {
@@ -4798,7 +4321,7 @@ export default function KycDocuments() {
           PANCardNo: person.panCardNo || null,
           DocumentNumber: person.identityDocumentNo || null,
           VerificationId: resolvedVerificationId,
-          DocumentTypeId: person.identityDocumentType ? Number(person.identityDocumentType) : null,
+          DocumentTypeId: documentTypeId,
           DocumentPath: safeDocumentPath,
           AadharDocumentPath: person.aadharDocumentPath || null,
           PanCardPath: person.panCardPath || null,
@@ -4907,68 +4430,7 @@ export default function KycDocuments() {
         };
         rememberPerson(person);
 
-        const manualCount = Math.max(0, parseInt(person.numberOfDocuments, 10) || 0);
-        const stagedManualSlots = (person.identityDocumentRawFiles || [])
-          .slice(0, manualCount)
-          .map((file, slotIdx) => (typeof File !== 'undefined' && file instanceof File ? slotIdx : -1))
-          .filter((slotIdx) => slotIdx >= 0);
-        // The batch upload appends files without a slot identity, so it can never be the exact
-        // replacement of a rejected slot. Rejected slots are replaced through /manual/{slot}.
-        if (stagedManualSlots.length > 0 && documentEditState.applicable && documentEditState.documentReplacementScope === 'REJECTED_ONLY') {
-          setErrorPopup({
-            title: 'Document replacement is not authorized',
-            message: `New manual documents cannot be added for ${personLabelForOwnership} while only rejected documents may be corrected. Replace the rejected manual document in its own slot instead.`,
-            variant: 'error',
-          });
-          return;
-        }
-        const unauthorizedManualSlot = stagedManualSlots.find((slotIdx) => !canReplaceDocument({
-          ...ownedKycDescriptor,
-          manualDocumentIndex: slotIdx,
-          rejectedDocumentType: 'MANUAL',
-        }));
-        if (unauthorizedManualSlot !== undefined) {
-          setErrorPopup({
-            title: 'Document replacement is not authorized',
-            message: documentEditState.documentsReason
-              || `Manual Document ${unauthorizedManualSlot + 1} for ${personLabelForOwnership} cannot be uploaded for the selected application.`,
-            variant: 'error',
-          });
-          return;
-        }
-
-        const recordUrl = API_BASE + '/ApplicationKYCDocuments/' + person.kycDocumentId;
-        const readRecord = async () => {
-          const result = await apiFetch(recordUrl, { headers: authHeaders });
-          if (!result.ok) throw new Error('Could not verify saved KYC documents. Please retry.');
-          return result.json();
-        };
-        await persistManualUploads({
-          person,
-          upload: async (body) => {
-            const result = await apiFetch(recordUrl + '/upload', { method: 'POST', headers: authHeaders, body });
-            if (await isApplicationLockedResponse(result)) {
-              const lockedError = new Error('This application is locked and can no longer be changed.');
-              lockedError.applicationLocked = true;
-              throw lockedError;
-            }
-            if (!result.ok) throw new Error('A document upload failed. Your file is still selected; please retry.');
-            return result.status === 204 ? null : result.json().catch(() => null);
-          },
-          read: readRecord,
-          onCommitted: rememberPerson,
-        }).catch((error) => {
-          if (error?.manualUploadUncertain) {
-            manualUploadUncertainRef.current = true;
-            setErrorPopup({
-              title: 'Manual document upload needs reconciliation',
-              message: error.message,
-              variant: 'error',
-            });
-            throw error;
-          }
-          throw error;
-        });
+        // Manual documents are no longer uploaded from this page. Existing files stay on the saved row.
 
         // Step 2a: Identity documents (Profile Image, Aadhaar, PAN) promotion/upload across all applicant sequences
         // Priority:
@@ -5574,20 +5036,7 @@ export default function KycDocuments() {
         <KycCard
           title="Applicant KYC"
           person={form.applicant}
-          isCoApplicant={false}
-           isReadOnly={applicationFieldsReadOnly}
-           isDocumentReadOnly={documentPermissionUnavailable}
-           applicantSequence={0}
-           canReplaceDocument={canReplaceDocument}
-          applicantDocs={applicantDocs}
-          applicantPersistedDocs={applicantPersistedDocs}
-          agentSourceDocs={agentSourceDocs}
-          onApplicantDocChange={handleApplicantDocChange}
-          onApplicantDocRemove={handleApplicantDocRemove}
-          onViewLocalFile={handleViewLocalFile}
-          onViewPersistedDoc={handleViewPersistedDoc}
-          onViewAgentDoc={handleViewAgentDoc}
-          onReplacePersistedSlot={(slotIdx, file) => handleReplacePersistedManualSlot('applicant', null, slotIdx, file)}
+          isReadOnly={applicationFieldsReadOnly}
           onChange={(field, value) => updatePerson('applicant', field, value)}
           onEnsureKycRecordId={() => ensureKycRecordId('applicant')}
           onViewDocuments={() => handleOpenDocsModal('applicant')}
@@ -5608,26 +5057,13 @@ export default function KycDocuments() {
               key={`co-kyc-${index}`}
               title={`Co-Applicant ${index + 1} KYC`}
               person={person}
-              isCoApplicant={true}
-               isReadOnly={applicationFieldsReadOnly}
-               isDocumentReadOnly={documentPermissionUnavailable}
-               applicantSequence={index + 1}
-               canReplaceDocument={canReplaceDocument}
-              coApplicantDocs={coApplicantDocs[index]}
-              coApplicantPersistedDocs={coApplicantPersistedDocs[index]}
-              onCoApplicantDocChange={(docType, file) => handleCoApplicantDocChange(index, docType, file)}
-              onCoApplicantDocRemove={(docType) => handleCoApplicantDocRemove(index, docType)}
-              onViewLocalFile={handleViewLocalFile}
-              onViewPersistedDoc={handleViewPersistedDoc}
-              onReplacePersistedSlot={(slotIdx, file) => handleReplacePersistedManualSlot('coApplicants', index, slotIdx, file)}
+              isReadOnly={applicationFieldsReadOnly}
               onChange={(field, value) => updatePerson('coApplicants', field, value, index)}
               onEnsureKycRecordId={() => ensureKycRecordId('coApplicants', index)}
               onOpenCustomerProof={(verification) => setCustomerProofFor({ target: index, verification })}
               documentTypeOptions={documentTypeOptions}
               verificationOptions={verificationOptions}
               isLoadingMasters={isLoadingMasters}
-              employmentTypeDocMappings={employmentTypeDocMappings}
-              coApplicantEmploymentTypeId={getCoApplicantEmploymentTypeId(index)}
               errors={Object.fromEntries(
                 Object.entries(errors)
                   .filter(([key]) => key.startsWith(`coApplicants.${index}.`))
@@ -6103,7 +5539,6 @@ export default function KycDocuments() {
           context={customerProofContext}
           resolveAgentCustomerId={resolveAgentCustomerId}
           canUploadProof={canUploadCustomerProof}
-          canReplaceProof={canReplaceCustomerProof}
           canRemoveProof={canRemoveCustomerProof}
         />
       )}

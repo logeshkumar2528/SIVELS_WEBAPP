@@ -928,16 +928,6 @@ export function ExecutiveEmployeeRecordModal({
   const pincodeVal = read(person, ['pincode', 'Pincode', 'postalCode']);
   const departmentVal = read(person, ['department', 'Department', 'departmentName', 'DepartmentName']);
 
-  const bankAccount = useMemo(() => {
-    const raw = read(person, ['bankAccountNumber', 'BankAccountNumber', 'accountNumber', 'AccountNumber']);
-    if (raw === undefined || raw === null) return '—';
-    const clean = String(raw).trim();
-    if (!clean || clean.toLowerCase() === 'null' || clean.toLowerCase() === 'undefined') return '—';
-    return clean;
-  }, [person]);
-
-  const ifscCode = read(person, ['ifscCode', 'IfscCode', 'IFSCCode', 'ifsc', 'IFSC']) || '—';
-
   const aadhaarPath = getAadhaarPath(person) || person?.aadhaarDocumentPath || '';
   const panPath = getPanPath(person) || person?.panCardPath || '';
   const profilePath = getProfilePath(person) || person?.profileImagePath || '';
@@ -1190,25 +1180,7 @@ export function ExecutiveEmployeeRecordModal({
               </div>
             </div>
 
-            {/* Section 3: Banking Information */}
-            <div className="exec-section exec-section-compact">
-              <div className="exec-section-header">
-                <Landmark size={15} className="exec-section-icon" />
-                <h3 className="exec-section-title">Banking Information</h3>
-              </div>
-              <div className="exec-grid-4col">
-                <div className="exec-field exec-field-span-2">
-                  <span className="exec-field-label">Bank Account Number</span>
-                  <span className="exec-field-value monospace">{bankAccount}</span>
-                </div>
-                <div className="exec-field exec-field-span-2">
-                  <span className="exec-field-label">IFSC Code</span>
-                  <span className="exec-field-value monospace">{ifscCode}</span>
-                </div>
-              </div>
-            </div>
-
-            {/* Section 4: KYC & Documents */}
+            {/* Section 3: KYC & Documents */}
             <div className="exec-section">
               <div className="exec-section-header">
                 <FileText size={15} className="exec-section-icon" />

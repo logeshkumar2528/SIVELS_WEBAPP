@@ -19,11 +19,38 @@ import Modal from '../../components/Modal/Modal';
 import rmCustomerService from '../../services/rmCustomerService';
 import { invalidateApplicationCustomerProofMetadata } from '../applicationWizard/flowUtils';
 import { parseApiErrorBody } from '../../utils/formatUserFacingError';
-import { validateApplicantDocumentFile } from '../../../../../Core/src/utils/documentTypeHelper';
 import './CustomerProofModal.css';
 
-const ACCEPTED_FILE_TYPES = '.pdf,.jpg,.jpeg,.png';
+const ACCEPTED_FILE_TYPES = '.pdf,.jpg,.jpeg,.png,.webp,.zip,.rar';
+const ACCEPTED_FILE_EXTENSIONS = ['pdf', 'jpg', 'jpeg', 'png', 'webp', 'zip', 'rar'];
+const MAX_FILE_SIZE_BYTES = 100 * 1024 * 1024;
+const FILE_TYPE_HINT = 'PDF, JPG, JPEG, PNG, WEBP, ZIP or RAR, up to 100 MB';
 const PREVIEW_URL_TTL_MS = 60000;
+
+function fileExtension(fileName) {
+  return String(fileName || '').split('.').pop()?.toLowerCase() || '';
+}
+
+function isArchiveFile(fileName) {
+  const ext = fileExtension(fileName);
+  return ext === 'zip' || ext === 'rar';
+}
+
+function validateCustomerProofFile(file) {
+  if (!file) return { valid: false, error: 'No file selected.' };
+  const ext = fileExtension(file.name);
+  if (!ACCEPTED_FILE_EXTENSIONS.includes(ext)) {
+    return {
+      valid: false,
+      error: `Invalid file type (${ext ? `.${ext}` : 'unknown'}). Allowed formats: PDF, JPG, JPEG, PNG, WEBP, ZIP, RAR.`,
+    };
+  }
+  if (file.size > MAX_FILE_SIZE_BYTES) {
+    const sizeMb = (file.size / (1024 * 1024)).toFixed(1);
+    return { valid: false, error: `File size (${sizeMb} MB) exceeds the 100 MB limit.` };
+  }
+  return { valid: true, error: null };
+}
 
 function pick(row, ...keys) {
   for (const key of keys) {
@@ -76,10 +103,14 @@ function mimeTypeFor(fileName, fallback) {
   if (/\.pdf$/i.test(fileName)) return 'application/pdf';
   if (/\.(jpg|jpeg)$/i.test(fileName)) return 'image/jpeg';
   if (/\.png$/i.test(fileName)) return 'image/png';
+  if (/\.webp$/i.test(fileName)) return 'image/webp';
+  if (/\.zip$/i.test(fileName)) return 'application/zip';
+  if (/\.rar$/i.test(fileName)) return 'application/vnd.rar';
   return fallback || 'application/octet-stream';
 }
 
-function isPreviewable(type) {
+function isPreviewable(type, fileName) {
+  if (isArchiveFile(fileName)) return false;
   return type === 'application/pdf' || /^image\//.test(type);
 }
 
@@ -165,7 +196,6 @@ export default function CustomerProofModal({
   context,
   resolveAgentCustomerId,
   canUploadProof = () => false,
-  canReplaceProof = () => false,
   canRemoveProof = () => false,
 }) {
   const {
@@ -205,15 +235,11 @@ export default function CustomerProofModal({
   const [isLoadingSaved, setIsLoadingSaved] = useState(false);
   const [savedError, setSavedError] = useState('');
 
-  const [replaceTarget, setReplaceTarget] = useState(null);
-  const [replaceFile, setReplaceFile] = useState(null);
-  const [isReplacing, setIsReplacing] = useState(false);
   const [busyAction, setBusyAction] = useState(null); // { id, type: 'view' | 'download' | 'remove' }
   const [confirmRemoveId, setConfirmRemoveId] = useState(null);
   const [rowError, setRowError] = useState({ id: null, message: '' });
   const [successMessage, setSuccessMessage] = useState('');
 
-  const replaceInputRef = useRef(null);
   const uploadingRef = useRef(false);
   const savedRequestRef = useRef(0);
   const mountedRef = useRef(true);
@@ -420,7 +446,7 @@ export default function CustomerProofModal({
     event.target.value = '';
     setSuccessMessage('');
     if (!file) return;
-    const { valid, error } = validateApplicantDocumentFile(file);
+    const { valid, error } = validateCustomerProofFile(file);
     setProofErrors((prev) => ({ ...prev, [key]: valid ? '' : error }));
     if (!valid) return;
     setFilesByProof((prev) => ({ ...prev, [key]: file }));
@@ -517,68 +543,6 @@ export default function CustomerProofModal({
     }
   };
 
-  const startReplace = (record) => {
-    setReplaceTarget(record);
-    setReplaceFile(null);
-    setConfirmRemoveId(null);
-    setRowError({ id: null, message: '' });
-    setSuccessMessage('');
-  };
-
-  const cancelReplace = () => {
-    setReplaceTarget(null);
-    setReplaceFile(null);
-    if (replaceInputRef.current) replaceInputRef.current.value = '';
-  };
-
-  const handleReplaceFileChange = (event) => {
-    const file = event.target.files?.[0] || null;
-    if (!file) return;
-    const { valid, error } = validateApplicantDocumentFile(file);
-    if (!valid) {
-      setRowError({ id: replaceTarget?.id, message: error });
-      setReplaceFile(null);
-      event.target.value = '';
-      return;
-    }
-    setRowError({ id: null, message: '' });
-    setReplaceFile(file);
-  };
-
-  const handleReplace = async () => {
-    if (!replaceTarget || uploadingRef.current) return;
-    if (!canReplaceProof(proofTarget(replaceTarget))) {
-      return setRowError({ id: replaceTarget.id, message: 'This customer proof is not eligible for replacement.' });
-    }
-    const missing = contextError();
-    if (missing) return setRowError({ id: replaceTarget.id, message: missing });
-    if (!replaceFile) return setRowError({ id: replaceTarget.id, message: 'Please choose a replacement file.' });
-
-    uploadingRef.current = true;
-    setIsReplacing(true);
-    setUploadProgress(0);
-    setRowError({ id: null, message: '' });
-    const label = proofName(replaceTarget.documentTypeId, replaceTarget.proofId) || 'Proof';
-    try {
-      await rmCustomerService.replaceApplicationCustomerProof(
-        replaceTarget.id,
-        buildFormData({ documentTypeId: replaceTarget.documentTypeId, proofId: replaceTarget.proofId, file: replaceFile }),
-        { onUploadProgress: trackProgress }
-      );
-      if (!mountedRef.current) return;
-      cancelReplace();
-      setSuccessMessage(`${label} replaced successfully.`);
-      invalidateApplicationCustomerProofMetadata(agentCustomerId, applicationProductDetailsId, replaceTarget.id);
-      loadSavedProofs(agentCustomerId);
-    } catch (err) {
-      const message = await errorMessage(err, 'Replace failed. The existing file has not been changed.');
-      if (mountedRef.current) setRowError({ id: replaceTarget.id, message });
-    } finally {
-      uploadingRef.current = false;
-      if (mountedRef.current) setIsReplacing(false);
-    }
-  };
-
   const fetchProofBlob = async (record) => {
     const { blob, contentType } = await rmCustomerService.downloadApplicationCustomerProof(record.id);
     if (!blob || blob.size === 0) throw new Error('The file is empty.');
@@ -604,7 +568,7 @@ export default function CustomerProofModal({
     try {
       const { blob, fileName, type } = await fetchProofBlob(record);
       const url = URL.createObjectURL(blob);
-      if (previewWindow && isPreviewable(type)) {
+      if (previewWindow && isPreviewable(type, fileName)) {
         previewWindow.location.href = url;
       } else {
         previewWindow?.close();
@@ -661,7 +625,7 @@ export default function CustomerProofModal({
     }
   };
 
-  const isBusy = isUploading || isReplacing || busyAction?.type === 'remove';
+  const isBusy = isUploading || busyAction?.type === 'remove';
   const handleClose = () => {
     if (!isBusy) onClose();
   };
@@ -790,7 +754,7 @@ export default function CustomerProofModal({
                                   className={`cp-chip ${isSelected ? 'is-selected' : ''} ${isUploaded ? 'is-uploaded' : ''}`}
                                   onClick={() => toggleProof(categoryId, proof.value)}
                                   disabled={isUploading || isUploaded || !uploadsAllowed}
-                                  title={isUploaded ? 'Already uploaded. Use Replace below to update the file.' : proof.label}
+                                  title={isUploaded ? 'Already uploaded. Remove it below to upload a different file.' : proof.label}
                                 >
                                   {(isSelected || isUploaded) && <Check size={13} />}
                                   {proof.label}
@@ -843,7 +807,7 @@ export default function CustomerProofModal({
                           </span>
                         </>
                       ) : (
-                        <span className="cp-hint">PDF, JPG, JPEG or PNG</span>
+                        <span className="cp-hint">{FILE_TYPE_HINT}</span>
                       )}
                     </div>
                     {file && !isUploading && (
@@ -933,11 +897,9 @@ export default function CustomerProofModal({
           <ul className="cp-list">
             {savedProofs.map((record) => {
               const isRowBusy = busyAction?.id === record.id;
-              const isReplacingRow = replaceTarget?.id === record.id;
               const rowProofName = proofName(record.documentTypeId, record.proofId) || 'Proof name unavailable';
               const rowCategoryName = categoryName(record.documentTypeId) || 'Category unavailable';
               const meta = [record.verificationTypeCode, formatFileSize(record.fileSize), formatDate(record.uploadedAt)].filter(Boolean);
-              const canReplaceRow = canReplaceProof(proofTarget(record));
               const canRemoveRow = canRemoveProof(proofTarget(record));
               return (
                 <li key={record.id} className="cp-item">
@@ -955,38 +917,31 @@ export default function CustomerProofModal({
                       {meta.length > 0 && <span className="cp-item-meta">{meta.join(' · ')}</span>}
                     </div>
                     <div className="cp-item-actions">
-                      <button
-                        type="button"
-                        className="co-doc-btn co-doc-btn--view"
-                        onClick={() => handleView(record)}
-                        disabled={isRowBusy || isReplacing}
-                      >
-                        <Eye size={12} />
-                        <span>{isRowBusy && busyAction.type === 'view' ? 'Opening...' : 'View'}</span>
-                      </button>
+                      {!isArchiveFile(record.fileName) && (
+                        <button
+                          type="button"
+                          className="co-doc-btn co-doc-btn--view"
+                          onClick={() => handleView(record)}
+                          disabled={isRowBusy}
+                        >
+                          <Eye size={12} />
+                          <span>{isRowBusy && busyAction.type === 'view' ? 'Opening...' : 'View'}</span>
+                        </button>
+                      )}
                       <button
                         type="button"
                         className="co-doc-btn co-doc-btn--replace"
                         onClick={() => handleDownload(record)}
-                        disabled={isRowBusy || isReplacing}
+                        disabled={isRowBusy}
                       >
                         <Download size={12} />
                         <span>{isRowBusy && busyAction.type === 'download' ? 'Downloading...' : 'Download'}</span>
                       </button>
                       <button
                         type="button"
-                        className="co-doc-btn co-doc-btn--replace"
-                        onClick={() => startReplace(record)}
-                        disabled={!canReplaceRow || isRowBusy || isReplacing || isReplacingRow}
-                      >
-                        <RefreshCw size={12} />
-                        <span>Replace</span>
-                      </button>
-                      <button
-                        type="button"
                         className="co-doc-btn cp-btn-remove"
-                        onClick={() => { setConfirmRemoveId(record.id); cancelReplace(); }}
-                        disabled={!canRemoveRow || isRowBusy || isReplacing}
+                        onClick={() => setConfirmRemoveId(record.id)}
+                        disabled={!canRemoveRow || isRowBusy}
                         aria-label="Remove proof"
                         title="Remove proof"
                       >
@@ -994,46 +949,6 @@ export default function CustomerProofModal({
                       </button>
                     </div>
                   </div>
-
-                  {isReplacingRow && (
-                    <div className="cp-item-panel">
-                      <input
-                        ref={replaceInputRef}
-                        type="file"
-                        accept={ACCEPTED_FILE_TYPES}
-                        className="cp-file-input"
-                        id={`cp-replace-${record.id}`}
-                        onChange={handleReplaceFileChange}
-                        disabled={!canReplaceRow || isReplacing}
-                      />
-                        <label htmlFor={`cp-replace-${record.id}`} className={`cp-file-picker ${!canReplaceRow || isReplacing ? 'is-disabled' : ''}`}>
-                        <Paperclip size={14} />
-                        <span>{replaceFile ? 'Change file' : 'Choose new file'}</span>
-                      </label>
-                      <div className="cp-file-name" title={replaceFile?.name}>
-                        {replaceFile ? (
-                          <>
-                            <span className="cp-file-name-text">{replaceFile.name}</span>
-                            <span className="cp-file-size">{formatFileSize(replaceFile.size)}</span>
-                          </>
-                        ) : (
-                          <span className="cp-hint">Replaces {rowProofName} · PDF, JPG, JPEG or PNG</span>
-                        )}
-                      </div>
-                      <div className="cp-panel-actions">
-                        <Button variant="secondary" size="sm" onClick={cancelReplace} disabled={isReplacing}>Cancel</Button>
-                        <Button
-                          variant="primary"
-                          size="sm"
-                          icon={<Upload size={13} />}
-                          onClick={handleReplace}
-                          disabled={!canReplaceRow || isReplacing || !replaceFile || missingContext.length > 0}
-                        >
-                          {isReplacing ? `Replacing${uploadProgress ? ` ${uploadProgress}%` : '...'}` : 'Replace'}
-                        </Button>
-                      </div>
-                    </div>
-                  )}
 
                   {confirmRemoveId === record.id && (
                     <div className="cp-item-panel cp-item-panel--danger">

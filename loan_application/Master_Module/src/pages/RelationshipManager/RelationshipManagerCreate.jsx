@@ -30,7 +30,6 @@ const fields = [
   ['address', 'Address', 'text'], ['countryId', 'Country', 'select'], ['stateId', 'State', 'select'],
   ['districtId', 'District', 'select'], ['cityId', 'City', 'select'], ['pincode', 'Pincode', 'text'], ['mobileNumber', 'Mobile Number', 'tel'],
   ['emailAddress', 'Email Address', 'email'], ['branch', 'Branch', 'text'], ['dateJoined', 'Date Joined', 'date'],
-  ['accountNumber', 'Account Number', 'text'], ['ifscCode', 'IFSC Code', 'text'],
 ];
 
 const applicationDate = () => new Date().toISOString().slice(0, 10);
@@ -40,6 +39,8 @@ const emptyForm = () => ({
   rmCode: '',
   dateJoined: applicationDate(),
   genderId: '',
+  accountNumber: '',
+  ifscCode: '',
 });
 
 export default function RelationshipManagerCreate() {
@@ -198,8 +199,8 @@ export default function RelationshipManagerCreate() {
           emailAddress: record.emailAddress || '',
           branch: record.branch || '',
           dateJoined: record.dateJoined ? String(record.dateJoined).slice(0, 10) : applicationDate(),
-          accountNumber: record.accountNumber || '',
-          ifscCode: record.ifscCode || '',
+          accountNumber: record.accountNumber || record.AccountNumber || '',
+          ifscCode: record.ifscCode || record.IfscCode || record.IFSCCode || '',
         });
 
         const aadhaarValue = getAadhaarPath(record) || record.aadhaarDocumentPath || record.aadharDocumentPath || record.aadhaarPath || record.aadharPath || '';
@@ -323,8 +324,6 @@ export default function RelationshipManagerCreate() {
     else if (key === 'mobileNumber' && !/^[6-9]\d{9}$/.test(text)) message = 'Enter a valid 10-digit mobile number.';
     else if (key === 'emailAddress' && !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(text)) message = 'Enter a valid email address.';
     else if (key === 'pincode' && !/^\d{6}$/.test(text)) message = 'Pincode must contain 6 digits.';
-    else if (key === 'accountNumber' && !/^\d{9,18}$/.test(text)) message = 'Account number must contain 9–18 digits.';
-    else if (key === 'ifscCode' && !/^[A-Z]{4}0[A-Z0-9]{6}$/i.test(text)) message = 'Enter a valid IFSC code.';
     else if (key === 'dateOfBirth' && text > applicationDate()) message = 'Date of birth cannot be in the future.';
     setFieldErrors((current) => ({ ...current, [key]: message }));
     return message;
@@ -347,8 +346,6 @@ export default function RelationshipManagerCreate() {
       'emailAddress',
       'branch',
       'dateJoined',
-      'accountNumber',
-      'ifscCode',
     ];
     const validationErrors = required.map((key) => validateField(key)).filter(Boolean);
     if (validationErrors.length) {
@@ -360,6 +357,8 @@ export default function RelationshipManagerCreate() {
       const basePayload = {
         ...(existingRecord || {}),
         ...form,
+        accountNumber: String(form.accountNumber || '').trim() || null,
+        ifscCode: String(form.ifscCode || '').trim().toUpperCase() || null,
         genderId: Number(form.genderId),
         countryId: Number(form.countryId),
         stateId: Number(form.stateId),
@@ -579,8 +578,8 @@ export default function RelationshipManagerCreate() {
           <div className="rm-section-heading">
             <Landmark size={19} />
             <div>
-              <h2>Banking details</h2>
-              <p>Payment details for the relationship manager.</p>
+              <h2>Work details</h2>
+              <p>Branch and contact details for the relationship manager.</p>
             </div>
           </div>
           <div className="rm-form-grid">{fields.slice(10).map(renderField)}</div>

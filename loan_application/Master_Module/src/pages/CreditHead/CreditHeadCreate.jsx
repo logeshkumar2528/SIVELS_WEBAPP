@@ -48,10 +48,8 @@ const normalise = (response) => {
 };
 
 const isValidEmail = (value) => /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(String(value || '').trim());
-const isValidIfsc = (value) => /^[A-Z]{4}0[A-Z0-9]{6}$/i.test(String(value || '').trim());
 const isValidMobile = (value) => /^[6-9]\d{9}$/.test(String(value || '').trim());
 const isValidPincode = (value) => /^\d{6}$/.test(String(value || '').trim());
-const isValidAccount = (value) => /^\d{9,18}$/.test(String(value || '').trim());
 
 export default function CreditHeadCreate({ onSuccessRedirect = '/credit-heads' } = {}) {
   const navigate = useNavigate();
@@ -179,8 +177,8 @@ export default function CreditHeadCreate({ onSuccessRedirect = '/credit-heads' }
           emailAddress: record.emailAddress || record.email || '',
           branch: record.branch || '',
           dateJoined: record.dateJoined ? String(record.dateJoined).slice(0, 10) : new Date().toISOString().slice(0, 10),
-          accountNumber: record.accountNumber || '',
-          ifscCode: record.ifscCode || '',
+          accountNumber: record.accountNumber || record.AccountNumber || '',
+          ifscCode: record.ifscCode || record.IfscCode || record.IFSCCode || '',
         });
 
         setIsActive(record.isActive !== false);
@@ -431,18 +429,6 @@ export default function CreditHeadCreate({ onSuccessRedirect = '/credit-heads' }
     if (!form.branch.trim()) errors.branch = 'Branch is required.';
     if (!form.dateJoined) errors.dateJoined = 'Date joined is required.';
 
-    if (!form.accountNumber.trim()) {
-      errors.accountNumber = 'Account number is required.';
-    } else if (!isValidAccount(form.accountNumber)) {
-      errors.accountNumber = 'Account number must be 9 to 18 digits.';
-    }
-
-    if (!form.ifscCode.trim()) {
-      errors.ifscCode = 'IFSC code is required.';
-    } else if (!isValidIfsc(form.ifscCode)) {
-      errors.ifscCode = 'IFSC code must match standard format (e.g., SBIN0001234).';
-    }
-
     if (!isEditMode && !aadhaarFile) {
       errors.aadhaar = 'Aadhaar document is mandatory for new credit heads.';
     }
@@ -494,8 +480,8 @@ export default function CreditHeadCreate({ onSuccessRedirect = '/credit-heads' }
           emailAddress: form.emailAddress.trim() || null,
           branch: form.branch.trim(),
           dateJoined: form.dateJoined,
-          accountNumber: form.accountNumber.trim(),
-          ifscCode: form.ifscCode.trim().toUpperCase(),
+          accountNumber: String(form.accountNumber || '').trim() || null,
+          ifscCode: String(form.ifscCode || '').trim().toUpperCase() || null,
           userId: null,
           isActive,
           roleId: toRoleId(staffRoleId),
@@ -522,8 +508,8 @@ export default function CreditHeadCreate({ onSuccessRedirect = '/credit-heads' }
           emailAddress: form.emailAddress.trim() || null,
           branch: form.branch.trim(),
           dateJoined: form.dateJoined,
-          accountNumber: form.accountNumber.trim(),
-          ifscCode: form.ifscCode.trim().toUpperCase(),
+          accountNumber: String(form.accountNumber || '').trim() || null,
+          ifscCode: String(form.ifscCode || '').trim().toUpperCase() || null,
           userId: null,
           isActive,
           roleId: toRoleId(staffRoleId),
@@ -873,50 +859,7 @@ export default function CreditHeadCreate({ onSuccessRedirect = '/credit-heads' }
             </div>
           </section>
 
-          {/* Section 3: Banking Details */}
-          <section className="rm-section">
-            <div className="rm-section-heading">
-              <Landmark size={19} />
-              <div>
-                <h2>Banking Details</h2>
-                <p>Salary account and payment processing details.</p>
-              </div>
-            </div>
-
-            <div className="rm-form-grid">
-              <div className="form-group">
-                <label className="form-label" htmlFor="accountNumber">Account Number <b style={{ color: '#da1e28' }}>*</b></label>
-                <input
-                  id="accountNumber"
-                  type="text"
-                  placeholder="9 to 18-digit bank account number"
-                  maxLength={18}
-                  className={`form-input ${fieldErrors.accountNumber ? 'rm-invalid' : ''}`}
-                  value={form.accountNumber}
-                  onChange={(e) => handleFieldChange('accountNumber', e.target.value.replace(/\D/g, '').slice(0, 18))}
-                  disabled={saving}
-                />
-                {fieldErrors.accountNumber && <small className="rm-validation-error">{fieldErrors.accountNumber}</small>}
-              </div>
-
-              <div className="form-group">
-                <label className="form-label" htmlFor="ifscCode">IFSC Code <b style={{ color: '#da1e28' }}>*</b></label>
-                <input
-                  id="ifscCode"
-                  type="text"
-                  placeholder="e.g. SBIN0001234"
-                  maxLength={11}
-                  className={`form-input ${fieldErrors.ifscCode ? 'rm-invalid' : ''}`}
-                  value={form.ifscCode}
-                  onChange={(e) => handleFieldChange('ifscCode', e.target.value.toUpperCase().slice(0, 11))}
-                  disabled={saving}
-                />
-                {fieldErrors.ifscCode && <small className="rm-validation-error">{fieldErrors.ifscCode}</small>}
-              </div>
-            </div>
-          </section>
-
-          {/* Section 4: Documents & KYC */}
+          {/* Section 3: Documents & KYC */}
           <section className="rm-section">
             <div className="rm-section-heading">
               <FileText size={19} />

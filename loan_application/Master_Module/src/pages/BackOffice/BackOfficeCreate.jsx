@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { useNavigate, useParams } from 'react-router-dom';
-import { ArrowLeft, Building2, LoaderCircle, MapPin, Save, UserRound, Landmark } from 'lucide-react';
+import { ArrowLeft, Building2, LoaderCircle, MapPin, Save, UserRound } from 'lucide-react';
 import toast from 'react-hot-toast';
 import {
   createBackOffice,
@@ -51,10 +51,8 @@ const normalise = (response) => {
 };
 
 const isValidEmail = (value) => /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(String(value || '').trim());
-const isValidIfsc = (value) => /^[A-Z]{4}0[A-Z0-9]{6}$/i.test(String(value || '').trim());
 const isValidMobile = (value) => /^[6-9]\d{9}$/.test(String(value || '').trim());
 const isValidPincode = (value) => /^\d{6}$/.test(String(value || '').trim());
-const isValidAccount = (value) => /^\d{9,18}$/.test(String(value || '').trim());
 
 export default function BackOfficeCreate({ onSuccessRedirect = '/dashboard' } = {}) {
   const navigate = useNavigate();
@@ -350,10 +348,6 @@ export default function BackOfficeCreate({ onSuccessRedirect = '/dashboard' } = 
       message = 'Enter a valid email address.';
     } else if (key === 'pincode' && !isValidPincode(text)) {
       message = 'Pincode must contain exactly 6 digits.';
-    } else if (key === 'accountNumber' && !isValidAccount(text)) {
-      message = 'Account number must contain 9-18 digits.';
-    } else if (key === 'ifscCode' && !isValidIfsc(text)) {
-      message = 'Enter a valid IFSC code.';
     }
 
     setFieldErrors((current) => ({ ...current, [key]: message }));
@@ -375,8 +369,6 @@ export default function BackOfficeCreate({ onSuccessRedirect = '/dashboard' } = 
       'mobileNumber',
       'branch',
       'dateJoined',
-      'accountNumber',
-      'ifscCode',
     ];
 
     const nextErrors = {};
@@ -448,8 +440,8 @@ export default function BackOfficeCreate({ onSuccessRedirect = '/dashboard' } = 
         dateJoined: form.dateJoined,
         isActive,
         roleId: toRoleId(staffRoleId),
-        accountNumber: form.accountNumber.trim(),
-        ifscCode: form.ifscCode.trim().toUpperCase(),
+        accountNumber: String(form.accountNumber || '').trim() || null,
+        ifscCode: String(form.ifscCode || '').trim().toUpperCase() || null,
         createdBy: getCurrentUserId(),
         modifiedBy: getCurrentUserId(),
       };
@@ -605,15 +597,6 @@ export default function BackOfficeCreate({ onSuccessRedirect = '/dashboard' } = 
         ['emailAddress', 'Email Address', 'email'],
         ['branch', 'Branch', 'select'],
         ['dateJoined', 'Date Joined', 'date'],
-      ],
-    },
-    {
-      title: 'Banking details',
-      description: 'Payment details for the back office officer.',
-      icon: Landmark,
-      fields: [
-        ['accountNumber', 'Account Number', 'text'],
-        ['ifscCode', 'IFSC Code', 'text'],
       ],
     },
   ];

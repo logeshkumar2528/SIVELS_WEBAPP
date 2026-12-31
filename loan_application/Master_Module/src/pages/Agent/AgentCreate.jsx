@@ -9,7 +9,6 @@ import {
   Mail,
   Briefcase,
   MapPin,
-  Landmark,
   ArrowLeft,
   CheckCircle2,
   X,
@@ -245,8 +244,8 @@ export default function AgentCreate({ onSuccessRedirect, agentId: agentIdProp } 
             : new Date().toISOString().split('T')[0],
           role: record.role || 'Agent',
           branch: record.branch || record.branchName || '',
-          bankAccountNumber: record.bankAccountNumber || '',
-          ifscCode: record.ifscCode || '',
+          bankAccountNumber: record.bankAccountNumber || record.BankAccountNumber || record.accountNumber || record.AccountNumber || '',
+          ifscCode: record.ifscCode || record.IfscCode || record.IFSCCode || '',
         });
 
         const realAgentId = record.agentId || record.AgentId || record.id || record.Id || editAgentId;
@@ -460,10 +459,9 @@ export default function AgentCreate({ onSuccessRedirect, agentId: agentIdProp } 
       ['cityId', 'city'],
       ['pincode', 'pincode'],
       ['mobileNumber', 'mobile number'],
+      ['emailAddress', 'email address'],
       ['dateJoined', 'date joined'],
       ['branch', 'branch'],
-      ['bankAccountNumber', 'bank account number'],
-      ['ifscCode', 'ifsc code'],
     ];
 
     for (const [field, label] of requiredFields) {
@@ -480,12 +478,8 @@ export default function AgentCreate({ onSuccessRedirect, agentId: agentIdProp } 
       return 'Please enter a valid 10-digit mobile number.';
     }
 
-    if (!String(formData.bankAccountNumber).match(/^\d{9,18}$/)) {
-      return 'Please enter a valid bank account number.';
-    }
-
-    if (!String(formData.ifscCode).match(/^[A-Z]{4}0[A-Z0-9]{6}$/)) {
-      return 'Please enter a valid IFSC code.';
+    if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(String(formData.emailAddress || '').trim())) {
+      return 'Please enter a valid email address.';
     }
 
     if (!(Number(selectedRmId) > 0)) {
@@ -545,8 +539,8 @@ export default function AgentCreate({ onSuccessRedirect, agentId: agentIdProp } 
     branch: formData.branch.trim() || currentBranch || '',
     isActive,
     roleId: toRoleId(staffRoleId),
-    bankAccountNumber: formData.bankAccountNumber.trim(),
-    ifscCode: formData.ifscCode.trim().toUpperCase(),
+    bankAccountNumber: String(formData.bankAccountNumber || '').trim() || null,
+    ifscCode: String(formData.ifscCode || '').trim().toUpperCase() || null,
     createdBy: existingAgent?.createdBy ?? (currentRmId || getCurrentUserId()),
     modifiedBy: currentRmId || getCurrentUserId(),
   });
@@ -702,7 +696,7 @@ export default function AgentCreate({ onSuccessRedirect, agentId: agentIdProp } 
                     {isEditMode ? 'Edit Agent' : 'Agent Information'}
                   </h2>
                   <p className="agent-section-sub">
-                    Personal, location, and banking details for this agent.
+                    Personal and location details for this agent.
                   </p>
                 </div>
               </div>
@@ -854,7 +848,7 @@ export default function AgentCreate({ onSuccessRedirect, agentId: agentIdProp } 
 
               <div className="agent-field-group">
                 <label className="agent-field-label">
-                  Mail ID <span className="agent-optional-hint">(Optional)</span>
+                  Mail ID <span className="req-star">*</span>
                 </label>
                 <input
                   type="email"
@@ -862,6 +856,7 @@ export default function AgentCreate({ onSuccessRedirect, agentId: agentIdProp } 
                   placeholder="Enter email address"
                   value={formData.emailAddress}
                   onChange={(e) => handleInputChange('emailAddress', e.target.value)}
+                  required
                 />
               </div>
 
@@ -967,36 +962,6 @@ export default function AgentCreate({ onSuccessRedirect, agentId: agentIdProp } 
                   className="agent-input"
                   value={formData.dateJoined}
                   onChange={(e) => handleInputChange('dateJoined', e.target.value)}
-                  required
-                />
-              </div>
-
-              {/* Row 5: Banking */}
-              <div className="agent-field-group">
-                <label className="agent-field-label">
-                  Bank Account Number <span className="req-star">*</span>
-                </label>
-                <input
-                  type="text"
-                  className="agent-input"
-                  placeholder="Enter account number"
-                  value={formData.bankAccountNumber}
-                  onChange={(e) => handleInputChange('bankAccountNumber', e.target.value)}
-                  required
-                />
-              </div>
-
-              <div className="agent-field-group">
-                <label className="agent-field-label">
-                  IFSC Code <span className="req-star">*</span>
-                </label>
-                <input
-                  type="text"
-                  className="agent-input text-uppercase"
-                  placeholder="Enter IFSC code"
-                  maxLength={11}
-                  value={formData.ifscCode}
-                  onChange={(e) => handleInputChange('ifscCode', e.target.value.toUpperCase())}
                   required
                 />
               </div>
