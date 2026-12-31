@@ -24,6 +24,7 @@ import { StaffRoleSelect, toRoleId } from '../../components/StaffRoleSelect/Staf
 import { getCountries } from '../../api/masters/countryApi';
 import '../RelationshipManager/RelationshipManagerCreate.css';
 import './AMSCreate.css';
+import '../UserEdit/user-edit.css';
 
 const createInitialForm = () => ({
   amsCode: '',
@@ -47,7 +48,6 @@ const createInitialForm = () => ({
 const FIELD_GROUPS = [
   {
     title: 'Personal details',
-    description: 'Basic information used to identify the area sourcing manager (ASM).',
     icon: UserRound,
     fields: [
       ['amsCode', 'ASM Code', 'text'],
@@ -58,7 +58,6 @@ const FIELD_GROUPS = [
   },
   {
     title: 'Location & contact',
-    description: 'Where the ASM works and how they can be reached.',
     icon: MapPin,
     fields: [
       ['address', 'Address', 'text', true],
@@ -843,7 +842,7 @@ export default function AMSCreate() {
             readOnly={key === 'amsCode'}
           />
         )}
-        {key === 'amsCode' && <small className="rm-field-hint">{isEditMode ? 'System code' : 'Auto-generated on creation'}</small>}
+        {key === 'amsCode' && !isEditMode && <small className="rm-field-hint">Auto-generated on creation</small>}
         {key === 'dateJoined' && <small className="rm-field-hint">Set automatically on creation</small>}
         {isInvalid && <span className="rm-validation-error">{fieldErrors[key]}</span>}
       </label>
@@ -851,19 +850,13 @@ export default function AMSCreate() {
   };
 
   return (
-    <div className="masters-page rm-create-page ams-create-page">
+    <div className={`masters-page rm-create-page ams-create-page ${isEditMode ? 'user-edit-page' : ''}`}>
       <header className="rm-hero">
         <div className="rm-hero-icon">
           <ShieldCheck size={26} />
         </div>
         <div>
-          <span className="rm-eyebrow">TEAM MANAGEMENT</span>
           <h1>{isEditMode ? 'Edit ASM' : 'Create ASM'}</h1>
-          <p>
-            {isEditMode
-              ? 'Update the ASM profile, district mapping, and documents.'
-              : 'Set up a new ASM with the same personal, contact, and banking details as an RM.'}
-          </p>
         </div>
       </header>
 
@@ -878,13 +871,12 @@ export default function AMSCreate() {
 
       {!loadingMasterData && !loadingRecord && (
         <form className="rm-create-card" onSubmit={handleSubmit}>
-        {FIELD_GROUPS.map(({ title, description, icon: Icon, fields }) => (
+        {FIELD_GROUPS.map(({ title, icon: Icon, fields }) => (
           <section className="rm-section" key={title}>
             <div className="rm-section-heading">
               <Icon size={19} />
               <div>
                 <h2>{title}</h2>
-                <p>{description}</p>
               </div>
             </div>
             <div className="rm-form-grid">{fields.map(renderField)}</div>
@@ -967,13 +959,11 @@ export default function AMSCreate() {
             <Building2 size={19} />
             <div>
               <h2>Required Documents</h2>
-              <p>Upload identification documents and photographs for this ASM.</p>
             </div>
           </div>
           <div className="doc-upload-grid">
             <DocumentUploadCard
               title="Aadhaar Card"
-              subtitle="Upload clear image of Aadhaar Card"
               note="JPG, PNG or PDF (Max. 10MB)"
               accept=".pdf,.jpg,.jpeg,.png"
               icon="document"
@@ -996,7 +986,6 @@ export default function AMSCreate() {
             />
             <DocumentUploadCard
               title="PAN Card"
-              subtitle="Upload clear image of PAN Card"
               note="JPG, PNG or PDF (Max. 10MB)"
               accept=".pdf,.jpg,.jpeg,.png"
               icon="document"
@@ -1019,7 +1008,6 @@ export default function AMSCreate() {
             />
             <DocumentUploadCard
               title="Profile Image"
-              subtitle="Upload clear image of Profile Image"
               note="JPG, PNG (Max. 5MB)"
               accept=".jpg,.jpeg,.png"
               icon="camera"
@@ -1079,7 +1067,7 @@ export default function AMSCreate() {
               </>
             ) : (
               <>
-                <Save size={17} /> {isEditMode ? 'Update ASM' : 'Create ASM'}
+                <Save size={17} /> {isEditMode ? 'Update ASM' : 'Create Area Manager'}
               </>
             )}
           </button>

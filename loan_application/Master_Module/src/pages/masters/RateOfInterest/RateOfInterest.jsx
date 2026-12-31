@@ -197,7 +197,7 @@ export function RateOfInterest() {
             onChange={setSearchTerm}
             placeholder="Search rates, codes, or products..."
           />
-          <div className="masters-page-toolbar-actions">
+          <div className="masters-page-actions-area">
             <MasterFilter 
               value={filterStatus}
               onChange={setFilterStatus}

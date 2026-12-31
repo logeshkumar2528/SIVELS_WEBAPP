@@ -161,7 +161,6 @@ export function RateOfInterestForm({ isOpen, onClose, onSuccess, editingRecord, 
       onClose={onClose}
       title={editingRecord ? 'Edit Rate Of Interest' : 'Add Rate Of Interest'}
       icon={<TrendingUp size={24} />}
-      subtitle={editingRecord ? 'Update rate of interest details' : 'Add a new rate of interest to the system'}
     >
       <form onSubmit={handleSubmit} className="masters-form rate-of-interest-form">
         {error && <div className="form-error-msg">{error}</div>}

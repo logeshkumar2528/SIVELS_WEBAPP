@@ -20,6 +20,7 @@ import { StaffRoleSelect, toRoleId } from '../../components/StaffRoleSelect/Staf
 import AppDatePicker from '../../../../Core/src/components/AppDatePicker/AppDatePicker';
 import { getCountries } from '../../api/masters/countryApi';
 import '../RelationshipManager/RelationshipManagerCreate.css';
+import '../UserEdit/user-edit.css';
 
 const createInitialForm = () => ({
   creditManagerCode: '',
@@ -519,19 +520,13 @@ export default function CreditManagerCreate({ onSuccessRedirect = '/credit-manag
   };
 
   return (
-    <div className="masters-page rm-create-page">
+    <div className={`masters-page rm-create-page ${isEditMode ? 'user-edit-page' : ''}`}>
       <header className="rm-hero">
-        <div className="rm-hero-icon" style={{ background: 'linear-gradient(145deg, #4f46e5, #4338ca)' }}>
+        <div className="rm-hero-icon" style={isEditMode ? undefined : { background: 'linear-gradient(145deg, #4f46e5, #4338ca)' }}>
           <Landmark size={26} />
         </div>
         <div>
-          <span className="rm-eyebrow">CREDIT MANAGEMENT</span>
           <h1>{isEditMode ? 'Edit Credit Manager' : 'Create Credit Manager'}</h1>
-          <p>
-            {isEditMode
-              ? 'Update the credit manager details, contact information, branch assignment, and documents.'
-              : 'Add a new credit manager to review, evaluate, and sanction loan applications.'}
-          </p>
         </div>
       </header>
 
@@ -569,7 +564,6 @@ export default function CreditManagerCreate({ onSuccessRedirect = '/credit-manag
               <UserRound size={19} />
               <div>
                 <h2>Personal Details</h2>
-                <p>Basic information used to identify the credit manager.</p>
               </div>
             </div>
 
@@ -719,7 +713,6 @@ export default function CreditManagerCreate({ onSuccessRedirect = '/credit-manag
               <MapPin size={19} />
               <div>
                 <h2>Address & Location</h2>
-                <p>Residential and location details of the credit manager.</p>
               </div>
             </div>
 
@@ -844,7 +837,6 @@ export default function CreditManagerCreate({ onSuccessRedirect = '/credit-manag
               <Landmark size={19} />
               <div>
                 <h2>Required Documents</h2>
-                <p>Upload identification documents and profile image for this credit manager.</p>
               </div>
             </div>
 
@@ -852,7 +844,6 @@ export default function CreditManagerCreate({ onSuccessRedirect = '/credit-manag
               <DocumentUploadCard
                 title="Aadhaar Card"
                 required={!isEditMode && !existingAadhaarUrl}
-                subtitle="Upload clear image of Aadhaar Card"
                 note="JPG, PNG or PDF (Max. 10MB)"
                 accept=".pdf,.jpg,.jpeg,.png"
                 icon="document"
@@ -879,7 +870,6 @@ export default function CreditManagerCreate({ onSuccessRedirect = '/credit-manag
               <DocumentUploadCard
                 title="PAN Card"
                 required={!isEditMode && !existingPanUrl}
-                subtitle="Upload clear image of PAN Card"
                 note="JPG, PNG or PDF (Max. 10MB)"
                 accept=".pdf,.jpg,.jpeg,.png"
                 icon="document"
@@ -906,7 +896,6 @@ export default function CreditManagerCreate({ onSuccessRedirect = '/credit-manag
               <DocumentUploadCard
                 title="Profile Image"
                 required={!isEditMode && !existingProfileUrl}
-                subtitle="Upload clear image of Profile Image"
                 note="JPG, PNG (Max. 5MB)"
                 accept=".jpg,.jpeg,.png"
                 icon="camera"

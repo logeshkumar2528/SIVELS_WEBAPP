@@ -137,7 +137,6 @@ function CompanyForm({ section, record, lookups, busy, serverError, onClose, onS
       isOpen
       onClose={onClose}
       title={record ? `Edit ${section.singular}` : `Add ${section.singular}`}
-      subtitle="Company configuration"
       icon={<Icon size={22} />}
       className="company-form-modal"
     >
@@ -458,7 +457,6 @@ export function CompanyConfiguration() {
               </div>
               <div>
                 <h2>{section.title}</h2>
-                <p>Create, update, and maintain {section.title.toLowerCase()}.</p>
               </div>
             </div>
           </div>

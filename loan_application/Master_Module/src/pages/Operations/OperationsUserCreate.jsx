@@ -28,6 +28,7 @@ import {
   isPdfUrl,
 } from '../../components/DocumentUpload/DocumentUploadSection';
 import '../RelationshipManager/RelationshipManagerCreate.css';
+import '../UserEdit/user-edit.css';
 import '../masters/StatusRole/StatusRole.css';
 
 const ROLE_CODES = ['MAKER', 'CHECKER'];
@@ -470,7 +471,6 @@ export default function OperationsUserCreate({ initialRoleCode = 'MAKER' } = {})
       <DocumentUploadCard
         key={key}
         title={config.title}
-        subtitle={key === 'profile' ? 'Upload a clear profile image' : `Upload ${config.title.toLowerCase()}`}
         note={`${config.isProfile ? 'JPG or PNG' : 'JPG, PNG or PDF'} (Max. ${config.maxSizeMb}MB)`}
         accept={config.accept}
         icon={config.isProfile ? 'camera' : 'document'}
@@ -498,13 +498,11 @@ export default function OperationsUserCreate({ initialRoleCode = 'MAKER' } = {})
   };
 
   return (
-    <div className="masters-page rm-create-page">
+    <div className={`masters-page rm-create-page ${isEditMode ? 'user-edit-page' : ''}`}>
       <header className="rm-hero">
         <div className="rm-hero-icon"><ShieldCheck size={26} /></div>
         <div>
-          <span className="rm-eyebrow">OPERATIONS USER MANAGEMENT</span>
           <h1>{isEditMode ? 'Edit Operations user' : 'Create Operations user'}</h1>
-          <p>Manage Maker and Checker profiles using backend-provided role and master data.</p>
         </div>
       </header>
 
@@ -560,7 +558,6 @@ export default function OperationsUserCreate({ initialRoleCode = 'MAKER' } = {})
               <MapPin size={19} />
               <div>
                 <h2>Location and contact</h2>
-                <p>Location choices are loaded from the existing master services.</p>
               </div>
             </div>
             <div className="rm-form-grid">
@@ -642,7 +639,6 @@ export default function OperationsUserCreate({ initialRoleCode = 'MAKER' } = {})
               <ShieldCheck size={19} />
               <div>
                 <h2>Required Documents</h2>
-                <p>Upload or replace Operations identity documents and profile image.</p>
               </div>
             </div>
             <div className="doc-upload-grid">
@@ -667,7 +663,7 @@ export default function OperationsUserCreate({ initialRoleCode = 'MAKER' } = {})
             </button>
             <button type="submit" className="masters-btn-primary" disabled={saving || !selectedRole}>
               {saving ? <LoaderCircle size={17} className="rm-spinner" /> : <Save size={17} />}
-              {isEditMode ? 'Save changes' : 'Create user'}
+              {isEditMode ? 'Save changes' : (roleCodeOf(selectedRole) === 'CHECKER' ? 'Create Checker' : 'Create Maker')}
             </button>
           </div>
           <DocumentPreviewModal

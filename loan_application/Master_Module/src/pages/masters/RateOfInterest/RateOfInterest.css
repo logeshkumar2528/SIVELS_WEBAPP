@@ -1,14 +1,7 @@
 @import '../../../styles/masters-page.css';
 
-.masters-page-actions-area,
-.masters-page-toolbar-actions {
+.masters-page-actions-area {
   flex-wrap: nowrap;
-}
-
-.masters-page-toolbar-actions {
-  display: flex;
-  align-items: center;
-  gap: var(--spacing-sm);
 }
 
 /* Rate-of-interest forms keep related values side by side on wide screens. */
@@ -33,8 +26,7 @@
 }
 
 @media (max-width: 768px) {
-  .masters-page-actions-area,
-  .masters-page-toolbar-actions {
+  .masters-page-actions-area {
     width: 100%;
     flex-wrap: wrap;
   }

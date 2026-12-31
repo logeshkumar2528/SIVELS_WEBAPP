@@ -200,15 +200,15 @@ export default function InvestorCreate({ investorId = null, onSuccessRedirect = 
   };
   const select = (key, label, list, idKey, nameKey, disabled = false) => <label className="form-group"><span className="form-label">{label} <b className="text-danger">*</b></span><select className="form-input" value={form[key]} disabled={saving || disabled} onChange={e => change(key, e.target.value)} required><option value="">Select {label.toLowerCase()}</option>{list.map((x, index) => { const optionId = idOf(x, idKey); return <option key={`${idKey}-${String(optionId || 'missing')}-${index}`} value={optionId}>{nameOf(x, nameKey)}</option>; })}</select></label>;
   return <div className="masters-page rm-create-page">
-    <header className="rm-hero"><div className="rm-hero-icon"><UserRound size={26} /></div><div><span className="rm-eyebrow">INVESTOR MANAGEMENT</span><h1>{investorId ? 'Edit investor' : 'Create investor'}</h1><p>{investorId ? 'Update personal, location, and banking details for this investor.' : 'Set up a new investor account with personal and banking details.'}</p></div></header>
+    <header className="rm-hero"><div className="rm-hero-icon"><UserRound size={26} /></div><div><h1>{investorId ? 'Edit investor' : 'Create investor'}</h1></div></header>
     <form className="rm-create-card" onSubmit={submit}>
-      <section className="rm-section"><div className="rm-section-heading"><UserRound size={19} /><div><h2>Personal details</h2><p>Basic information used to identify the investor.</p></div></div><div className="rm-form-grid">
+      <section className="rm-section"><div className="rm-section-heading"><UserRound size={19} /><div><h2>Personal details</h2></div></div><div className="rm-form-grid">
         <label className="form-group"><span className="form-label">Investor Code <b className="text-danger">*</b></span><input className="form-input" value={form.investorCode} onChange={e => change('investorCode', e.target.value)} placeholder="Enter investor code" required disabled={saving} /></label>
         <label className="form-group"><span className="form-label">Full Name <b className="text-danger">*</b></span><input className="form-input" value={form.fullName} onChange={e => change('fullName', e.target.value)} required disabled={saving} /></label>
         <label className="form-group"><span className="form-label">Date of Birth</span><AppDatePicker value={form.dateOfBirth} onChange={next => change('dateOfBirth', next)} disabled={saving} /></label>
         {select('genderId', 'Gender', master.genders, 'genderId', 'genderName')}
       </div></section>
-      <section className="rm-section"><div className="rm-section-heading"><MapPin size={19} /><div><h2>Location & contact</h2><p>Where the investor is located and how they can be reached.</p></div></div><div className="rm-form-grid">
+      <section className="rm-section"><div className="rm-section-heading"><MapPin size={19} /><div><h2>Location & contact</h2></div></div><div className="rm-form-grid">
         <label className="form-group"><span className="form-label">Address</span><input className="form-input" value={form.address} onChange={e => change('address', e.target.value)} disabled={saving} /></label>{select('countryId', 'Country', master.countries, 'countryId', 'countryName')}{select('stateId', 'State', states, 'stateId', 'stateName', !form.countryId)}{select('districtId', 'District', districts, 'districtId', 'districtName', !form.stateId)}{select('cityId', 'City', cities, 'cityId', 'cityName', !form.districtId)}
         <label className="form-group"><span className="form-label">Pincode <b className="text-danger">*</b></span><input className="form-input" value={form.pincode} onChange={e => change('pincode', e.target.value)} required disabled={saving} /></label><label className="form-group"><span className="form-label">Mobile Number <b className="text-danger">*</b></span><input className="form-input" value={form.mobileNumber} onChange={e => change('mobileNumber', e.target.value)} required disabled={saving} /></label><label className="form-group"><span className="form-label">Email Address <b className="text-danger">*</b></span><input className="form-input" type="email" value={form.emailAddress} onChange={e => change('emailAddress', e.target.value)} required disabled={saving} /></label>
       </div></section>
@@ -220,17 +220,11 @@ export default function InvestorCreate({ investorId = null, onSuccessRedirect = 
           <Building2 size={19} />
           <div>
             <h2>Required documents</h2>
-            <p>Upload identification documents and investor photograph.</p>
           </div>
         </div>
         <div className="doc-upload-grid">
           <DocumentUploadCard
             title="Aadhaar Card"
-            subtitle={
-              investorId && existingFiles.aadhar && !files.aadhar
-                ? 'Existing document uploaded. Select new file to replace.'
-                : 'Upload clear image of Aadhaar Card'
-            }
             note="JPG, PNG or PDF (Max. 10MB)"
             accept=".pdf,.jpg,.jpeg,.png"
             icon="document"
@@ -251,11 +245,6 @@ export default function InvestorCreate({ investorId = null, onSuccessRedirect = 
           />
           <DocumentUploadCard
             title="PAN Card"
-            subtitle={
-              investorId && existingFiles.pan && !files.pan
-                ? 'Existing document uploaded. Select new file to replace.'
-                : 'Upload clear image of PAN Card'
-            }
             note="JPG, PNG or PDF (Max. 10MB)"
             accept=".pdf,.jpg,.jpeg,.png"
             icon="document"
@@ -276,11 +265,6 @@ export default function InvestorCreate({ investorId = null, onSuccessRedirect = 
           />
           <DocumentUploadCard
             title="Profile Image"
-            subtitle={
-              investorId && existingFiles.profile && !files.profile
-                ? 'Existing photo uploaded. Select new image to replace.'
-                : 'Upload clear image of Profile Image'
-            }
             note="JPG, PNG (Max. 5MB)"
             accept=".jpg,.jpeg,.png"
             icon="camera"
@@ -304,7 +288,7 @@ export default function InvestorCreate({ investorId = null, onSuccessRedirect = 
           <small>Allow this investor to remain active in the directory.</small>
         </span>
       </label>
-      {error && <p className="form-error-msg">{error}</p>}<div className="form-actions"><button type="button" className="masters-btn-secondary" onClick={() => navigate('/investors')} disabled={saving}><ArrowLeft size={17} /> Cancel</button><button className="masters-btn-primary" disabled={saving || !master.genders.length} type="submit">{saving ? <><LoaderCircle className="rm-spinner" size={17} /> {investorId ? 'Updating...' : 'Saving...'}</> : <><Save size={17} /> {investorId ? 'Update investor' : 'Create investor'}</>}</button></div>
+      {error && <p className="form-error-msg">{error}</p>}<div className="form-actions"><button type="button" className="masters-btn-secondary" onClick={() => navigate('/investors')} disabled={saving}><ArrowLeft size={17} /> Cancel</button><button className="masters-btn-primary" disabled={saving || !master.genders.length} type="submit">{saving ? <><LoaderCircle className="rm-spinner" size={17} /> {investorId ? 'Updating...' : 'Saving...'}</> : <><Save size={17} /> {investorId ? 'Update investor' : 'Create Investor'}</>}</button></div>
     </form>
     <DocumentPreviewModal isOpen={Boolean(previewDoc)} onClose={closePreview} doc={previewDoc} />
   </div>;

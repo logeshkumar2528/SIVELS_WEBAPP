@@ -12,6 +12,7 @@ import {
 import { MasterModal } from '../masters/MasterModal/MasterModal';
 import { logout } from '../../../../Core/src/auth/session';
 import { usePermissions } from '../../../../Core/src/auth/permissions';
+import sivelsFinanceLogo from '../../../../Core/src/assets/branding/SivelsFinanceLogo.jpg';
 import './Navbar.css';
 
 const MASTERS_MENU = [
@@ -259,7 +260,8 @@ export function Navbar() {
   const normalizedPath = location.pathname.replace(/\/+$/, '') || '/';
   const directoryBackTarget = (() => {
     if (/\/departments\/[^/]+$/.test(normalizedPath)) return '/dashboard';
-    if (normalizedPath.endsWith('/agents') || normalizedPath.endsWith('/customers') || normalizedPath.endsWith('/investors')) return '/dashboard';
+    if (normalizedPath.endsWith('/agents') || normalizedPath.endsWith('/customers')) return '/dashboard';
+    if (normalizedPath.endsWith('/investors')) return '/departments/collection';
     if (normalizedPath.endsWith('/relationship-managers') || normalizedPath.endsWith('/ams')) return '/departments/sales';
     if (normalizedPath.endsWith('/back-office') || normalizedPath.endsWith('/credit-managers') || normalizedPath.endsWith('/credit-heads')) return '/departments/credit';
     if (normalizedPath.endsWith('/operations-users')) return '/departments/operations';
@@ -283,9 +285,7 @@ export function Navbar() {
       <div className="navbar-container">
         {!isAmsDashboard && (
           <div className="navbar-left">
-            <div className="navbar-brand">
-              Sivels Finance
-            </div>
+            <img className="navbar-brand-logo" src={sivelsFinanceLogo} alt="Sivels Finance" />
             {showNavBack && (
               <button className="nav-back" onClick={goBack}>
                 <ArrowLeft size={16} /> Back
@@ -313,16 +313,6 @@ export function Navbar() {
             >
               Dashboard
             </NavLink>
-
-            {can('APPLICATIONS.VIEW') && (
-              <NavLink
-                to="/application-360"
-                className={({ isActive }) => `nav-link ${isActive ? 'active' : ''}`}
-                onClick={closeMenus}
-              >
-                Application 360
-              </NavLink>
-            )}
 
             {!isAmsUser && can('ROLES.VIEW') && (
               <>

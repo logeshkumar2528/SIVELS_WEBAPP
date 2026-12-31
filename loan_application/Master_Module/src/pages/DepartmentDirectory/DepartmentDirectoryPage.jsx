@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useState } from 'react';
-import { ArrowUpRight, BriefcaseBusiness, Building2, Landmark, Settings2, ShieldCheck, Users } from 'lucide-react';
+import { ArrowUpRight, BriefcaseBusiness, Building2, Coins, Landmark, Settings2, ShieldCheck, Users } from 'lucide-react';
 import { useNavigate, useParams } from 'react-router-dom';
 import { getAllAgents } from '../../api/agentApi';
 import { getAllRelationshipManagers } from '../../api/rmApi';
@@ -8,6 +8,7 @@ import { getAllBackOffice } from '../../api/backOfficeApi';
 import { getAllCreditManagers } from '../../api/creditManagerApi';
 import { getAllCreditHeads } from '../../api/creditHeadApi';
 import { getAllOperationsUsers } from '../../api/operationsUserApi';
+import { getInvestors } from '../../api/investorApi';
 import './DepartmentDirectoryPage.css';
 
 const unwrap = (response) => {
@@ -40,7 +41,12 @@ const DEPARTMENT_CONFIG = {
       { key: 'checker', label: 'Checker', path: '/operations-users?roleCode=CHECKER', icon: Settings2, load: () => getAllOperationsUsers({ roleCode: 'CHECKER' }) },
     ],
   },
-  collection: { title: 'Collection', roles: [] },
+  collection: {
+    title: 'Collection',
+    roles: [
+      { key: 'investors', label: 'Investors', path: '/investors', icon: Coins, load: () => getInvestors() },
+    ],
+  },
   agents: {
     title: 'Agents',
     roles: [
@@ -94,7 +100,6 @@ export default function DepartmentDirectoryPage() {
       <section className="department-directory-shell">
         <div className="department-directory-heading">
           <div>
-            <p className="department-directory-eyebrow">User Management</p>
             <h1>{config.title}</h1>
           </div>
           {loading && <span className="department-directory-loading">Loading counts…</span>}
@@ -115,7 +120,6 @@ export default function DepartmentDirectoryPage() {
                   <span className="department-directory-icon"><Icon size={21} /></span>
                   <span className="department-directory-card-info">
                     <strong>{role.label}</strong>
-                    <small>Open directory</small>
                   </span>
                   <span className="department-directory-card-metric">
                     <b>{result?.status === 'ready' ? result.count : '—'}</b>

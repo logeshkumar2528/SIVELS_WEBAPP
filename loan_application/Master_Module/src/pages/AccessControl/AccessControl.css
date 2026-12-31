@@ -24,6 +24,36 @@
   gap: var(--spacing-lg, 1.25rem);
 }
 
+.role-editor-page .role-editor-header {
+  gap: 12px;
+}
+
+.role-editor-page .role-editor-header-icon {
+  display: grid;
+  width: 48px;
+  height: 48px;
+  flex: 0 0 48px;
+  place-items: center;
+  border-radius: 10px;
+  background: #defbe6;
+  color: #198038;
+}
+
+.role-editor-page .role-editor-title {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 6px;
+  margin: 0;
+}
+
+.role-editor-page .form-input {
+  width: 100%;
+  min-height: 40px;
+  box-sizing: border-box;
+  border-radius: 8px;
+}
+
 .access-card {
   background: var(--color-surface);
   border: 1px solid var(--color-border);
@@ -51,10 +81,26 @@
 
 .access-grid th,
 .access-grid td {
-  padding: 10px 12px;
+  padding: 9px 12px;
   border-bottom: 1px solid var(--color-border);
   text-align: left;
   vertical-align: middle;
+}
+
+.role-editor-page .access-grid thead th {
+  background: #198038;
+  color: #ffffff;
+  border-bottom-color: #198038;
+  font-weight: 600;
+}
+
+.role-editor-page .access-grid tbody tr:nth-child(even) {
+  background: #f2fbf5;
+}
+
+.role-editor-page .access-grid th.access-grid-level,
+.role-editor-page .access-grid td.access-grid-level {
+  text-align: center;
 }
 
 .access-grid th.access-grid-level,
@@ -70,7 +116,14 @@
 .access-grid input[type='checkbox'] {
   width: 18px;
   height: 18px;
+  display: block;
+  margin: 0 auto;
+  accent-color: #198038;
   cursor: pointer;
+}
+
+.role-editor-page .access-grid-module-description {
+  display: none;
 }
 
 .access-grid input[type='checkbox']:disabled {

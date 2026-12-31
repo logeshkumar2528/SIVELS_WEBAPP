@@ -179,7 +179,7 @@ export function RTRLoanStatus() {
               placeholder="Search by status code or name..."
             />
           </div>
-          <div className="masters-page-toolbar-actions">
+          <div className="masters-page-actions-area">
             <MasterFilter value={filterStatus} onChange={setFilterStatus} />
             <button
               type="button"

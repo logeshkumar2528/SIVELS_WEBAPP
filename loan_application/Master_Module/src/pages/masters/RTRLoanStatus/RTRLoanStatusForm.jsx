@@ -157,11 +157,6 @@ export function RTRLoanStatusForm({
       onClose={onClose}
       title={isEdit ? 'Edit RTR Loan Status' : 'Add RTR Loan Status'}
       icon={<FileSpreadsheet size={24} />}
-      subtitle={
-        isEdit
-          ? 'Update RTR loan status details'
-          : 'Configure a new RTR loan status'
-      }
     >
       <form onSubmit={handleSubmit} className="rtr-loan-status-form" noValidate>
         {error && <div className="form-error-msg" style={{ fontSize: '0.875rem' }}>{error}</div>}

@@ -98,7 +98,7 @@ export function FOIRForm({ isOpen, onClose, onSuccess, editingRecord, employment
   }
 
   return (
-    <MasterModal isOpen={isOpen} onClose={onClose} title={isEdit ? 'Edit FOIR' : 'Add FOIR'} icon={<Percent size={24} />} subtitle={isEdit ? 'Update FOIR details' : 'Add a new FOIR configuration'}>
+    <MasterModal isOpen={isOpen} onClose={onClose} title={isEdit ? 'Edit FOIR' : 'Add FOIR'} icon={<Percent size={24} />}>
       <form onSubmit={handleSubmit} className="masters-form">
         {error && <div className="form-error-msg">{error}</div>}
         <div className="form-group">

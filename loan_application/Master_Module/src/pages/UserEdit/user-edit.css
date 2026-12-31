@@ -1,0 +1,120 @@
+/* Standalone Edit User pages only. Create User embeds keep their existing styles. */
+.user-edit-page {
+  width: 100%;
+  max-width: 1440px;
+  margin: 72px auto 40px;
+  padding: 24px;
+  box-sizing: border-box;
+}
+
+.user-edit-page .rm-hero {
+  align-items: center;
+  gap: 14px;
+  margin-bottom: 20px;
+}
+
+.user-edit-page .rm-hero-icon {
+  width: 48px;
+  height: 48px;
+  flex: 0 0 48px;
+  border-radius: 8px;
+  background: var(--color-primary-light, #e8f5e9) !important;
+  color: var(--color-primary, #24a148);
+  box-shadow: none;
+}
+
+.user-edit-page .rm-hero h1 {
+  margin: 0;
+  font-size: 24px;
+  letter-spacing: normal;
+}
+
+.user-edit-page .rm-create-card,
+.user-edit-page .agent-master-form-card {
+  border-radius: 12px;
+  box-shadow: none;
+}
+
+.user-edit-page .rm-section,
+.user-edit-page .agent-form-section {
+  padding: 22px 24px;
+}
+
+.user-edit-page .rm-section-heading {
+  align-items: center;
+  gap: 10px;
+  margin-bottom: 16px;
+}
+
+.user-edit-page .rm-section-heading p,
+.user-edit-page .agent-section-sub {
+  margin: 0;
+}
+
+.user-edit-page .rm-form-grid,
+.user-edit-page .agent-form-grid {
+  gap: 16px 18px;
+}
+
+.user-edit-page .rm-create-card .form-group,
+.user-edit-page .agent-field-group {
+  gap: 6px;
+}
+
+.user-edit-page .rm-create-card .form-label,
+.user-edit-page .agent-field-label {
+  font-size: 12px;
+  line-height: 1.25;
+}
+
+.user-edit-page .rm-create-card .form-input,
+.user-edit-page .agent-input,
+.user-edit-page select.form-input {
+  min-height: 42px;
+  box-sizing: border-box;
+  border-radius: 8px;
+  padding: 0 12px;
+}
+
+.user-edit-page .rm-create-card .form-input:focus,
+.user-edit-page .agent-input:focus {
+  border-color: var(--color-primary, #24a148);
+}
+
+.user-edit-page .form-actions,
+.user-edit-page .agent-form-footer {
+  align-items: center;
+  gap: 10px;
+}
+
+.user-edit-page .form-actions button,
+.user-edit-page .agent-form-footer button {
+  min-height: 40px;
+  box-sizing: border-box;
+}
+
+@media (max-width: 768px) {
+  .user-edit-page {
+    margin: 48px 16px 32px;
+    padding: 16px;
+  }
+}
+
+@media (max-width: 560px) {
+  .user-edit-page .rm-section,
+  .user-edit-page .agent-form-section {
+    padding: 18px 16px;
+  }
+
+  .user-edit-page .form-actions,
+  .user-edit-page .agent-form-footer {
+    flex-direction: column-reverse;
+    padding: 20px 16px 22px;
+  }
+
+  .user-edit-page .form-actions button,
+  .user-edit-page .agent-form-footer button {
+    width: 100%;
+    justify-content: center;
+  }
+}

@@ -27,7 +27,7 @@ describe('Navbar', () => {
     expect(screen.queryByText('Roles')).toBeNull();
     expect(screen.queryByText('Staff Roles')).toBeNull();
     expect(screen.queryByText('Masters')).toBeNull();
-    expect(screen.getByText('Application 360')).toBeTruthy();
+    expect(screen.queryByText('Application 360')).toBeNull();
   });
 
   it('lists Company Configuration under Masters for roles with MASTERS.VIEW', () => {

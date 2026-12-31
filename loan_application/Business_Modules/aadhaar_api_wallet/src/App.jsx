@@ -32,6 +32,7 @@ const LockIcon = (p) => <Icon {...p}><rect x="3" y="11" width="18" height="11" r
 const CloseIcon = (p) => <Icon {...p}><path d="M18 6 6 18" /><path d="m6 6 12 12" /></Icon>;
 const ShieldIcon = (p) => <Icon {...p}><path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z" /><path d="m9 12 2 2 4-4" /></Icon>;
 const ArrowLeftIcon = (p) => <Icon {...p}><path d="m12 19-7-7 7-7" /><path d="M19 12H5" /></Icon>;
+const WalletIcon = (p) => <Icon {...p}><path d="M3 7.5A2.5 2.5 0 0 1 5.5 5h13A2.5 2.5 0 0 1 21 7.5v9A2.5 2.5 0 0 1 18.5 19h-13A2.5 2.5 0 0 1 3 16.5z" /><path d="M3 8h15.5A2.5 2.5 0 0 1 21 10.5v3H17a2 2 0 0 1 0-4h4" /><path d="M17 11.5h.01" /></Icon>;
 
 function BalanceAmount({ value }) {
   const parts = money.formatToParts(Number(value) || 0);
@@ -138,22 +139,28 @@ function App() {
       )}
 
       <header className="wl-header">
-        <div className="wl-header-text">
-          <button
-            type="button"
-            className="wl-btn wl-btn-outline wl-back-btn"
-            onClick={handleBackToDashboard}
-            aria-label="Back to Dashboard"
-          >
-            <ArrowLeftIcon size={16} />
-            <span>Back to Dashboard</span>
-          </button>
-          <nav className="wl-breadcrumb" aria-label="Breadcrumb">
-            <span>IDSPay</span><span className="wl-breadcrumb-sep">/</span><span>Verification Services</span>
-          </nav>
-          <h1>Aadhaar API Wallet</h1>
-        </div>
-        <div className="wl-header-actions">
+        <div className="wl-header-main">
+          <div className="wl-header-leading">
+            <button
+              type="button"
+              className="wl-btn wl-btn-outline wl-back-btn"
+              onClick={handleBackToDashboard}
+              aria-label="Back to Dashboard"
+            >
+              <ArrowLeftIcon size={16} />
+              <span>Back</span>
+            </button>
+            <div className="wl-title-row">
+              <span className="wl-title-icon"><WalletIcon size={21} /></span>
+              <h1>Aadhaar API Wallet</h1>
+            </div>
+          </div>
+          <div className="wl-header-actions">
+            <button type="button" className="wl-btn wl-btn-primary" onClick={openSync} disabled={saving}>
+              <SyncIcon size={16} />
+              {needsBaseline ? 'Enter starting balance' : 'Sync balance'}
+            </button>
+          </div>
         </div>
       </header>
 
@@ -177,12 +184,6 @@ function App() {
           {needsBaseline
             ? <div className="wl-balance-empty">Enter the starting balance to begin</div>
             : <div className="wl-balance-value"><BalanceAmount value={balance} /></div>}
-          <div className="wl-balance-actions">
-            <button type="button" className="wl-btn wl-btn-light" onClick={openSync}>
-              <SyncIcon size={16} />
-              {needsBaseline ? 'Enter starting balance' : 'Sync with portal balance'}
-            </button>
-          </div>
         </div>
 
         <aside className="wl-health-card">
