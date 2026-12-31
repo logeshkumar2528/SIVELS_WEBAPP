@@ -100,6 +100,8 @@ export default function InvestorCreate({ investorId = null, onSuccessRedirect = 
           stateId: r.stateId ?? r.StateId ?? '',
           districtId: r.districtId ?? r.DistrictId ?? '',
           cityId: r.cityId ?? r.CityId ?? '',
+          accountNumber: r.accountNumber || r.AccountNumber || '',
+          ifscCode: r.ifscCode || r.IfscCode || r.IFSCCode || '',
         }));
       })
       .catch(() => {
@@ -183,7 +185,7 @@ export default function InvestorCreate({ investorId = null, onSuccessRedirect = 
     if (required.some(k => !String(form[k] || '').trim())) return toast.error('Please complete all required investor fields.');
     setSaving(true);
     try {
-      const payload = { ...form, genderId: Number(form.genderId || 0), countryId: Number(form.countryId), stateId: Number(form.stateId), districtId: Number(form.districtId), cityId: Number(form.cityId), isActive };
+      const payload = { ...form, genderId: Number(form.genderId || 0), countryId: Number(form.countryId), stateId: Number(form.stateId), districtId: Number(form.districtId), cityId: Number(form.cityId), isActive, accountNumber: String(form.accountNumber || '').trim() || null, ifscCode: String(form.ifscCode || '').trim().toUpperCase() || null };
       const saved = investorId ? await updateInvestor(investorId, payload) : await createInvestor(payload);
       const id = investorId || saved?.investorId || saved?.InvestorId || saved?.data?.investorId || saved?.id;
       if (!id) throw new Error('Investor was created but no investorId was returned.');
@@ -209,8 +211,8 @@ export default function InvestorCreate({ investorId = null, onSuccessRedirect = 
         <label className="form-group"><span className="form-label">Address</span><input className="form-input" value={form.address} onChange={e => change('address', e.target.value)} disabled={saving} /></label>{select('countryId', 'Country', master.countries, 'countryId', 'countryName')}{select('stateId', 'State', states, 'stateId', 'stateName', !form.countryId)}{select('districtId', 'District', districts, 'districtId', 'districtName', !form.stateId)}{select('cityId', 'City', cities, 'cityId', 'cityName', !form.districtId)}
         <label className="form-group"><span className="form-label">Pincode <b className="text-danger">*</b></span><input className="form-input" value={form.pincode} onChange={e => change('pincode', e.target.value)} required disabled={saving} /></label><label className="form-group"><span className="form-label">Mobile Number <b className="text-danger">*</b></span><input className="form-input" value={form.mobileNumber} onChange={e => change('mobileNumber', e.target.value)} required disabled={saving} /></label><label className="form-group"><span className="form-label">Email Address <b className="text-danger">*</b></span><input className="form-input" type="email" value={form.emailAddress} onChange={e => change('emailAddress', e.target.value)} required disabled={saving} /></label>
       </div></section>
-      <section className="rm-section"><div className="rm-section-heading"><Landmark size={19} /><div><h2>Banking & work details</h2><p>Branch and payment details for the investor.</p></div></div><div className="rm-form-grid">
-        <label className="form-group"><span className="form-label">Branch <b className="text-danger">*</b></span><select className="form-input" value={form.branch} disabled={saving} onChange={e => change('branch', e.target.value)}><option value="">Select branch</option>{master.branches.map(x => <option key={idOf(x, 'branchId')} value={nameOf(x, 'branchName')}>{nameOf(x, 'branchName')}</option>)}</select></label><label className="form-group"><span className="form-label">Account Number</span><input className="form-input" value={form.accountNumber} onChange={e => change('accountNumber', e.target.value)} disabled={saving} /></label><label className="form-group"><span className="form-label">IFSC Code</span><input className="form-input" value={form.ifscCode} onChange={e => change('ifscCode', e.target.value)} disabled={saving} /></label><label className="form-group"><span className="form-label">Date Joined</span><input className="form-input" type="date" value={form.dateJoined} onChange={e => change('dateJoined', e.target.value)} disabled={saving} /></label>
+      <section className="rm-section"><div className="rm-section-heading"><Landmark size={19} /><div><h2>Work details</h2><p>Branch and joining details for the investor.</p></div></div><div className="rm-form-grid">
+        <label className="form-group"><span className="form-label">Branch <b className="text-danger">*</b></span><select className="form-input" value={form.branch} disabled={saving} onChange={e => change('branch', e.target.value)}><option value="">Select branch</option>{master.branches.map(x => <option key={idOf(x, 'branchId')} value={nameOf(x, 'branchName')}>{nameOf(x, 'branchName')}</option>)}</select></label><label className="form-group"><span className="form-label">Date Joined</span><input className="form-input" type="date" value={form.dateJoined} onChange={e => change('dateJoined', e.target.value)} disabled={saving} /></label>
       </div></section>
       <section className="rm-section">
         <div className="rm-section-heading">
