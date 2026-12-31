@@ -1282,7 +1282,6 @@ const ROLE_META = {
   agent: {
     key: 'agent',
     title: 'Agents',
-    subtitle: 'Field agents sourcing applications and managing client relationships.',
     icon: BriefcaseBusiness,
     color: 'blue',
     searchPlaceholder: 'Search agents by name, contact, RM, branch...',
@@ -1293,7 +1292,6 @@ const ROLE_META = {
   rm: {
     key: 'rm',
     title: 'Relationship Managers',
-    subtitle: 'Own agent coverage, regional operations, and team performance.',
     icon: Users,
     color: 'green',
     searchPlaceholder: 'Search relationship managers by name, phone, branch...',
@@ -1304,7 +1302,6 @@ const ROLE_META = {
   backOffice: {
     key: 'backOffice',
     title: 'Back Office',
-    subtitle: 'Support verification, branch processing, and operations.',
     icon: Building2,
     color: 'teal',
     searchPlaceholder: 'Search back office by name, code, contact, branch...',
@@ -1315,7 +1312,6 @@ const ROLE_META = {
   ams: {
     key: 'ams',
     title: 'Area Specialists (ASM)',
-    subtitle: 'Cover designated districts, local channels, and regional operations.',
     icon: ShieldCheck,
     color: 'purple',
     searchPlaceholder: 'Search ASM by name, code, contact, branch, city...',
@@ -1326,7 +1322,6 @@ const ROLE_META = {
   creditManager: {
     key: 'creditManager',
     title: 'Credit Managers',
-    subtitle: 'Review, evaluate, and sanction loan applications across branches.',
     icon: Landmark,
     color: 'indigo',
     searchPlaceholder: 'Search credit managers by name, code, contact, branch...',
@@ -1337,7 +1332,6 @@ const ROLE_META = {
   creditHead: {
     key: 'creditHead',
     title: 'Credit Heads',
-    subtitle: 'Review, sanction, and oversee senior credit approvals and portfolio health.',
     icon: Landmark,
     color: 'indigo',
     searchPlaceholder: 'Search credit heads by name, code, contact, branch...',
@@ -1348,7 +1342,6 @@ const ROLE_META = {
   customer: {
     key: 'customer',
     title: 'Customers',
-    subtitle: 'Network customer and application records.',
     icon: FileText,
     color: 'orange',
     searchPlaceholder: 'Search customers by name, mobile, loan product, status...',

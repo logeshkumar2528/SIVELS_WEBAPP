@@ -155,8 +155,10 @@ export function DeviationMaster({ type = 'general' }) {
 
       <div className="masters-page-content">
         <div className="masters-page-toolbar">
-          <MasterSearch value={searchTerm} onChange={setSearchTerm} placeholder="Search deviation master data..." />
-          <div className="masters-page-toolbar-actions">
+          <div className="masters-page-search-area">
+            <MasterSearch value={searchTerm} onChange={setSearchTerm} placeholder="Search deviation master data..." />
+          </div>
+          <div className="masters-page-actions-area">
             <MasterFilter value={filterStatus} onChange={setFilterStatus} />
             <button type="button" className="masters-btn-secondary" onClick={fetchRecords} disabled={isLoading} title="Refresh records">
               <RefreshCw size={18} className={isLoading ? 'master-spin' : ''} />

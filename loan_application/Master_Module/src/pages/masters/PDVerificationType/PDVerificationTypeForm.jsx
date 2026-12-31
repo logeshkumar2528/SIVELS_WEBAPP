@@ -129,7 +129,6 @@ export function PDVerificationTypeForm({ isOpen, onClose, onSuccess, initialData
       isOpen={isOpen} 
       onClose={onClose} 
       title={isEdit ? 'Edit PD Verification Type' : 'Add PD Verification Type'}
-      subtitle="Enter the PD verification type details below."
       icon={<UserCheck size={24} />}
     >
       <form onSubmit={handleSubmit} className="pd-verification-type-form">

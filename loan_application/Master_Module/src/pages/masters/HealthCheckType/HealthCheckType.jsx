@@ -146,12 +146,14 @@ export function HealthCheckType() {
 
       <div className="masters-page-content">
         <div className="masters-page-toolbar">
-          <MasterSearch
-            value={searchTerm}
-            onChange={setSearchTerm}
-            placeholder="Search health check types..."
-          />
-          <div className="masters-page-toolbar-actions">
+          <div className="masters-page-search-area">
+            <MasterSearch
+              value={searchTerm}
+              onChange={setSearchTerm}
+              placeholder="Search health check types..."
+            />
+          </div>
+          <div className="masters-page-actions-area">
             <MasterFilter value={filterStatus} onChange={setFilterStatus} />
             <button
               type="button"

@@ -1,5 +1,6 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { useNavigate, useParams } from 'react-router-dom';
+import { ShieldCheck } from 'lucide-react';
 import toast from 'react-hot-toast';
 import { usePermissions } from '../../../../Core/src/auth/permissions';
 import {
@@ -254,18 +255,14 @@ export function RoleEditorPage() {
   }
 
   return (
-    <div className="masters-page">
-      <header className="masters-page-header">
-        <h1 className="masters-page-title">
+    <div className="masters-page role-editor-page">
+      <header className="masters-page-header role-editor-header">
+        <div className="role-editor-header-icon"><ShieldCheck size={24} /></div>
+        <h1 className="masters-page-title role-editor-title">
           {isNew ? 'New role' : role?.roleName}
           {isSystem && <span className="access-badge">System</span>}
           {isLocked && <span className="access-badge access-badge--locked">Locked</span>}
         </h1>
-        <p className="masters-page-description">
-          {isLocked
-            ? 'The Master Admin role always has every permission.'
-            : 'Ticked boxes are what this role can do. Greyed boxes are outside its base role and cannot be given. Viewing the dashboard and master data is always on, because every screen needs it.'}
-        </p>
       </header>
 
       <div className="access-editor">
@@ -359,9 +356,6 @@ export function RoleEditorPage() {
         {showLimits && (
           <section className="access-card" aria-labelledby="approvalLimitsTitle">
             <h2 id="approvalLimitsTitle">Approval limits</h2>
-            <p className="access-muted access-limits-intro">
-              The loan amounts this role can approve. Approvals above the maximum go to the escalation role.
-            </p>
             <div className="access-fields">
               <div className="form-group">
                 <label htmlFor="minimumApprovalAmount" className="form-label">
@@ -457,7 +451,7 @@ export function RoleEditorPage() {
                     <tr key={row.code}>
                       <td>
                         <div className="access-grid-module-name">{row.name}</div>
-                        <div className="access-muted">{row.description}</div>
+                        <div className="access-grid-module-description">{row.description}</div>
                       </td>
                       {row.cells.map((cell) => (
                         <td key={cell.level} className="access-grid-level">

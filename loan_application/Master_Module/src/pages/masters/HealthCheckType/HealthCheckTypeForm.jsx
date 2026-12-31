@@ -149,11 +149,6 @@ export function HealthCheckTypeForm({
       onClose={onClose}
       title={isEdit ? 'Edit Health Check Type' : 'Add Health Check Type'}
       icon={<Activity size={24} />}
-      subtitle={
-        isEdit
-          ? 'Update health check type details'
-          : 'Configure a new health check type'
-      }
     >
       <form onSubmit={handleSubmit} className="health-check-type-form" noValidate>
         {error && <div className="form-error-msg" style={{ fontSize: '0.875rem' }}>{error}</div>}

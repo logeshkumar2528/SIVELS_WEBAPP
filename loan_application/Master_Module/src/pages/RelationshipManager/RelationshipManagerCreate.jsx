@@ -24,6 +24,7 @@ import { getStates } from '../../api/masters/stateApi';
 import { getDistricts } from '../../api/masters/districtApi';
 import { getCities } from '../../api/masters/cityApi';
 import './RelationshipManagerCreate.css';
+import '../UserEdit/user-edit.css';
 
 const fields = [
   ['rmCode', 'RM Code', 'text'], ['fullName', 'Full Name', 'text'], ['dateOfBirth', 'Date of Birth', 'date'],
@@ -502,7 +503,7 @@ export default function RelationshipManagerCreate() {
           required={key !== 'rmCode'}
         />
       )}
-      {key === 'rmCode' && <small className="rm-field-hint">{isEditMode ? 'System code' : 'Auto-generated on creation'}</small>}
+      {key === 'rmCode' && !isEditMode && <small className="rm-field-hint">Auto-generated on creation</small>}
       {key === 'dateJoined' && !isEditMode && <small className="rm-field-hint">Set automatically on creation</small>}
       {fieldErrors[key] && <small className="rm-validation-error">{fieldErrors[key]}</small>}
     </label>
@@ -523,17 +524,11 @@ export default function RelationshipManagerCreate() {
   };
 
   return (
-    <div className="masters-page rm-create-page">
+    <div className={`masters-page rm-create-page ${isEditMode ? 'user-edit-page' : ''}`}>
       <header className="rm-hero">
         <div className="rm-hero-icon"><UserRound size={26} /></div>
         <div>
-          <span className="rm-eyebrow">TEAM MANAGEMENT</span>
           <h1>{isEditMode ? 'Edit relationship manager' : 'Create relationship manager'}</h1>
-          <p>
-            {isEditMode
-              ? 'Update personal, location, and banking details for this relationship manager.'
-              : 'Set up a new member of your lending network with their personal and banking details.'}
-          </p>
         </div>
       </header>
       <form className="rm-create-card" onSubmit={submit}>
@@ -542,7 +537,6 @@ export default function RelationshipManagerCreate() {
             <UserRound size={19} />
             <div>
               <h2>Personal details</h2>
-              <p>Basic information used to identify the relationship manager.</p>
             </div>
           </div>
           <div className="rm-form-grid">
@@ -569,7 +563,6 @@ export default function RelationshipManagerCreate() {
             <MapPin size={19} />
             <div>
               <h2>Location & contact</h2>
-              <p>Where the manager works and how they can be reached.</p>
             </div>
           </div>
           <div className="rm-form-grid">{fields.slice(3, 10).map(renderField)}</div>
@@ -579,7 +572,6 @@ export default function RelationshipManagerCreate() {
             <Landmark size={19} />
             <div>
               <h2>Work details</h2>
-              <p>Branch and contact details for the relationship manager.</p>
             </div>
           </div>
           <div className="rm-form-grid">{fields.slice(10).map(renderField)}</div>
@@ -589,14 +581,12 @@ export default function RelationshipManagerCreate() {
             <Building2 size={19} />
             <div>
               <h2>Required Documents</h2>
-              <p>Upload identification documents and photographs for this relationship manager.</p>
             </div>
           </div>
           <div className="doc-upload-grid">
             <DocumentUploadCard
               title="Aadhaar Card"
               required={!isEditMode && !existingAadhaarUrl}
-              subtitle="Upload clear image of Aadhaar Card"
               note="JPG, PNG or PDF (Max. 10MB)"
               accept=".pdf,.jpg,.jpeg,.png"
               icon="document"
@@ -620,7 +610,6 @@ export default function RelationshipManagerCreate() {
             <DocumentUploadCard
               title="PAN Card"
               required={!isEditMode && !existingPanUrl}
-              subtitle="Upload clear image of PAN Card"
               note="JPG, PNG or PDF (Max. 10MB)"
               accept=".pdf,.jpg,.jpeg,.png"
               icon="document"
@@ -644,7 +633,6 @@ export default function RelationshipManagerCreate() {
             <DocumentUploadCard
               title="Profile Image"
               required={!isEditMode && !existingProfileUrl}
-              subtitle="Upload clear image of Profile Image"
               note="JPG, PNG (Max. 5MB)"
               accept=".jpg,.jpeg,.png"
               icon="camera"
@@ -689,7 +677,7 @@ export default function RelationshipManagerCreate() {
           <button type="submit" className="masters-btn-primary" disabled={saving || loadingGenders || loadingRecord}>
             {saving || loadingRecord
               ? <><LoaderCircle className="rm-spinner" size={17} /> {loadingRecord ? 'Loading...' : 'Saving...'}</>
-              : <><Save size={17} /> {isEditMode ? 'Update manager' : 'Create manager'}</>}
+              : <><Save size={17} /> {isEditMode ? 'Update manager' : 'Create Relationship Manager'}</>}
           </button>
         </div>
       </form>

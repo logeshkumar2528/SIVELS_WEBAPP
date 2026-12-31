@@ -21,6 +21,7 @@ import { agentCustomerService } from '../../../../Core/src/services/agentCustome
 import { getCurrentUserId } from '../../utils/authHelper';
 import { formatDateTime, formatDateTimeFriendly } from '../../utils/dateHelper';
 import '../RelationshipManager/RelationshipManagerCreate.css';
+import '../UserEdit/user-edit.css';
 
 const resolveAdminUserId = () => {
   try {
@@ -300,19 +301,17 @@ export default function CustomerEdit({ onSuccessRedirect = '/customers' } = {}) 
   }
 
   return (
-    <main className="rm-create-page">
+    <main className="masters-page rm-create-page user-edit-page">
       <button type="button" className="people-dir-back-btn" onClick={() => navigate(onSuccessRedirect)}>
         <ArrowLeft size={16} /> Back to customers
       </button>
 
       <header className="rm-hero" style={{ marginTop: '16px' }}>
-        <div className="rm-hero-icon" style={{ background: 'linear-gradient(145deg, #0f62fe, #0043ce)' }}>
+        <div className="rm-hero-icon">
           <User size={26} />
         </div>
         <div>
-          <span className="rm-eyebrow">CUSTOMER MANAGEMENT</span>
           <h1>Edit customer #{contextData?.id || numericCustomerId}</h1>
-          <p>Update customer details for initial application evaluation.</p>
         </div>
       </header>
 

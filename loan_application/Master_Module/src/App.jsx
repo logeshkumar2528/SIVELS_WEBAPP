@@ -82,7 +82,6 @@ const CustomerEdit = lazy(() => import('./pages/Customer/CustomerEdit'));
 const CreateUser = lazy(() => import('./pages/CreateUser/CreateUser'));
 const InvestorDirectory = lazy(() => import('./pages/Investor/InvestorDirectory'));
 const AMSDashboard = lazy(() => import('./pages/AMSDashboard/AMSDashboard'));
-const Application360 = lazyNamed(() => import('./pages/Application360/Application360'), 'Application360');
 const PeopleDirectoryPage = lazyNamed(() => import('./pages/PeopleDirectory/PeopleDirectoryPage'), 'PeopleDirectoryPage');
 const OperationsUserCreate = lazy(() => import('./pages/Operations/OperationsUserCreate'));
 const OperationsUsersPage = lazy(() => import('./pages/Operations/OperationsUsersPage'));
@@ -146,7 +145,7 @@ function App() {
               <Route path="customers" element={<PeopleDirectoryPage roleKey="customer" />} />
               <Route path="operations-users" element={<OperationsUsersPage />} />
               <Route path="investors" element={<InvestorDirectory />} />
-              <Route path="application-360" element={<Application360 />} />
+              <Route path="application-360" element={<Navigate to="dashboard" replace />} />
               <Route path="ams-dashboard" element={<AMSDashboard />} />
               <Route path="create-user" element={<CreateUser />} />
               <Route path="create-operations-user" element={<OperationsUserCreate />} />

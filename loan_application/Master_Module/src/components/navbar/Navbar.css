@@ -25,10 +25,13 @@
   gap: var(--spacing-md);
 }
 
-.navbar-brand {
-  font-size: 1.25rem;
-  font-weight: var(--font-weight-bold);
-  color: var(--color-primary);
+.navbar-brand-logo {
+  display: block;
+  width: 132px;
+  height: auto;
+  max-height: 42px;
+  object-fit: contain;
+  flex: 0 0 auto;
 }
 
 .navbar-navigation {
