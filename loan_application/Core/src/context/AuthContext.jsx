@@ -1,6 +1,6 @@
 import React, { createContext, useContext, useEffect, useState } from "react";
 import { clearSession } from "../auth/tokenStore";
-import { getStoredUser } from "../auth/session";
+import { compactSessionIdentity, getStoredUser } from "../auth/session";
 import { PERMISSIONS_CHANGED_EVENT } from "../auth/permissions";
 
 const AuthContext = createContext(null);
@@ -18,6 +18,19 @@ function sameStoredUser(previous, next) {
   try {
     return JSON.stringify(previous || null) === JSON.stringify(next || null);
   } catch {
+    return false;
+  }
+}
+
+function persistLocalValue(key, value, { required = false } = {}) {
+  try {
+    localStorage.setItem(key, JSON.stringify(value));
+    return true;
+  } catch (error) {
+    if (required) {
+      throw new Error('Unable to establish the authenticated session. Please try again.');
+    }
+    console.warn(`Unable to persist optional authentication value: ${key}`, error);
     return false;
   }
 }
@@ -78,16 +91,8 @@ export const AuthProvider = ({ children }) => {
   }, []);
 
   const login = (userData, backendResponse) => {
-    setCurrentUser(userData);
-    localStorage.setItem('sivels_currentUser', JSON.stringify(userData));
-    try {
-      if (typeof sessionStorage !== 'undefined') {
-        sessionStorage.setItem('sivels_tabUser', JSON.stringify(userData));
-        if (userData?.roleCode) {
-          sessionStorage.setItem('sivels_tabRole', userData.roleCode);
-        }
-      }
-    } catch {}
+    const compactUser = compactSessionIdentity(userData);
+    setCurrentUser(compactUser);
 
     let generatedPermissions = [];
     let userRoles = [];
@@ -113,8 +118,8 @@ export const AuthProvider = ({ children }) => {
 
     setPermissions(generatedPermissions);
     setRoles(userRoles);
-    localStorage.setItem('sivels_permissions', JSON.stringify(generatedPermissions));
-    localStorage.setItem('sivels_roles', JSON.stringify(userRoles));
+    persistLocalValue('sivels_permissions', generatedPermissions);
+    persistLocalValue('sivels_roles', userRoles);
     if (typeof window !== 'undefined') {
       window.dispatchEvent(new CustomEvent(PERMISSIONS_CHANGED_EVENT));
     }

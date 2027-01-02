@@ -94,6 +94,19 @@ const RELATIONSHIP_MAP = {
 };
 
 function resolveRelationshipId(value, isPrimary = false, options = []) {
+  if (isPrimary) {
+    const selfOpt = (options || []).find(
+      (opt) => typeof opt.label === 'string' && opt.label.trim().toLowerCase() === 'self'
+    );
+    const selfId = Number(selfOpt?.value);
+    if (!selfOpt || !Number.isFinite(selfId) || selfId <= 0) return null;
+
+    const persistedId = Number(value);
+    return Number.isFinite(persistedId) && persistedId > 0 && persistedId === selfId
+      ? persistedId
+      : selfId;
+  }
+
   if (value !== undefined && value !== null && value !== '') {
     const num = Number(value);
     if (!isNaN(num) && num > 0) {
@@ -115,18 +128,6 @@ function resolveRelationshipId(value, isPrimary = false, options = []) {
         return RELATIONSHIP_MAP[clean];
       }
     }
-  }
-
-  if (isPrimary) {
-    if (options && options.length > 0) {
-      const selfOpt = options.find(
-        (opt) => typeof opt.label === 'string' && opt.label.trim().toLowerCase() === 'self'
-      );
-      if (selfOpt && !isNaN(Number(selfOpt.value)) && Number(selfOpt.value) > 0) {
-        return Number(selfOpt.value);
-      }
-    }
-    return 1;
   }
 
   return 15;
@@ -379,7 +380,7 @@ function PersonCard({
               ) : (
                 <div className="cr-input-readonly">
                   <User size={14} className="cr-input-icon" />
-                  <span>{person.relationshipWithApplicant}</span>
+                  <span>{isCoApplicant ? person.relationshipWithApplicant : 'Self'}</span>
                 </div>
               )}
             </div>
@@ -942,6 +943,9 @@ export default function CustomerRegistration() {
   const validateForm = () => {
     const nextErrors = {};
     const applicantErrors = validatePerson(form.applicant, { isCoApplicant: false });
+    if (!resolveRelationshipId(form.applicant.relationshipWithApplicant, true, relationshipOptions)) {
+      applicantErrors.relationshipWithApplicant = 'Self relationship could not be resolved from Relationship Master';
+    }
     for (const [field, message] of Object.entries(applicantErrors)) {
       nextErrors[`applicant.${field}`] = message;
     }
@@ -1297,7 +1301,7 @@ export default function CustomerRegistration() {
                 .filter(([key]) => key.startsWith('applicant.'))
                 .map(([key, value]) => [key.split('.').slice(1).join('.'), value]),
             )}
-            relationshipMode="select"
+            relationshipMode="readOnly"
             titleOptions={titleOptions}
             categoryOptions={categoryOptions}
             genderOptions={genderOptions}

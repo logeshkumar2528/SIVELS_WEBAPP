@@ -14,12 +14,12 @@
  */
 
 import React, { lazy, Suspense } from 'react';
-import { Routes, Route, Navigate, Outlet, useNavigate } from 'react-router-dom';
+import { Routes, Route, Navigate, Outlet, useNavigate, useLocation, useParams, useSearchParams } from 'react-router-dom';
 import ErrorBoundary from '../components/ErrorBoundary/ErrorBoundary';
 import MainLayout, { MainLayoutMetadataContext } from '../layouts/MainLayout/MainLayout';
 import ProtectedRoute from '../auth/ProtectedRoute';
 import { logout } from '../../../../../Core/src/auth/session';
-import { ROUTES } from '../config/routeConfig';
+import { ROUTES, buildRoute } from '../config/routeConfig';
 
 // Global Monitoring Pages
 import Dashboard from '../pages/Dashboard/Dashboard';
@@ -31,6 +31,7 @@ const AgentMonitoring = lazy(() => import('../pages/AgentMonitoring/AgentMonitor
 const CustomerMonitoring = lazy(() => import('../pages/CustomerMonitoring/CustomerMonitoring'));
 const CustomerVerification = lazy(() => import('../pages/CustomerVerification/CustomerVerification'));
 const GuarantorDetailsPage = lazy(() => import('../pages/GuarantorDetails/GuarantorDetailsPage'));
+const GuarantorWizard = lazy(() => import('../pages/Guarantor/GuarantorWizard'));
 const SubmitToCredit = lazy(() => import('../pages/SubmitToCredit/SubmitToCredit'));
 const SubmitToCreditDetail = lazy(() => import('../pages/SubmitToCredit/SubmitToCreditDetail'));
 const ReturnedByCredit = lazy(() => import('../pages/ReturnedByCredit/ReturnedByCredit'));
@@ -41,6 +42,33 @@ const DistrictDetail = lazy(() => import('../pages/DistrictDetail/DistrictDetail
 const RMDetail = lazy(() => import('../pages/RMDetail/RMDetail'));
 const AgentDetail = lazy(() => import('../pages/AgentDetail/AgentDetail'));
 const PageLoading = () => <div role="status" aria-live="polite">Loading…</div>;
+
+function GuarantorWizardRoute() {
+  const navigate = useNavigate();
+  const location = useLocation();
+  const { customerId } = useParams();
+  const [searchParams] = useSearchParams();
+  const productId = searchParams.get('applicationProductDetailsId');
+  const readOnly = searchParams.get('mode') === 'view';
+  const returnTo = location.state?.returnTo;
+  const hasUntrustedGuarantorId = searchParams.has('guarantorId');
+  React.useEffect(() => {
+    if (hasUntrustedGuarantorId) {
+      const wizardRoute = buildRoute.guarantorWizard(customerId, productId);
+      const safeRoute = readOnly ? `${wizardRoute}${wizardRoute.includes('?') ? '&' : '?'}mode=view` : wizardRoute;
+      navigate(safeRoute, { replace: true, state: { returnTo } });
+    }
+  }, [customerId, hasUntrustedGuarantorId, navigate, productId, readOnly, returnTo]);
+  if (hasUntrustedGuarantorId) return <PageLoading />;
+  return (
+    <GuarantorWizard
+      agentCustomerId={customerId}
+      applicationProductDetailsId={productId}
+      readOnly={readOnly}
+      onBack={() => navigate(returnTo || buildRoute.customerVerification(customerId, productId), { replace: true, state: { guarantorVerificationChanged: true } })}
+    />
+  );
+}
 
 /**
  * LayoutWrapper
@@ -243,6 +271,17 @@ export default function AppRoutes() {
             <ProtectedRoute>
               <Suspense fallback={<PageLoading />}>
                 <GuarantorDetailsPage viewerRole="BackOffice" />
+              </Suspense>
+            </ProtectedRoute>
+          }
+        />
+
+        <Route
+          path={ROUTES.GUARANTOR_WIZARD}
+          element={
+            <ProtectedRoute>
+              <Suspense fallback={<PageLoading />}>
+                <GuarantorWizardRoute />
               </Suspense>
             </ProtectedRoute>
           }

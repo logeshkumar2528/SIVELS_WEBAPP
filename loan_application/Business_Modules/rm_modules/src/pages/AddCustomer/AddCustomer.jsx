@@ -37,6 +37,7 @@ import { submitCustomerToRm } from '../../../../../Core/src/utils/rmSubmission';
 import { clearWorkflowRecord } from '../../utils/rmWorkflowEligibility';
 import { getCurrentRMContext } from '../../utils/rmContext';
 import { ROUTES } from '../../config/routeConfig';
+import CustomerSubmitted from '../../../../agent_module/src/agent/pages/CustomerSubmitted/CustomerSubmitted';
 import './AddCustomer.css';
 
 export default function AddCustomer() {
@@ -77,6 +78,9 @@ export default function AddCustomer() {
   const [createdRmCustomerId, setCreatedRmCustomerId] = useState(null);
   const [uploadedDocTypeIds, setUploadedDocTypeIds] = useState(new Set());
   const [documentsReadyForSubmission, setDocumentsReadyForSubmission] = useState(false);
+  const [submittedData, setSubmittedData] = useState(null);
+  const [workflowStatus, setWorkflowStatus] = useState(null);
+  const [submissionConfirmed, setSubmissionConfirmed] = useState(false);
 
   // Form State
   const [formData, setFormData] = useState({
@@ -806,6 +810,20 @@ export default function AddCustomer() {
         navigate(ROUTES.CUSTOMER_SUBMISSION_HISTORY);
       } else {
         setDocumentsReadyForSubmission(true);
+        const savedDate = new Date();
+        setSubmittedData({
+          customerName: formData.fullName,
+          mobileNumber: formData.mobileNumber,
+          submissionDate: savedDate.toLocaleString('en-IN', {
+            day: '2-digit',
+            month: 'short',
+            year: 'numeric',
+            hour: 'numeric',
+            minute: '2-digit',
+            hour12: true,
+          }),
+        });
+        setSubmissionConfirmed(false);
         setGlobalBanner({
           type: 'success',
           message: `Customer application saved (ID: ${targetCustomerId}). Required documents are complete. Confirm submission to RM verification when ready.`,
@@ -836,10 +854,12 @@ export default function AddCustomer() {
     setGlobalBanner(null);
 
     try {
-      await submitCustomerToRm({
+      const confirmedStatus = await submitCustomerToRm({
         customerService: rmCustomerService,
         customerId: createdRmCustomerId,
       });
+      setWorkflowStatus(confirmedStatus);
+      setSubmissionConfirmed(true);
       clearWorkflowRecord(createdRmCustomerId);
 
       setGlobalBanner({
@@ -860,6 +880,28 @@ export default function AddCustomer() {
 
   const handleCancel = () => {
     navigate(ROUTES.CUSTOMER_SUBMISSION_HISTORY);
+  };
+
+  const handleAddAnother = () => {
+    setSubmittedData(null);
+    setSubmissionConfirmed(false);
+    setWorkflowStatus(null);
+    setCreatedRmCustomerId(null);
+    setUploadedDocTypeIds(new Set());
+    setDocumentsReadyForSubmission(false);
+    setSelectedFiles({});
+    setPreviews({});
+    setGlobalBanner(null);
+    setFormData({
+      fullName: '',
+      mobileNumber: '',
+      email: '',
+      employmentTypeId: '',
+      loanTypeId: '',
+      loanProductId: '',
+      expectedAmount: '',
+      remarks: '',
+    });
   };
 
   // Dropdown Options
@@ -908,6 +950,10 @@ export default function AddCustomer() {
     ? 'No loan products mapped to this loan type'
     : 'Select product';
 
+  const hasPendingUploads = Object.values(selectedFiles).some((files) => (
+    Array.isArray(files) ? files.length > 0 : Boolean(files)
+  ));
+
   if (loadingCustomer) {
     return (
       <div className="add-customer">
@@ -916,6 +962,25 @@ export default function AddCustomer() {
           <p>Loading customer details...</p>
         </div>
       </div>
+    );
+  }
+
+  if (submittedData && !isEditMode) {
+    return (
+      <CustomerSubmitted
+        customerName={submittedData.customerName}
+        mobileNumber={submittedData.mobileNumber}
+        submissionDate={submittedData.submissionDate}
+        workflowStatus={workflowStatus}
+        isSubmittedToRm={submissionConfirmed}
+        submitting={submitting}
+        submissionError={globalBanner?.type === 'error' ? globalBanner.message : null}
+        onSubmitToRm={handleSubmitToRm}
+        onAddAnother={handleAddAnother}
+        onGoToHistory={() => navigate(ROUTES.CUSTOMER_SUBMISSION_HISTORY)}
+        submissionHistoryPath={ROUTES.CUSTOMER_SUBMISSION_HISTORY}
+        autoCloseSeconds={5}
+      />
     );
   }
 
@@ -1365,14 +1430,12 @@ export default function AddCustomer() {
               <>
                 Update Customer <ArrowRight size={15} strokeWidth={2} />
               </>
-            ) : createdRmCustomerId ? (
+            ) : createdRmCustomerId && hasPendingUploads && !documentsReadyForSubmission ? (
               <>
                 Retry Document Uploads <ArrowRight size={15} strokeWidth={2} />
               </>
             ) : (
-              <>
-                Save & Continue to Documents <ArrowRight size={15} strokeWidth={2} />
-              </>
+              'Save'
             )}
           </button>
           {!isEditMode && createdRmCustomerId && documentsReadyForSubmission && (

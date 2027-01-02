@@ -49,7 +49,6 @@ import backOfficeService from '../../api/backOfficeService';
 import { getBackOfficeAuth } from '../../auth/authStorage';
 import AssetBase from '../../components/AssetBase/AssetBase';
 import RtrCommonSheet from '../../components/RtrCommonSheet/RtrCommonSheet';
-import GuarantorReadOnlyCard from '../../components/GuarantorReadOnlyCard/GuarantorReadOnlyCard';
 import DeviationAssessment from '../../components/DeviationAssessment/DeviationAssessment';
 import CamReport from '../../components/CamReport/CamReport';
 import RecommendationSheet from '../../components/RecommendationSheet/RecommendationSheet';
@@ -59,6 +58,7 @@ import CustomerProofVerificationSection from '../../components/CustomerDocuments
 import {
   getActiveApplicationGuarantor,
   getGuarantorDocuments,
+  removeGuarantor,
 } from '../../../../../../Core/src/services/guarantorService';
 import approvalDocumentService from '../../../../../../Core/src/features/approval-documents/services/approvalDocumentService';
 import { CreditReturnAttentionStrip, CreditReturnSectionPanel } from '../../components/CreditReturnPanel/CreditReturnPanel';
@@ -3732,6 +3732,11 @@ export default function CustomerVerification({
     && isBackOfficeEditStateConfirmed
     && backOfficeEditState.canEditApplication === true
     && canPermission('VERIFICATION.EDIT');
+  const canEditGuarantor = !isReadOnlyView
+    && isBackOffice
+    && isBackOfficeEditStateConfirmed
+    && backOfficeEditState.canEditApplication === true
+    && canPermission('APPLICATIONS.EDIT');
   const isBackOfficeRoute = !isCreditManagerView;
   const isBackOfficeSessionInitializing = isBackOfficeRoute
     && !isReadOnlyView
@@ -4238,7 +4243,7 @@ export default function CustomerVerification({
     const returnTo = `${location.pathname}${location.search}`;
     const route = isCreditManagerView
       ? `${location.pathname}/guarantor?applicationProductDetailsId=${encodeURIComponent(productId)}&step=2`
-      : buildRoute.guarantorDetails(customerId, productId);
+      : `${buildRoute.guarantorWizard(customerId, productId)}&mode=view`;
     navigate(route, { state: { returnTo } });
   }, [applicableAppProdId, calculationAppProdId, customerId, isCreditManagerView, location.pathname, location.search, navigate]);
 
@@ -8218,6 +8223,41 @@ export default function CustomerVerification({
   });
   const [guarantorReadinessRevision, setGuarantorReadinessRevision] = useState(0);
   const guarantorReadinessRequestRef = useRef(0);
+  const [guarantorRemoveModal, setGuarantorRemoveModal] = useState({ open: false, busy: false, error: '' });
+  const openGuarantorWizard = useCallback((editable = false) => {
+    const productId = Number(resolvedAppProdId || applicableAppProdId || 0);
+    if (!Number.isInteger(productId) || productId <= 0) return;
+    if (editable && !canEditGuarantor) return;
+    navigate(buildRoute.guarantorWizard(resolvedTargetCustomerId, productId), {
+      state: { returnTo: `${location.pathname}${location.search}` },
+    });
+  }, [applicableAppProdId, canEditGuarantor, location.pathname, location.search, navigate, resolvedAppProdId, resolvedTargetCustomerId]);
+  const requestGuarantorRemoval = useCallback(() => {
+    if (!canEditGuarantor || guarantorReadiness.status !== 'available') return;
+    setGuarantorRemoveModal({ open: true, busy: false, error: '' });
+  }, [canEditGuarantor, guarantorReadiness.status]);
+  const cancelGuarantorRemoval = useCallback(() => {
+    setGuarantorRemoveModal((current) => (current.busy ? current : { open: false, busy: false, error: '' }));
+  }, []);
+  const confirmGuarantorRemoval = useCallback(async () => {
+    const guarantorId = Number(guarantorReadiness.guarantor?.guarantorId);
+    if (!canEditGuarantor || !Number.isInteger(guarantorId) || guarantorId <= 0) return;
+    setGuarantorRemoveModal((current) => ({ ...current, busy: true, error: '' }));
+    try {
+      await removeGuarantor(guarantorId, {
+        agentCustomerId: resolvedTargetCustomerId,
+        applicationProductDetailsId: resolvedAppProdId,
+        status: backOfficeEditState.status,
+        canEditApplication: backOfficeEditState.canEditApplication === true,
+      });
+      setGuarantorRemoveModal({ open: false, busy: false, error: '' });
+      invalidateStep13Readiness();
+      setGuarantorReadinessRevision((revision) => revision + 1);
+      fetchAllCustomerDocs();
+    } catch (error) {
+      setGuarantorRemoveModal((current) => ({ ...current, busy: false, error: error?.message || 'Unable to remove the Guarantor.' }));
+    }
+  }, [backOfficeEditState.canEditApplication, backOfficeEditState.status, canEditGuarantor, fetchAllCustomerDocs, guarantorReadiness.guarantor, invalidateStep13Readiness, resolvedAppProdId, resolvedTargetCustomerId]);
 
   useEffect(() => {
     const requestId = ++guarantorReadinessRequestRef.current;
@@ -12419,6 +12459,25 @@ export default function CustomerVerification({
     || !currentRoleCode
     || (isBackOffice && backOfficeEditState.loading);
   const readinessIsLoading = step13Readiness.isEvaluating || step13Readiness.completionLoading || !step13Readiness.evaluated;
+  const guarantorFailedChecks = (step13Readiness.checks || []).filter((check) => [
+    'GUARANTOR_KYC',
+    'GUARANTOR_PERSONAL',
+    'GUARANTOR_ADDRESS',
+    'GUARANTOR_EMPLOYMENT',
+    'GUARANTOR_BANK',
+    'GUARANTOR_DOCUMENTS',
+    'GUARANTOR_DECLARATION',
+    'CIBIL_REPORT',
+  ].includes(String(check?.code || '').toUpperCase()) && check?.passed === false);
+  const guarantorFailedCheckMessage = guarantorFailedChecks[0]?.detail || guarantorFailedChecks[0]?.label || '';
+  const openGuarantorFailedCheck = useCallback(() => {
+    const code = String(guarantorFailedChecks[0]?.code || '').toUpperCase();
+    if (code === 'CIBIL_REPORT') {
+      setActiveStep(13);
+      return;
+    }
+    openGuarantorWizard(true);
+  }, [guarantorFailedChecks, openGuarantorWizard]);
   const step13CompletionCards = applicableSectionsState.status === 'LOADED'
     ? (() => {
       const cards = [];
@@ -16361,11 +16420,27 @@ export default function CustomerVerification({
                   />
                 </div>
 
-                <GuarantorReadOnlyCard
-                  agentCustomerId={calculationAgentCustId}
-                  applicationProductDetailsId={resolvedAppProdId || calculationAppProdId}
-                  onViewDetails={handleViewGuarantor}
-                />
+                <div className="bo-cv-guarantor-actions-card bo-cv-doc-card" style={{ marginTop: 12, padding: 16 }}>
+                  <div className="bo-cv-guarantor-actions-card__head" style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 12, marginBottom: 10 }}>
+                    <div>
+                      <h3>Guarantor</h3>
+                      <p>{guarantorReadiness.status === 'available' ? personDisplayName(guarantorReadiness.guarantor, 'Active Guarantor') : 'Optional for this application'}</p>
+                    </div>
+                    {guarantorReadiness.status === 'available' && <span className="bo-cv-status-badge bo-cv-status-badge--verified">Active</span>}
+                  </div>
+                  {guarantorReadiness.status === 'error' && <div className="bo-cv-feedback-alert is-error">{guarantorReadiness.error}</div>}
+                  {guarantorReadiness.status === 'available' && guarantorFailedCheckMessage && <div className="bo-cv-feedback-alert is-warning"><span>{guarantorFailedCheckMessage}</span>{canEditGuarantor && <button type="button" className="bo-btn bo-btn--outline bo-btn--sm" onClick={openGuarantorFailedCheck}>Review</button>}</div>}
+                  {guarantorReadiness.status === 'absent' && canEditGuarantor && (
+                    <button type="button" className="bo-btn bo-btn--primary bo-btn--sm" onClick={() => openGuarantorWizard(true)}>Add Guarantor</button>
+                  )}
+                  {guarantorReadiness.status === 'available' && (
+                    <div className="bo-cv-guarantor-actions-card__actions" style={{ display: 'flex', gap: 8, flexWrap: 'wrap' }}>
+                      <button type="button" className="bo-btn bo-btn--outline bo-btn--sm" onClick={handleViewGuarantor}>View</button>
+                      {canEditGuarantor && <button type="button" className="bo-btn bo-btn--primary bo-btn--sm" onClick={() => openGuarantorWizard(true)}>Edit</button>}
+                      {canEditGuarantor && <button type="button" className="bo-btn bo-btn--danger bo-btn--sm" onClick={requestGuarantorRemoval}>Remove</button>}
+                    </div>
+                  )}
+                </div>
               </div>
             </div>
           )}
@@ -22825,6 +22900,20 @@ export default function CustomerVerification({
                 {deleteDocModal.isDeleting ? 'Deleting...' : 'Delete Document'}
               </button>
             </div>
+          </div>
+        </div>
+      )}
+
+      {guarantorRemoveModal.open && (
+        <div className="bo-cv-confirm-modal-backdrop" role="dialog" aria-modal="true" aria-labelledby="bo-cv-remove-guarantor-title" onClick={(event) => { if (event.target === event.currentTarget) cancelGuarantorRemoval(); }}>
+          <div className="bo-cv-confirm-modal-card">
+            <div className="bo-cv-confirm-modal-header">
+              <div className="bo-cv-confirm-modal-icon-badge">{AlertTriangleIcon ? <AlertTriangleIcon size={20} /> : <span>⚠</span>}</div>
+              <div className="bo-cv-confirm-modal-title-group"><h3 id="bo-cv-remove-guarantor-title" className="bo-cv-confirm-modal-title">Remove Guarantor</h3><p className="bo-cv-confirm-modal-subtitle">Optional Guarantor</p></div>
+              <button type="button" className="bo-cv-confirm-modal-close" onClick={cancelGuarantorRemoval} disabled={guarantorRemoveModal.busy} aria-label="Close modal">{XIcon ? <XIcon size={16} /> : <span>×</span>}</button>
+            </div>
+            <div className="bo-cv-confirm-modal-body"><p className="bo-cv-confirm-modal-question">Are you sure you want to remove this Guarantor from the active application?</p>{guarantorRemoveModal.error && <div className="bo-cv-feedback-alert is-error">{guarantorRemoveModal.error}</div>}</div>
+            <div className="bo-cv-confirm-modal-footer"><button type="button" className="bo-cv-confirm-btn-cancel" onClick={cancelGuarantorRemoval} disabled={guarantorRemoveModal.busy}>Cancel</button><button type="button" className="bo-cv-confirm-btn-reject" onClick={confirmGuarantorRemoval} disabled={guarantorRemoveModal.busy}>{guarantorRemoveModal.busy ? 'Removing...' : 'Remove Guarantor'}</button></div>
           </div>
         </div>
       )}
