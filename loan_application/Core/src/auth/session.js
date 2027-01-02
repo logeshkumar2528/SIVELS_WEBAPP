@@ -86,6 +86,75 @@ export function resolveLandingPath(roleCode, landingPath) {
   return ROLE_CONFIG[roleCode]?.landingPath || LOGIN_PATH;
 }
 
+// Authentication storage is an identity cache, not an account-response cache.
+// Keep the aliases consumed by the modules, but never carry nested account data,
+// documents, images or customer collections into localStorage/sessionStorage.
+const SESSION_IDENTITY_FIELDS = [
+  'id', 'Id', 'userId', 'UserId', 'staffId', 'StaffId', 'staffCode', 'StaffCode',
+  'employeeCode', 'EmployeeCode', 'agentId', 'AgentId', 'AgentID', 'agentID',
+  'agentCode', 'AgentCode', 'rmId', 'RMId', 'RmId', 'rmid', 'rmID', 'rmCode',
+  'amsId', 'AmsId', 'amsCode', 'AmsCode', 'backOfficeId', 'BackOfficeId', 'backOfficeCode',
+  'creditManagerId',
+  'CreditManagerId', 'creditHeadId', 'CreditHeadId', 'operationsUserId',
+  'OperationsUserId', 'operationsUserCode', 'OperationsUserCode', 'makerId', 'checkerId',
+  'makerCode', 'checkerCode', 'creditManagerCode', 'CreditManagerCode',
+  'creditHeadCode', 'CreditHeadCode', 'investorCode', 'InvestorCode',
+  'customerCode', 'CustomerCode', 'customerId', 'CustomerId', 'agentCustomerId',
+  'AgentCustomerId', 'investorId', 'InvestorId', 'fullName', 'FullName', 'name',
+  'Name', 'role', 'Role', 'roleCode', 'roleName', 'roleId', 'RoleId', 'userRole',
+  'legacyId', 'legacyType', 'mobileNumber', 'MobileNumber', 'mobile', 'Mobile',
+  'phone', 'Phone', 'phoneNumber', 'email', 'Email', 'emailAddress',
+  'EmailAddress', 'branch', 'Branch', 'branchName', 'BranchName', 'branchId',
+  'department', 'Department', 'departmentCode', 'dashboardType', 'landingPath',
+  'code', 'Code', 'address', 'Address', 'dateJoined', 'DateJoined', 'joinedDate',
+  'JoinedDate', 'createdAt', 'dateOfBirth', 'DateOfBirth', 'dob', 'DOB',
+  'gender', 'Gender', 'genderId', 'GenderId', 'genderName', 'GenderName',
+  'isActive', 'IsActive', 'status', 'Status', 'isAuthenticated', 'loginTimestamp',
+  'rmType', 'userType', 'country', 'Country', 'countryId', 'CountryId', 'state', 'State',
+  'stateId', 'StateId', 'district', 'District', 'districtId', 'DistrictId', 'city', 'City',
+  'cityId', 'CityId', 'pincode', 'Pincode', 'pinCode', 'PinCode', 'postalCode',
+  'PostalCode', 'bankAccountNumber', 'ifscCode',
+];
+
+function copyScalarFields(...sources) {
+  const identity = {};
+  for (const source of sources) {
+    if (!source || typeof source !== 'object') continue;
+    SESSION_IDENTITY_FIELDS.forEach((field) => {
+      const value = source[field];
+      if (
+        value !== undefined
+        && value !== null
+        && (typeof value === 'string' || typeof value === 'number' || typeof value === 'boolean')
+      ) {
+        identity[field] = value;
+      }
+    });
+  }
+  const permissions = sources.find((source) => Array.isArray(source?.permissions))?.permissions;
+  if (Array.isArray(permissions)) {
+    identity.permissions = permissions.filter(
+      (permission) => typeof permission === 'string' || typeof permission === 'number'
+    );
+  }
+  return identity;
+}
+
+function compactRoleIdentity(roleCode, ...sources) {
+  return copyScalarFields(...sources, ROLE_CONFIG[roleCode] || {});
+}
+
+export function compactSessionIdentity(userData = {}) {
+  const roleCode = normalizeRoleCode(userData.roleCode, userData.role);
+  if (!roleCode) return copyScalarFields(userData);
+  return {
+    ...compactRoleIdentity(roleCode, userData),
+    ...(userData.role ? { role: userData.role } : {}),
+    roleCode,
+    ...(userData.landingPath ? { landingPath: resolveLandingPath(roleCode, userData.landingPath) } : {}),
+  };
+}
+
 export function getStoredUser(allowedRoles = []) {
   const normAllowed = Array.isArray(allowedRoles)
     ? allowedRoles.map((r) => String(r).trim().toUpperCase()).filter(Boolean)
@@ -100,7 +169,7 @@ export function getStoredUser(allowedRoles = []) {
         if (parsedTab && typeof parsedTab === 'object') {
           const roleCode = normalizeRoleCode(parsedTab.roleCode, parsedTab.role);
           if (normAllowed.length === 0 || (roleCode && normAllowed.includes(roleCode))) {
-            return parsedTab;
+            return compactRoleIdentity(roleCode || normalizeRoleCode(parsedTab.roleCode, parsedTab.role), parsedTab);
           }
         }
       }
@@ -120,7 +189,8 @@ export function getStoredUser(allowedRoles = []) {
               sessionStorage.setItem(TAB_USER_KEY, JSON.stringify(parsed));
               sessionStorage.setItem(TAB_ROLE_KEY, r);
             }
-            return parsed;
+            const roleCode = normalizeRoleCode(parsed.roleCode, parsed.role) || r;
+            return compactRoleIdentity(roleCode, parsed);
           }
         }
       } catch {}
@@ -134,7 +204,7 @@ export function getStoredUser(allowedRoles = []) {
           if (raw) {
             const agent = JSON.parse(raw);
             if (agent && typeof agent === 'object') {
-              return { ...agent, role: 'Agent', roleCode: 'AGENT', landingPath: AGENT_DASHBOARD };
+              return compactRoleIdentity('AGENT', agent, { role: 'Agent', roleCode: 'AGENT', landingPath: AGENT_DASHBOARD });
             }
           }
         } else if (r === 'RM') {
@@ -142,7 +212,7 @@ export function getStoredUser(allowedRoles = []) {
           if (raw) {
             const rm = JSON.parse(raw);
             if (rm && typeof rm === 'object') {
-              return { ...rm, role: 'RM', roleCode: 'RM', landingPath: RM_DASHBOARD };
+              return compactRoleIdentity('RM', rm, { role: 'RM', roleCode: 'RM', landingPath: RM_DASHBOARD });
             }
           }
         } else if (r === 'BACK_OFFICE') {
@@ -150,7 +220,7 @@ export function getStoredUser(allowedRoles = []) {
           if (raw) {
             const bo = JSON.parse(raw);
             if (bo && typeof bo === 'object') {
-              return { ...bo, role: 'BackOffice', roleCode: 'BACK_OFFICE', landingPath: BACKOFFICE_DASHBOARD };
+              return compactRoleIdentity('BACK_OFFICE', bo, { role: 'BackOffice', roleCode: 'BACK_OFFICE', landingPath: BACKOFFICE_DASHBOARD });
             }
           }
         } else if (r === 'MASTER_ADMIN' || r === 'AMS') {
@@ -158,12 +228,11 @@ export function getStoredUser(allowedRoles = []) {
           if (raw) {
             const m = JSON.parse(raw);
             if (m && typeof m === 'object') {
-              return {
-                ...m,
+              return compactRoleIdentity(r, m, {
                 role: r === 'AMS' ? 'AMS' : 'Master',
                 roleCode: r,
                 landingPath: r === 'AMS' ? AMS_DASHBOARD : MASTER_DASHBOARD,
-              };
+              });
             }
           }
         } else if (r === 'CUSTOMER') {
@@ -171,7 +240,7 @@ export function getStoredUser(allowedRoles = []) {
           if (raw) {
             const c = JSON.parse(raw);
             if (c && typeof c === 'object') {
-              return { ...c, role: 'Customer', roleCode: 'CUSTOMER', landingPath: CUSTOMER_DASHBOARD };
+              return compactRoleIdentity('CUSTOMER', c, { role: 'Customer', roleCode: 'CUSTOMER', landingPath: CUSTOMER_DASHBOARD });
             }
           }
         } else if (r === 'CREDIT_MANAGER' || r === 'CREDIT_HEAD') {
@@ -179,13 +248,12 @@ export function getStoredUser(allowedRoles = []) {
           if (raw) {
             const cm = JSON.parse(raw);
             if (cm && typeof cm === 'object') {
-              return {
-                ...cm,
+              return compactRoleIdentity(r, cm, {
                 role: cm.role || 'CreditManager',
                 roleCode: cm.roleCode || r,
                 roleName: cm.roleName || cm.role || 'CreditManager',
                 landingPath: CREDIT_MANAGER_DASHBOARD,
-              };
+              });
             }
           }
         }
@@ -200,7 +268,8 @@ export function getStoredUser(allowedRoles = []) {
     if (parsed && typeof parsed === 'object') {
       const roleCode = normalizeRoleCode(parsed.roleCode, parsed.role);
       if (normAllowed.length === 0 || (roleCode && normAllowed.includes(roleCode))) {
-        return parsed;
+        const roleCode = normalizeRoleCode(parsed.roleCode, parsed.role);
+        return roleCode ? compactRoleIdentity(roleCode, parsed) : parsed;
       }
     }
     return null;
@@ -236,6 +305,34 @@ function setItem(key, value) {
   localStorage.setItem(key, typeof value === 'string' ? value : JSON.stringify(value));
 }
 
+function trySetItem(key, value) {
+  try {
+    setItem(key, value);
+    return true;
+  } catch (error) {
+    console.warn(`Unable to persist optional session value: ${key}`, error);
+    return false;
+  }
+}
+
+function compactRmIdentity(account = {}, userData = {}) {
+  const identity = copyScalarFields(account, userData);
+
+  const resolvedRmId = account.rmId ?? account.RMId ?? account.RmId ?? account.id ?? userData.rmId ?? userData.id;
+  if (resolvedRmId !== undefined && resolvedRmId !== null && resolvedRmId !== '') {
+    identity.rmId = resolvedRmId;
+  }
+
+  const permissions = account.permissions ?? userData.permissions;
+  if (Array.isArray(permissions)) {
+    identity.permissions = permissions.filter(
+      (permission) => typeof permission === 'string' || typeof permission === 'number'
+    );
+  }
+
+  return identity;
+}
+
 function toPositiveNumber(value) {
   const num = Number(value);
   return value !== null && value !== undefined && value !== '' && Number.isFinite(num) && num > 0 ? num : null;
@@ -253,8 +350,10 @@ export function buildLoginUser(result, mobileNumber) {
   const backendRole = result?.role || config.legacyRole;
   const fullName = result?.fullName || result?.name || account.fullName || account.name;
 
+  const accountFields = compactRoleIdentity(roleCode, account, result);
+
   return {
-    ...account,
+    ...accountFields,
     mobileNumber,
     ...(fullName ? { fullName } : {}),
     role: backendRole,
@@ -277,7 +376,9 @@ function roleDetails(result) {
     ...(result?.dashboardType ? { dashboardType: result.dashboardType } : {}),
     ...(result?.legacyType ? { legacyType: result.legacyType } : {}),
     ...(result?.legacyId != null ? { legacyId: result.legacyId } : {}),
-    ...(Array.isArray(result?.permissions) ? { permissions: result.permissions } : {}),
+    ...(Array.isArray(result?.permissions)
+      ? { permissions: result.permissions.filter((permission) => typeof permission === 'string' || typeof permission === 'number') }
+      : {}),
   };
 }
 
@@ -286,58 +387,94 @@ function roleDetails(result) {
  * in the same shape the modules have always used. Returns the page to redirect to.
  */
 export function persistRoleSession(result, userData) {
-  const { roleCode, mobileNumber } = userData;
+  const persistedUser = compactSessionIdentity(userData);
+  const { roleCode, mobileNumber } = persistedUser;
   const config = ROLE_CONFIG[roleCode];
-  const account = result[config.accountKey] || result.staff || {};
+  const rawAccount = result[config.accountKey] || result.staff || {};
+  const account = compactRoleIdentity(roleCode, rawAccount, result, persistedUser);
+
+  const touchedKeys = [
+    TAB_USER_KEY, TAB_ROLE_KEY, `sivels_session_${roleCode}`, CURRENT_USER_KEY,
+    'agentData', 'agentId', 'rmData', 'rmId', 'amsData', 'amsId', 'customerData',
+    'customerId', 'masterData', 'backOfficeData', 'backOfficeId', 'backOfficeAuth',
+    'creditManagerData', 'creditManagerId', 'creditManagerAuth',
+  ];
+  const previous = new Map();
+  touchedKeys.forEach((key) => {
+    try {
+      previous.set(`local:${key}`, localStorage.getItem(key));
+      if (typeof sessionStorage !== 'undefined') previous.set(`session:${key}`, sessionStorage.getItem(key));
+    } catch {}
+  });
+  const rollback = () => {
+    touchedKeys.forEach((key) => {
+      try {
+        const localValue = previous.get(`local:${key}`);
+        if (localValue === null) localStorage.removeItem(key);
+        else if (localValue !== undefined) localStorage.setItem(key, localValue);
+        if (typeof sessionStorage !== 'undefined') {
+          const sessionValue = previous.get(`session:${key}`);
+          if (sessionValue === null) sessionStorage.removeItem(key);
+          else if (sessionValue !== undefined) sessionStorage.setItem(key, sessionValue);
+        }
+      } catch {}
+    });
+  };
 
   // Tab-scoped persistence
   try {
     if (typeof sessionStorage !== 'undefined') {
-      sessionStorage.setItem(TAB_USER_KEY, JSON.stringify(userData));
+      sessionStorage.setItem(TAB_USER_KEY, JSON.stringify(persistedUser));
       sessionStorage.setItem(TAB_ROLE_KEY, roleCode);
     }
   } catch {}
 
-  // Role-scoped persistent storage
-  setItem(`sivels_session_${roleCode}`, userData);
-
-  // Global backward-compatibility mirror
-  setItem(CURRENT_USER_KEY, userData);
+  // Role-scoped persistent storage. RM identity is already projected above, so
+  // these keys never receive document/image/customer-list payloads.
+  try {
+    if (!trySetItem(`sivels_session_${roleCode}`, persistedUser)) {
+      throw new Error('Unable to establish the authenticated session. Please try again.');
+    }
+    if (!trySetItem(CURRENT_USER_KEY, persistedUser)) {
+      throw new Error('Unable to establish the authenticated session. Please try again.');
+    }
 
   switch (roleCode) {
     case 'AGENT': {
-      setItem('agentData', account);
+      trySetItem('agentData', account);
       const agentId = account.agentId ?? account.AgentId ?? account.id;
-      if (agentId) setItem('agentId', String(agentId));
+      if (agentId) trySetItem('agentId', String(agentId));
       break;
     }
     case 'RM': {
-      setItem('rmData', account);
+      // rmData is a compatibility key used by RM identity fallbacks. It is
+      // intentionally nonessential once the authenticated session keys exist.
+      trySetItem('rmData', account);
       const rmId = account.rmId ?? account.RMId ?? account.id;
-      if (rmId) setItem('rmId', String(rmId));
+      if (rmId) trySetItem('rmId', String(rmId));
       break;
     }
     case 'AMS': {
-      setItem('amsData', account);
+      trySetItem('amsData', account);
       const amsId = account.amsId ?? account.AmsId ?? account.id;
-      if (amsId) setItem('amsId', String(amsId));
+      if (amsId) trySetItem('amsId', String(amsId));
       break;
     }
     case 'CUSTOMER': {
-      setItem('customerData', account);
+      trySetItem('customerData', account);
       const customerId = account.agentCustomerId ?? account.customerId ?? account.id;
-      if (customerId) setItem('customerId', String(customerId));
+      if (customerId) trySetItem('customerId', String(customerId));
       break;
     }
     case 'MASTER_ADMIN': {
-      setItem('masterData', account);
+      trySetItem('masterData', account);
       break;
     }
     case 'BACK_OFFICE': {
       const boId = account.backOfficeId ?? account.BackOfficeId ?? account.id ?? result.userId;
-      setItem('backOfficeData', account);
-      if (boId) setItem('backOfficeId', String(boId));
-      setItem('backOfficeAuth', {
+      trySetItem('backOfficeData', account);
+      if (boId) trySetItem('backOfficeId', String(boId));
+      trySetItem('backOfficeAuth', {
         isAuthenticated: true,
         backOfficeId: boId ? Number(boId) : null,
         id: boId ? Number(boId) : null,
@@ -354,54 +491,60 @@ export function persistRoleSession(result, userData) {
         account.creditManagerId ?? account.CreditManagerId ?? account.creditHeadId ?? result.legacyId ?? account.id ?? result.staffId;
       const uId = toPositiveNumber(result.userId ?? account.userId);
       const creditManagerData = {
-        ...account,
-        ...userData,
+        ...compactRoleIdentity(roleCode, account, persistedUser),
         ...(cmId && account.creditManagerId == null ? { creditManagerId: cmId } : {}),
         ...(uId ? { userId: uId } : {}),
       };
 
-      setItem('creditManagerData', creditManagerData);
-      if (cmId) setItem('creditManagerId', String(cmId));
-      setItem('creditManagerAuth', {
+      trySetItem('creditManagerData', compactRoleIdentity(roleCode, creditManagerData));
+      if (cmId) trySetItem('creditManagerId', String(cmId));
+      trySetItem('creditManagerAuth', {
         isAuthenticated: true,
         creditManagerId: cmId ? Number(cmId) : null,
         userId: uId,
-        staffId: userData.staffId ?? null,
-        staffCode: userData.staffCode || '',
-        role: userData.role || result.role || config.legacyRole,
+        staffId: persistedUser.staffId ?? null,
+        staffCode: persistedUser.staffCode || '',
+        role: persistedUser.role || result.role || config.legacyRole,
         roleCode,
-        roleId: userData.roleId ?? null,
-        roleName: userData.roleName || result.roleName || userData.role || result.role || config.legacyRole,
-        departmentCode: userData.departmentCode || '',
-        legacyType: userData.legacyType || result.legacyType || '',
-        legacyId: userData.legacyId ?? result.legacyId ?? null,
-        creditManagerCode: userData.staffCode || account.creditManagerCode || account.code || '',
-        fullName: account.fullName || account.name || userData.fullName || result.fullName || result.name || 'Credit Manager',
+        roleId: persistedUser.roleId ?? null,
+        roleName: persistedUser.roleName || result.roleName || persistedUser.role || result.role || config.legacyRole,
+        departmentCode: persistedUser.departmentCode || '',
+        legacyType: persistedUser.legacyType || result.legacyType || '',
+        legacyId: persistedUser.legacyId ?? result.legacyId ?? null,
+        creditManagerCode: persistedUser.staffCode || account.creditManagerCode || account.code || '',
+        fullName: account.fullName || account.name || persistedUser.fullName || result.fullName || result.name || 'Credit Manager',
         mobileNumber,
         emailAddress: account.emailAddress || account.email || '',
         branch: account.branch || '',
-        permissions: userData.permissions,
+        permissions: persistedUser.permissions,
         loginTimestamp: new Date().toISOString(),
       });
-      setItem(CURRENT_USER_KEY, {
+      trySetItem(CURRENT_USER_KEY, compactRoleIdentity(roleCode, {
         ...creditManagerData,
         userId: uId,
-        role: userData.role || result.role || config.legacyRole,
+        role: persistedUser.role || result.role || config.legacyRole,
         roleCode,
-        roleName: userData.roleName || result.roleName || userData.role || result.role || config.legacyRole,
-        ...roleDetails(userData),
-        staffId: userData.staffId ?? result.staffId ?? null,
-        landingPath: userData.landingPath,
+        roleName: persistedUser.roleName || result.roleName || persistedUser.role || result.role || config.legacyRole,
+        ...roleDetails(persistedUser),
+        staffId: persistedUser.staffId ?? result.staffId ?? null,
+        landingPath: persistedUser.landingPath,
         mobileNumber,
-      });
+      }));
       break;
     }
     default:
       break;
+    }
+  } catch (error) {
+    rollback();
+    if (typeof window !== 'undefined') {
+      window.dispatchEvent(new CustomEvent(PERMISSIONS_CHANGED_EVENT));
+    }
+    throw error;
   }
 
   window.dispatchEvent(new CustomEvent(PERMISSIONS_CHANGED_EVENT));
-  return userData.landingPath;
+  return persistedUser.landingPath;
 }
 
 /**
@@ -444,13 +587,12 @@ export async function restoreSession(allowedRoles = []) {
 
   const existing = getStoredUser(allowedRoles) || {};
   const backendRole = me.role || ROLE_CONFIG[roleCode].legacyRole;
-  const merged = {
-    ...existing,
+  const merged = compactRoleIdentity(roleCode, existing, me, {
     role: backendRole,
     roleCode,
     ...roleDetails(me),
     mobileNumber: me.mobileNumber ?? existing.mobileNumber,
-  };
+  });
   if (me.staffId != null) merged.staffId = me.staffId;
   if (me.staffCode != null) merged.staffCode = me.staffCode;
   if (me.fullName || me.name) merged.fullName = me.fullName || me.name;
@@ -462,15 +604,54 @@ export async function restoreSession(allowedRoles = []) {
   else if (!merged.roleName) merged.roleName = backendRole;
   if (me.landingPath) merged.landingPath = resolveLandingPath(roleCode, me.landingPath);
 
+  const persistedIdentity = {
+    ...compactSessionIdentity(merged),
+    role: backendRole,
+    roleCode,
+    roleName: merged.roleName,
+    mobileNumber: merged.mobileNumber,
+    landingPath: merged.landingPath,
+    ...(Array.isArray(merged.permissions) ? { permissions: merged.permissions } : {}),
+  };
+
+  const restoreKeys = [TAB_USER_KEY, TAB_ROLE_KEY, `sivels_session_${roleCode}`, CURRENT_USER_KEY];
+  const restorePrevious = new Map();
+  restoreKeys.forEach((key) => {
+    try {
+      restorePrevious.set(`local:${key}`, localStorage.getItem(key));
+      if (typeof sessionStorage !== 'undefined') restorePrevious.set(`session:${key}`, sessionStorage.getItem(key));
+    } catch {}
+  });
   try {
     if (typeof sessionStorage !== 'undefined') {
-      sessionStorage.setItem(TAB_USER_KEY, JSON.stringify(merged));
+      sessionStorage.setItem(TAB_USER_KEY, JSON.stringify(persistedIdentity));
       sessionStorage.setItem(TAB_ROLE_KEY, roleCode);
     }
-  } catch {}
-
-  setItem(`sivels_session_${roleCode}`, merged);
-  setItem(CURRENT_USER_KEY, merged);
+    if (!trySetItem(`sivels_session_${roleCode}`, persistedIdentity)) {
+      throw new Error('Unable to restore the authenticated session. Please try again.');
+    }
+    if (!trySetItem(CURRENT_USER_KEY, persistedIdentity)) {
+      throw new Error('Unable to restore the authenticated session. Please try again.');
+    }
+  } catch (error) {
+    restoreKeys.forEach((key) => {
+      try {
+        const localValue = restorePrevious.get(`local:${key}`);
+        if (localValue === null) localStorage.removeItem(key);
+        else if (localValue !== undefined) localStorage.setItem(key, localValue);
+        if (typeof sessionStorage !== 'undefined') {
+          const sessionValue = restorePrevious.get(`session:${key}`);
+          if (sessionValue === null) sessionStorage.removeItem(key);
+          else if (sessionValue !== undefined) sessionStorage.setItem(key, sessionValue);
+        }
+      } catch {}
+    });
+    throw error;
+  }
+  if (roleCode === 'RM') {
+    // Preserve the existing RM compatibility fallback, but keep it projected.
+    trySetItem('rmData', compactRoleIdentity('RM', me, persistedIdentity));
+  }
   window.dispatchEvent(new CustomEvent(PERMISSIONS_CHANGED_EVENT));
   return roleCode;
 }

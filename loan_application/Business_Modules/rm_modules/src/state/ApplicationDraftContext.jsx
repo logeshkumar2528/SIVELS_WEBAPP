@@ -26,6 +26,10 @@ import {
 } from '../../../../Core/src/auth/tokenStore';
 import { PERMISSIONS_CHANGED_EVENT } from '../../../../Core/src/auth/permissions';
 import { APPLICATION_LOCKED_EVENT } from '../../../../Core/src/auth/authEvents';
+import {
+  readOnboardingDraftScope,
+  writeOnboardingDraftScope,
+} from '../../../../Core/src/storage/onboardingDraftStorage';
 
 const STORAGE_KEY = 'sivels-rm-onboarding-drafts-v9';
 const EDIT_STATE_CHANGED_EVENT = 'sivels:rm-application-edit-state-changed';
@@ -185,48 +189,43 @@ if (typeof window !== 'undefined') {
 const ApplicationDraftContext = createContext(null);
 
 function getStoredApplications() {
+  return readStoredApplicationsResult().value;
+}
+
+function readStoredApplicationsResult() {
   if (typeof window === 'undefined') {
-    return {};
+    return { value: {}, ok: true };
   }
 
   try {
     const storageKey = getDraftStorageKey();
-    if (!storageKey) return {};
+    if (!storageKey) return { value: {}, ok: true };
     const raw = window.localStorage.getItem(storageKey);
-    return raw ? JSON.parse(raw) : {};
-  } catch {
-    return {};
+    if (!raw) return { value: {}, ok: true };
+    const value = JSON.parse(raw);
+    if (!value || typeof value !== 'object' || Array.isArray(value)) {
+      return { value: {}, ok: false, error: new Error('The saved onboarding draft has an invalid shape.') };
+    }
+    return { value, ok: true };
+  } catch (error) {
+    return { value: {}, ok: false, error };
   }
 }
 
 const draftPersistenceWarnings = new Set();
 
-function saveStoredApplications(applications) {
-  if (typeof window === 'undefined') {
-    return true;
-  }
+function normalizeStoredApplications(stored) {
+  return Object.entries(stored || {}).reduce((acc, [id, value]) => {
+    acc[id] = normalizeApplicationRecord({ id, ...value });
+    return acc;
+  }, {});
+}
 
-  const storageKey = getDraftStorageKey();
-  if (!storageKey) return true;
-
-  try {
-    const serialized = JSON.stringify(applications);
-    window.localStorage.setItem(storageKey, serialized);
-    return true;
-  } catch (error) {
-    // A quota or serialization failure must not replace the in-memory draft or
-    // crash the page. Keep the existing stored value untouched and warn once
-    // per storage key/error kind until the page session changes.
-    const warningKey = `${storageKey}:${error?.name || 'StorageError'}`;
-    if (!draftPersistenceWarnings.has(warningKey)) {
-      draftPersistenceWarnings.add(warningKey);
-      console.warn(
-        '[ApplicationDraftContext] Draft persistence is unavailable; the current draft remains in memory.',
-        error,
-      );
-    }
-    return false;
-  }
+function buildApplicationsFromStored(stored) {
+  return {
+    ...buildSeedApplications(),
+    ...normalizeStoredApplications(stored),
+  };
 }
 
 function extractDigits(value) {
@@ -2754,38 +2753,81 @@ function generateApplicationNumber(applications) {
 const inFlightHydrations = new Map();
 
 export function ApplicationDraftProvider({ children, persistDrafts = true }) {
-  const [applications, setApplications] = useState(() => {
-    const stored = persistDrafts ? getStoredApplications() : {};
-    return {
-      ...buildSeedApplications(),
-      ...Object.entries(stored).reduce((acc, [id, value]) => {
-        acc[id] = normalizeApplicationRecord({ id, ...value });
-        return acc;
-      }, {}),
-    };
-  });
+  const [applications, setApplications] = useState(() => buildApplicationsFromStored({}));
+  const [draftHydrated, setDraftHydrated] = useState(() => !persistDrafts);
+  const [draftHydrationError, setDraftHydrationError] = useState(null);
 
   const [hydratingMap, setHydratingMap] = useState({});
 
   const applicationsRef = useRef(applications);
   applicationsRef.current = applications;
   const draftSessionRef = useRef(getDraftSessionKey());
+  const draftHydrationGeneration = useRef(0);
+
+  const hydrateDraftScope = useCallback(async () => {
+    const generation = draftHydrationGeneration.current + 1;
+    draftHydrationGeneration.current = generation;
+    if (!persistDrafts) {
+      setDraftHydrated(true);
+      return;
+    }
+
+    setDraftHydrated(false);
+    setDraftHydrationError(null);
+    const sessionKey = getDraftSessionKey();
+    draftSessionRef.current = sessionKey;
+    const storageKey = getDraftStorageKey();
+    let stored = {};
+    let storageError = null;
+    let fallbackError = null;
+
+    if (storageKey) {
+      const indexed = await readOnboardingDraftScope(storageKey);
+      if (indexed.found && indexed.payload && typeof indexed.payload === 'object') {
+        stored = indexed.payload;
+      } else if (!indexed.available) {
+        storageError = indexed.error || new Error('IndexedDB onboarding draft storage is unavailable.');
+        // Read-only fallback preserves an unmigrated source draft; it never
+        // writes another large localStorage value.
+        const fallback = readStoredApplicationsResult();
+        stored = fallback.value;
+        if (!fallback.ok) fallbackError = fallback.error || storageError;
+      } else {
+        // A source may remain when migration could not establish exclusive
+        // safety. Read it without deleting or rewriting it.
+        const fallback = readStoredApplicationsResult();
+        stored = fallback.value;
+        if (!fallback.ok) fallbackError = fallback.error || new Error('The saved onboarding draft could not be recovered.');
+      }
+    }
+
+    if (generation !== draftHydrationGeneration.current) return;
+    if (fallbackError) setDraftHydrationError(fallbackError);
+    if (storageError) {
+      const warningKey = `${storageKey || 'no-scope'}:read`;
+      if (!draftPersistenceWarnings.has(warningKey)) {
+        draftPersistenceWarnings.add(warningKey);
+        console.error(
+          '[ApplicationDraftContext] IndexedDB recovery failed; the original draft source was retained.',
+          storageError,
+        );
+      }
+    }
+    const nextApplications = buildApplicationsFromStored(stored);
+    applicationsRef.current = nextApplications;
+    setApplications(nextApplications);
+    setDraftHydrated(true);
+  }, [persistDrafts]);
+
+  useEffect(() => {
+    hydrateDraftScope();
+  }, [hydrateDraftScope]);
 
   useEffect(() => {
     const syncDraftSession = () => {
       const nextSessionKey = getDraftSessionKey();
       if (nextSessionKey === draftSessionRef.current) return;
-      draftSessionRef.current = nextSessionKey;
-      const stored = persistDrafts ? getStoredApplications() : {};
-      const nextApplications = {
-        ...buildSeedApplications(),
-        ...Object.entries(stored).reduce((acc, [id, value]) => {
-          acc[id] = normalizeApplicationRecord({ id, ...value });
-          return acc;
-        }, {}),
-      };
-      applicationsRef.current = nextApplications;
-      setApplications(nextApplications);
+      hydrateDraftScope();
     };
 
     window.addEventListener(PERMISSIONS_CHANGED_EVENT, syncDraftSession);
@@ -2796,15 +2838,29 @@ export function ApplicationDraftProvider({ children, persistDrafts = true }) {
       window.removeEventListener(LOGOUT_EVENT_KEY, syncDraftSession);
       window.removeEventListener('storage', syncDraftSession);
     };
-  }, [persistDrafts]);
+  }, [hydrateDraftScope]);
 
   useEffect(() => {
-    if (!persistDrafts) return;
+    if (!persistDrafts || !draftHydrated) return;
     // In-memory drafts belong to the session they were loaded for; never persist them
     // under a different user's key before the session switch has reloaded them.
     if (getDraftSessionKey() !== draftSessionRef.current) return;
-    saveStoredApplications(applications);
-  }, [applications, persistDrafts]);
+    const storageKey = getDraftStorageKey();
+    if (!storageKey) return;
+    let active = true;
+    writeOnboardingDraftScope(storageKey, applications).then((result) => {
+      if (!active || result?.verified) return;
+      const warningKey = `${storageKey}:${result?.error?.name || 'write'}`;
+      if (!draftPersistenceWarnings.has(warningKey)) {
+        draftPersistenceWarnings.add(warningKey);
+        console.error(
+          '[ApplicationDraftContext] IndexedDB draft persistence failed; the in-memory draft remains available and no localStorage fallback was written.',
+          result?.error,
+        );
+      }
+    });
+    return () => { active = false; };
+  }, [applications, persistDrafts, draftHydrated]);
 
   const getApplication = useCallback((applicationId) => {
     const source = applicationsRef.current[applicationId] || APP_SEED_MAP[applicationId] || buildBlankApplication(applicationId);
@@ -3029,6 +3085,17 @@ export function ApplicationDraftProvider({ children, persistDrafts = true }) {
     loadApplicationFromBackend,
     hydratingMap,
   }), [applications, getApplication, ensureApplication, saveApplication, createApplicationDraft, loadApplicationFromBackend, hydratingMap]);
+
+  if (persistDrafts && !draftHydrated) {
+    return <div role="status" aria-live="polite">Loading saved application drafts…</div>;
+  }
+  if (persistDrafts && draftHydrationError) {
+    return (
+      <div role="alert">
+        Saved application drafts could not be recovered safely. The original stored draft was retained.
+      </div>
+    );
+  }
 
   return (
     <ApplicationDraftContext.Provider value={value}>

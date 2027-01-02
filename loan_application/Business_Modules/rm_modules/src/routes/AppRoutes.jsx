@@ -2,7 +2,7 @@ import { lazy, Suspense, useEffect, useState } from 'react';
 import { Routes, Route, Navigate, Outlet, useLocation, useNavigate, useParams, useSearchParams } from 'react-router-dom';
 import ErrorBoundary from '../components/ErrorBoundary/ErrorBoundary';
 import MainLayout, { MainLayoutMetadataContext } from '../layouts/MainLayout/MainLayout';
-import { ROUTES, buildFieldVerificationRoute } from '../config/routeConfig';
+import { ROUTES, buildApplicationRoute, buildFieldVerificationRoute } from '../config/routeConfig';
 import { logout } from '../../../../Core/src/auth/session';
 import { LOGIN_PATH, navigation } from '../../../../Core/src/auth/authEvents';
 
@@ -91,6 +91,27 @@ function LogoutRoute() {
 
 function RmWizardRoute({ children }) {
   return <RmWorkflowGuard>{children}</RmWorkflowGuard>;
+}
+
+function RmGuarantorViewRoute() {
+  const { applicationId } = useParams();
+  const [searchParams] = useSearchParams();
+  const productId = searchParams.get('applicationProductDetailsId') || '';
+
+  if (searchParams.get('mode') !== 'view') {
+    return (
+      <Navigate
+        to={buildApplicationRoute(ROUTES.KYC_DOCUMENTS, applicationId, productId)}
+        replace
+      />
+    );
+  }
+
+  return (
+    <LayoutWrapper title="Guarantor Details" subtitle="">
+      <RmWizardRoute><GuarantorPage /></RmWizardRoute>
+    </LayoutWrapper>
+  );
 }
 
 function LegacyFieldVerificationStep2Redirect() {
@@ -293,11 +314,7 @@ export default function AppRoutes() {
 
         <Route
           path={ROUTES.GUARANTOR}
-          element={
-            <LayoutWrapper title="Guarantor Details" subtitle="">
-              <RmWizardRoute><GuarantorPage /></RmWizardRoute>
-            </LayoutWrapper>
-          }
+          element={<RmGuarantorViewRoute />}
         />
 
         <Route

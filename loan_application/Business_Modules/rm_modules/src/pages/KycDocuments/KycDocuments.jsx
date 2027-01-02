@@ -63,7 +63,6 @@ import { getCurrentRMContext } from '../../utils/rmContext';
 import rmCustomerService from '../../services/rmCustomerService';
 import { documentPaths, uploadResponsePaths, overlayPendingManualDocument, syncManualDocuments, isApplicantDocumentTuple, isExactApplicantDocumentTuple, KYC_CATEGORIES, storedCategoryDocuments, updateApplicantSlot, clearUploadedSlot, slotReference, persistIdentitySlot, overlayPendingDocuments, documentHistoryKey } from './kycDocumentState';
 import CustomerProofModal from './CustomerProofModal';
-import GuarantorSection from './GuarantorSection';
 import './KycDocuments.css';
 
 const API_BASE = API_BASE_URL;
@@ -4967,27 +4966,6 @@ export default function KycDocuments() {
     }
   };
 
-  const buildGuarantorRoute = (mode = '') => {
-    const path = ROUTES.GUARANTOR.replace(':applicationId', encodeURIComponent(appId));
-    const params = new URLSearchParams();
-    if (resolvedProductDetailsId) params.set('applicationProductDetailsId', String(resolvedProductDetailsId));
-    const targetMode = mode || (isViewMode ? 'view' : '');
-    const flow = searchParams.get('flow');
-    if (targetMode) params.set('mode', targetMode);
-    if (targetMode === 'view') params.set('returnMode', applicationFieldsReadOnly ? 'view' : 'edit');
-    if (flow) params.set('flow', flow);
-    return `${path}?${params.toString()}`;
-  };
-
-  const handleAddGuarantor = () => {
-    // Preserve only the current RM draft in the existing session-scoped draft store.
-    // This does not call an API or submit applicant/co-applicant KYC changes.
-    if (!isViewMode) {
-      saveApplication(appId, buildSectionUpdate(appData, 'kycDocuments', form));
-    }
-    navigate(buildGuarantorRoute());
-  };
-
   const viewingPersonTitle =
     viewingDocsFor === 'applicant'
       ? 'Applicant'
@@ -5073,21 +5051,7 @@ export default function KycDocuments() {
           ))}
         </fieldset>
 
-        <GuarantorSection
-          applicationProductDetailsId={resolvedProductDetailsId}
-          agentCustomerId={appData?.agentCustomerId || appId}
-          canEditApplication={!applicationFieldsReadOnly}
-          canReplaceDocuments={
-            !isViewMode &&
-            (!documentEditState.applicable || documentEditState.canReplaceDocuments === true)
-          }
-          documentTypeOptions={documentTypeOptions}
-          readOnly={isViewMode}
-          summaryOnly
-          onAdd={handleAddGuarantor}
-          onView={() => navigate(buildGuarantorRoute('view'))}
-          onEdit={() => navigate(buildGuarantorRoute())}
-        />
+        {/* Guarantor records are maintained by Back Office. Existing records remain viewable read-only. */}
       </WizardSectionLayout>
 
       {/* ===================================================================

@@ -24,6 +24,7 @@ function CustomerSubmitted({
   submissionError = null,
   onSubmitToRm,
   autoCloseSeconds = 5,
+  submissionHistoryPath = '/Agent/submission-history',
 }) {
   const navigate = useNavigate()
   const [timeLeft, setTimeLeft] = useState(autoCloseSeconds)
@@ -142,7 +143,7 @@ function CustomerSubmitted({
           <Info size={18} className="info-alert-icon" />
           <div className="info-alert-text">
             {isSubmittedToRm
-              ? <>Your application has been sent to RM. You will be notified once RM reviews the application. You can track the status in{' '}<Link to="/Agent/submission-history">Submission History</Link>.</>
+              ? <>Your application has been sent to RM. You will be notified once RM reviews the application. You can track the status in{' '}<Link to={submissionHistoryPath}>Submission History</Link>.</>
               : <>Customer creation and document upload are complete. Choose <strong>Submit to RM</strong> to start the RM verification workflow.</>}
           </div>
         </div>

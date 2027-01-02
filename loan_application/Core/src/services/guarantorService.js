@@ -195,6 +195,231 @@ function makeRequestError(response, fallback) {
   return error;
 }
 
+function mutationError(message, code = 'GUARANTOR_MUTATION_NOT_AUTHORIZED') {
+  const error = new Error(message);
+  error.code = code;
+  return error;
+}
+
+function mutationContext(context = {}) {
+  const user = getStoredUser() || {};
+  const roleCode = normalizeSessionValue(
+    pick(user, 'roleCode', 'RoleCode', 'role', 'Role', 'userRole', 'UserRole')
+  ).replace(/[^a-z0-9]/g, '_').toUpperCase();
+  const permissions = Array.isArray(user.permissions)
+    ? user.permissions.map((permission) => String(permission).trim().toUpperCase())
+    : null;
+  const status = Number(pick(
+    context,
+    'status',
+    'applicationStatus',
+    'applicationStatusId',
+    'workflowStatusId',
+    'editStateStatus',
+  ));
+  const canEditApplication = context.canEditApplication === true
+    || context.editState?.canEditApplication === true;
+  const canReplaceDocuments = context.canReplaceDocuments === true
+    || context.editState?.canReplaceDocuments === true;
+
+  if (roleCode !== 'BACK_OFFICE' && roleCode !== 'BACKOFFICE') {
+    throw mutationError('Only an authorized Back Office user may change guarantor data.');
+  }
+  if (!permissions || !permissions.includes('APPLICATIONS.EDIT')) {
+    throw mutationError('Back Office application-edit permission is required for guarantor changes.');
+  }
+  if (status !== 2 || !canEditApplication) {
+    throw mutationError('Guarantor changes are available only while the application is editable.');
+  }
+  return { canReplaceDocuments, user };
+}
+
+function requireDocumentMutationContext(context, { replace = false } = {}) {
+  const result = mutationContext(context);
+  const permissions = Array.isArray(result.user?.permissions)
+    ? result.user.permissions.map((permission) => String(permission).trim().toUpperCase())
+    : [];
+  if (!permissions.includes('DOCUMENTS.EDIT')) {
+    throw mutationError('Back Office document-edit permission is required for guarantor documents.');
+  }
+  if (replace && result.canReplaceDocuments !== true) {
+    throw mutationError('Guarantor document replacement is not authorized for this application.');
+  }
+  return result;
+}
+
+function requireGuarantorContext(guarantorId, context) {
+  return {
+    guarantorId: positiveId(guarantorId, 'guarantor ID'),
+    agentCustomerId: positiveId(context?.agentCustomerId, 'customer ID'),
+    applicationProductDetailsId: positiveId(
+      context?.applicationProductDetailsId,
+      'application product details ID'
+    ),
+  };
+}
+
+function validateOwnedPayload(payload, context, { requireGuarantor = true } = {}) {
+  const record = unwrapRecord(payload) || {};
+  const responseGuarantorId = pick(record, 'guarantorId', 'GuarantorId', 'GuarantorID');
+  const responseCustomerId = pick(record, 'agentCustomerId', 'AgentCustomerId', 'AgentCustomerID');
+  const responseProductId = pick(
+    record,
+    'applicationProductDetailsId',
+    'ApplicationProductDetailsId',
+    'ApplicationProductDetailsID'
+  );
+  if ((requireGuarantor && (!hasValue(responseGuarantorId) || !sameId(responseGuarantorId, context.guarantorId)))
+    || !hasValue(responseCustomerId)
+    || !sameId(responseCustomerId, context.agentCustomerId)
+    || !hasValue(responseProductId)
+    || !sameId(responseProductId, context.applicationProductDetailsId)) {
+    throw mutationError('The guarantor response did not match the requested application.', 'INVALID_GUARANTOR_RESPONSE');
+  }
+  return payload;
+}
+
+function validateGuarantorBankPayload(payload, context, expectedBankId = null) {
+  const record = unwrapRecord(payload) || {};
+  const bankId = pick(record, 'guarantorBankDetailsId', 'GuarantorBankDetailsId');
+  const responseGuarantorId = pick(record, 'guarantorId', 'GuarantorId', 'GuarantorID');
+  const responseCustomerId = pick(record, 'agentCustomerId', 'AgentCustomerId', 'AgentCustomerID');
+  const responseProductId = pick(
+    record,
+    'applicationProductDetailsId',
+    'ApplicationProductDetailsId',
+    'ApplicationProductDetailsID'
+  );
+  if (!hasValue(bankId)
+    || (hasValue(expectedBankId) && !sameId(bankId, expectedBankId))
+    || !sameId(responseGuarantorId, context.guarantorId)
+    || (hasValue(responseCustomerId) && !sameId(responseCustomerId, context.agentCustomerId))
+    || (hasValue(responseProductId) && !sameId(responseProductId, context.applicationProductDetailsId))) {
+    throw mutationError(
+      'The Guarantor bank response did not match the requested owner.',
+      'INVALID_GUARANTOR_BANK_RESPONSE'
+    );
+  }
+  return { ...record, guarantorBankDetailsId: bankId };
+}
+
+function validateGuarantorPrefillPayload(payload, context) {
+  const record = unwrapRecord(payload) || {};
+  const responseGuarantorId = pick(record, 'guarantorId', 'GuarantorId', 'GuarantorID');
+  if (hasValue(responseGuarantorId) && !sameId(responseGuarantorId, context.guarantorId)) {
+    throw mutationError(
+      'The guarantor Aadhaar prefill response did not match the requested Guarantor.',
+      'INVALID_GUARANTOR_PREFILL_RESPONSE'
+    );
+  }
+  return payload;
+}
+
+function validateGuarantorPersonalInformationPayload(payload, context) {
+  const record = unwrapRecord(payload) || {};
+  const responseGuarantorId = pick(record, 'guarantorId', 'GuarantorId', 'GuarantorID');
+  const responseCustomerId = pick(record, 'agentCustomerId', 'AgentCustomerId', 'AgentCustomerID');
+  const responseProductId = pick(
+    record,
+    'applicationProductDetailsId',
+    'ApplicationProductDetailsId',
+    'ApplicationProductDetailsID'
+  );
+  if (!hasValue(responseGuarantorId) || !sameId(responseGuarantorId, context.guarantorId)
+    || (hasValue(responseCustomerId) && !sameId(responseCustomerId, context.agentCustomerId))
+    || (hasValue(responseProductId) && !sameId(responseProductId, context.applicationProductDetailsId))) {
+    throw mutationError(
+      'The guarantor personal information response did not match the requested application.',
+      'INVALID_GUARANTOR_PERSONAL_INFORMATION_RESPONSE'
+    );
+  }
+  return payload;
+}
+
+function validateGuarantorEmploymentIncomePayload(payload, context) {
+  const record = unwrapRecord(payload) || {};
+  const responseGuarantorId = pick(record, 'guarantorId', 'GuarantorId', 'GuarantorID');
+  const responseCustomerId = pick(record, 'agentCustomerId', 'AgentCustomerId', 'AgentCustomerID');
+  const responseProductId = pick(
+    record,
+    'applicationProductDetailsId',
+    'ApplicationProductDetailsId',
+    'ApplicationProductDetailsID'
+  );
+  if (!hasValue(responseGuarantorId) || !sameId(responseGuarantorId, context.guarantorId)
+    || (hasValue(responseCustomerId) && !sameId(responseCustomerId, context.agentCustomerId))
+    || (hasValue(responseProductId) && !sameId(responseProductId, context.applicationProductDetailsId))) {
+    throw mutationError(
+      'The guarantor employment and income response did not match the requested application.',
+      'INVALID_GUARANTOR_EMPLOYMENT_RESPONSE'
+    );
+  }
+  return payload;
+}
+
+function validateGuarantorDeclarationPayload(payload, context) {
+  const record = unwrapRecord(payload) || {};
+  const responseGuarantorId = pick(record, 'guarantorId', 'GuarantorId', 'GuarantorID');
+  const responseCustomerId = pick(record, 'agentCustomerId', 'AgentCustomerId', 'AgentCustomerID');
+  const responseProductId = pick(
+    record,
+    'applicationProductDetailsId',
+    'ApplicationProductDetailsId',
+    'ApplicationProductDetailsID'
+  );
+  if (!hasValue(responseGuarantorId)
+    || !sameId(responseGuarantorId, context.guarantorId)
+    || (hasValue(responseCustomerId) && !sameId(responseCustomerId, context.agentCustomerId))
+    || (hasValue(responseProductId) && !sameId(responseProductId, context.applicationProductDetailsId))) {
+    throw mutationError(
+      'The Guarantor declaration response did not match the requested application.',
+      'INVALID_GUARANTOR_DECLARATION_RESPONSE'
+    );
+  }
+  return payload;
+}
+
+function validateGuarantorAddressPrefillPayload(payload, context) {
+  const record = unwrapRecord(payload) || {};
+  const responseGuarantorId = pick(record, 'guarantorId', 'GuarantorId', 'GuarantorID');
+  const responseCustomerId = pick(record, 'agentCustomerId', 'AgentCustomerId', 'AgentCustomerID');
+  const responseProductId = pick(
+    record,
+    'applicationProductDetailsId',
+    'ApplicationProductDetailsId',
+    'ApplicationProductDetailsID'
+  );
+  if (!hasValue(responseGuarantorId) || !sameId(responseGuarantorId, context.guarantorId)
+    || (hasValue(responseCustomerId) && !sameId(responseCustomerId, context.agentCustomerId))
+    || (hasValue(responseProductId) && !sameId(responseProductId, context.applicationProductDetailsId))) {
+    throw mutationError(
+      'The guarantor address prefill response did not match the requested application.',
+      'INVALID_GUARANTOR_ADDRESS_PREFILL_RESPONSE'
+    );
+  }
+  return payload;
+}
+
+async function requestJson(method, url, payload, fallback) {
+  const response = await axiosInstance.request({
+    method,
+    url,
+    ...(payload === undefined ? {} : { data: payload }),
+  });
+  if (response.status < 200 || response.status >= 300) {
+    throw makeRequestError(response, fallback);
+  }
+  return response.status === 204 ? null : response.data;
+}
+
+function invalidateAfterMutation(context, guarantorId) {
+  invalidateGuarantorCache({
+    agentCustomerId: context.agentCustomerId,
+    applicationProductDetailsId: context.applicationProductDetailsId,
+    guarantorId,
+  });
+}
+
 export async function getActiveApplicationGuarantor({
   agentCustomerId,
   applicationProductDetailsId,
@@ -328,6 +553,386 @@ export async function getGuarantorDocuments({ guarantorId, agentCustomerId, appl
       applicationProductDetailsId: productId,
     }));
   });
+}
+
+export async function createGuarantor(payload, context) {
+  mutationContext(context);
+  const productId = positiveId(payload?.applicationProductDetailsId, 'application product details ID');
+  const expectedProductId = positiveId(context?.applicationProductDetailsId, 'application product details ID');
+  if (productId !== expectedProductId) {
+    throw mutationError('The guarantor payload did not match the selected application.', 'INVALID_GUARANTOR_CONTEXT');
+  }
+  const response = await requestJson('post', '/ApplicationGuarantor', payload, 'Unable to create guarantor details.');
+  const guarantor = validateGuarantorRecord(response, {
+    agentCustomerId: context.agentCustomerId,
+    applicationProductDetailsId: expectedProductId,
+  });
+  invalidateAfterMutation(context, guarantor.guarantorId);
+  return guarantor;
+}
+
+export async function updateGuarantor(guarantorId, payload, context) {
+  mutationContext(context);
+  const ids = requireGuarantorContext(guarantorId, context);
+  const response = await requestJson(
+    'put',
+    `/ApplicationGuarantor/${encodeURIComponent(ids.guarantorId)}`,
+    payload,
+    'Unable to update guarantor details.'
+  );
+  const guarantor = validateGuarantorRecord(response, ids);
+  invalidateAfterMutation(context, ids.guarantorId);
+  return guarantor;
+}
+
+export async function removeGuarantor(guarantorId, context) {
+  mutationContext(context);
+  const ids = requireGuarantorContext(guarantorId, context);
+  const response = await requestJson(
+    'delete',
+    `/ApplicationGuarantor/${encodeURIComponent(ids.guarantorId)}`,
+    undefined,
+    'Unable to remove guarantor details.'
+  );
+  invalidateAfterMutation(context, ids.guarantorId);
+  return response;
+}
+
+export async function initiateGuarantorAadhaar(guarantorId, aadhaarNumber, context) {
+  mutationContext(context);
+  const ids = requireGuarantorContext(guarantorId, context);
+  const response = await requestJson(
+    'post',
+    '/AadhaarKyc/initiate',
+    { guarantorId: ids.guarantorId, aadhaarNumber },
+    'Unable to initiate guarantor Aadhaar OTP.'
+  );
+  // The OTP initiation response is an acknowledgement and does not carry an
+  // ownership DTO. The validated guarantor context above is the ownership
+  // guard for this guarantor-scoped endpoint.
+  return response;
+}
+
+export async function verifyGuarantorAadhaar(guarantorId, otp, context) {
+  mutationContext(context);
+  const ids = requireGuarantorContext(guarantorId, context);
+  const response = await requestJson(
+    'post',
+    '/AadhaarKyc/verify',
+    { guarantorId: ids.guarantorId, otp },
+    'Unable to verify guarantor Aadhaar OTP.'
+  );
+  invalidateAfterMutation(context, ids.guarantorId);
+  // Verification returns an acknowledgement in the current contract; the
+  // request is already bound to the validated guarantor context.
+  return response;
+}
+
+export async function getGuarantorAadhaarPrefill(guarantorId, context) {
+  const ids = requireGuarantorContext(guarantorId, context);
+  const response = await requestJson(
+    'get',
+    `/ApplicationGuarantor/${encodeURIComponent(ids.guarantorId)}/aadhaar-prefill`,
+    undefined,
+    'Unable to load guarantor Aadhaar prefill.'
+  );
+  return validateGuarantorPrefillPayload(response, ids);
+}
+
+export async function getGuarantorPersonalInformation(guarantorId, context) {
+  const ids = requireGuarantorContext(guarantorId, context);
+  const response = await requestJson(
+    'get',
+    `/ApplicationGuarantor/${encodeURIComponent(ids.guarantorId)}/personal-information`,
+    undefined,
+    'Unable to load guarantor personal information.'
+  );
+  return validateGuarantorPersonalInformationPayload(response, ids);
+}
+
+export async function updateGuarantorPersonalInformation(guarantorId, payload, context) {
+  mutationContext(context);
+  const ids = requireGuarantorContext(guarantorId, context);
+  const response = await requestJson(
+    'put',
+    `/ApplicationGuarantor/${encodeURIComponent(ids.guarantorId)}/personal-information`,
+    payload,
+    'Unable to save guarantor personal information.'
+  );
+  const result = validateGuarantorPersonalInformationPayload(response, ids);
+  invalidateAfterMutation(context, ids.guarantorId);
+  return result;
+}
+
+export async function getGuarantorAddressPrefill(guarantorId, context) {
+  const ids = requireGuarantorContext(guarantorId, context);
+  const response = await requestJson(
+    'get',
+    `/ApplicationGuarantor/${encodeURIComponent(ids.guarantorId)}/address-prefill`,
+    undefined,
+    'Unable to load guarantor address prefill.'
+  );
+  return validateGuarantorAddressPrefillPayload(response, ids);
+}
+
+export async function updateGuarantorAddress(guarantorId, payload, context) {
+  mutationContext(context);
+  const ids = requireGuarantorContext(guarantorId, context);
+  const response = await requestJson(
+    'put',
+    `/ApplicationGuarantor/${encodeURIComponent(ids.guarantorId)}/current-address`,
+    payload,
+    'Unable to save guarantor address.'
+  );
+  const result = validateOwnedPayload(response, ids);
+  invalidateAfterMutation(context, ids.guarantorId);
+  return result;
+}
+
+export async function getGuarantorEmploymentIncome(guarantorId, context) {
+  const ids = requireGuarantorContext(guarantorId, context);
+  const response = await requestJson(
+    'get',
+    `/ApplicationGuarantor/${encodeURIComponent(ids.guarantorId)}/employment-income`,
+    undefined,
+    'Unable to load guarantor employment and income details.'
+  );
+  return validateGuarantorEmploymentIncomePayload(response, ids);
+}
+
+export async function updateGuarantorEmploymentIncome(guarantorId, payload, context) {
+  mutationContext(context);
+  const ids = requireGuarantorContext(guarantorId, context);
+  const response = await requestJson(
+    'put',
+    `/ApplicationGuarantor/${encodeURIComponent(ids.guarantorId)}/employment-income`,
+    payload,
+    'Unable to save guarantor employment and income details.'
+  );
+  const result = validateGuarantorEmploymentIncomePayload(response, ids);
+  invalidateAfterMutation(context, ids.guarantorId);
+  return result;
+}
+
+export async function getGuarantorBanks(guarantorId, context) {
+  const ids = requireGuarantorContext(guarantorId, context);
+  const response = await requestJson(
+    'get',
+    `/ApplicationGuarantor/${encodeURIComponent(ids.guarantorId)}/banks`,
+    undefined,
+    'Unable to load guarantor bank details.'
+  );
+  const responseRows = Array.isArray(response)
+    ? response
+    : [response?.data, response?.value, response?.items, response?.result].find(Array.isArray);
+  if (Array.isArray(responseRows)) {
+    if (responseRows.length === 0) return [];
+    return responseRows.map((row) => validateGuarantorBankPayload(row, ids));
+  }
+  return validateGuarantorBankPayload(response, ids);
+}
+
+function childMutationContext(guarantorId, context) {
+  mutationContext(context);
+  return requireGuarantorContext(guarantorId, context);
+}
+
+export async function createGuarantorBank(guarantorId, payload, context) {
+  const ids = childMutationContext(guarantorId, context);
+  const response = await requestJson(
+    'post',
+    `/ApplicationGuarantor/${encodeURIComponent(ids.guarantorId)}/banks`,
+    payload,
+    'Unable to save guarantor bank details.'
+  );
+  invalidateAfterMutation(context, ids.guarantorId);
+  return validateGuarantorBankPayload(response, ids);
+}
+
+export async function updateGuarantorBank(guarantorId, bankDetailsId, payload, context) {
+  const ids = childMutationContext(guarantorId, context);
+  const bankId = positiveId(bankDetailsId, 'bank details ID');
+  const response = await requestJson(
+    'put',
+    `/ApplicationGuarantor/${encodeURIComponent(ids.guarantorId)}/banks/${encodeURIComponent(bankId)}`,
+    payload,
+    'Unable to update guarantor bank details.'
+  );
+  invalidateAfterMutation(context, ids.guarantorId);
+  return validateGuarantorBankPayload(response, ids, bankId);
+}
+
+export async function removeGuarantorBank(guarantorId, bankDetailsId, context) {
+  const ids = childMutationContext(guarantorId, context);
+  const bankId = positiveId(bankDetailsId, 'bank details ID');
+  const response = await requestJson(
+    'delete',
+    `/ApplicationGuarantor/${encodeURIComponent(ids.guarantorId)}/banks/${encodeURIComponent(bankId)}`,
+    undefined,
+    'Unable to remove guarantor bank details.'
+  );
+  invalidateAfterMutation(context, ids.guarantorId);
+  return response;
+}
+
+async function guarantorNestedMutation(guarantorId, path, method, payload, context, fallback) {
+  const ids = childMutationContext(guarantorId, context);
+  const response = await requestJson(method, path, payload, fallback);
+  invalidateAfterMutation(context, ids.guarantorId);
+  return validateOwnedPayload(response, ids);
+}
+
+export const createGuarantorLoan = (guarantorId, bankDetailsId, payload, context) =>
+  guarantorNestedMutation(
+    guarantorId,
+    `/ApplicationGuarantor/${encodeURIComponent(positiveId(guarantorId, 'guarantor ID'))}/banks/${encodeURIComponent(positiveId(bankDetailsId, 'bank details ID'))}/loans`,
+    'post',
+    payload,
+    context,
+    'Unable to save guarantor loan details.'
+  );
+
+export const updateGuarantorLoan = (guarantorId, loanId, payload, context) =>
+  guarantorNestedMutation(
+    guarantorId,
+    `/ApplicationGuarantor/${encodeURIComponent(positiveId(guarantorId, 'guarantor ID'))}/loans/${encodeURIComponent(positiveId(loanId, 'loan ID'))}`,
+    'put',
+    payload,
+    context,
+    'Unable to update guarantor loan details.'
+  );
+
+export const removeGuarantorLoan = async (guarantorId, loanId, context) => {
+  const ids = childMutationContext(guarantorId, context);
+  const response = await requestJson(
+    'delete',
+    `/ApplicationGuarantor/${encodeURIComponent(ids.guarantorId)}/loans/${encodeURIComponent(positiveId(loanId, 'loan ID'))}`,
+    undefined,
+    'Unable to remove guarantor loan details.'
+  );
+  invalidateAfterMutation(context, ids.guarantorId);
+  return response;
+};
+
+export const createGuarantorCreditCard = (guarantorId, bankDetailsId, payload, context) =>
+  guarantorNestedMutation(
+    guarantorId,
+    `/ApplicationGuarantor/${encodeURIComponent(positiveId(guarantorId, 'guarantor ID'))}/banks/${encodeURIComponent(positiveId(bankDetailsId, 'bank details ID'))}/credit-cards`,
+    'post',
+    payload,
+    context,
+    'Unable to save guarantor credit card details.'
+  );
+
+export const updateGuarantorCreditCard = (guarantorId, cardId, payload, context) =>
+  guarantorNestedMutation(
+    guarantorId,
+    `/ApplicationGuarantor/${encodeURIComponent(positiveId(guarantorId, 'guarantor ID'))}/credit-cards/${encodeURIComponent(positiveId(cardId, 'credit card ID'))}`,
+    'put',
+    payload,
+    context,
+    'Unable to update guarantor credit card details.'
+  );
+
+export const removeGuarantorCreditCard = async (guarantorId, cardId, context) => {
+  const ids = childMutationContext(guarantorId, context);
+  const response = await requestJson(
+    'delete',
+    `/ApplicationGuarantor/${encodeURIComponent(ids.guarantorId)}/credit-cards/${encodeURIComponent(positiveId(cardId, 'credit card ID'))}`,
+    undefined,
+    'Unable to remove guarantor credit card details.'
+  );
+  invalidateAfterMutation(context, ids.guarantorId);
+  return response;
+};
+
+export async function getGuarantorDeclaration(guarantorId, context) {
+  const ids = requireGuarantorContext(guarantorId, context);
+  const response = await requestJson(
+    'get',
+    `/ApplicationGuarantor/${encodeURIComponent(ids.guarantorId)}/declaration`,
+    undefined,
+    'Unable to load guarantor declaration.'
+  );
+  return validateGuarantorDeclarationPayload(response, ids);
+}
+
+export async function completeGuarantorDeclaration(guarantorId, context) {
+  mutationContext(context);
+  const ids = requireGuarantorContext(guarantorId, context);
+  const response = await requestJson(
+    'post',
+    `/ApplicationGuarantor/${encodeURIComponent(ids.guarantorId)}/declaration-complete`,
+    { applicationProductDetailsId: ids.applicationProductDetailsId },
+    'Unable to complete guarantor declaration.'
+  );
+  invalidateAfterMutation(context, ids.guarantorId);
+  return validateGuarantorDeclarationPayload(response, ids);
+}
+
+function documentFormData({ agentCustomerId, applicationProductDetailsId, guarantorId, documentTypeId, proofId, file, verificationTypeCode }) {
+  const formData = new FormData();
+  formData.append('agentCustomerId', String(agentCustomerId));
+  formData.append('applicationProductDetailsId', String(applicationProductDetailsId));
+  formData.append('guarantorId', String(guarantorId));
+  formData.append('documentTypeId', String(documentTypeId));
+  formData.append('proofId', String(proofId));
+  if (hasValue(verificationTypeCode)) formData.append('verificationTypeCode', String(verificationTypeCode));
+  formData.append('file', file);
+  return formData;
+}
+
+export async function uploadGuarantorDocument(details, context) {
+  requireDocumentMutationContext(context, { replace: true });
+  const ids = requireGuarantorContext(details?.guarantorId, context);
+  if (!details?.file) throw mutationError('A guarantor document file is required.', 'INVALID_GUARANTOR_DOCUMENT');
+  const formData = documentFormData({ ...details, ...ids });
+  const response = await axiosInstance.post('/customerdocumentproof', formData);
+  const result = normalizeGuarantorDocument(response.data?.data || response.data, ids);
+  invalidateAfterMutation(context, ids.guarantorId);
+  return result;
+}
+
+export async function replaceGuarantorDocument(documentId, file, context) {
+  requireDocumentMutationContext(context, { replace: true });
+  const id = positiveId(documentId, 'document ID');
+  if (!file) throw mutationError('A guarantor document file is required.', 'INVALID_GUARANTOR_DOCUMENT');
+  const formData = new FormData();
+  formData.append('file', file);
+  const response = await axiosInstance.put(`/customerdocumentproof/${encodeURIComponent(id)}`, formData);
+  const ids = requireGuarantorContext(context.guarantorId, context);
+  const result = normalizeGuarantorDocument(response.data?.data || response.data, ids);
+  invalidateAfterMutation(context, ids.guarantorId);
+  return result;
+}
+
+export async function deleteGuarantorDocument(documentId, context) {
+  requireDocumentMutationContext(context, { replace: true });
+  const id = positiveId(documentId, 'document ID');
+  const ids = requireGuarantorContext(context.guarantorId, context);
+  const response = await requestJson(
+    'delete',
+    `/customerdocumentproof/${encodeURIComponent(id)}`,
+    undefined,
+    'Unable to delete guarantor document.'
+  );
+  invalidateAfterMutation(context, ids.guarantorId);
+  return response;
+}
+
+export async function verifyGuarantorDocument(documentId, payload, context) {
+  requireDocumentMutationContext(context);
+  const id = positiveId(documentId, 'document ID');
+  const response = await requestJson(
+    'put',
+    `/customerdocumentproof/${encodeURIComponent(id)}/verify`,
+    payload,
+    'Unable to update guarantor document verification.'
+  );
+  const ids = requireGuarantorContext(context.guarantorId, context);
+  const result = normalizeGuarantorDocument(response, ids);
+  invalidateAfterMutation(context, ids.guarantorId);
+  return result;
 }
 
 export function invalidateGuarantorCache({ agentCustomerId, applicationProductDetailsId, guarantorId } = {}) {
