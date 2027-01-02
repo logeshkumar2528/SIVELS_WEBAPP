@@ -80,7 +80,6 @@ export function EmploymentTypeDocumentMappingForm({
           employmentTypeDocumentMappingId: initialData.employmentTypeDocumentMappingId,
           employmentTypeId: initialData.employmentTypeId,
           customerDocumentTypeId: Number(customerDocumentTypeId),
-          documentTypeId: hasValue(initialData.documentTypeId) ? Number(initialData.documentTypeId) : null,
           isMandatory,
           isActive,
           modifiedBy: getCurrentUserId()

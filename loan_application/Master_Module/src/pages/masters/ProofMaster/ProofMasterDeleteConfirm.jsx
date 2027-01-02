@@ -32,6 +32,16 @@ export function ProofMasterDeleteConfirm({
       const status = err?.response?.status;
       const responseData = err?.response?.data;
 
+      if (status === 409) {
+        const message =
+          responseData?.message ||
+          responseData?.Message ||
+          (typeof responseData === 'string' ? responseData : null) ||
+          'This proof cannot be deleted because it is still used by uploaded customer documents.';
+        toast.error(message);
+        return;
+      }
+
       if (status === 404) {
         const message =
           responseData?.message ||
@@ -79,7 +89,7 @@ export function ProofMasterDeleteConfirm({
             color: 'var(--color-text-secondary)',
           }}
         >
-          This action will deactivate this proof master record.
+          This action cannot be undone.
         </p>
       </div>
 

@@ -1,11 +1,1 @@
 @import '../../../styles/masters-page.css';
-
-select#employmentTypeId option {
-  background-color: #ffffff !important;
-  color: #1a1a1a !important;
-}
-
-select#employmentTypeId {
-  color: #1a1a1a !important;
-  background-color: #ffffff !important;
-}
