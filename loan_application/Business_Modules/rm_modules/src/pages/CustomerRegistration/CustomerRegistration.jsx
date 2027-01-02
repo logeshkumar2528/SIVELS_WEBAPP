@@ -81,32 +81,7 @@ function createEmptyPerson(overrides = {}) {
   };
 }
 
-const RELATIONSHIP_MAP = {
-  self: 1,
-  spouse: 2,
-  father: 3,
-  mother: 4,
-  son: 5,
-  daughter: 6,
-  brother: 7,
-  sister: 8,
-  other: 15,
-};
-
-function resolveRelationshipId(value, isPrimary = false, options = []) {
-  if (isPrimary) {
-    const selfOpt = (options || []).find(
-      (opt) => typeof opt.label === 'string' && opt.label.trim().toLowerCase() === 'self'
-    );
-    const selfId = Number(selfOpt?.value);
-    if (!selfOpt || !Number.isFinite(selfId) || selfId <= 0) return null;
-
-    const persistedId = Number(value);
-    return Number.isFinite(persistedId) && persistedId > 0 && persistedId === selfId
-      ? persistedId
-      : selfId;
-  }
-
+function resolveRelationshipId(value, _isPrimary = false, options = []) {
   if (value !== undefined && value !== null && value !== '') {
     const num = Number(value);
     if (!isNaN(num) && num > 0) {
@@ -124,13 +99,10 @@ function resolveRelationshipId(value, isPrimary = false, options = []) {
           return Number(found.value);
         }
       }
-      if (RELATIONSHIP_MAP[clean]) {
-        return RELATIONSHIP_MAP[clean];
-      }
     }
   }
 
-  return 15;
+  return null;
 }
 
 function resolveMasterId(value, options = [], defaultVal = null) {
@@ -378,9 +350,15 @@ function PersonCard({
                   disabled={isLoadingMasters}
                 />
               ) : (
-                <div className="cr-input-readonly">
+                <div className="cr-input-wrapper">
                   <User size={14} className="cr-input-icon" />
-                  <span>{isCoApplicant ? person.relationshipWithApplicant : 'Self'}</span>
+                  <input
+                    className="form-input cr-input cr-input--with-icon cr-input-readonly"
+                    type="text"
+                    value={isCoApplicant ? person.relationshipWithApplicant : 'Self'}
+                    readOnly
+                    aria-readonly="true"
+                  />
                 </div>
               )}
             </div>
@@ -943,15 +921,19 @@ export default function CustomerRegistration() {
   const validateForm = () => {
     const nextErrors = {};
     const applicantErrors = validatePerson(form.applicant, { isCoApplicant: false });
-    if (!resolveRelationshipId(form.applicant.relationshipWithApplicant, true, relationshipOptions)) {
-      applicantErrors.relationshipWithApplicant = 'Self relationship could not be resolved from Relationship Master';
-    }
     for (const [field, message] of Object.entries(applicantErrors)) {
       nextErrors[`applicant.${field}`] = message;
     }
 
     form.coApplicants.forEach((coPerson, index) => {
       const coErrors = validatePerson(coPerson, { isCoApplicant: true });
+      const relationshipId = resolveRelationshipId(coPerson.relationshipWithApplicant, false, relationshipOptions);
+      const hasRelationshipMasterMatch = relationshipOptions.some(
+        (option) => Number(option.value) === Number(relationshipId) && Number.isFinite(Number(option.value)) && Number(option.value) > 0,
+      );
+      if (!hasRelationshipMasterMatch) {
+        coErrors.relationshipWithApplicant = 'Select a valid relationship with Applicant';
+      }
       for (const [field, message] of Object.entries(coErrors)) {
         nextErrors[`coApplicants.${index}.${field}`] = message;
       }
@@ -1081,7 +1063,9 @@ export default function CustomerRegistration() {
           ? `${baseUrl}/ApplicationPersonalInformation/${person.personalInformationId}`
           : `${baseUrl}/ApplicationPersonalInformation`;
 
-        const relId = resolveRelationshipId(person.relationshipWithApplicant, person.isPrimary, relationshipOptions);
+        const relId = person.isPrimary
+          ? null
+          : resolveRelationshipId(person.relationshipWithApplicant, false, relationshipOptions);
         const titleId = resolveMasterId(person.title, titleOptions, 1);
         const casteId = resolveMasterId(person.category, categoryOptions, null);
         const genderId = resolveMasterId(person.gender, genderOptions, null);

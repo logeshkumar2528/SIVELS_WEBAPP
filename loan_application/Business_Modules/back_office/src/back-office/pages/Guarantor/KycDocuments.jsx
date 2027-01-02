@@ -87,7 +87,13 @@ const KycDocuments = forwardRef(function KycDocuments({ context, guarantor, onCr
     if (!aadhaarVerified) next.aadhaarNumber = 'Complete Aadhaar OTP verification.';
     if (!/^[6-9]\d{9}$/.test(mobile)) next.mobileNumber = 'Enter a valid 10-digit mobile number.';
     if (email && !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) next.email = 'Enter a valid email address.';
-    if (!form.relationshipToApplicant.trim()) next.relationshipToApplicant = 'Select a relationship.';
+    const relationship = relationships.find((row) => (
+      String(value(row, 'relationshipName', 'RelationshipName', 'name', 'Name')).trim().toLowerCase()
+      === form.relationshipToApplicant.trim().toLowerCase()
+    ));
+    if (!relationship || !value(relationship, 'relationshipId', 'RelationshipId')) {
+      next.relationshipToApplicant = 'Select a valid relationship.';
+    }
     setErrors(next);
     if (Object.keys(next).length) return false;
 
