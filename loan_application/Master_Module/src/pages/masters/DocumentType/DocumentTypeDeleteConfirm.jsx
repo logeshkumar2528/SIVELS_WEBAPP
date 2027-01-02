@@ -35,12 +35,13 @@ export function DocumentTypeDeleteConfirm({
       const status = err?.response?.status;
       const responseData = err?.response?.data;
 
-      // Document type is already mapped to an employment type.
+      // Document type is still used by one or more active proofs in Proof Master.
       if (status === 409) {
         const message =
           responseData?.message ||
           responseData?.Message ||
-          'This document type cannot be deleted because it is currently mapped to an employment type.';
+          (typeof responseData === 'string' ? responseData : null) ||
+          'This document type cannot be deleted because it is still used by one or more active proofs in Proof Master.';
 
         toast.error(message);
         return;

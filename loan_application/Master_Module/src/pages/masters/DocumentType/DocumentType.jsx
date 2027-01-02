@@ -15,8 +15,7 @@ import './DocumentType.css';
 const COLUMNS = [
   { key: 'documentTypeCode', label: 'Document Type Code' },
   { key: 'documentTypeName', label: 'Document Type Name' },
-  { key: 'employmentTypeName', label: 'Employment Type' },
-  { 
+  {
     key: 'createdAt', 
     label: 'Created Date',
     render: (row) => formatDateTime(row.createdAt)

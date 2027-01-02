@@ -18,15 +18,6 @@ const COLUMNS = [
   { key: 'bankName', label: 'Bank Name' },
   { key: 'rbiBankCode', label: 'RBI Bank Code' },
   { 
-    key: 'website', 
-    label: 'Website',
-    render: (row) => row.website ? (
-      <a href={row.website} target="_blank" rel="noopener noreferrer" className="master-link">
-        {row.website}
-      </a>
-    ) : '-'
-  },
-  { 
     key: 'createdAt', 
     label: 'Created Date',
     render: (row) => formatDateTime(row.createdAt)
@@ -106,8 +97,7 @@ export function Bank() {
         !searchTerm ||
         item.bankCode?.toLowerCase().includes(searchLower) ||
         item.bankName?.toLowerCase().includes(searchLower) ||
-        item.rbiBankCode?.toLowerCase().includes(searchLower) ||
-        item.website?.toLowerCase().includes(searchLower);
+        item.rbiBankCode?.toLowerCase().includes(searchLower);
 
       const statusFilterLower = filterStatus.toLowerCase();
 
@@ -175,7 +165,7 @@ export function Bank() {
           <MasterSearch 
             value={searchTerm} 
             onChange={setSearchTerm} 
-            placeholder="Search by Code, Name, RBI Code or Website..."
+            placeholder="Search by Code, Name or RBI Code..."
           />
         </div>
         <div className="masters-page-actions-area">

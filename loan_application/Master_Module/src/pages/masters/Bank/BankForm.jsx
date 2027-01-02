@@ -11,7 +11,7 @@ export function BankForm({ isOpen, onClose, onSuccess, initialData }) {
   const [bankCode, setBankCode] = useState('');
   const [bankName, setBankName] = useState('');
   const [rbiBankCode, setRbiBankCode] = useState('');
-  const [website, setWebsite] = useState('');
+  const [existingWebsite, setExistingWebsite] = useState(null);
   const [isActive, setIsActive] = useState(true);
   
   const [isSubmitting, setIsSubmitting] = useState(false);
@@ -39,7 +39,7 @@ export function BankForm({ isOpen, onClose, onSuccess, initialData }) {
             setBankCode(record.bankCode || '');
             setBankName(record.bankName || '');
             setRbiBankCode(record.rbiBankCode || '');
-            setWebsite(record.website || '');
+            setExistingWebsite(record.website || null);
             const activeVal = record.isActive;
             setIsActive(activeVal === true || activeVal === 1 || activeVal === '1');
           }
@@ -56,7 +56,7 @@ export function BankForm({ isOpen, onClose, onSuccess, initialData }) {
         setBankCode('');
         setBankName('');
         setRbiBankCode('');
-        setWebsite('');
+        setExistingWebsite(null);
         setIsActive(true);
       }
       setError(null);
@@ -75,7 +75,6 @@ export function BankForm({ isOpen, onClose, onSuccess, initialData }) {
     const trimmedCode = bankCode.trim();
     const trimmedName = bankName.trim();
     const trimmedRbiCode = rbiBankCode.trim();
-    const trimmedWebsite = website.trim();
 
     if (!trimmedCode) {
       setError('Bank Code is required');
@@ -89,10 +88,6 @@ export function BankForm({ isOpen, onClose, onSuccess, initialData }) {
       setError('RBI Bank Code is required');
       return;
     }
-    if (!trimmedWebsite) {
-      setError('Website is required');
-      return;
-    }
 
     setError(null);
     setIsSubmitting(true);
@@ -102,16 +97,12 @@ export function BankForm({ isOpen, onClose, onSuccess, initialData }) {
         bankCode: trimmedCode,
         bankName: trimmedName,
         rbiBankCode: trimmedRbiCode,
-        website: trimmedWebsite,
         isActive
       };
 
       if (isEdit) {
-        // According to instructions, do NOT send bankId, createdAt, modifiedBy, modifiedAt in POST.
-        // Wait, for PUT, they usually expect bankId in URL, and some APIs expect modifiedBy.
-        // Let's just include what was used in other modules.
-        // State master instruction said "Do NOT send stateId... for a normal create request."
-        // For PUT, they said: Send correct backend payload. I'll add modifiedBy.
+        // Website is no longer edited here. Keep the stored value so an update does not clear it.
+        payload.website = existingWebsite;
         payload.bankId = initialData.bankId;
         payload.modifiedBy = getCurrentUserId();
         const updateOutcome = await requestUpdate(
@@ -121,6 +112,7 @@ export function BankForm({ isOpen, onClose, onSuccess, initialData }) {
         if (!updateOutcome.confirmed) return;
         toast.success('Updated successfully');
       } else {
+        payload.website = null;
         payload.createdBy = getCurrentUserId();
         await createBank(payload);
         toast.success('Created successfully');
@@ -221,25 +213,6 @@ export function BankForm({ isOpen, onClose, onSuccess, initialData }) {
               if (error) setError(null);
             }}
             placeholder="e.g. ICIC000001"
-            disabled={isSubmitting}
-            required
-          />
-        </div>
-
-        <div className="form-group">
-          <label htmlFor="website" className="form-label">
-            Website <span className="text-danger">*</span>
-          </label>
-          <input
-            id="website"
-            type="url"
-            className={`form-input ${error && error.includes('Website') ? 'form-input-error' : ''}`}
-            value={website}
-            onChange={(e) => {
-              setWebsite(e.target.value);
-              if (error) setError(null);
-            }}
-            placeholder="e.g. https://www.icicibank.com"
             disabled={isSubmitting}
             required
           />
